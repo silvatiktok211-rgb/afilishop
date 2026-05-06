@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { HomeCarousel } from "@/components/HomeCarousel";
 
 type Category = { id: string; name: string; slug: string };
 
@@ -33,15 +34,7 @@ function HomePage() {
 
   return (
     <div className="px-4 py-4">
-      <section className="mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-primary to-accent-foreground p-6 text-primary-foreground">
-        <p className="text-xs font-semibold uppercase tracking-wider opacity-90">Curadoria</p>
-        <h1 className="mt-1 text-2xl font-display font-bold leading-tight sm:text-3xl">
-          As melhores ofertas, num só lugar.
-        </h1>
-        <p className="mt-2 max-w-md text-sm opacity-90">
-          Produtos selecionados com link direto para a loja. Compre com tranquilidade.
-        </p>
-      </section>
+      <HomeCarousel />
 
       {categories.length > 0 && (
         <section className="mb-5">

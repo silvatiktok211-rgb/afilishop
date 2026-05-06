@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,9 @@ function AdminDashboard() {
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-full">
             <Link to="/admin/categorias"><FolderTree className="mr-1.5 h-4 w-4" /> Categorias</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm" className="rounded-full">
+            <Link to="/admin/banners"><BannerIcon className="mr-1.5 h-4 w-4" /> Banners</Link>
           </Button>
           {isAdmin && (
             <>
