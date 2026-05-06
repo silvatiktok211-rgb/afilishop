@@ -4,6 +4,7 @@ import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "@tanstack/react-router";
+import { usePoints } from "@/hooks/usePoints";
 
 export type ProductCardData = {
   id: string;
@@ -16,6 +17,7 @@ export type ProductCardData = {
 export function ProductCard({ product }: { product: ProductCardData }) {
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
+  const { award } = usePoints();
   const navigate = useNavigate();
   const fav = isFavorite(product.id);
 
@@ -26,13 +28,20 @@ export function ProductCard({ product }: { product: ProductCardData }) {
       navigate({ to: "/login" });
       return;
     }
+    const wasFav = fav;
     await toggle(product.id);
+    if (!wasFav) award("favorite", product.id);
+  };
+
+  const onClick = () => {
+    if (user) award("click_product", product.id);
   };
 
   return (
     <Link
       to="/produto/$id"
       params={{ id: product.id }}
+      onClick={onClick}
       className="group flex flex-col overflow-hidden rounded-2xl bg-card border border-border transition-all hover:shadow-lg hover:-translate-y-0.5"
     >
       <div className="relative aspect-square overflow-hidden bg-muted">

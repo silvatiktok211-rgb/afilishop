@@ -120,19 +120,58 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
 
     const { data: usersList } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
     const ids = usersList?.users.map((u) => u.id) ?? [];
-    const { data: roles } = await admin.from("user_roles").select("user_id, role").in("user_id", ids);
+    const [{ data: roles }, { data: profiles }] = await Promise.all([
+      admin.from("user_roles").select("user_id, role").in("user_id", ids),
+      admin.from("profiles").select("id, status, display_name, phone").in("id", ids),
+    ]);
     const rolesByUser = new Map<string, string[]>();
     (roles ?? []).forEach((r) => {
       const arr = rolesByUser.get(r.user_id) ?? [];
       arr.push(r.role as string);
       rolesByUser.set(r.user_id, arr);
     });
+    const profileByUser = new Map((profiles ?? []).map((p) => [p.id, p]));
     return {
-      users: (usersList?.users ?? []).map((u) => ({
-        id: u.id,
-        email: u.email ?? "",
-        created_at: u.created_at,
-        roles: rolesByUser.get(u.id) ?? [],
-      })),
+      users: (usersList?.users ?? []).map((u) => {
+        const p = profileByUser.get(u.id);
+        return {
+          id: u.id,
+          email: u.email ?? "",
+          created_at: u.created_at,
+          roles: rolesByUser.get(u.id) ?? [],
+          status: p?.status ?? "active",
+          display_name: p?.display_name ?? null,
+          phone: p?.phone ?? null,
+        };
+      }),
     };
+  });
+
+const setStatusSchema = z.object({
+  userId: z.string().uuid(),
+  status: z.enum(["active", "suspended", "banned"]),
+});
+
+export const setUserStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => setStatusSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (!roleRow) throw new Response("Forbidden", { status: 403 });
+
+    const SUPABASE_URL = process.env.SUPABASE_URL!;
+    const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { error } = await admin.from("profiles").update({ status: data.status }).eq("id", data.userId);
+    if (error) throw new Response(error.message, { status: 500 });
+    return { ok: true };
   });
