@@ -75,13 +75,12 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (sessionStorage.getItem("afilishop_splash_seen")) {
-      setShowSplash(false);
-    } else {
+    if (!sessionStorage.getItem("afilishop_splash_seen")) {
+      setShowSplash(true);
       sessionStorage.setItem("afilishop_splash_seen", "1");
     }
   }, []);
