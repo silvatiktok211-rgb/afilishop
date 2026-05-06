@@ -18,6 +18,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
+import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 
@@ -65,6 +66,11 @@ const AppBuscaRoute = AppBuscaRouteImport.update({
   path: '/busca',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminRoute = AppAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
   id: '/produto/$id',
   path: '/produto/$id',
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/admin': typeof AppAdminRoute
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRoute
   '/favoritos': typeof AppFavoritosRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/admin': typeof AppAdminRoute
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRoute
   '/favoritos': typeof AppFavoritosRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/_app/admin': typeof AppAdminRoute
   '/_app/busca': typeof AppBuscaRoute
   '/_app/conta': typeof AppContaRoute
   '/_app/favoritos': typeof AppFavoritosRoute
@@ -122,6 +131,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
+    | '/admin'
     | '/busca'
     | '/conta'
     | '/favoritos'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
+    | '/admin'
     | '/busca'
     | '/conta'
     | '/favoritos'
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
+    | '/_app/admin'
     | '/_app/busca'
     | '/_app/conta'
     | '/_app/favoritos'
@@ -227,6 +239,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBuscaRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin': {
+      id: '/_app/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AppAdminRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/produto/$id': {
       id: '/_app/produto/$id'
       path: '/produto/$id'
@@ -245,6 +264,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAdminRoute: typeof AppAdminRoute
   AppBuscaRoute: typeof AppBuscaRoute
   AppContaRoute: typeof AppContaRoute
   AppFavoritosRoute: typeof AppFavoritosRoute
@@ -254,6 +274,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAdminRoute: AppAdminRoute,
   AppBuscaRoute: AppBuscaRoute,
   AppContaRoute: AppContaRoute,
   AppFavoritosRoute: AppFavoritosRoute,
@@ -274,3 +295,12 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}
