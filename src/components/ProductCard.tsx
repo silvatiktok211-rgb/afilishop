@@ -4,6 +4,7 @@ import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "@tanstack/react-router";
+import { usePoints } from "@/hooks/usePoints";
 
 export type ProductCardData = {
   id: string;
