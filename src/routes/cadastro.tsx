@@ -1,0 +1,86 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+
+export const Route = createFileRoute("/cadastro")({
+  head: () => ({ meta: [{ title: "Criar conta — AfiliShop" }] }),
+  component: SignupPage,
+});
+
+const schema = z.object({
+  name: z.string().trim().min(2, "Informe seu nome").max(80),
+  email: z.string().trim().email("Email inválido").max(255),
+  password: z.string().min(6, "Senha deve ter ao menos 6 caracteres").max(72),
+});
+
+function SignupPage() {
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = schema.safeParse(form);
+    if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
+    setLoading(true);
+    const { error } = await supabase.auth.signUp({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: { display_name: parsed.data.name },
+      },
+    });
+    setLoading(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Conta criada! Você já pode entrar.");
+    navigate({ to: "/" });
+  };
+
+  const onGoogle = async () => {
+    const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+    if (result.error) toast.error("Erro ao entrar com Google");
+  };
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6 py-10">
+      <Link to="/" className="mb-6 self-center text-2xl font-display font-bold text-primary">AfiliShop</Link>
+      <h1 className="text-2xl font-display font-bold">Criar conta</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Salve favoritos e receba ofertas.</p>
+
+      <form onSubmit={onSubmit} className="mt-6 space-y-4">
+        <div>
+          <Label htmlFor="name">Nome</Label>
+          <Input id="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+        </div>
+        <div>
+          <Label htmlFor="email">Email</Label>
+          <Input id="email" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+        </div>
+        <div>
+          <Label htmlFor="password">Senha</Label>
+          <Input id="password" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+        </div>
+        <Button type="submit" disabled={loading} className="w-full rounded-full h-11 font-semibold">
+          {loading ? "Criando..." : "Criar conta"}
+        </Button>
+      </form>
+
+      <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="h-px flex-1 bg-border" /> ou <div className="h-px flex-1 bg-border" />
+      </div>
+      <Button variant="outline" onClick={onGoogle} className="w-full rounded-full h-11">Continuar com Google</Button>
+
+      <p className="mt-6 text-center text-sm text-muted-foreground">
+        Já tem conta?{" "}
+        <Link to="/login" className="font-semibold text-primary hover:underline">Entrar</Link>
+      </p>
+    </div>
+  );
+}
