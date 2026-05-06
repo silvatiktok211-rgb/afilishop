@@ -1,68 +1,122 @@
-# AfiliShop — PWA de Vitrine de Afiliados
+# Plano de Evolução — Afilishop
 
-App web instalável (PWA) que funciona como vitrine de produtos com links de afiliado. Mesma base roda em Android, iOS e desktop. Visual estilo e‑commerce moderno (inspiração Amazon/Mercado Livre), com paleta neutra e CTA de compra em destaque.
+Evolução incremental sobre a base existente. Nada é recriado: ajustamos schema, RLS, hooks e telas.
 
-## Telas e fluxo do usuário
+---
 
-**Público (sem login):**
-- `/` — Home com banner, busca, categorias em destaque e grid de produtos
-- `/produto/:id` — Detalhes (galeria, preço, descrição, botão "Comprar" que abre o link de afiliado em nova aba)
-- `/categoria/:slug` — Lista filtrada por categoria
-- `/busca?q=` — Resultados de busca por nome
-- `/login`, `/cadastro`, `/recuperar-senha`, `/reset-password`
+## 1. Sistema de Permissões (Admin / Editor / Usuário)
 
-**Usuário logado:**
-- `/favoritos` — Produtos salvos
-- `/conta` — Perfil e logout
+**Backend (migration):**
+- Adicionar `'editor'` ao enum `app_role` (já existem `admin` e `user`).
+- Criar função `has_any_role(_user_id, VARIADIC _roles app_role[])` (security definer).
+- Atualizar policies de `products` e `categories`:
+  - `SELECT` permanece público.
+  - `INSERT` e `UPDATE`: `admin` OU `editor`.
+  - `DELETE`: somente `admin`.
+- `user_roles`: somente `admin` gerencia (mantém atual).
 
-**Admin (usuários com role `admin`):**
-- `/admin` — Dashboard com lista de produtos e busca
-- `/admin/novo` — Colar link → extração automática → revisar → salvar
-- `/admin/produto/:id` — Editar / remover
-- `/admin/categorias` — CRUD de categorias
-- `/admin/usuarios` — Promover/remover admins
+**Frontend:**
+- `useAuth`: expor `isAdmin`, `isEditor`, `canManageProducts` (admin||editor).
+- `_app/admin.tsx`: liberar para admin **e** editor; rota `/admin/usuarios` (gestão de roles) restrita a admin.
+- Nova tela `src/routes/_app/admin/usuarios.tsx`: lista usuários (via `profiles`) com select de role; chamada via `createServerFn` com `requireSupabaseAuth` validando `has_role(uid,'admin')`.
+- Botões de excluir produto só aparecem para admin.
 
-## Funcionalidades principais
+---
 
-1. **Extração automática de links** — Server function recebe a URL, busca a página e lê metadados Open Graph / Twitter Cards / JSON‑LD para preencher: título, imagem, descrição e (quando presente) preço. Campos voltam num formulário pré‑preenchido para o admin revisar antes de salvar. Se algum dado faltar, o admin completa manualmente. Suporta encurtadores (segue redirecionamentos) — útil para Amazon/Mercado Livre/Shopee.
-2. **Vitrine** — Grid responsivo de cards (imagem, nome, preço, badge de categoria, botão favoritar). Skeleton loading, paginação infinita.
-3. **Detalhes do produto** — Imagem grande, preço destacado, descrição, categoria, botão "Comprar agora" (CTA principal) que abre o link de afiliado em nova aba com `rel="noopener noreferrer sponsored"`.
-4. **Categorias** — CRUD pelo admin, filtro na home, navegação por chips horizontais no mobile.
-5. **Favoritos** — Coração no card e na tela de detalhes; lista pessoal em `/favoritos`.
-6. **Busca** — Campo no header, busca por nome (case‑insensitive, ilike no Postgres).
-7. **Auth** — Email/senha + Google. Recuperação de senha com página `/reset-password`.
-8. **Roles** — Tabela `user_roles` separada (admin/user) com função `has_role` security definer; primeiro usuário cadastrado vira admin automaticamente.
-9. **PWA instalável** — Manifest com ícones, `display: standalone`, tema de cor. Permite "Adicionar à tela inicial" no Android e iOS, sem service worker (evita problemas de cache no preview).
+## 2. Splash Screen Animada
 
-## Design
+- Novo componente `src/components/SplashScreen.tsx`:
+  - Letra **A** entra com scale + fade (0–800ms).
+  - Texto "filishop" desliza ao lado (800–1600ms).
+  - Linha laranja por baixo (1600–2200ms).
+  - Fade-out total ~2400ms.
+- Integrar no `__root.tsx`: estado `showSplash` controlado por `sessionStorage` (mostra 1× por sessão). Animação via `framer-motion` (instalar).
 
-- Estilo limpo, cards com cantos arredondados e sombras suaves
-- Paleta neutra (branco/cinza) com **laranja** como cor de destaque para o botão "Comprar" e preço
-- Tipografia sans‑serif, hierarquia clara
-- Mobile‑first, header fixo com busca, bottom nav no mobile (Home, Categorias, Favoritos, Conta)
-- Dark mode opcional seguindo preferência do sistema
+---
 
-## Detalhes técnicos
+## 3. Segurança Visual nos Produtos
 
-- **Stack:** TanStack Start (React 19) + Tailwind v4 + shadcn/ui
-- **Backend:** Lovable Cloud (Supabase) — Postgres + Auth (email/senha + Google) + RLS
-- **Tabelas:**
-  - `categories` (id, name, slug, created_at)
-  - `products` (id, title, description, price, currency, image_url, affiliate_url, source_url, category_id, created_by, created_at, updated_at)
-  - `favorites` (user_id, product_id, created_at) — PK composta
-  - `user_roles` (id, user_id, role enum: admin/user) + função `has_role`
-- **RLS:**
-  - `products` / `categories`: SELECT público, INSERT/UPDATE/DELETE só admin
-  - `favorites`: usuário só vê/edita os próprios
-  - `user_roles`: leitura via `has_role`, escrita só admin
-- **Trigger:** ao criar primeiro usuário, atribui role `admin`; demais entram como `user`
-- **Extração de OG tags:** server function (`createServerFn`) com `fetch` + parser HTML simples (regex/cheerio leve) lendo `og:title`, `og:image`, `og:description`, `product:price:amount`, JSON‑LD `Product`. Sem APIs oficiais nesta v1 (pode ser adicionado depois).
-- **Validação:** Zod em todos os formulários e server functions (URL válida, limites de tamanho)
-- **Rotas:** páginas separadas por arquivo em `src/routes/` (não hash anchors), cada uma com `head()` próprio para SEO
-- **PWA:** apenas `manifest.webmanifest` + ícones + meta tags iOS — sem service worker
+- Novo componente `TrustBadges.tsx` com 3 selos (escudo): "Compra segura", "Loja verificada", "Redirecionamento oficial".
+- Adicionar nos cards (`ProductCard`) versão compacta (1 ícone) e na página `produto.$id.tsx` versão completa.
+- Botão "Comprar" abre `AlertDialog` (shadcn): "Você será redirecionado para o site oficial da loja" → confirma e abre `affiliate_url` em nova aba.
+- Micro-animações: hover-scale no botão, pulse suave no escudo principal.
 
-## O que fica de fora desta primeira versão
+---
 
-- Notificações push (mencionado como opcional) — pode ser adicionado depois
-- Integração com APIs oficiais de cada marketplace — começamos com OG scraping; APIs oficiais entram quando você fornecer credenciais
-- Apps nativos empacotados (.apk/.ipa) — o PWA cobre instalação no celular; se quiser binário nativo depois, dá pra empacotar com Capacitor
+## 4. Refinamento de Design & UX
+
+- Ajustar `styles.css`: espaçamentos consistentes, sombra premium em cards, gradiente sutil laranja no CTA principal.
+- Skeletons de carregamento nas listas (Home, Busca, Categoria, Favoritos).
+- Toast de feedback (sonner) em ações: favoritar, copiar link, salvar produto.
+- Detector de offline: hook `useOnlineStatus` + banner amigável "Sem conexão — verifique sua internet".
+- Botões: estado pressed/loading com spinner.
+
+---
+
+## 5. Sistema de Notificações
+
+### 5.1 Schema (migration)
+Tabelas:
+- `notifications`: `id`, `user_id` (nullable = broadcast), `title`, `body`, `type` (`promo`|`product_back`|`price_drop`|`price_up`|`admin`|`new_product`), `product_id` (nullable), `read_at`, `created_at`.
+- `product_views`: `user_id`, `product_id`, `viewed_at` (registra interesse).
+- `price_history`: `product_id`, `price`, `recorded_at` (alimentado por trigger no `UPDATE` de `products.price`).
+- `notification_preferences`: `user_id`, `allow_promo`, `allow_price_alerts` (defaults true).
+
+RLS:
+- `notifications`: usuário lê próprias **ou** broadcast (`user_id IS NULL`); admin insere qualquer; sistema (admin client) insere via server function.
+- `product_views`: usuário insere/lê próprias.
+- `price_history`: leitura pública; escrita apenas por trigger.
+
+### 5.2 Notificações inteligentes (server functions)
+- Trigger SQL em `products`: ao mudar `price`, grava em `price_history` e insere notificações para usuários que **favoritaram** ou **visualizaram** nos últimos 30 dias (com throttle: máx 1 alerta/produto/usuário/24h via verificação `NOT EXISTS`).
+- `track-view` server function chamada em `produto.$id.tsx` (debounced).
+
+### 5.3 Notificações do Admin
+- Tela `src/routes/_app/admin/notificacoes.tsx`:
+  - Form: título, mensagem, destino (todos / usuário específico via busca por email).
+  - Server function `sendAdminNotification` (admin-gated) usa `supabaseAdmin` para inserir em massa.
+
+### 5.4 UI do usuário
+- Ícone de sino no `Layout` com badge de não-lidas (realtime via Supabase channel em `notifications`).
+- Página `src/routes/_app/notificacoes.tsx`: lista com ícones por tipo, marcar como lida ao abrir, link para o produto.
+- Toast in-app quando chega notificação nova com app aberto.
+
+---
+
+## 6. Detalhes Técnicos
+
+```text
+src/
+├── components/
+│   ├── SplashScreen.tsx          (novo)
+│   ├── TrustBadges.tsx           (novo)
+│   ├── BuyButton.tsx             (novo, com AlertDialog)
+│   ├── NotificationBell.tsx      (novo)
+│   └── OfflineBanner.tsx         (novo)
+├── hooks/
+│   ├── useOnlineStatus.tsx       (novo)
+│   └── useNotifications.tsx      (novo, realtime)
+├── server/
+│   ├── notifications.functions.ts (novo)
+│   └── tracking.functions.ts      (novo)
+└── routes/_app/
+    ├── notificacoes.tsx           (novo)
+    └── admin/
+        ├── usuarios.tsx           (novo)
+        └── notificacoes.tsx       (novo)
+```
+
+Dependência nova: `framer-motion` (splash + micro-interações).
+
+---
+
+## 7. Ordem de Execução
+1. Migration (enum editor + tabelas notif + trigger preço + RLS).
+2. Hooks/auth (isEditor, canManageProducts).
+3. Splash + framer-motion.
+4. TrustBadges + BuyButton (modal de redirecionamento).
+5. Skeletons + offline banner + toasts.
+6. Notificações: server fns, sino realtime, páginas admin/usuário.
+7. Gestão de usuários (admin).
+
+Cada etapa reaproveita componentes existentes — nenhuma rota atual é removida.
