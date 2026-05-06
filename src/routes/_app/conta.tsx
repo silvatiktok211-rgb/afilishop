@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
 import { useEffect } from "react";
-import { LogOut, ShieldCheck, Edit3 } from "lucide-react";
+import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon } from "lucide-react";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -10,6 +11,7 @@ export const Route = createFileRoute("/_app/conta")({
 
 function AccountPage() {
   const { user, isAdmin, isEditor, canManageProducts, signOut, loading } = useAuth();
+  const { balance } = usePoints();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -35,6 +37,25 @@ function AccountPage() {
           </span>
         )}
       </div>
+
+      <div className="mt-3 rounded-2xl border border-border bg-gradient-to-br from-primary/15 to-primary/5 p-4 flex items-center gap-3">
+        <div className="h-11 w-11 rounded-full bg-primary/20 flex items-center justify-center">
+          <Sparkles className="h-5 w-5 text-primary" />
+        </div>
+        <div className="flex-1">
+          <p className="text-xs uppercase tracking-wider text-muted-foreground">Seus pontos</p>
+          <p className="text-xl font-display font-bold text-primary">{balance.toLocaleString("pt-BR")}</p>
+        </div>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">recompensas em breve</span>
+      </div>
+
+      <Link to="/conta/configuracoes" className="mt-3 flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary">
+        <SettingsIcon className="h-5 w-5 text-muted-foreground" />
+        <div>
+          <p className="font-semibold">Editar perfil</p>
+          <p className="text-sm text-muted-foreground">Nome, telefone e contato</p>
+        </div>
+      </Link>
 
       {canManageProducts && (
         <Link to="/admin" className="mt-3 block rounded-2xl border border-border bg-card p-4 hover:bg-secondary">
