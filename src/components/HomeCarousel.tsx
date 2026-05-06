@@ -51,6 +51,12 @@ export function HomeCarousel() {
 
   const current = banners[idx];
 
+  const goTo = (i: number) => {
+    if (!banners || banners.length === 0) return;
+    const next = ((i % banners.length) + banners.length) % banners.length;
+    setIdx(next);
+  };
+
   const inner = (
     <AnimatePresence mode="wait">
       <motion.div
@@ -58,16 +64,23 @@ export function HomeCarousel() {
         initial={{ opacity: 0, x: 30 }}
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: -30 }}
-        transition={{ duration: 0.5 }}
-        className="absolute inset-0"
+        transition={{ duration: 0.4 }}
+        drag="x"
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.2}
+        onDragEnd={(_, info) => {
+          if (info.offset.x < -60) goTo(idx + 1);
+          else if (info.offset.x > 60) goTo(idx - 1);
+        }}
+        className="absolute inset-0 cursor-grab active:cursor-grabbing"
       >
         {current.type === "video" ? (
-          <video src={current.media_url} autoPlay muted loop playsInline className="h-full w-full object-cover" />
+          <video src={current.media_url} autoPlay muted loop playsInline className="h-full w-full object-cover pointer-events-none" />
         ) : (
-          <img src={current.media_url} alt={current.title ?? ""} className="h-full w-full object-cover" />
+          <img src={current.media_url} alt={current.title ?? ""} draggable={false} className="h-full w-full object-cover pointer-events-none" />
         )}
         {(current.title || current.subtitle) && (
-          <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-5 text-white">
+          <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-5 text-white pointer-events-none">
             {current.title && <h2 className="text-xl font-display font-bold leading-tight sm:text-2xl">{current.title}</h2>}
             {current.subtitle && <p className="mt-1 text-sm opacity-90">{current.subtitle}</p>}
           </div>
