@@ -1,0 +1,96 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useNotifications } from "@/hooks/useNotifications";
+import { useAuth } from "@/hooks/useAuth";
+import { Bell, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useEffect } from "react";
+import { useNavigate } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/_app/notificacoes")({
+  component: NotifPage,
+});
+
+const ICONS: Record<string, typeof Bell> = {
+  admin: Megaphone,
+  promo: Tag,
+  new_product: Sparkles,
+  price_drop: TrendingDown,
+  price_up: TrendingUp,
+  product_back: Bell,
+};
+
+function timeAgo(iso: string) {
+  const d = new Date(iso).getTime();
+  const diff = Math.floor((Date.now() - d) / 1000);
+  if (diff < 60) return "agora";
+  if (diff < 3600) return `${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} h`;
+  return `${Math.floor(diff / 86400)} d`;
+}
+
+function NotifPage() {
+  const { user, loading } = useAuth();
+  const { items, loading: lo, unreadCount, markAsRead, markAllRead } = useNotifications();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!loading && !user) navigate({ to: "/login" });
+  }, [loading, user, navigate]);
+
+  if (!user) return null;
+
+  return (
+    <div className="px-4 py-4">
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-2xl font-display font-bold">Notificações</h1>
+        {unreadCount > 0 && (
+          <Button variant="ghost" size="sm" className="rounded-full" onClick={markAllRead}>
+            <CheckCheck className="mr-1.5 h-4 w-4" /> Marcar todas
+          </Button>
+        )}
+      </div>
+
+      {lo ? (
+        <div className="space-y-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+          Nenhuma notificação por aqui ainda.
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((n) => {
+            const Icon = ICONS[n.type] ?? Bell;
+            const unread = !n.read_at && n.user_id === user.id;
+            const inner = (
+              <div className={`flex items-start gap-3 rounded-2xl border p-3 transition-colors ${unread ? "border-primary/40 bg-accent/40" : "border-border bg-card"}`}>
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${unread ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">{n.title}</p>
+                    <span className="text-[10px] text-muted-foreground">{timeAgo(n.created_at)}</span>
+                  </div>
+                  {n.body && <p className="mt-0.5 text-xs text-muted-foreground">{n.body}</p>}
+                </div>
+              </div>
+            );
+            return (
+              <li key={n.id} onClick={() => unread && markAsRead(n.id)}>
+                {n.product_id ? (
+                  <Link to="/produto/$id" params={{ id: n.product_id }}>{inner}</Link>
+                ) : (
+                  inner
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

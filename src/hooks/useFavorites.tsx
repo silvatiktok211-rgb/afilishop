@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 
@@ -22,10 +23,12 @@ export function useFavorites() {
     if (ids.has(productId)) {
       await supabase.from("favorites").delete().eq("user_id", user.id).eq("product_id", productId);
       setIds((s) => { const n = new Set(s); n.delete(productId); return n; });
+      toast("Removido dos favoritos");
       return false;
     } else {
       await supabase.from("favorites").insert({ user_id: user.id, product_id: productId });
       setIds((s) => new Set(s).add(productId));
+      toast.success("Adicionado aos favoritos");
       return true;
     }
   }, [user, ids]);
