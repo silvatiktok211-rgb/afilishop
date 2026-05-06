@@ -2,10 +2,15 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
+export type AppRole = "admin" | "editor" | "user";
+
 type AuthCtx = {
   user: User | null;
   session: Session | null;
+  roles: AppRole[];
   isAdmin: boolean;
+  isEditor: boolean;
+  canManageProducts: boolean;
   loading: boolean;
   signOut: () => Promise<void>;
 };
@@ -13,7 +18,10 @@ type AuthCtx = {
 const Ctx = createContext<AuthCtx>({
   user: null,
   session: null,
+  roles: [],
   isAdmin: false,
+  isEditor: false,
+  canManageProducts: false,
   loading: true,
   signOut: async () => {},
 });
@@ -21,25 +29,22 @@ const Ctx = createContext<AuthCtx>({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const loadRoles = async (uid: string) => {
+    const { data } = await supabase.from("user_roles").select("role").eq("user_id", uid);
+    setRoles(((data ?? []) as { role: AppRole }[]).map((r) => r.role));
+  };
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        setTimeout(async () => {
-          const { data } = await supabase
-            .from("user_roles")
-            .select("role")
-            .eq("user_id", s.user.id)
-            .eq("role", "admin")
-            .maybeSingle();
-          setIsAdmin(!!data);
-        }, 0);
+        setTimeout(() => loadRoles(s.user.id), 0);
       } else {
-        setIsAdmin(false);
+        setRoles([]);
       }
     });
 
@@ -47,26 +52,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setUser(s?.user ?? null);
       setLoading(false);
-      if (s?.user) {
-        supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", s.user.id)
-          .eq("role", "admin")
-          .maybeSingle()
-          .then(({ data }) => setIsAdmin(!!data));
-      }
+      if (s?.user) loadRoles(s.user.id);
     });
 
     return () => subscription.unsubscribe();
   }, []);
+
+  const isAdmin = roles.includes("admin");
+  const isEditor = roles.includes("editor");
+  const canManageProducts = isAdmin || isEditor;
 
   const signOut = async () => {
     await supabase.auth.signOut();
   };
 
   return (
-    <Ctx.Provider value={{ user, session, isAdmin, loading, signOut }}>
+    <Ctx.Provider value={{ user, session, roles, isAdmin, isEditor, canManageProducts, loading, signOut }}>
       {children}
     </Ctx.Provider>
   );

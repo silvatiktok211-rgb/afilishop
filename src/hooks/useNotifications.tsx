@@ -1,0 +1,85 @@
+import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "./useAuth";
+
+export type Notification = {
+  id: string;
+  user_id: string | null;
+  title: string;
+  body: string | null;
+  type: string;
+  product_id: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export function useNotifications() {
+  const { user } = useAuth();
+  const [items, setItems] = useState<Notification[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    if (!user) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+    const { data } = await supabase
+      .from("notifications")
+      .select("*")
+      .or(`user_id.eq.${user.id},user_id.is.null`)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    setItems((data ?? []) as Notification[]);
+    setLoading(false);
+  }, [user]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!user) return;
+    const channel = supabase
+      .channel(`notifications:${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "notifications" },
+        (payload) => {
+          const n = payload.new as Notification;
+          if (n.user_id === user.id || n.user_id === null) {
+            setItems((prev) => [n, ...prev]);
+            toast(n.title, { description: n.body ?? undefined });
+          }
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user]);
+
+  const unreadCount = items.filter((n) => !n.read_at && (n.user_id === user?.id)).length;
+
+  const markAsRead = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id);
+      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read_at: new Date().toISOString() } : n)));
+    },
+    [user],
+  );
+
+  const markAllRead = useCallback(async () => {
+    if (!user) return;
+    await supabase
+      .from("notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("user_id", user.id)
+      .is("read_at", null);
+    refresh();
+  }, [user, refresh]);
+
+  return { items, loading, unreadCount, refresh, markAsRead, markAllRead };
+}
