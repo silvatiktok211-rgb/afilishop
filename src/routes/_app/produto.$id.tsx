@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon } from "lucide-react";
+import { Heart, ImageIcon, ExternalLink, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,7 +9,11 @@ import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
 import { TrustBadges } from "@/components/TrustBadges";
 import { BuyButton } from "@/components/BuyButton";
+import { PriceBadge, computeTrend } from "@/components/PriceBadge";
+import { detectStore } from "@/lib/store-detector";
 import { trackProductView } from "@/server/tracking.functions";
+
+type Offer = { id: string; store: string; url: string; price: number | null; currency: string };
 
 type Product = {
   id: string; title: string; description: string | null; price: number | null;
@@ -24,18 +28,22 @@ export const Route = createFileRoute("/_app/produto/$id")({
 function ProductPage() {
   const { id } = Route.useParams();
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  const [history, setHistory] = useState<number[]>([]);
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const track = useServerFn(trackProductView);
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase
-        .from("products")
-        .select("id,title,description,price,currency,image_url,affiliate_url,category:categories(name,slug)")
-        .eq("id", id)
-        .maybeSingle();
-      setProduct((data as Product | null) ?? null);
+      const [{ data: p }, { data: o }, { data: h }] = await Promise.all([
+        supabase.from("products").select("id,title,description,price,currency,image_url,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
+        supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
+        supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
+      ]);
+      setProduct((p as Product | null) ?? null);
+      setOffers((o as Offer[]) ?? []);
+      setHistory(((h as { price: number }[]) ?? []).map((r) => Number(r.price)));
     })();
   }, [id]);
 
