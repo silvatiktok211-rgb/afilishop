@@ -1,0 +1,104 @@
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { supabase } from "@/integrations/supabase/client";
+
+type Banner = {
+  id: string;
+  type: string;
+  media_url: string;
+  title: string | null;
+  subtitle: string | null;
+  link_url: string | null;
+};
+
+export function HomeCarousel() {
+  const [banners, setBanners] = useState<Banner[] | null>(null);
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    (async () => {
+      const { data } = await supabase
+        .from("banners")
+        .select("id,type,media_url,title,subtitle,link_url")
+        .order("sort_order", { ascending: true });
+      setBanners(data ?? []);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!banners || banners.length < 2) return;
+    const t = setInterval(() => setIdx((i) => (i + 1) % banners.length), 5000);
+    return () => clearInterval(t);
+  }, [banners]);
+
+  if (banners === null) {
+    return <div className="mb-5 aspect-[16/7] w-full animate-pulse rounded-3xl bg-muted" />;
+  }
+
+  if (banners.length === 0) {
+    return (
+      <section className="mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-primary to-[oklch(0.74_0.18_50)] p-6 text-primary-foreground">
+        <p className="text-xs font-semibold uppercase tracking-wider opacity-90">Curadoria</p>
+        <h1 className="mt-1 text-2xl font-display font-bold leading-tight sm:text-3xl">
+          As melhores ofertas, num só lugar.
+        </h1>
+        <p className="mt-2 max-w-md text-sm opacity-90">
+          Produtos selecionados com link direto para a loja. Compre com tranquilidade.
+        </p>
+      </section>
+    );
+  }
+
+  const current = banners[idx];
+
+  const inner = (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={current.id}
+        initial={{ opacity: 0, x: 30 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -30 }}
+        transition={{ duration: 0.5 }}
+        className="absolute inset-0"
+      >
+        {current.type === "video" ? (
+          <video src={current.media_url} autoPlay muted loop playsInline className="h-full w-full object-cover" />
+        ) : (
+          <img src={current.media_url} alt={current.title ?? ""} className="h-full w-full object-cover" />
+        )}
+        {(current.title || current.subtitle) && (
+          <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-5 text-white">
+            {current.title && <h2 className="text-xl font-display font-bold leading-tight sm:text-2xl">{current.title}</h2>}
+            {current.subtitle && <p className="mt-1 text-sm opacity-90">{current.subtitle}</p>}
+          </div>
+        )}
+      </motion.div>
+    </AnimatePresence>
+  );
+
+  return (
+    <section className="mb-5">
+      <div className="relative aspect-[16/7] w-full overflow-hidden rounded-3xl bg-muted shadow-sm">
+        {current.link_url ? (
+          <a href={current.link_url} target="_blank" rel="noopener noreferrer" className="block h-full w-full">
+            {inner}
+          </a>
+        ) : (
+          inner
+        )}
+        {banners.length > 1 && (
+          <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 gap-1.5">
+            {banners.map((_, i) => (
+              <button
+                key={i}
+                onClick={() => setIdx(i)}
+                aria-label={`Slide ${i + 1}`}
+                className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

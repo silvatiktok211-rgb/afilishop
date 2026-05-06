@@ -1,0 +1,166 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, Plus, Trash2, ImageIcon, Video } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { useAuth } from "@/hooks/useAuth";
+
+type Banner = {
+  id: string;
+  type: string;
+  media_url: string;
+  title: string | null;
+  subtitle: string | null;
+  link_url: string | null;
+  sort_order: number;
+  is_active: boolean;
+};
+
+export const Route = createFileRoute("/_app/admin/banners")({
+  component: BannersAdmin,
+});
+
+function BannersAdmin() {
+  const { user, isAdmin } = useAuth();
+  const [rows, setRows] = useState<Banner[] | null>(null);
+  const [form, setForm] = useState({
+    type: "image",
+    media_url: "",
+    title: "",
+    subtitle: "",
+    link_url: "",
+    sort_order: 0,
+    is_active: true,
+  });
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    const { data } = await supabase
+      .from("banners")
+      .select("*")
+      .order("sort_order", { ascending: true });
+    setRows((data as Banner[]) ?? []);
+  };
+  useEffect(() => { load(); }, []);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.media_url.trim()) { toast.error("Informe a URL da mídia"); return; }
+    setSaving(true);
+    const { error } = await supabase.from("banners").insert({
+      type: form.type,
+      media_url: form.media_url.trim(),
+      title: form.title.trim() || null,
+      subtitle: form.subtitle.trim() || null,
+      link_url: form.link_url.trim() || null,
+      sort_order: Number(form.sort_order) || 0,
+      is_active: form.is_active,
+      created_by: user?.id ?? null,
+    });
+    setSaving(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Banner adicionado");
+    setForm({ type: "image", media_url: "", title: "", subtitle: "", link_url: "", sort_order: 0, is_active: true });
+    load();
+  };
+
+  const toggleActive = async (b: Banner) => {
+    const { error } = await supabase.from("banners").update({ is_active: !b.is_active }).eq("id", b.id);
+    if (error) toast.error(error.message);
+    else load();
+  };
+
+  const onDelete = async (id: string) => {
+    if (!confirm("Remover este banner?")) return;
+    const { error } = await supabase.from("banners").delete().eq("id", id);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Banner removido");
+    load();
+  };
+
+  return (
+    <div className="px-4 py-4 max-w-3xl mx-auto">
+      <div className="mb-4 flex items-center gap-2">
+        <Button asChild variant="ghost" size="icon"><Link to="/admin"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <h1 className="text-2xl font-display font-bold">Banners da Home</h1>
+      </div>
+
+      <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-card p-4 space-y-3 mb-6">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Tipo</Label>
+            <select
+              value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value })}
+              className="mt-1 w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="image">Imagem</option>
+              <option value="video">Vídeo</option>
+            </select>
+          </div>
+          <div>
+            <Label>Ordem</Label>
+            <Input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} className="mt-1" />
+          </div>
+        </div>
+        <div>
+          <Label>URL da mídia *</Label>
+          <Input value={form.media_url} onChange={(e) => setForm({ ...form, media_url: e.target.value })} placeholder="https://..." className="mt-1" />
+        </div>
+        <div>
+          <Label>Título</Label>
+          <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="mt-1" />
+        </div>
+        <div>
+          <Label>Subtítulo</Label>
+          <Input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} className="mt-1" />
+        </div>
+        <div>
+          <Label>Link de destino</Label>
+          <Input value={form.link_url} onChange={(e) => setForm({ ...form, link_url: e.target.value })} placeholder="https://..." className="mt-1" />
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
+          <Label>Ativo</Label>
+        </div>
+        <Button type="submit" disabled={saving} className="rounded-full">
+          <Plus className="mr-1.5 h-4 w-4" /> Adicionar banner
+        </Button>
+      </form>
+
+      {rows === null ? (
+        <p className="text-sm text-muted-foreground">Carregando...</p>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-8">Nenhum banner cadastrado.</p>
+      ) : (
+        <div className="space-y-2">
+          {rows.map((b) => (
+            <div key={b.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
+              <div className="h-14 w-20 shrink-0 overflow-hidden rounded-xl bg-muted flex items-center justify-center">
+                {b.type === "video" ? (
+                  <Video className="h-5 w-5 text-muted-foreground" />
+                ) : b.media_url ? (
+                  <img src={b.media_url} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <ImageIcon className="h-5 w-5 text-muted-foreground" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="line-clamp-1 text-sm font-medium">{b.title || "(sem título)"}</p>
+                <p className="line-clamp-1 text-xs text-muted-foreground">#{b.sort_order} · {b.is_active ? "ativo" : "inativo"}</p>
+              </div>
+              <Switch checked={b.is_active} onCheckedChange={() => toggleActive(b)} />
+              {isAdmin && (
+                <Button variant="ghost" size="icon" onClick={() => onDelete(b.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
