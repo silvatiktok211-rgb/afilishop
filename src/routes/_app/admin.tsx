@@ -1,7 +1,6 @@
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { Layout } from "@/components/Layout";
 
 export const Route = createFileRoute("/_app/admin")({
   component: AdminGate,
