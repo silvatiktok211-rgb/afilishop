@@ -1,6 +1,8 @@
 import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
+import { SplashScreen } from "@/components/SplashScreen";
 
 import appCss from "../styles.css?url";
 
@@ -73,8 +75,20 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const [showSplash, setShowSplash] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (sessionStorage.getItem("afilishop_splash_seen")) {
+      setShowSplash(false);
+    } else {
+      sessionStorage.setItem("afilishop_splash_seen", "1");
+    }
+  }, []);
+
   return (
     <AuthProvider>
+      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
       <Outlet />
       <Toaster position="top-center" />
     </AuthProvider>

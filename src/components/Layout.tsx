@@ -3,10 +3,12 @@ import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck } from "
 import { useState, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
+import { NotificationBell } from "@/components/NotificationBell";
+import { OfflineBanner } from "@/components/OfflineBanner";
 
 export function Layout() {
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, canManageProducts } = useAuth();
   const [q, setQ] = useState("");
   const path = useRouterState({ select: (s) => s.location.pathname });
 
@@ -28,10 +30,11 @@ export function Layout() {
 
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0">
+      <OfflineBanner />
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <Link to="/" className="flex shrink-0 items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-display font-bold">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[oklch(0.74_0.18_50)] text-primary-foreground font-display font-bold shadow-sm">
               A
             </div>
             <span className="hidden text-lg font-display font-bold tracking-tight sm:inline">
@@ -47,15 +50,16 @@ export function Layout() {
               className="h-10 rounded-full bg-secondary pl-9 border-0 focus-visible:ring-1 focus-visible:ring-primary"
             />
           </form>
-          <nav className="hidden items-center gap-2 md:flex">
-            <Link to="/favoritos" className="rounded-full p-2 hover:bg-secondary"><Heart className="h-5 w-5" /></Link>
-            {isAdmin && (
-              <Link to="/admin" className="rounded-full p-2 hover:bg-secondary text-primary"><ShieldCheck className="h-5 w-5" /></Link>
+          <nav className="flex items-center gap-1">
+            <NotificationBell />
+            <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
+            {canManageProducts && (
+              <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex"><ShieldCheck className="h-5 w-5" /></Link>
             )}
             {user ? (
-              <Link to="/conta" className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent">Conta</Link>
+              <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
             ) : (
-              <Link to="/login" className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90">Entrar</Link>
+              <Link to="/login" className="hidden rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90 md:inline-flex">Entrar</Link>
             )}
           </nav>
         </div>
@@ -69,7 +73,7 @@ export function Layout() {
         {navItem("/", Home, "Início", path === "/")}
         {navItem("/busca", LayoutGrid, "Explorar", path.startsWith("/busca") || path.startsWith("/categoria"))}
         {navItem("/favoritos", Heart, "Favoritos", path === "/favoritos")}
-        {isAdmin && navItem("/admin", ShieldCheck, "Admin", path.startsWith("/admin"))}
+        {canManageProducts && navItem("/admin", ShieldCheck, "Admin", path.startsWith("/admin"))}
         {navItem(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", path === "/conta" || path === "/login")}
       </nav>
     </div>

@@ -1,11 +1,15 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { ExternalLink, Heart, ImageIcon } from "lucide-react";
+import { Heart, ImageIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
+import { TrustBadges } from "@/components/TrustBadges";
+import { BuyButton } from "@/components/BuyButton";
+import { trackProductView } from "@/server/tracking.functions";
 
 type Product = {
   id: string; title: string; description: string | null; price: number | null;
@@ -22,6 +26,7 @@ function ProductPage() {
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
+  const track = useServerFn(trackProductView);
 
   useEffect(() => {
     (async () => {
@@ -34,14 +39,34 @@ function ProductPage() {
     })();
   }, [id]);
 
-  if (product === undefined) return <div className="p-6 text-sm text-muted-foreground">Carregando...</div>;
+  // Track view (debounced once per mount, only if logged in)
+  useEffect(() => {
+    if (!user || !product) return;
+    const t = setTimeout(() => {
+      track({ data: { productId: product.id } }).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [user, product, track]);
+
+  if (product === undefined) {
+    return (
+      <div className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
+        <div className="aspect-square rounded-3xl bg-muted animate-pulse" />
+        <div className="mt-4 space-y-3 md:mt-0">
+          <div className="h-6 w-1/3 rounded bg-muted animate-pulse" />
+          <div className="h-8 w-3/4 rounded bg-muted animate-pulse" />
+          <div className="h-10 w-1/2 rounded bg-muted animate-pulse" />
+        </div>
+      </div>
+    );
+  }
   if (!product) throw notFound();
 
   const fav = isFavorite(product.id);
 
   return (
     <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
-      <div className="overflow-hidden rounded-3xl bg-muted aspect-square flex items-center justify-center">
+      <div className="overflow-hidden rounded-3xl bg-muted aspect-square flex items-center justify-center shadow-sm">
         {product.image_url ? (
           <img src={product.image_url} alt={product.title} className="h-full w-full object-cover" />
         ) : (
@@ -58,21 +83,20 @@ function ProductPage() {
         <h1 className="mt-1 text-2xl font-display font-bold leading-tight">{product.title}</h1>
         <div className="mt-3 text-3xl price-text">{formatPrice(product.price, product.currency)}</div>
 
+        <div className="mt-4">
+          <TrustBadges />
+        </div>
+
         {product.description && (
           <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{product.description}</p>
         )}
 
-        <div className="mt-6 flex gap-2">
-          <Button asChild size="lg" className="flex-1 rounded-full font-semibold h-12 text-base">
-            <a href={product.affiliate_url} target="_blank" rel="noopener noreferrer sponsored">
-              Comprar agora
-              <ExternalLink className="ml-2 h-4 w-4" />
-            </a>
-          </Button>
+        <div className="mt-6 flex gap-2 items-stretch">
+          <BuyButton href={product.affiliate_url} />
           <Button
             variant="outline"
             size="lg"
-            className="rounded-full h-12 w-12 p-0"
+            className="rounded-full h-12 w-12 p-0 shrink-0"
             onClick={() => user ? toggle(product.id) : null}
             asChild={!user}
           >
@@ -82,8 +106,8 @@ function ProductPage() {
           </Button>
         </div>
 
-        <p className="mt-3 text-xs text-muted-foreground">
-          Ao clicar em comprar, você será redirecionado para a loja parceira.
+        <p className="mt-3 text-xs text-muted-foreground text-center">
+          Você será redirecionado para o site oficial da loja para finalizar a compra.
         </p>
       </div>
     </article>

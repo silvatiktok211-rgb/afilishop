@@ -7,16 +7,16 @@ export const Route = createFileRoute("/_app/admin")({
 });
 
 function AdminGate() {
-  const { user, isAdmin, loading } = useAuth();
+  const { user, canManageProducts, loading } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
     if (loading) return;
     if (!user) navigate({ to: "/login" });
-    else if (!isAdmin) navigate({ to: "/" });
-  }, [user, isAdmin, loading, navigate]);
+    else if (!canManageProducts) navigate({ to: "/" });
+  }, [user, canManageProducts, loading, navigate]);
 
-  if (loading || !user || !isAdmin) {
+  if (loading || !user || !canManageProducts) {
     return <div className="p-6 text-sm text-muted-foreground">Verificando permissões...</div>;
   }
   return <Outlet />;

@@ -58,7 +58,13 @@ export function ProductCard({ product }: { product: ProductCardData }) {
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <h3 className="line-clamp-2 text-sm font-medium leading-snug">{product.title}</h3>
-        <div className="mt-auto pt-2 text-base price-text">{formatPrice(product.price, product.currency)}</div>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+          <div className="text-base price-text">{formatPrice(product.price, product.currency)}</div>
+          <span className="inline-flex items-center gap-0.5 rounded-full bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">
+            <svg viewBox="0 0 24 24" className="h-2.5 w-2.5" fill="currentColor"><path d="M12 1l3.09 6.26L22 8.27l-5 4.87 1.18 6.88L12 16.77l-6.18 3.25L7 13.14 2 8.27l6.91-1.01L12 1z"/></svg>
+            seguro
+          </span>
+        </div>
       </div>
     </Link>
   );
