@@ -2,18 +2,28 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { ShieldCheck, Edit3, User as UserIcon } from "lucide-react";
-import { listUsersWithRoles, setUserRole } from "@/server/notifications.functions";
+import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle } from "lucide-react";
+import { listUsersWithRoles, setUserRole, setUserStatus } from "@/server/notifications.functions";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/admin/usuarios")({
   component: AdminUsersPage,
 });
 
-type Row = { id: string; email: string; created_at: string; roles: string[] };
+type Row = {
+  id: string;
+  email: string;
+  created_at: string;
+  roles: string[];
+  status: string;
+  display_name: string | null;
+  phone: string | null;
+};
 
 function AdminUsersPage() {
   const list = useServerFn(listUsersWithRoles);
-  const update = useServerFn(setUserRole);
+  const updateRole = useServerFn(setUserRole);
+  const updateStatus = useServerFn(setUserStatus);
   const [rows, setRows] = useState<Row[] | null>(null);
 
   const load = async () => {
@@ -26,14 +36,26 @@ function AdminUsersPage() {
   };
   useEffect(() => { load(); }, []);
 
-  const change = async (userId: string, role: "admin" | "editor" | "user") => {
+  const changeRole = async (userId: string, role: "admin" | "editor" | "user") => {
     try {
-      await update({ data: { userId, role } });
+      await updateRole({ data: { userId, role } });
       toast.success("Permissão atualizada");
       load();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha");
-    }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
+  };
+
+  const changeStatus = async (userId: string, status: "active" | "suspended" | "banned") => {
+    try {
+      await updateStatus({ data: { userId, status } });
+      toast.success(status === "active" ? "Usuário reativado" : status === "suspended" ? "Usuário suspenso" : "Usuário banido");
+      load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
+  };
+
+  const statusBadge = (s: string) => {
+    if (s === "suspended") return <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-bold text-warning"><PauseCircle className="h-3 w-3" />Suspenso</span>;
+    if (s === "banned") return <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-bold text-destructive"><Ban className="h-3 w-3" />Banido</span>;
+    return <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-bold text-success"><CheckCircle2 className="h-3 w-3" />Ativo</span>;
   };
 
   return (
@@ -44,30 +66,39 @@ function AdminUsersPage() {
       ) : (
         <div className="space-y-2">
           {rows.map((u) => {
-            const role: "admin" | "editor" | "user" = u.roles.includes("admin")
-              ? "admin"
-              : u.roles.includes("editor")
-              ? "editor"
-              : "user";
+            const role: "admin" | "editor" | "user" = u.roles.includes("admin") ? "admin" : u.roles.includes("editor") ? "editor" : "user";
             const Icon = role === "admin" ? ShieldCheck : role === "editor" ? Edit3 : UserIcon;
             return (
-              <div key={u.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary">
-                  <Icon className="h-5 w-5" />
+              <div key={u.id} className="rounded-2xl border border-border bg-card p-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="line-clamp-1 text-sm font-medium">{u.display_name || u.email}</p>
+                    <p className="text-xs text-muted-foreground line-clamp-1">{u.email}{u.phone ? ` · ${u.phone}` : ""}</p>
+                  </div>
+                  {statusBadge(u.status)}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="line-clamp-1 text-sm font-medium">{u.email}</p>
-                  <p className="text-xs text-muted-foreground">{role === "admin" ? "Admin" : role === "editor" ? "Editor" : "Usuário"}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <select
+                    value={role}
+                    onChange={(e) => changeRole(u.id, e.target.value as "admin" | "editor" | "user")}
+                    className="rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium"
+                  >
+                    <option value="user">Usuário</option>
+                    <option value="editor">Editor</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                  {u.status !== "active" ? (
+                    <Button size="sm" variant="outline" className="rounded-full h-8 text-xs" onClick={() => changeStatus(u.id, "active")}>Reativar</Button>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="outline" className="rounded-full h-8 text-xs" onClick={() => changeStatus(u.id, "suspended")}>Suspender</Button>
+                      <Button size="sm" variant="outline" className="rounded-full h-8 text-xs text-destructive border-destructive/40" onClick={() => changeStatus(u.id, "banned")}>Banir</Button>
+                    </>
+                  )}
                 </div>
-                <select
-                  value={role}
-                  onChange={(e) => change(u.id, e.target.value as "admin" | "editor" | "user")}
-                  className="rounded-full border border-border bg-background px-3 py-1.5 text-sm font-medium"
-                >
-                  <option value="user">Usuário</option>
-                  <option value="editor">Editor</option>
-                  <option value="admin">Admin</option>
-                </select>
               </div>
             );
           })}
