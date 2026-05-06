@@ -163,6 +163,33 @@ export type Database = {
         }
         Relationships: []
       }
+      point_transactions: {
+        Row: {
+          created_at: string
+          delta: number
+          id: string
+          reason: string
+          ref_id: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          delta: number
+          id?: string
+          reason: string
+          ref_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          delta?: number
+          id?: string
+          reason?: string
+          ref_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       price_history: {
         Row: {
           id: string
@@ -308,6 +335,9 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
+          locale: string
+          phone: string | null
+          status: string
           updated_at: string
         }
         Insert: {
@@ -315,6 +345,9 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id: string
+          locale?: string
+          phone?: string | null
+          status?: string
           updated_at?: string
         }
         Update: {
@@ -322,7 +355,28 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
+          locale?: string
+          phone?: string | null
+          status?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      user_points: {
+        Row: {
+          balance: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
