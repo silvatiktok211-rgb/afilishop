@@ -1,9 +1,13 @@
 import { WifiOff } from "lucide-react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 
 export function OfflineBanner() {
   const online = useOnlineStatus();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
   return (
     <AnimatePresence>
       {!online && (

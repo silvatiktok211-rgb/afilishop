@@ -41,20 +41,19 @@ export function useNotifications() {
 
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
-      .channel(`notifications:${user.id}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications" },
-        (payload) => {
-          const n = payload.new as Notification;
-          if (n.user_id === user.id || n.user_id === null) {
-            setItems((prev) => [n, ...prev]);
-            toast(n.title, { description: n.body ?? undefined });
-          }
-        },
-      )
-      .subscribe();
+    const channel = supabase.channel(`notifications:${user.id}:${Math.random().toString(36).slice(2)}`);
+    channel.on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "notifications" },
+      (payload) => {
+        const n = payload.new as Notification;
+        if (n.user_id === user.id || n.user_id === null) {
+          setItems((prev) => [n, ...prev]);
+          toast(n.title, { description: n.body ?? undefined });
+        }
+      },
+    );
+    channel.subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
