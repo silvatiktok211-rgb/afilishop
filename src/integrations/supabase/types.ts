@@ -14,6 +14,54 @@ export type Database = {
   }
   public: {
     Tables: {
+      banners: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          link_url: string | null
+          media_url: string
+          sort_order: number
+          starts_at: string | null
+          subtitle: string | null
+          title: string | null
+          type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          link_url?: string | null
+          media_url: string
+          sort_order?: number
+          starts_at?: string | null
+          subtitle?: string | null
+          title?: string | null
+          type?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          link_url?: string | null
+          media_url?: string
+          sort_order?: number
+          starts_at?: string | null
+          subtitle?: string | null
+          title?: string | null
+          type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       categories: {
         Row: {
           created_at: string
@@ -135,6 +183,50 @@ export type Database = {
           recorded_at?: string
         }
         Relationships: []
+      }
+      product_offers: {
+        Row: {
+          created_at: string
+          currency: string
+          id: string
+          last_checked_at: string
+          price: number | null
+          product_id: string
+          store: string
+          updated_at: string
+          url: string
+        }
+        Insert: {
+          created_at?: string
+          currency?: string
+          id?: string
+          last_checked_at?: string
+          price?: number | null
+          product_id: string
+          store: string
+          updated_at?: string
+          url: string
+        }
+        Update: {
+          created_at?: string
+          currency?: string
+          id?: string
+          last_checked_at?: string
+          price?: number | null
+          product_id?: string
+          store?: string
+          updated_at?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_offers_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       product_views: {
         Row: {

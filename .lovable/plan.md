@@ -1,122 +1,94 @@
-# Plano de Evolução — Afilishop
+## Plano de Evolução — AfiliShop v2
 
-Evolução incremental sobre a base existente. Nada é recriado: ajustamos schema, RLS, hooks e telas.
+Esta é uma evolução grande do app. Vou propor uma divisão em fases para entregar valor incrementalmente, sem recriar nada existente. Confirme quais fases priorizar.
 
----
+### Fase 1 — Identidade, UX e Home (entrega rápida, alto impacto visual)
+- **Splash**: remover ícone "A" estático antes do app; manter apenas a animação "A → AfiliShop" já existente, com timing mais suave.
+- **Transições de tela**: fade/slide entre rotas com `framer-motion` + `AnimatePresence`.
+- **Confiança visual**: badge fixo "Ambiente seguro" no header e ícones de escudo em pontos-chave (login, checkout externo).
+- **Carrossel da Home gerenciável pelo Admin**:
+  - Nova tabela `banners` (imagem/vídeo, título, link, ordem, ativo, datas).
+  - Componente carrossel com autoplay, swipe, indicadores (bolinhas) e suporte a vídeo.
+  - CRUD em `/admin/banners`.
 
-## 1. Sistema de Permissões (Admin / Editor / Usuário)
+### Fase 2 — Redirecionamento Inteligente
+- Detector de loja por domínio do `affiliate_url` (Mercado Livre, Amazon, Shopee, TikTok Shop, Shein, AliExpress, Magalu, Americanas).
+- Modal dinâmico: "Você está sendo redirecionado para nosso parceiro {Loja}" com logo da loja.
+- Botões: "Abrir no navegador" e "Abrir no app" (deep link quando a loja suportar; fallback para web).
 
-**Backend (migration):**
-- Adicionar `'editor'` ao enum `app_role` (já existem `admin` e `user`).
-- Criar função `has_any_role(_user_id, VARIADIC _roles app_role[])` (security definer).
-- Atualizar policies de `products` e `categories`:
-  - `SELECT` permanece público.
-  - `INSERT` e `UPDATE`: `admin` OU `editor`.
-  - `DELETE`: somente `admin`.
-- `user_roles`: somente `admin` gerencia (mantém atual).
+### Fase 3 — Comparador de Preços + Sinais Visuais
+- Nova tabela `product_offers` (mesmo produto em múltiplas lojas: store, url, price).
+- Badge de melhor oferta, cores 🟢🟡🔴 baseadas em histórico (`price_history` já existe).
+- Animação leve de "PROMOÇÃO" e selo de "Melhor oferta encontrada" no card e na página de produto.
+- Interface admin para adicionar ofertas concorrentes manualmente (API de scraping fica como evolução futura).
 
-**Frontend:**
-- `useAuth`: expor `isAdmin`, `isEditor`, `canManageProducts` (admin||editor).
-- `_app/admin.tsx`: liberar para admin **e** editor; rota `/admin/usuarios` (gestão de roles) restrita a admin.
-- Nova tela `src/routes/_app/admin/usuarios.tsx`: lista usuários (via `profiles`) com select de role; chamada via `createServerFn` com `requireSupabaseAuth` validando `has_role(uid,'admin')`.
-- Botões de excluir produto só aparecem para admin.
+### Fase 4 — Notificações Inteligentes (expandir o que já existe)
+- Já temos: alerta de queda de preço para favoritos/visualizados.
+- Adicionar: notificação "produto voltou ao estoque" (novo campo `in_stock` em products + trigger).
+- Painel admin já existe — adicionar segmentação "para usuários que viram produto X".
 
----
+### Fase 5 — Conta de Usuário Profissional + Multi-idioma
+- Editar nome, telefone, avatar (campos novos em `profiles`).
+- Tela `/conta/configuracoes` com preferências de notificação.
+- i18n com `react-i18next`: PT (default), EN, ES, IT. Estrutura modular para adicionar idiomas.
 
-## 2. Splash Screen Animada
+### Fase 6 — Permissões Avançadas + Painel Admin
+- Já temos roles `admin`/`editor`/`user`. Adicionar:
+  - Banir/suspender usuários (campo `status` em profiles + bloqueio no login).
+  - Logs de ações administrativas (audit trail).
+- Painel admin reorganizado com seções: Produtos, Banners, Campanhas, Usuários, Notificações.
 
-- Novo componente `src/components/SplashScreen.tsx`:
-  - Letra **A** entra com scale + fade (0–800ms).
-  - Texto "filishop" desliza ao lado (800–1600ms).
-  - Linha laranja por baixo (1600–2200ms).
-  - Fade-out total ~2400ms.
-- Integrar no `__root.tsx`: estado `showSplash` controlado por `sessionStorage` (mostra 1× por sessão). Animação via `framer-motion` (instalar).
+### Fase 7 — Gamificação (Pontos)
+- Tabela `user_points` + `point_transactions`.
+- Triggers/server functions para creditar pontos em: clique em produto (+1), compra confirmada (+10, manual), favorito (+2, 1x por produto).
+- Tela "Meus Pontos" na conta com extrato e (opcional) catálogo de recompensas.
 
----
+### Fase 8 — Carrinho Inteligente (Abandono)
+- Tabela `interest_signals` (produto que o usuário visitou múltiplas vezes ou favoritou e não clicou em comprar há X dias).
+- Notificação: "Você esqueceu um item interessante" (1x por produto, throttle 7 dias).
 
-## 3. Segurança Visual nos Produtos
+### Fase 9 — Feedback Visual & Performance
+- Loaders com ícone da marca (substituir Skeletons genéricos onde fizer sentido).
+- Telas de erro amigáveis: offline, falha de carregamento, 500.
+- Microinterações: botões com escala/ripple, toasts com ícones.
 
-- Novo componente `TrustBadges.tsx` com 3 selos (escudo): "Compra segura", "Loja verificada", "Redirecionamento oficial".
-- Adicionar nos cards (`ProductCard`) versão compacta (1 ícone) e na página `produto.$id.tsx` versão completa.
-- Botão "Comprar" abre `AlertDialog` (shadcn): "Você será redirecionado para o site oficial da loja" → confirma e abre `affiliate_url` em nova aba.
-- Micro-animações: hover-scale no botão, pulse suave no escudo principal.
-
----
-
-## 4. Refinamento de Design & UX
-
-- Ajustar `styles.css`: espaçamentos consistentes, sombra premium em cards, gradiente sutil laranja no CTA principal.
-- Skeletons de carregamento nas listas (Home, Busca, Categoria, Favoritos).
-- Toast de feedback (sonner) em ações: favoritar, copiar link, salvar produto.
-- Detector de offline: hook `useOnlineStatus` + banner amigável "Sem conexão — verifique sua internet".
-- Botões: estado pressed/loading com spinner.
-
----
-
-## 5. Sistema de Notificações
-
-### 5.1 Schema (migration)
-Tabelas:
-- `notifications`: `id`, `user_id` (nullable = broadcast), `title`, `body`, `type` (`promo`|`product_back`|`price_drop`|`price_up`|`admin`|`new_product`), `product_id` (nullable), `read_at`, `created_at`.
-- `product_views`: `user_id`, `product_id`, `viewed_at` (registra interesse).
-- `price_history`: `product_id`, `price`, `recorded_at` (alimentado por trigger no `UPDATE` de `products.price`).
-- `notification_preferences`: `user_id`, `allow_promo`, `allow_price_alerts` (defaults true).
-
-RLS:
-- `notifications`: usuário lê próprias **ou** broadcast (`user_id IS NULL`); admin insere qualquer; sistema (admin client) insere via server function.
-- `product_views`: usuário insere/lê próprias.
-- `price_history`: leitura pública; escrita apenas por trigger.
-
-### 5.2 Notificações inteligentes (server functions)
-- Trigger SQL em `products`: ao mudar `price`, grava em `price_history` e insere notificações para usuários que **favoritaram** ou **visualizaram** nos últimos 30 dias (com throttle: máx 1 alerta/produto/usuário/24h via verificação `NOT EXISTS`).
-- `track-view` server function chamada em `produto.$id.tsx` (debounced).
-
-### 5.3 Notificações do Admin
-- Tela `src/routes/_app/admin/notificacoes.tsx`:
-  - Form: título, mensagem, destino (todos / usuário específico via busca por email).
-  - Server function `sendAdminNotification` (admin-gated) usa `supabaseAdmin` para inserir em massa.
-
-### 5.4 UI do usuário
-- Ícone de sino no `Layout` com badge de não-lidas (realtime via Supabase channel em `notifications`).
-- Página `src/routes/_app/notificacoes.tsx`: lista com ícones por tipo, marcar como lida ao abrir, link para o produto.
-- Toast in-app quando chega notificação nova com app aberto.
+### Fase 10 — Segurança (revisão)
+- Auditar todas as rotas `/admin` (já protegidas por `canManageProducts`).
+- Garantir que server functions sensíveis exijam role apropriada.
+- Rate limiting básico nas server functions de mutação.
+- Habilitar HIBP (leaked password protection).
 
 ---
 
-## 6. Detalhes Técnicos
+### Recomendação de execução
+
+Sugiro começar pelas **Fases 1, 2 e 3** nesta primeira rodada — são as que mais transformam visualmente o app e entregam o "wow factor" pedido (carrossel admin, redirecionamento inteligente, comparador). As demais fases entrariam em rodadas seguintes para manter qualidade e evitar regressões.
+
+### Detalhes técnicos (resumo)
 
 ```text
-src/
-├── components/
-│   ├── SplashScreen.tsx          (novo)
-│   ├── TrustBadges.tsx           (novo)
-│   ├── BuyButton.tsx             (novo, com AlertDialog)
-│   ├── NotificationBell.tsx      (novo)
-│   └── OfflineBanner.tsx         (novo)
-├── hooks/
-│   ├── useOnlineStatus.tsx       (novo)
-│   └── useNotifications.tsx      (novo, realtime)
-├── server/
-│   ├── notifications.functions.ts (novo)
-│   └── tracking.functions.ts      (novo)
-└── routes/_app/
-    ├── notificacoes.tsx           (novo)
-    └── admin/
-        ├── usuarios.tsx           (novo)
-        └── notificacoes.tsx       (novo)
+Novas tabelas:
+  banners               (id, type 'image'|'video', media_url, title, subtitle,
+                         link_url, sort_order, is_active, starts_at, ends_at)
+  product_offers        (id, product_id, store, url, price, currency, last_checked_at)
+  user_points           (user_id, balance)
+  point_transactions    (id, user_id, delta, reason, ref_id, created_at)
+  interest_signals      (id, user_id, product_id, score, last_seen_at)
+
+Alterações:
+  profiles    + phone, locale, avatar_url(*existe), status
+  products    + in_stock (bool, default true)
+
+Novos arquivos principais:
+  src/components/Carousel.tsx
+  src/components/RedirectDialog.tsx          (substitui BuyButton modal)
+  src/components/PriceBadge.tsx
+  src/lib/store-detector.ts                  (regex de domínios)
+  src/lib/i18n.ts + locales/{pt,en,es,it}.json
+  src/routes/_app/admin/banners.tsx
+  src/routes/_app/conta/configuracoes.tsx
+  src/server/banners.functions.ts
+  src/server/offers.functions.ts
 ```
 
-Dependência nova: `framer-motion` (splash + micro-interações).
-
----
-
-## 7. Ordem de Execução
-1. Migration (enum editor + tabelas notif + trigger preço + RLS).
-2. Hooks/auth (isEditor, canManageProducts).
-3. Splash + framer-motion.
-4. TrustBadges + BuyButton (modal de redirecionamento).
-5. Skeletons + offline banner + toasts.
-6. Notificações: server fns, sino realtime, páginas admin/usuário.
-7. Gestão de usuários (admin).
-
-Cada etapa reaproveita componentes existentes — nenhuma rota atual é removida.
+Confirme: **(a)** seguimos com Fases 1-3 agora, ou **(b)** prefere outra ordem / fazer tudo em fases ainda menores?

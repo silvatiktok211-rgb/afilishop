@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductForm, type ProductFormValues } from "@/components/admin/ProductForm";
+import { ProductOffersManager } from "@/components/admin/ProductOffersManager";
 
 export const Route = createFileRoute("/_app/admin/produto/$id")({
   component: EditProduct,
@@ -39,6 +40,7 @@ function EditProduct() {
     <div className="px-4 py-4">
       <h1 className="mb-4 text-2xl font-display font-bold">Editar produto</h1>
       <ProductForm initial={initial} productId={id} />
+      <ProductOffersManager productId={id} />
     </div>
   );
 }

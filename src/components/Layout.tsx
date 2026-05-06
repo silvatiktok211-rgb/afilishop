@@ -51,6 +51,9 @@ export function Layout() {
             />
           </form>
           <nav className="flex items-center gap-1">
+            <span className="hidden lg:inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[10px] font-semibold text-success">
+              <ShieldCheck className="h-3 w-3" /> Ambiente seguro
+            </span>
             <NotificationBell />
             <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
             {canManageProducts && (
