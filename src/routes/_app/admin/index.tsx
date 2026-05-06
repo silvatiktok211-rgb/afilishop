@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
+import { useAuth } from "@/hooks/useAuth";
 
 type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null };
 
@@ -14,6 +15,7 @@ export const Route = createFileRoute("/_app/admin/")({
 
 function AdminDashboard() {
   const [rows, setRows] = useState<Row[] | null>(null);
+  const { isAdmin } = useAuth();
 
   const load = async () => {
     const { data } = await supabase.from("products").select("id,title,price,currency,image_url").order("created_at", { ascending: false });
@@ -31,12 +33,22 @@ function AdminDashboard() {
 
   return (
     <div className="px-4 py-4">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-display font-bold">Painel Admin</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-full">
             <Link to="/admin/categorias"><FolderTree className="mr-1.5 h-4 w-4" /> Categorias</Link>
           </Button>
+          {isAdmin && (
+            <>
+              <Button asChild variant="outline" size="sm" className="rounded-full">
+                <Link to="/admin/notificacoes"><Bell className="mr-1.5 h-4 w-4" /> Notificações</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="rounded-full">
+                <Link to="/admin/usuarios"><Users className="mr-1.5 h-4 w-4" /> Usuários</Link>
+              </Button>
+            </>
+          )}
           <Button asChild size="sm" className="rounded-full">
             <Link to="/admin/novo"><Plus className="mr-1.5 h-4 w-4" /> Novo produto</Link>
           </Button>
@@ -62,7 +74,9 @@ function AdminDashboard() {
                 <p className="text-sm price-text">{formatPrice(r.price, r.currency)}</p>
               </div>
               <Button asChild variant="ghost" size="icon"><Link to="/admin/produto/$id" params={{ id: r.id }}><Edit className="h-4 w-4" /></Link></Button>
-              <Button variant="ghost" size="icon" onClick={() => onDelete(r.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+              {isAdmin && (
+                <Button variant="ghost" size="icon" onClick={() => onDelete(r.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+              )}
             </div>
           ))}
         </div>
