@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 
 export const trackProductView = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) =>
     z.object({ productId: z.string().uuid() }).parse(input),
   )
