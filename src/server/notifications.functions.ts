@@ -26,7 +26,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       .eq("role", "admin")
       .maybeSingle();
     if (!roleRow) {
-      throw new Response("Forbidden", { status: 403 });
+      throw new Error("Forbidden");
     }
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
@@ -42,19 +42,19 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         body: data.body ?? null,
         type: data.type,
       });
-      if (error) throw new Response(error.message, { status: 500 });
+      if (error) throw new Error(error.message);
       return { ok: true, sentTo: "all" as const };
     }
 
     if (!data.userEmail) {
-      throw new Response("userEmail is required when target=user", { status: 400 });
+      throw new Error("userEmail is required when target=user");
     }
 
     // Find user by email via admin auth
     const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-    if (listErr) throw new Response(listErr.message, { status: 500 });
+    if (listErr) throw new Error(listErr.message);
     const target = usersList.users.find((u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase());
-    if (!target) throw new Response("Usuário não encontrado", { status: 404 });
+    if (!target) throw new Error("Usuário não encontrado");
 
     const { error } = await admin.from("notifications").insert({
       user_id: target.id,
@@ -62,7 +62,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       body: data.body ?? null,
       type: data.type,
     });
-    if (error) throw new Response(error.message, { status: 500 });
+    if (error) throw new Error(error.message);
     return { ok: true, sentTo: target.id };
   });
 
@@ -82,7 +82,7 @@ export const setUserRole = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .eq("role", "admin")
       .maybeSingle();
-    if (!roleRow) throw new Response("Forbidden", { status: 403 });
+    if (!roleRow) throw new Error("Forbidden");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -93,7 +93,7 @@ export const setUserRole = createServerFn({ method: "POST" })
     await admin.from("user_roles").delete().eq("user_id", data.userId);
     if (data.role !== "user") {
       const { error } = await admin.from("user_roles").insert({ user_id: data.userId, role: data.role });
-      if (error) throw new Response(error.message, { status: 500 });
+      if (error) throw new Error(error.message);
     } else {
       await admin.from("user_roles").insert({ user_id: data.userId, role: "user" });
     }
@@ -110,13 +110,13 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
       .eq("user_id", userId)
       .eq("role", "admin")
       .maybeSingle();
-    if (!roleRow) throw new Response("Forbidden", { status: 403 });
+    if (!roleRow) throw new Error("Forbidden");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
     if (!SUPABASE_URL || !SERVICE_KEY) {
       console.error("[listUsersWithRoles] missing service env");
-      throw new Response("Server misconfigured", { status: 500 });
+      throw new Error("Server misconfigured");
     }
     const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -129,7 +129,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
     if (profErr) {
       console.error("[listUsersWithRoles] profiles error", profErr);
-      throw new Response(profErr.message, { status: 500 });
+      throw new Error(profErr.message);
     }
 
     const ids = (profiles ?? []).map((p) => p.id);
@@ -190,7 +190,7 @@ export const setUserStatus = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .eq("role", "admin")
       .maybeSingle();
-    if (!roleRow) throw new Response("Forbidden", { status: 403 });
+    if (!roleRow) throw new Error("Forbidden");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -199,6 +199,6 @@ export const setUserStatus = createServerFn({ method: "POST" })
     });
 
     const { error } = await admin.from("profiles").update({ status: data.status }).eq("id", data.userId);
-    if (error) throw new Response(error.message, { status: 500 });
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
