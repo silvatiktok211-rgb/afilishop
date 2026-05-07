@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
 
 const sendSchema = z.object({
@@ -13,7 +13,7 @@ const sendSchema = z.object({
 });
 
 export const sendAdminNotification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => sendSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -72,7 +72,7 @@ const updateRoleSchema = z.object({
 });
 
 export const setUserRole = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => updateRoleSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -101,7 +101,7 @@ export const setUserRole = createServerFn({ method: "POST" })
   });
 
 export const listUsersWithRoles = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const { data: roleRow } = await supabase
@@ -180,7 +180,7 @@ const setStatusSchema = z.object({
 });
 
 export const setUserStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => setStatusSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
