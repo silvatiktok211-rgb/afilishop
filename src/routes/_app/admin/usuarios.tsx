@@ -25,13 +25,21 @@ function AdminUsersPage() {
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await list();
       setRows(res.users);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao carregar");
+      const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
     }
   };
   useEffect(() => { load(); }, []);
@@ -61,8 +69,16 @@ function AdminUsersPage() {
   return (
     <div className="px-4 py-4">
       <h1 className="text-2xl font-display font-bold mb-4">Usuários e permissões</h1>
-      {rows === null ? (
+      {loading ? (
         <p className="text-sm text-muted-foreground">Carregando...</p>
+      ) : error ? (
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+          <p className="text-sm font-medium text-destructive mb-3">Erro ao carregar usuários</p>
+          <p className="text-xs text-muted-foreground mb-4">{error}</p>
+          <Button onClick={load} variant="outline" size="sm" className="rounded-full">Tentar novamente</Button>
+        </div>
+      ) : !rows || rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-8">Nenhum usuário encontrado</p>
       ) : (
         <div className="space-y-2">
           {rows.map((u) => {

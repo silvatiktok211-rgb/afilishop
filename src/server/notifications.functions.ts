@@ -114,36 +114,63 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    if (!SUPABASE_URL || !SERVICE_KEY) {
+      console.error("[listUsersWithRoles] missing service env");
+      throw new Response("Server misconfigured", { status: 500 });
+    }
     const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: usersList } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-    const ids = usersList?.users.map((u) => u.id) ?? [];
-    const [{ data: roles }, { data: profiles }] = await Promise.all([
-      admin.from("user_roles").select("user_id, role").in("user_id", ids),
-      admin.from("profiles").select("id, status, display_name, phone").in("id", ids),
-    ]);
+    // Source of truth: profiles (created via handle_new_user trigger)
+    const { data: profiles, error: profErr } = await admin
+      .from("profiles")
+      .select("id, status, display_name, phone, created_at")
+      .order("created_at", { ascending: false });
+    if (profErr) {
+      console.error("[listUsersWithRoles] profiles error", profErr);
+      throw new Response(profErr.message, { status: 500 });
+    }
+
+    const ids = (profiles ?? []).map((p) => p.id);
+    const { data: roles } = await admin
+      .from("user_roles")
+      .select("user_id, role")
+      .in("user_id", ids);
+
     const rolesByUser = new Map<string, string[]>();
     (roles ?? []).forEach((r) => {
       const arr = rolesByUser.get(r.user_id) ?? [];
       arr.push(r.role as string);
       rolesByUser.set(r.user_id, arr);
     });
-    const profileByUser = new Map((profiles ?? []).map((p) => [p.id, p]));
+
+    // Try to enrich with email via auth admin (best-effort, paginated)
+    const emailById = new Map<string, string>();
+    try {
+      let page = 1;
+      while (page <= 10) {
+        const { data: list, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+        if (error) break;
+        const users = list?.users ?? [];
+        users.forEach((u) => { if (u.email) emailById.set(u.id, u.email); });
+        if (users.length < 200) break;
+        page++;
+      }
+    } catch (e) {
+      console.error("[listUsersWithRoles] auth listUsers failed", e);
+    }
+
     return {
-      users: (usersList?.users ?? []).map((u) => {
-        const p = profileByUser.get(u.id);
-        return {
-          id: u.id,
-          email: u.email ?? "",
-          created_at: u.created_at,
-          roles: rolesByUser.get(u.id) ?? [],
-          status: p?.status ?? "active",
-          display_name: p?.display_name ?? null,
-          phone: p?.phone ?? null,
-        };
-      }),
+      users: (profiles ?? []).map((p) => ({
+        id: p.id,
+        email: emailById.get(p.id) ?? "",
+        created_at: p.created_at,
+        roles: rolesByUser.get(p.id) ?? [],
+        status: p.status ?? "active",
+        display_name: p.display_name ?? null,
+        phone: p.phone ?? null,
+      })),
     };
   });
 

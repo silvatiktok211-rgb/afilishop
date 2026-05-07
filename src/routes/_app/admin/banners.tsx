@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Plus, Trash2, ImageIcon, Video } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Plus, Trash2, ImageIcon, Video, Upload, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -24,11 +24,17 @@ export const Route = createFileRoute("/_app/admin/banners")({
   component: BannersAdmin,
 });
 
+const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm"];
+const MAX_BYTES = 50 * 1024 * 1024;
+
 function BannersAdmin() {
   const { user, isAdmin } = useAuth();
   const [rows, setRows] = useState<Banner[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<{ url: string; type: "image" | "video" } | null>(null);
   const [form, setForm] = useState({
-    type: "image",
+    type: "image" as "image" | "video",
     media_url: "",
     title: "",
     subtitle: "",
@@ -47,9 +53,40 @@ function BannersAdmin() {
   };
   useEffect(() => { load(); }, []);
 
+  const handleFile = async (file: File) => {
+    if (!ALLOWED.includes(file.type)) {
+      toast.error("Formato não suportado. Use JPG, PNG, WebP, GIF ou MP4.");
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      toast.error("Arquivo muito grande (máx. 50MB)");
+      return;
+    }
+    setUploading(true);
+    try {
+      const ext = file.name.split(".").pop() || "bin";
+      const path = `${user?.id ?? "anon"}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { error } = await supabase.storage.from("banners").upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+        cacheControl: "31536000",
+      });
+      if (error) throw error;
+      const { data: pub } = supabase.storage.from("banners").getPublicUrl(path);
+      const type: "image" | "video" = file.type.startsWith("video/") ? "video" : "image";
+      setForm((f) => ({ ...f, media_url: pub.publicUrl, type }));
+      setPreview({ url: pub.publicUrl, type });
+      toast.success("Mídia enviada");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha no upload");
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.media_url.trim()) { toast.error("Informe a URL da mídia"); return; }
+    if (!form.media_url.trim()) { toast.error("Envie uma mídia ou informe a URL"); return; }
     setSaving(true);
     const { error } = await supabase.from("banners").insert({
       type: form.type,
@@ -63,8 +100,10 @@ function BannersAdmin() {
     });
     setSaving(false);
     if (error) { toast.error(error.message); return; }
-    toast.success("Banner adicionado");
+    toast.success("Banner publicado");
     setForm({ type: "image", media_url: "", title: "", subtitle: "", link_url: "", sort_order: 0, is_active: true });
+    setPreview(null);
+    if (fileRef.current) fileRef.current.value = "";
     load();
   };
 
@@ -90,12 +129,52 @@ function BannersAdmin() {
       </div>
 
       <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-card p-4 space-y-3 mb-6">
+        <div>
+          <Label>Mídia do banner</Label>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            className="mt-1 flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-background py-6 text-sm text-muted-foreground hover:bg-secondary/50 transition-colors disabled:opacity-50"
+          >
+            {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+            <span>{uploading ? "Enviando..." : "Selecionar da galeria ou tirar foto"}</span>
+            <span className="text-[10px]">JPG, PNG, WebP, GIF, MP4 · até 50MB</span>
+          </button>
+          {preview && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-border">
+              {preview.type === "video" ? (
+                <video src={preview.url} controls className="w-full max-h-48 object-contain bg-black" />
+              ) : (
+                <img src={preview.url} alt="Preview" className="w-full max-h-48 object-contain bg-muted" />
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <Label>Ou cole uma URL</Label>
+          <Input
+            value={form.media_url}
+            onChange={(e) => { setForm({ ...form, media_url: e.target.value }); setPreview(e.target.value ? { url: e.target.value, type: form.type } : null); }}
+            placeholder="https://..."
+            className="mt-1"
+          />
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label>Tipo</Label>
             <select
               value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value })}
+              onChange={(e) => setForm({ ...form, type: e.target.value as "image" | "video" })}
               className="mt-1 w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
             >
               <option value="image">Imagem</option>
@@ -107,10 +186,7 @@ function BannersAdmin() {
             <Input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} className="mt-1" />
           </div>
         </div>
-        <div>
-          <Label>URL da mídia *</Label>
-          <Input value={form.media_url} onChange={(e) => setForm({ ...form, media_url: e.target.value })} placeholder="https://..." className="mt-1" />
-        </div>
+
         <div>
           <Label>Título</Label>
           <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="mt-1" />
@@ -127,8 +203,8 @@ function BannersAdmin() {
           <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
           <Label>Ativo</Label>
         </div>
-        <Button type="submit" disabled={saving} className="rounded-full">
-          <Plus className="mr-1.5 h-4 w-4" /> Adicionar banner
+        <Button type="submit" disabled={saving || uploading} className="rounded-full">
+          <Plus className="mr-1.5 h-4 w-4" /> Publicar banner
         </Button>
       </form>
 
