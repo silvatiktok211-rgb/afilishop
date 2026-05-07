@@ -9,8 +9,10 @@ export type ExtractedProduct = {
   title: string | null;
   description: string | null;
   image_url: string | null;
+  images: string[];
   price: number | null;
   currency: string | null;
+  store: string | null;
   source_url: string;
   final_url: string;
 };
@@ -20,40 +22,50 @@ function decode(s: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
 }
 
 function meta(html: string, key: "property" | "name", value: string): string | null {
-  const re = new RegExp(
-    `<meta[^>]+${key}=["']${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'][^>]*content=["']([^"']+)["']`,
-    "i"
-  );
-  const m = html.match(re) || html.match(
-    new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+${key}=["']${value}["']`, "i")
-  );
+  const v = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re1 = new RegExp(`<meta[^>]+${key}=["']${v}["'][^>]*content=["']([^"']+)["']`, "i");
+  const re2 = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+${key}=["']${v}["']`, "i");
+  const m = html.match(re1) || html.match(re2);
   return m ? decode(m[1]) : null;
 }
 
-function parsePrice(raw: string | null): number | null {
-  if (!raw) return null;
-  // remove currency symbols, keep digits and , .
-  const cleaned = raw.replace(/[^\d,.\-]/g, "");
+function parsePrice(raw: string | null | number): number | null {
+  if (raw == null) return null;
+  if (typeof raw === "number") return isFinite(raw) ? raw : null;
+  const cleaned = String(raw).replace(/[^\d,.\-]/g, "");
   if (!cleaned) return null;
-  // If both "," and "." present, assume "." is thousands and "," decimal (BR)
   let normalized = cleaned;
   if (cleaned.includes(",") && cleaned.includes(".")) {
     normalized = cleaned.replace(/\./g, "").replace(",", ".");
   } else if (cleaned.includes(",")) {
-    normalized = cleaned.replace(",", ".");
+    // BR style "10,99" -> 10.99
+    if (/,\d{2}$/.test(cleaned)) normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    else normalized = cleaned.replace(/,/g, "");
   }
   const n = parseFloat(normalized);
   return isNaN(n) ? null : n;
 }
 
-function extractFromJsonLd(html: string): { price: number | null; currency: string | null; title: string | null; image: string | null; description: string | null } {
-  const out = { price: null as number | null, currency: null as string | null, title: null as string | null, image: null as string | null, description: null as string | null };
+type LdOut = {
+  price: number | null;
+  currency: string | null;
+  title: string | null;
+  image: string | null;
+  images: string[];
+  description: string | null;
+};
+
+function extractFromJsonLd(html: string): LdOut {
+  const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
@@ -61,7 +73,7 @@ function extractFromJsonLd(html: string): { price: number | null; currency: stri
       const data = JSON.parse(m[1].trim());
       const items = Array.isArray(data) ? data : [data];
       for (const it of items) {
-        const stack = [it];
+        const stack: any[] = [it];
         while (stack.length) {
           const node = stack.pop();
           if (!node || typeof node !== "object") continue;
@@ -70,11 +82,12 @@ function extractFromJsonLd(html: string): { price: number | null; currency: stri
           if (isProduct) {
             out.title = out.title ?? node.name ?? null;
             out.description = out.description ?? node.description ?? null;
-            const img = Array.isArray(node.image) ? node.image[0] : node.image;
-            if (typeof img === "string") out.image = out.image ?? img;
+            const imgs = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
+            for (const i of imgs) if (typeof i === "string") out.images.push(i);
+            if (!out.image && out.images.length) out.image = out.images[0];
             const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
             if (offers) {
-              out.price = out.price ?? parsePrice(String(offers.price ?? offers.lowPrice ?? ""));
+              out.price = out.price ?? parsePrice(offers.price ?? offers.lowPrice ?? null);
               out.currency = out.currency ?? (offers.priceCurrency ?? null);
             }
           }
@@ -83,72 +96,192 @@ function extractFromJsonLd(html: string): { price: number | null; currency: stri
           }
         }
       }
-    } catch { /* ignore bad JSON */ }
+    } catch { /* ignore */ }
   }
   return out;
+}
+
+function detectStore(url: string): string | null {
+  const u = url.toLowerCase();
+  if (/amazon\.|amzn\./.test(u)) return "Amazon";
+  if (/mercadoliv|mercadolibre|mlstatic/.test(u)) return "Mercado Livre";
+  if (/shopee\./.test(u)) return "Shopee";
+  if (/shein\./.test(u)) return "Shein";
+  if (/tiktok\.com|vt\.tiktok|shop\.tiktok/.test(u)) return "TikTok Shop";
+  if (/magazineluiza|magalu/.test(u)) return "Magalu";
+  if (/aliexpress\.|aliexpr/.test(u)) return "AliExpress";
+  if (/americanas\./.test(u)) return "Americanas";
+  if (/casasbahia/.test(u)) return "Casas Bahia";
+  if (/netshoes/.test(u)) return "Netshoes";
+  return null;
+}
+
+// Store-specific extra extraction (regex on raw HTML / inline JSON)
+function storeSpecific(html: string, store: string | null): Partial<LdOut> {
+  const out: Partial<LdOut> = {};
+  if (!store) return out;
+
+  if (store === "Amazon") {
+    const t = html.match(/id="productTitle"[^>]*>([^<]+)</i);
+    if (t) out.title = decode(t[1]).trim();
+    const p =
+      html.match(/"priceAmount"\s*:\s*([\d.]+)/) ||
+      html.match(/id="priceblock_(?:ourprice|dealprice|saleprice)"[^>]*>([^<]+)</i) ||
+      html.match(/class="a-offscreen"[^>]*>([^<]+)</i);
+    if (p) out.price = parsePrice(p[1]);
+    const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
+    if (img) out.image = img[1].replace(/\\u002F/g, "/");
+    const d = html.match(/id="feature-bullets"[\s\S]*?<\/ul>/i);
+    if (d) {
+      const bullets = Array.from(d[0].matchAll(/<span[^>]*class="a-list-item"[^>]*>([\s\S]*?)<\/span>/gi))
+        .map((b) => decode(b[1]).replace(/<[^>]+>/g, "").trim())
+        .filter(Boolean);
+      if (bullets.length) out.description = bullets.join(" • ");
+    }
+  }
+
+  if (store === "Shopee") {
+    const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (m) {
+      try {
+        const j = JSON.parse(m[1]);
+        const item = j?.props?.pageProps?.initialState?.product?.item || j?.props?.pageProps?.product;
+        if (item) {
+          out.title = out.title ?? item.name ?? null;
+          out.description = out.description ?? item.description ?? null;
+          const price = item.price ?? item.price_min;
+          if (price) out.price = parsePrice(price / 100000);
+          if (item.image) out.image = `https://cf.shopee.com.br/file/${item.image}`;
+          if (Array.isArray(item.images)) out.images = item.images.map((i: string) => `https://cf.shopee.com.br/file/${i}`);
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  if (store === "Shein") {
+    const p = html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/);
+    if (p) out.price = parsePrice(p[1]);
+    const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/);
+    if (t) out.title = decode(t[1]);
+    const img = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
+    if (img) out.image = img[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
+  }
+
+  if (store === "TikTok Shop") {
+    const m = html.match(/<script[^>]+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/) ||
+              html.match(/<script[^>]+id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/);
+    if (m) {
+      try {
+        const j = JSON.parse(m[1]);
+        const stack: any[] = [j];
+        while (stack.length) {
+          const n = stack.pop();
+          if (!n || typeof n !== "object") continue;
+          if (n.title && (n.price || n.sale_price)) {
+            out.title = out.title ?? n.title;
+            out.price = out.price ?? parsePrice(n.sale_price ?? n.price);
+            if (n.images && Array.isArray(n.images)) out.images = n.images;
+          }
+          for (const k of Object.keys(n)) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  if (store === "Magalu") {
+    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i);
+    if (t) out.title = decode(t[1]).trim();
+    const p = html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || html.match(/"price"\s*:\s*"?([\d.,]+)"?/);
+    if (p) out.price = parsePrice(p[1]);
+    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i);
+    if (img) out.image = img[1];
+  }
+
+  return out;
+}
+
+async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string } | { error: string }> {
+  try {
+    const res = await fetch(url, {
+      redirect: "follow",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Cache-Control": "no-cache",
+        "Upgrade-Insecure-Requests": "1",
+      },
+    });
+    if (!res.ok) return { error: `Falha ao acessar URL (${res.status})` };
+    return { html: await res.text(), finalUrl: res.url || url };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "erro desconhecido" };
+  }
 }
 
 export const extractProductFromUrl = createServerFn({ method: "POST" })
   .inputValidator((d) => inputSchema.parse(d))
   .handler(async ({ data }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
-    try {
-      const res = await fetch(data.url, {
-        redirect: "follow",
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; AfiliShopBot/1.0)",
-          "Accept": "text/html,application/xhtml+xml",
-          "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-        },
-      });
-      if (!res.ok) return { ok: false, error: `Falha ao acessar URL (${res.status})` };
-      const html = await res.text();
+    // First fetch (follows short URLs like amzn.to, s.shopee, vt.tiktok, magalu.cc, etc.)
+    const r = await fetchHtml(data.url);
+    if ("error" in r) return { ok: false, error: `Não foi possível extrair: ${r.error}` };
+    const { html, finalUrl } = r;
 
-      const ld = extractFromJsonLd(html);
+    const store = detectStore(finalUrl) || detectStore(data.url);
+    const ld = extractFromJsonLd(html);
+    const sp = storeSpecific(html, store);
 
-      const title =
-        meta(html, "property", "og:title") ||
-        meta(html, "name", "twitter:title") ||
-        ld.title ||
-        (html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? null);
+    const title =
+      sp.title ||
+      meta(html, "property", "og:title") ||
+      meta(html, "name", "twitter:title") ||
+      ld.title ||
+      (html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? null);
 
-      const description =
-        meta(html, "property", "og:description") ||
-        meta(html, "name", "description") ||
-        ld.description ||
-        null;
+    const description =
+      sp.description ||
+      meta(html, "property", "og:description") ||
+      meta(html, "name", "description") ||
+      ld.description ||
+      null;
 
-      const image =
-        meta(html, "property", "og:image:secure_url") ||
-        meta(html, "property", "og:image") ||
-        meta(html, "name", "twitter:image") ||
-        ld.image ||
-        null;
+    const image =
+      sp.image ||
+      meta(html, "property", "og:image:secure_url") ||
+      meta(html, "property", "og:image") ||
+      meta(html, "name", "twitter:image") ||
+      ld.image ||
+      null;
 
-      const priceRaw =
-        meta(html, "property", "product:price:amount") ||
-        meta(html, "property", "og:price:amount");
-      const currency =
-        meta(html, "property", "product:price:currency") ||
-        meta(html, "property", "og:price:currency") ||
-        ld.currency ||
-        "BRL";
+    const images = Array.from(new Set([
+      ...(sp.images || []),
+      ...ld.images,
+      ...(image ? [image] : []),
+    ])).filter(Boolean);
 
-      const price = parsePrice(priceRaw) ?? ld.price;
+    const priceRaw =
+      meta(html, "property", "product:price:amount") ||
+      meta(html, "property", "og:price:amount");
+    const currency =
+      meta(html, "property", "product:price:currency") ||
+      meta(html, "property", "og:price:currency") ||
+      ld.currency ||
+      "BRL";
 
-      return {
-        ok: true,
-        product: {
-          title: title?.slice(0, 250) ?? null,
-          description: description?.slice(0, 2000) ?? null,
-          image_url: image,
-          price,
-          currency,
-          source_url: data.url,
-          final_url: res.url || data.url,
-        },
-      };
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Erro desconhecido";
-      return { ok: false, error: `Não foi possível extrair: ${msg}` };
-    }
+    const price = sp.price ?? parsePrice(priceRaw) ?? ld.price;
+
+    return {
+      ok: true,
+      product: {
+        title: title?.slice(0, 250) ?? null,
+        description: description?.slice(0, 2000) ?? null,
+        image_url: image,
+        images: images.slice(0, 10),
+        price,
+        currency,
+        store,
+        source_url: data.url,
+        final_url: finalUrl,
+      },
+    };
   });
