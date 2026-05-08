@@ -17,7 +17,7 @@ type Offer = { id: string; store: string; url: string; price: number | null; cur
 
 type Product = {
   id: string; title: string; description: string | null; price: number | null;
-  currency: string; image_url: string | null; affiliate_url: string;
+  currency: string; image_url: string | null; images: string[]; affiliate_url: string;
   category: { name: string; slug: string } | null;
 };
 
