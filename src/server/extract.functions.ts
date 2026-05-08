@@ -118,7 +118,7 @@ function detectStore(url: string): string | null {
 
 // Store-specific extra extraction (regex on raw HTML / inline JSON)
 function storeSpecific(html: string, store: string | null): Partial<LdOut> {
-  const out: Partial<LdOut> = { images: [] };
+  const out: Partial<LdOut> & { images: string[] } = { images: [] };
   if (!store) return out;
 
   if (store === "Amazon") {
