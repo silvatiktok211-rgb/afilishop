@@ -22,7 +22,6 @@ export function VerificationBadge({ type, className, showText = false }: Verific
       label: "Verificado",
       animate: {
         scale: [1, 1.1, 1],
-        transition: { duration: 2, repeat: Infinity, ease: "easeInOut" }
       }
     },
     partner: {
@@ -33,7 +32,6 @@ export function VerificationBadge({ type, className, showText = false }: Verific
       label: "Parceiro",
       animate: {
         opacity: [0.7, 1, 0.7],
-        transition: { duration: 1.5, repeat: Infinity, ease: "linear" }
       }
     },
     vip: {
@@ -44,7 +42,6 @@ export function VerificationBadge({ type, className, showText = false }: Verific
       label: "VIP",
       animate: {
         y: [0, -2, 0],
-        transition: { duration: 2, repeat: Infinity, ease: "easeInOut" }
       }
     }
   }[type as Exclude<VerificationType, "none">];
@@ -58,16 +55,20 @@ export function VerificationBadge({ type, className, showText = false }: Verific
       initial={{ opacity: 0, scale: 0.8 }}
       animate={{ opacity: 1, scale: 1 }}
       className={cn(
-        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap",
+        "relative overflow-hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap",
         config.bg,
         config.color,
         config.border,
         className
       )}
     >
-      <motion.div animate={config.animate}>
+      <motion.div 
+        animate={config.animate} 
+        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+      >
         <Icon className="h-3 w-3" />
       </motion.div>
+
       {showText && <span>{config.label}</span>}
       
       {type === "vip" && (
