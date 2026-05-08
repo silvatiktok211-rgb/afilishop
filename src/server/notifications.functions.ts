@@ -127,7 +127,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     // Source of truth: profiles (created via handle_new_user trigger)
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
-      .select("id, status, display_name, phone, created_at")
+      .select("id, status, display_name, phone, created_at, verification_type")
       .order("created_at", { ascending: false });
     if (profErr) {
       console.error("[listUsersWithRoles] profiles error", profErr);
