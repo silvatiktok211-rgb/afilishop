@@ -135,6 +135,7 @@ export type Database = {
           body: string | null
           created_at: string
           id: string
+          is_system_protected: boolean | null
           product_id: string | null
           read_at: string | null
           title: string
@@ -145,6 +146,7 @@ export type Database = {
           body?: string | null
           created_at?: string
           id?: string
+          is_system_protected?: boolean | null
           product_id?: string | null
           read_at?: string | null
           title: string
@@ -155,6 +157,7 @@ export type Database = {
           body?: string | null
           created_at?: string
           id?: string
+          is_system_protected?: boolean | null
           product_id?: string | null
           read_at?: string | null
           title?: string
@@ -430,6 +433,9 @@ export type Database = {
         | "price_drop"
         | "price_up"
         | "product_back"
+        | "price_reduction"
+        | "abandoned_cart"
+        | "favorite_discount"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -565,6 +571,9 @@ export const Constants = {
         "price_drop",
         "price_up",
         "product_back",
+        "price_reduction",
+        "abandoned_cart",
+        "favorite_discount",
       ],
     },
   },

@@ -12,6 +12,7 @@ export type Notification = {
   product_id: string | null;
   read_at: string | null;
   created_at: string;
+  is_system_protected?: boolean;
 };
 
 export function useNotifications() {
@@ -80,5 +81,22 @@ export function useNotifications() {
     refresh();
   }, [user, refresh]);
 
-  return { items, loading, unreadCount, refresh, markAsRead, markAllRead };
+  const clearRead = useCallback(async () => {
+    if (!user) return;
+    const { error } = await supabase
+      .from("notifications")
+      .delete()
+      .eq("user_id", user.id)
+      .not("read_at", "is", null)
+      .eq("is_system_protected", false);
+    
+    if (error) {
+      toast.error("Erro ao limpar notificações");
+    } else {
+      setItems((prev) => prev.filter((n) => !n.read_at || n.is_system_protected));
+      toast.success("Notificações lidas removidas");
+    }
+  }, [user]);
+
+  return { items, loading, unreadCount, refresh, markAsRead, markAllRead, clearRead };
 }

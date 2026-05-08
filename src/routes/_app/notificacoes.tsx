@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
-import { Bell, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck } from "lucide-react";
+import { Bell, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -14,6 +14,9 @@ const ICONS: Record<string, typeof Bell> = {
   admin: Megaphone,
   promo: Tag,
   new_product: Sparkles,
+  price_reduction: TrendingDown,
+  abandoned_cart: Bell,
+  favorite_discount: Sparkles,
   price_drop: TrendingDown,
   price_up: TrendingUp,
   product_back: Bell,
@@ -30,7 +33,7 @@ function timeAgo(iso: string) {
 
 function NotifPage() {
   const { user, loading } = useAuth();
-  const { items, loading: lo, unreadCount, markAsRead, markAllRead } = useNotifications();
+  const { items, loading: lo, unreadCount, markAsRead, markAllRead, clearRead } = useNotifications();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -43,11 +46,18 @@ function NotifPage() {
     <div className="px-4 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-display font-bold">Notificações</h1>
-        {unreadCount > 0 && (
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={markAllRead}>
-            <CheckCheck className="mr-1.5 h-4 w-4" /> Marcar todas
-          </Button>
-        )}
+        <div className="flex gap-1">
+          {items.some(n => n.read_at && !n.is_system_protected) && (
+            <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={clearRead}>
+              <Trash2 className="mr-1.5 h-4 w-4" /> Limpar lidas
+            </Button>
+          )}
+          {unreadCount > 0 && (
+            <Button variant="ghost" size="sm" className="rounded-full" onClick={markAllRead}>
+              <CheckCheck className="mr-1.5 h-4 w-4" /> Marcar todas
+            </Button>
+          )}
+        </div>
       </div>
 
       {lo ? (
