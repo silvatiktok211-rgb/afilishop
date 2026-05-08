@@ -30,6 +30,7 @@ function ProductPage() {
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [history, setHistory] = useState<number[]>([]);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const track = useServerFn(trackProductView);
