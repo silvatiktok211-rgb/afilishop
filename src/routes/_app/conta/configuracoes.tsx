@@ -41,6 +41,9 @@ function SettingsPage() {
       display_name: form.display_name.trim() || null,
       phone: form.phone.trim() || null,
     }).eq("id", user.id);
+    
+    if (!error) await refreshProfile();
+    
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     toast.success("Perfil atualizado");
