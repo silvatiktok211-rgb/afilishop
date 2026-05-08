@@ -75,13 +75,30 @@ function ProductPage() {
 
   const fav = isFavorite(product.id);
 
-  return (
     <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
-      <div className="overflow-hidden rounded-3xl bg-muted aspect-square flex items-center justify-center shadow-sm">
-        {product.image_url ? (
-          <img src={product.image_url} alt={product.title} className="h-full w-full object-cover" />
-        ) : (
-          <ImageIcon className="h-16 w-16 text-muted-foreground" />
+      <div className="flex flex-col gap-3">
+        <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
+          {selectedImage ? (
+            <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
+          ) : (
+            <ImageIcon className="h-16 w-16 text-muted-foreground" />
+          )}
+        </div>
+        
+        {product.images && product.images.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+            {product.images.map((img, i) => (
+              <button
+                key={i}
+                onClick={() => setSelectedImage(img)}
+                className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                  selectedImage === img ? "border-primary shadow-md" : "border-transparent bg-muted/50"
+                }`}
+              >
+                <img src={img} alt={`${product.title} ${i + 1}`} className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
