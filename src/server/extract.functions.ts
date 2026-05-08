@@ -216,7 +216,7 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       try {
         const list = JSON.parse(gallery[1]);
         out.images = list.map((i: any) => (i.origin_image || i.image_url || i).replace(/^\/\//, "https://"));
-        if (!out.image && out.images.length) out.image = out.images[0];
+        if (!out.image && out.images?.length) out.image = out.images[0];
       } catch { /* ignore */ }
     }
     
