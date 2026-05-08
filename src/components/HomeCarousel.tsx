@@ -112,6 +112,18 @@ export function HomeCarousel() {
             {current.subtitle && <p className="mt-1 text-sm opacity-90">{current.subtitle}</p>}
           </div>
         )}
+        {current.type === "video" && (
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsMuted(!isMuted);
+            }}
+            className="absolute top-4 right-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition-colors hover:bg-black/50"
+          >
+            {isMuted ? <VolumeX className="h-4.5 w-4.5" /> : <Volume2 className="h-4.5 w-4.5" />}
+          </button>
+        )}
       </motion.div>
     </AnimatePresence>
   );
