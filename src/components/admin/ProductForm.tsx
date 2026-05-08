@@ -20,6 +20,7 @@ export type ProductFormValues = {
   price: string;
   currency: string;
   image_url: string;
+  images: string[];
   affiliate_url: string;
   source_url: string;
   category_id: string | null;
@@ -27,7 +28,7 @@ export type ProductFormValues = {
 
 export const emptyForm: ProductFormValues = {
   title: "", description: "", price: "", currency: "BRL",
-  image_url: "", affiliate_url: "", source_url: "", category_id: null,
+  image_url: "", images: [], affiliate_url: "", source_url: "", category_id: null,
 };
 
 export function ProductForm({
