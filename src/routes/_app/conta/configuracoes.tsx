@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
+import { VerificationBadge } from "@/components/VerificationBadge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
