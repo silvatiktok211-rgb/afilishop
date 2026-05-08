@@ -145,7 +145,7 @@ export function HomeCarousel() {
                 key={i}
                 onClick={() => setIdx(i)}
                 aria-label={`Slide ${i + 1}`}
-                className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === idx ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
               />
             ))}
           </div>
