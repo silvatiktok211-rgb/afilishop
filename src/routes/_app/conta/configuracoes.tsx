@@ -74,7 +74,10 @@ function SettingsPage() {
           <Input value={user.email ?? ""} disabled className="mt-1" />
         </div>
         <div>
-          <Label>Nome de exibição</Label>
+          <Label className="flex items-center gap-2">
+            Nome de exibição
+            <VerificationBadge type={profile?.verification_type || "none"} />
+          </Label>
           <Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="Seu nome" className="mt-1" />
         </div>
         <div>
