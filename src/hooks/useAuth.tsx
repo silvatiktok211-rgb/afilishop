@@ -5,26 +5,36 @@ import type { VerificationType } from "@/components/VerificationBadge";
 
 export type AppRole = "admin" | "editor" | "user";
 
+export type Profile = {
+  display_name: string | null;
+  phone: string | null;
+  verification_type: VerificationType;
+} | null;
+
 type AuthCtx = {
   user: User | null;
   session: Session | null;
   roles: AppRole[];
+  profile: Profile;
   isAdmin: boolean;
   isEditor: boolean;
   canManageProducts: boolean;
   loading: boolean;
   signOut: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 };
 
 const Ctx = createContext<AuthCtx>({
   user: null,
   session: null,
   roles: [],
+  profile: null,
   isAdmin: false,
   isEditor: false,
   canManageProducts: false,
   loading: true,
   signOut: async () => {},
+  refreshProfile: async () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
