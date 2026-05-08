@@ -343,7 +343,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         title: title?.slice(0, 250) ?? null,
         description: description?.slice(0, 2000) ?? null,
         image_url: image,
-        images: images.slice(0, 10),
+        images: images.slice(0, 20),
         price,
         currency,
         store,
