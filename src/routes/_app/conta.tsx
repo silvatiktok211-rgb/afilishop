@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/conta")({
 });
 
 function AccountPage() {
-  const { user, isAdmin, isEditor, canManageProducts, signOut, loading } = useAuth();
+  const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading } = useAuth();
   const { balance } = usePoints();
   const navigate = useNavigate();
 
