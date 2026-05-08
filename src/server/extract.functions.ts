@@ -246,12 +246,22 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
   if (store === "Magalu") {
-    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i);
+    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i) || html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
     if (t) out.title = decode(t[1]).trim();
-    const p = html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || html.match(/"price"\s*:\s*"?([\d.,]+)"?/);
+    const p = 
+      html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || 
+      html.match(/"price"\s*:\s*"?([\d.,]+)"?/) ||
+      html.match(/class="price-tag-fraction"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
-    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i);
-    if (img) out.image = img[1];
+    
+    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || html.match(/"image"\s*:\s*"([^"]+)"/);
+    if (img) {
+      out.image = img[1];
+      out.images = [img[1]];
+    }
+    
+    const desc = html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i);
+    if (desc) out.description = decode(desc[1]).replace(/<[^>]+>/g, " ").trim();
   }
 
   return out;
