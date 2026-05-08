@@ -342,6 +342,7 @@ export type Database = {
           phone: string | null
           status: string
           updated_at: string
+          verification_type: string | null
         }
         Insert: {
           avatar_url?: string | null
@@ -352,6 +353,7 @@ export type Database = {
           phone?: string | null
           status?: string
           updated_at?: string
+          verification_type?: string | null
         }
         Update: {
           avatar_url?: string | null
@@ -362,6 +364,7 @@ export type Database = {
           phone?: string | null
           status?: string
           updated_at?: string
+          verification_type?: string | null
         }
         Relationships: []
       }
