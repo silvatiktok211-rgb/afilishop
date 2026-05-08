@@ -41,11 +41,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
+  const [profile, setProfile] = useState<Profile>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadRoles = async (uid: string) => {
-    const { data } = await supabase.from("user_roles").select("role").eq("user_id", uid);
-    setRoles(((data ?? []) as { role: AppRole }[]).map((r) => r.role));
+  const loadData = async (uid: string) => {
+    const [{ data: rolesData }, { data: profileData }] = await Promise.all([
+      supabase.from("user_roles").select("role").eq("user_id", uid),
+      supabase.from("profiles").select("display_name, phone, verification_type").eq("id", uid).maybeSingle()
+    ]);
+    setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
+    setProfile(profileData as Profile);
+  };
+
+  const refreshProfile = async () => {
+    if (!user) return;
+    const { data } = await supabase.from("profiles").select("display_name, phone, verification_type").eq("id", user.id).maybeSingle();
+    setProfile(data as Profile);
   };
 
   useEffect(() => {
@@ -53,9 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        setTimeout(() => loadRoles(s.user.id), 0);
+        loadData(s.user.id);
       } else {
         setRoles([]);
+        setProfile(null);
       }
     });
 
@@ -63,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setUser(s?.user ?? null);
       setLoading(false);
-      if (s?.user) loadRoles(s.user.id);
+      if (s?.user) loadData(s.user.id);
     });
 
     return () => subscription.unsubscribe();
@@ -78,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, session, roles, isAdmin, isEditor, canManageProducts, loading, signOut }}>
+    <Ctx.Provider value={{ user, session, roles, profile, isAdmin, isEditor, canManageProducts, loading, signOut, refreshProfile }}>
       {children}
     </Ctx.Provider>
   );
