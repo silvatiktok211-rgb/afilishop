@@ -92,7 +92,7 @@ export function HomeCarousel() {
           if (info.offset.x < -60) goTo(idx + 1);
           else if (info.offset.x > 60) goTo(idx - 1);
         }}
-        className="absolute inset-0 cursor-grab active:cursor-grabbing"
+        className="absolute inset-0 cursor-grab active:cursor-grabbing will-change-transform"
       >
         {current.type === "video" ? (
           <video 
