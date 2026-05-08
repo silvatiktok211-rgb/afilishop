@@ -25,18 +25,31 @@ function AccountPage() {
     <div className="px-4 py-6">
       <h1 className="mb-4 text-2xl font-display font-bold">Minha conta</h1>
       <div className="rounded-2xl border border-border bg-card p-5">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">Email</p>
-        <p className="mt-1 font-medium">{user.email}</p>
-        {isAdmin && (
-          <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
-            <ShieldCheck className="h-3 w-3" /> Administrador
-          </span>
-        )}
-        {!isAdmin && isEditor && (
-          <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
-            <Edit3 className="h-3 w-3" /> Editor
-          </span>
-        )}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex-1 min-w-0">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Nome</p>
+            <div className="mt-1 flex items-center gap-2">
+              <p className="font-bold text-lg line-clamp-1">{profile?.display_name || "Usuário"}</p>
+              <VerificationBadge type={profile?.verification_type || "none"} />
+            </div>
+          </div>
+        </div>
+        
+        <p className="text-xs uppercase tracking-wide text-muted-foreground mt-2">Email</p>
+        <p className="mt-1 font-medium text-sm text-muted-foreground">{user.email}</p>
+        
+        <div className="flex flex-wrap gap-2 mt-4">
+          {isAdmin && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
+              <ShieldCheck className="h-3 w-3" /> Administrador
+            </span>
+          )}
+          {!isAdmin && isEditor && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
+              <Edit3 className="h-3 w-3" /> Editor
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="mt-3 rounded-2xl border border-border bg-gradient-to-br from-primary/15 to-primary/5 p-4 flex items-center gap-3">
