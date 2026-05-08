@@ -38,7 +38,7 @@ function ProductPage() {
   useEffect(() => {
     (async () => {
       const [{ data: p }, { data: o }, { data: h }] = await Promise.all([
-        supabase.from("products").select("id,title,description,price,currency,image_url,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
+        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
         supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
         supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
       ]);
