@@ -135,7 +135,7 @@ export function ProductForm({
         <Label htmlFor="image">Imagem (URL)</Label>
         <Input id="image" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
         {form.image_url && (
-          <img src={form.image_url} alt="preview" className="mt-2 h-32 w-32 rounded-xl object-cover bg-muted" />
+          <img src={form.image_url} alt="preview" className="mt-2 h-32 w-32 rounded-xl object-contain bg-white border border-border p-2" />
         )}
       </div>
 
