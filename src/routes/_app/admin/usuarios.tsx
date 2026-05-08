@@ -2,9 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle } from "lucide-react";
-import { listUsersWithRoles, setUserRole, setUserStatus } from "@/server/notifications.functions";
+import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award } from "lucide-react";
+import { listUsersWithRoles, setUserRole, setUserStatus, setUserVerification } from "@/server/notifications.functions";
 import { Button } from "@/components/ui/button";
+import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
 
 export const Route = createFileRoute("/_app/admin/usuarios")({
   component: AdminUsersPage,
