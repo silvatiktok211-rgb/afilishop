@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
+import { VerificationBadge } from "@/components/VerificationBadge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -14,7 +15,7 @@ export const Route = createFileRoute("/_app/conta/configuracoes")({
 });
 
 function SettingsPage() {
-  const { user, loading } = useAuth();
+  const { user, profile, loading, refreshProfile } = useAuth();
   const { balance } = usePoints();
   const navigate = useNavigate();
   const [form, setForm] = useState({ display_name: "", phone: "" });
@@ -40,6 +41,9 @@ function SettingsPage() {
       display_name: form.display_name.trim() || null,
       phone: form.phone.trim() || null,
     }).eq("id", user.id);
+    
+    if (!error) await refreshProfile();
+    
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     toast.success("Perfil atualizado");
@@ -70,7 +74,10 @@ function SettingsPage() {
           <Input value={user.email ?? ""} disabled className="mt-1" />
         </div>
         <div>
-          <Label>Nome de exibição</Label>
+          <Label className="flex items-center gap-2">
+            Nome de exibição
+            <VerificationBadge type={profile?.verification_type || "none"} />
+          </Label>
           <Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} placeholder="Seu nome" className="mt-1" />
         </div>
         <div>

@@ -2,9 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle } from "lucide-react";
-import { listUsersWithRoles, setUserRole, setUserStatus } from "@/server/notifications.functions";
+import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award } from "lucide-react";
+import { listUsersWithRoles, setUserRole, setUserStatus, setUserVerification } from "@/server/notifications.functions";
 import { Button } from "@/components/ui/button";
+import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
 
 export const Route = createFileRoute("/_app/admin/usuarios")({
   component: AdminUsersPage,
@@ -18,12 +19,14 @@ type Row = {
   status: string;
   display_name: string | null;
   phone: string | null;
+  verification_type: VerificationType;
 };
 
 function AdminUsersPage() {
   const list = useServerFn(listUsersWithRoles);
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
+  const updateVerification = useServerFn(setUserVerification);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,6 +63,14 @@ function AdminUsersPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
   };
 
+  const changeVerification = async (userId: string, type: VerificationType) => {
+    try {
+      await updateVerification({ data: { userId, type } });
+      toast.success("Verificação atualizada");
+      load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
+  };
+
   const statusBadge = (s: string) => {
     if (s === "suspended") return <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-bold text-warning"><PauseCircle className="h-3 w-3" />Suspenso</span>;
     if (s === "banned") return <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-bold text-destructive"><Ban className="h-3 w-3" />Banido</span>;
@@ -91,7 +102,10 @@ function AdminUsersPage() {
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="line-clamp-1 text-sm font-medium">{u.display_name || u.email}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="line-clamp-1 text-sm font-medium">{u.display_name || u.email}</p>
+                      <VerificationBadge type={u.verification_type} />
+                    </div>
                     <p className="text-xs text-muted-foreground line-clamp-1">{u.email}{u.phone ? ` · ${u.phone}` : ""}</p>
                   </div>
                   {statusBadge(u.status)}
@@ -106,6 +120,20 @@ function AdminUsersPage() {
                     <option value="editor">Editor</option>
                     <option value="admin">Admin</option>
                   </select>
+
+                  <div className="flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium">
+                    <Award className="h-3 w-3 text-muted-foreground" />
+                    <select
+                      value={u.verification_type}
+                      onChange={(e) => changeVerification(u.id, e.target.value as VerificationType)}
+                      className="bg-transparent border-none p-0 focus:ring-0 outline-none"
+                    >
+                      <option value="none">Sem selo</option>
+                      <option value="verified">Verificado (Azul)</option>
+                      <option value="partner">Parceiro (Laranja)</option>
+                      <option value="vip">VIP (Dourado)</option>
+                    </select>
+                  </div>
                   {u.status !== "active" ? (
                     <Button size="sm" variant="outline" className="rounded-full h-8 text-xs" onClick={() => changeStatus(u.id, "active")}>Reativar</Button>
                   ) : (
