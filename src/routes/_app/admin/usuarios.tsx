@@ -63,6 +63,14 @@ function AdminUsersPage() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
   };
 
+  const changeVerification = async (userId: string, type: VerificationType) => {
+    try {
+      await updateVerification({ data: { userId, type } });
+      toast.success("Verificação atualizada");
+      load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha"); }
+  };
+
   const statusBadge = (s: string) => {
     if (s === "suspended") return <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-bold text-warning"><PauseCircle className="h-3 w-3" />Suspenso</span>;
     if (s === "banned") return <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-bold text-destructive"><Ban className="h-3 w-3" />Banido</span>;
