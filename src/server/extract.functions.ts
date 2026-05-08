@@ -181,20 +181,47 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           out.description = out.description ?? item.description ?? null;
           const price = item.price ?? item.price_min;
           if (price) out.price = parsePrice(price / 100000);
-          if (item.image) out.image = `https://cf.shopee.com.br/file/${item.image}`;
-          if (Array.isArray(item.images)) out.images = item.images.map((i: string) => `https://cf.shopee.com.br/file/${i}`);
+          
+          const getImgUrl = (id: string) => `https://cf.shopee.com.br/file/${id}`;
+          if (item.image) out.image = getImgUrl(item.image);
+          if (Array.isArray(item.images)) {
+             out.images = item.images.map((i: string) => getImgUrl(i));
+          } else if (item.image) {
+             out.images = [getImgUrl(item.image)];
+          }
         }
       } catch { /* ignore */ }
     }
   }
 
   if (store === "Shein") {
-    const p = html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/);
+    const p = 
+      html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || 
+      html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) ||
+      html.match(/"price"\s*:\s*([\d.]+)/);
     if (p) out.price = parsePrice(p[1]);
-    const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/);
-    if (t) out.title = decode(t[1]);
-    const img = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
-    if (img) out.image = img[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
+    
+    const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/) || html.match(/<title>([^<]+)<\/title>/i);
+    if (t) out.title = decode(t[1]).trim();
+    
+    // Improved Shein images
+    const imgMatch = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
+    if (imgMatch) {
+      const main = imgMatch[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
+      out.image = main;
+    }
+    
+    const gallery = html.match(/"image_list"\s*:\s*(\[[^\]]+\])/);
+    if (gallery) {
+      try {
+        const list = JSON.parse(gallery[1]);
+        out.images = list.map((i: any) => (i.origin_image || i.image_url || i).replace(/^\/\//, "https://"));
+        if (!out.image && out.images.length) out.image = out.images[0];
+      } catch { /* ignore */ }
+    }
+    
+    const d = html.match(/"description"\s*:\s*"([^"]+)"/);
+    if (d) out.description = decode(d[1]);
   }
 
   if (store === "TikTok Shop") {
