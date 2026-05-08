@@ -1,29 +1,30 @@
-I will implement a verification badge system with three levels (Blue Verified, Orange Partner/Premium, and Gold VIP) that can only be managed by administrators.
+I will improve the affiliate product extraction system and fix the visual issues reported.
+
+### 1. Extraction Improvements (`src/server/extract.functions.ts`)
+*   **Amazon**:
+    *   Add support for `a-price-whole` and `a-price-fraction` to capture prices reliably.
+    *   Extract high-resolution images by removing Amazon's sizing tags (e.g., `._AC_UL320_`).
+    *   Search for `colorImages` or `imageGalleryData` in the HTML to get all available photos.
+*   **Shopee**:
+    *   Update the `__NEXT_DATA__` parsing to ensure we get the full list of images and the best available price.
+*   **Shein**:
+    *   Improve description extraction and find all product images.
+*   **Magalu**:
+    *   Update selectors for price and images to match their current site structure.
+*   **General**:
+    *   Increase the limit of extracted images from 10 to 20.
+    *   Implement better URL cleanup for all stores to ensure high-quality images.
+
+### 2. Database & Admin Integration
+*   Update `src/components/admin/ProductForm.tsx` to handle the new `images` array.
+*   Update the save logic to store all extracted images in the database.
+
+### 3. Visual Fixes
+*   **`src/components/ProductCard.tsx`**: Change `object-cover` to `object-contain` to prevent unwanted cropping (zoom effect) and ensure full image visibility.
+*   **`src/routes/_app/produto.$id.tsx`**: 
+    *   Change the main image display to `object-contain`.
+    *   Implement a simple image carousel/gallery to display all "imported photos" as requested.
 
 ### Technical Details
-
-1.  **Database Updates**:
-    *   Add `verification_type` column to the `profiles` table with values: `none`, `verified`, `partner`, `vip`.
-    *   Add a check constraint to ensure only valid types are used.
-    *   Implement a database trigger to ensure only administrators can modify the verification type of any user profile.
-
-2.  **Server Functions**:
-    *   Update `listUsersWithRoles` to return the `verification_type` for each user.
-    *   Create a new server function `setUserVerification` to allow admins to change a user's verification status.
-
-3.  **Frontend Components**:
-    *   Create `src/components/VerificationBadge.tsx` using `framer-motion` for smooth animations (pulse and shine effects).
-    *   The badges will have distinct styles:
-        *   **Verified**: Blue with a checkmark icon.
-        *   **Partner/Premium**: Orange with a sparkle or star icon.
-        *   **VIP**: Gold/Yellow with a crown or shield icon.
-
-4.  **UI Integration**:
-    *   **Admin Panel**: Update `src/routes/_app/admin/usuarios.tsx` to include a dropdown for managing verification types.
-    *   **User Profile**: Add the badge next to the user's name in `src/routes/_app/conta.tsx` and the settings page.
-    *   **Generic Usage**: Ensure the badge is displayed wherever user names appear across the application.
-
-### Visual Style
-*   **Blue (Verified)**: `#3b82f6` with a subtle pulse.
-*   **Orange (Partner)**: `#f97316` with a gentle glow.
-*   **Gold (VIP)**: Gradient from `#f59e0b` to `#fbbf24` with a "shine" sweep animation.
+*   The `images` column was already added to the `products` table via migration.
+*   I will use standard CSS for `object-contain` with a light background to maintain a professional look even for non-square images.

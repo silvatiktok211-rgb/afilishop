@@ -124,13 +124,43 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   if (store === "Amazon") {
     const t = html.match(/id="productTitle"[^>]*>([^<]+)</i);
     if (t) out.title = decode(t[1]).trim();
+    
+    // Improved Amazon Price
     const p =
       html.match(/"priceAmount"\s*:\s*([\d.]+)/) ||
       html.match(/id="priceblock_(?:ourprice|dealprice|saleprice)"[^>]*>([^<]+)</i) ||
-      html.match(/class="a-offscreen"[^>]*>([^<]+)</i);
+      html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
+      html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i);
     if (p) out.price = parsePrice(p[1]);
-    const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
-    if (img) out.image = img[1].replace(/\\u002F/g, "/");
+
+    // Improved Amazon Images (all)
+    const imgData = html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/);
+    if (imgData) {
+      try {
+        const j = JSON.parse(imgData[1].replace(/'/g, '"'));
+        const imgs: string[] = [];
+        for (const k in j) {
+          if (Array.isArray(j[k])) {
+            j[k].forEach((img: any) => {
+              const url = img.hiRes || img.large || img.main?.url;
+              if (url) imgs.push(url.replace(/\._[^.]+\./, ".")); // Remove sizing tags
+            });
+          }
+        }
+        if (imgs.length) {
+          out.images = Array.from(new Set(imgs));
+          out.image = out.images[0];
+        }
+      } catch { /* ignore */ }
+    } else {
+      const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
+      if (img) {
+        const cleanImg = img[1].replace(/\\u002F/g, "/").replace(/\._[^.]+\./, ".");
+        out.image = cleanImg;
+        out.images = [cleanImg];
+      }
+    }
+
     const d = html.match(/id="feature-bullets"[\s\S]*?<\/ul>/i);
     if (d) {
       const bullets = Array.from(d[0].matchAll(/<span[^>]*class="a-list-item"[^>]*>([\s\S]*?)<\/span>/gi))
