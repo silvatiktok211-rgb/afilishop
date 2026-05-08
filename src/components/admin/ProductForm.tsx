@@ -82,6 +82,7 @@ export function ProductForm({
       price: form.price ? Number(form.price) : null,
       currency: form.currency || "BRL",
       image_url: form.image_url.trim() || null,
+      images: form.images,
       affiliate_url: form.affiliate_url.trim(),
       source_url: form.source_url.trim() || null,
       category_id: form.category_id || null,
