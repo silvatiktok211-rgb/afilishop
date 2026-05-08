@@ -70,7 +70,7 @@ function AdminDashboard() {
           {rows.map((r) => (
             <div key={r.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-muted flex items-center justify-center">
-                {r.image_url ? <img src={r.image_url} alt="" className="h-full w-full object-cover" /> : <ImageIcon className="h-6 w-6 text-muted-foreground" />}
+                {r.image_url ? <img src={r.image_url} alt="" className="h-full w-full object-contain p-1" /> : <ImageIcon className="h-6 w-6 text-muted-foreground" />}
               </div>
               <div className="flex-1 min-w-0">
                 <p className="line-clamp-1 text-sm font-medium">{r.title}</p>
