@@ -120,6 +120,20 @@ function AdminUsersPage() {
                     <option value="editor">Editor</option>
                     <option value="admin">Admin</option>
                   </select>
+
+                  <div className="flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium">
+                    <Award className="h-3 w-3 text-muted-foreground" />
+                    <select
+                      value={u.verification_type}
+                      onChange={(e) => changeVerification(u.id, e.target.value as VerificationType)}
+                      className="bg-transparent border-none p-0 focus:ring-0 outline-none"
+                    >
+                      <option value="none">Sem selo</option>
+                      <option value="verified">Verificado (Azul)</option>
+                      <option value="partner">Parceiro (Laranja)</option>
+                      <option value="vip">VIP (Dourado)</option>
+                    </select>
+                  </div>
                   {u.status !== "active" ? (
                     <Button size="sm" variant="outline" className="rounded-full h-8 text-xs" onClick={() => changeStatus(u.id, "active")}>Reativar</Button>
                   ) : (
