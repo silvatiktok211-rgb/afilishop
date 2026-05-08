@@ -172,8 +172,41 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
         status: p.status ?? "active",
         display_name: p.display_name ?? null,
         phone: p.phone ?? null,
+        verification_type: (p.verification_type as any) ?? "none",
       })),
     };
+  });
+
+const setVerificationSchema = z.object({
+  userId: z.string().uuid(),
+  type: z.enum(["none", "verified", "partner", "vip"]),
+});
+
+export const setUserVerification = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((input: unknown) => setVerificationSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (!roleRow) throw new Error("Forbidden");
+
+    const SUPABASE_URL = process.env.SUPABASE_URL!;
+    const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { error } = await admin
+      .from("profiles")
+      .update({ verification_type: data.type })
+      .eq("id", data.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 const setStatusSchema = z.object({
