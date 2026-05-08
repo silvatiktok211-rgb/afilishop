@@ -4,6 +4,7 @@ import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
 import { useEffect } from "react";
 import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon } from "lucide-react";
+import { VerificationBadge } from "@/components/VerificationBadge";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
