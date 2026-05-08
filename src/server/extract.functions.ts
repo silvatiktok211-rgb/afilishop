@@ -118,19 +118,49 @@ function detectStore(url: string): string | null {
 
 // Store-specific extra extraction (regex on raw HTML / inline JSON)
 function storeSpecific(html: string, store: string | null): Partial<LdOut> {
-  const out: Partial<LdOut> = {};
+  const out: Partial<LdOut> & { images: string[] } = { images: [] };
   if (!store) return out;
 
   if (store === "Amazon") {
     const t = html.match(/id="productTitle"[^>]*>([^<]+)</i);
     if (t) out.title = decode(t[1]).trim();
+    
+    // Improved Amazon Price
     const p =
       html.match(/"priceAmount"\s*:\s*([\d.]+)/) ||
       html.match(/id="priceblock_(?:ourprice|dealprice|saleprice)"[^>]*>([^<]+)</i) ||
-      html.match(/class="a-offscreen"[^>]*>([^<]+)</i);
+      html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
+      html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i);
     if (p) out.price = parsePrice(p[1]);
-    const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
-    if (img) out.image = img[1].replace(/\\u002F/g, "/");
+
+    // Improved Amazon Images (all)
+    const imgData = html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/);
+    if (imgData) {
+      try {
+        const j = JSON.parse(imgData[1].replace(/'/g, '"'));
+        const imgs: string[] = [];
+        for (const k in j) {
+          if (Array.isArray(j[k])) {
+            j[k].forEach((img: any) => {
+              const url = img.hiRes || img.large || img.main?.url;
+              if (url) imgs.push(url.replace(/\._[^.]+\./, ".")); // Remove sizing tags
+            });
+          }
+        }
+        if (imgs.length) {
+          out.images = Array.from(new Set(imgs));
+          out.image = out.images[0];
+        }
+      } catch { /* ignore */ }
+    } else {
+      const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
+      if (img) {
+        const cleanImg = img[1].replace(/\\u002F/g, "/").replace(/\._[^.]+\./, ".");
+        out.image = cleanImg;
+        out.images = [cleanImg];
+      }
+    }
+
     const d = html.match(/id="feature-bullets"[\s\S]*?<\/ul>/i);
     if (d) {
       const bullets = Array.from(d[0].matchAll(/<span[^>]*class="a-list-item"[^>]*>([\s\S]*?)<\/span>/gi))
@@ -151,20 +181,47 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           out.description = out.description ?? item.description ?? null;
           const price = item.price ?? item.price_min;
           if (price) out.price = parsePrice(price / 100000);
-          if (item.image) out.image = `https://cf.shopee.com.br/file/${item.image}`;
-          if (Array.isArray(item.images)) out.images = item.images.map((i: string) => `https://cf.shopee.com.br/file/${i}`);
+          
+          const getImgUrl = (id: string) => `https://cf.shopee.com.br/file/${id}`;
+          if (item.image) out.image = getImgUrl(item.image);
+          if (Array.isArray(item.images)) {
+             out.images = item.images.map((i: string) => getImgUrl(i));
+          } else if (item.image) {
+             out.images = [getImgUrl(item.image)];
+          }
         }
       } catch { /* ignore */ }
     }
   }
 
   if (store === "Shein") {
-    const p = html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/);
+    const p = 
+      html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || 
+      html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) ||
+      html.match(/"price"\s*:\s*([\d.]+)/);
     if (p) out.price = parsePrice(p[1]);
-    const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/);
-    if (t) out.title = decode(t[1]);
-    const img = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
-    if (img) out.image = img[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
+    
+    const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/) || html.match(/<title>([^<]+)<\/title>/i);
+    if (t) out.title = decode(t[1]).trim();
+    
+    // Improved Shein images
+    const imgMatch = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
+    if (imgMatch) {
+      const main = imgMatch[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
+      out.image = main;
+    }
+    
+    const gallery = html.match(/"image_list"\s*:\s*(\[[^\]]+\])/);
+    if (gallery) {
+      try {
+        const list = JSON.parse(gallery[1]);
+        out.images = list.map((i: any) => (i.origin_image || i.image_url || i).replace(/^\/\//, "https://"));
+        if (!out.image && out.images?.length) out.image = out.images[0];
+      } catch { /* ignore */ }
+    }
+    
+    const d = html.match(/"description"\s*:\s*"([^"]+)"/);
+    if (d) out.description = decode(d[1]);
   }
 
   if (store === "TikTok Shop") {
@@ -189,12 +246,22 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
   if (store === "Magalu") {
-    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i);
+    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i) || html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
     if (t) out.title = decode(t[1]).trim();
-    const p = html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || html.match(/"price"\s*:\s*"?([\d.,]+)"?/);
+    const p = 
+      html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || 
+      html.match(/"price"\s*:\s*"?([\d.,]+)"?/) ||
+      html.match(/class="price-tag-fraction"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
-    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i);
-    if (img) out.image = img[1];
+    
+    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || html.match(/"image"\s*:\s*"([^"]+)"/);
+    if (img) {
+      out.image = img[1];
+      out.images = [img[1]];
+    }
+    
+    const desc = html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i);
+    if (desc) out.description = decode(desc[1]).replace(/<[^>]+>/g, " ").trim();
   }
 
   return out;
@@ -276,7 +343,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         title: title?.slice(0, 250) ?? null,
         description: description?.slice(0, 2000) ?? null,
         image_url: image,
-        images: images.slice(0, 10),
+        images: images.slice(0, 20),
         price,
         currency,
         store,

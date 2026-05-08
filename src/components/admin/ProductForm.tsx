@@ -20,6 +20,7 @@ export type ProductFormValues = {
   price: string;
   currency: string;
   image_url: string;
+  images: string[];
   affiliate_url: string;
   source_url: string;
   category_id: string | null;
@@ -27,7 +28,7 @@ export type ProductFormValues = {
 
 export const emptyForm: ProductFormValues = {
   title: "", description: "", price: "", currency: "BRL",
-  image_url: "", affiliate_url: "", source_url: "", category_id: null,
+  image_url: "", images: [], affiliate_url: "", source_url: "", category_id: null,
 };
 
 export function ProductForm({
@@ -58,6 +59,7 @@ export function ProductForm({
         title: p.title ?? f.title,
         description: p.description ?? f.description,
         image_url: p.image_url ?? f.image_url,
+        images: p.images ?? f.images,
         price: p.price != null ? String(p.price) : f.price,
         currency: p.currency ?? f.currency,
         source_url: p.final_url ?? f.source_url,
@@ -80,6 +82,7 @@ export function ProductForm({
       price: form.price ? Number(form.price) : null,
       currency: form.currency || "BRL",
       image_url: form.image_url.trim() || null,
+      images: form.images,
       affiliate_url: form.affiliate_url.trim(),
       source_url: form.source_url.trim() || null,
       category_id: form.category_id || null,
@@ -132,7 +135,7 @@ export function ProductForm({
         <Label htmlFor="image">Imagem (URL)</Label>
         <Input id="image" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
         {form.image_url && (
-          <img src={form.image_url} alt="preview" className="mt-2 h-32 w-32 rounded-xl object-cover bg-muted" />
+          <img src={form.image_url} alt="preview" className="mt-2 h-32 w-32 rounded-xl object-contain bg-white border border-border p-2" />
         )}
       </div>
 

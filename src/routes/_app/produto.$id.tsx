@@ -17,7 +17,7 @@ type Offer = { id: string; store: string; url: string; price: number | null; cur
 
 type Product = {
   id: string; title: string; description: string | null; price: number | null;
-  currency: string; image_url: string | null; affiliate_url: string;
+  currency: string; image_url: string | null; images: string[]; affiliate_url: string;
   category: { name: string; slug: string } | null;
 };
 
@@ -30,6 +30,7 @@ function ProductPage() {
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [history, setHistory] = useState<number[]>([]);
+  const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const track = useServerFn(trackProductView);
@@ -37,11 +38,13 @@ function ProductPage() {
   useEffect(() => {
     (async () => {
       const [{ data: p }, { data: o }, { data: h }] = await Promise.all([
-        supabase.from("products").select("id,title,description,price,currency,image_url,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
+        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
         supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
         supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
       ]);
-      setProduct((p as Product | null) ?? null);
+      const prod = p as Product | null;
+      setProduct(prod ?? null);
+      if (prod?.image_url) setSelectedImage(prod.image_url);
       setOffers((o as Offer[]) ?? []);
       setHistory(((h as { price: number }[]) ?? []).map((r) => Number(r.price)));
     })();
@@ -74,11 +77,29 @@ function ProductPage() {
 
   return (
     <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
-      <div className="overflow-hidden rounded-3xl bg-muted aspect-square flex items-center justify-center shadow-sm">
-        {product.image_url ? (
-          <img src={product.image_url} alt={product.title} className="h-full w-full object-cover" />
-        ) : (
-          <ImageIcon className="h-16 w-16 text-muted-foreground" />
+      <div className="flex flex-col gap-3">
+        <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
+          {selectedImage ? (
+            <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
+          ) : (
+            <ImageIcon className="h-16 w-16 text-muted-foreground" />
+          )}
+        </div>
+        
+        {product.images && product.images.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+            {product.images.map((img, i) => (
+              <button
+                key={i}
+                onClick={() => setSelectedImage(img)}
+                className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                  selectedImage === img ? "border-primary shadow-md" : "border-transparent bg-muted/50"
+                }`}
+              >
+                <img src={img} alt={`${product.title} ${i + 1}`} className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
