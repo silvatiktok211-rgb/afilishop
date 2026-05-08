@@ -102,7 +102,10 @@ function AdminUsersPage() {
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="line-clamp-1 text-sm font-medium">{u.display_name || u.email}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="line-clamp-1 text-sm font-medium">{u.display_name || u.email}</p>
+                      <VerificationBadge type={u.verification_type} />
+                    </div>
                     <p className="text-xs text-muted-foreground line-clamp-1">{u.email}{u.phone ? ` · ${u.phone}` : ""}</p>
                   </div>
                   {statusBadge(u.status)}
