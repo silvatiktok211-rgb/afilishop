@@ -42,7 +42,9 @@ function ProductPage() {
         supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
         supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
       ]);
-      setProduct((p as Product | null) ?? null);
+      const prod = p as Product | null;
+      setProduct(prod ?? null);
+      if (prod?.image_url) setSelectedImage(prod.image_url);
       setOffers((o as Offer[]) ?? []);
       setHistory(((h as { price: number }[]) ?? []).map((r) => Number(r.price)));
     })();
