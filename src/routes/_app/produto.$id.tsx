@@ -75,6 +75,7 @@ function ProductPage() {
 
   const fav = isFavorite(product.id);
 
+  return (
     <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
       <div className="flex flex-col gap-3">
         <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
