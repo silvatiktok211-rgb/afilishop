@@ -19,6 +19,7 @@ type Row = {
   status: string;
   display_name: string | null;
   phone: string | null;
+  verification_type: VerificationType;
 };
 
 function AdminUsersPage() {
