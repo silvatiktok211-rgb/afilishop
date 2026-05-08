@@ -95,9 +95,16 @@ export function HomeCarousel() {
         className="absolute inset-0 cursor-grab active:cursor-grabbing"
       >
         {current.type === "video" ? (
-          <video src={current.media_url} autoPlay muted loop playsInline className="h-full w-full object-cover pointer-events-none" />
+          <video 
+            src={current.media_url} 
+            autoPlay 
+            muted={isMuted}
+            onEnded={goToNext}
+            playsInline 
+            className="h-full w-full object-cover" 
+          />
         ) : (
-          <img src={current.media_url} alt={current.title ?? ""} draggable={false} className="h-full w-full object-cover pointer-events-none" />
+          <img src={current.media_url} alt={current.title ?? ""} draggable={false} className="h-full w-full object-cover" />
         )}
         {(current.title || current.subtitle) && (
           <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-5 text-white pointer-events-none">
