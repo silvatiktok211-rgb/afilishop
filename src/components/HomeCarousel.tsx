@@ -15,6 +15,8 @@ type Banner = {
 export function HomeCarousel() {
   const [banners, setBanners] = useState<Banner[] | null>(null);
   const [idx, setIdx] = useState(0);
+  const [isMuted, setIsMuted] = useState(true);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -26,11 +28,28 @@ export function HomeCarousel() {
     })();
   }, []);
 
+  const goToNext = () => {
+    if (!banners) return;
+    setIdx((i) => (i + 1) % banners.length);
+  };
+
   useEffect(() => {
     if (!banners || banners.length < 2) return;
-    const t = setInterval(() => setIdx((i) => (i + 1) % banners.length), 5000);
-    return () => clearInterval(t);
-  }, [banners]);
+    
+    const currentBanner = banners[idx];
+    
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    if (currentBanner.type === "video") {
+      return;
+    }
+
+    timerRef.current = setInterval(goToNext, 6000);
+    
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [banners, idx]);
 
   if (banners === null) {
     return <div className="mb-5 aspect-[16/7] w-full animate-pulse rounded-3xl bg-muted" />;
