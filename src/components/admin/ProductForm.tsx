@@ -59,6 +59,7 @@ export function ProductForm({
         title: p.title ?? f.title,
         description: p.description ?? f.description,
         image_url: p.image_url ?? f.image_url,
+        images: p.images ?? f.images,
         price: p.price != null ? String(p.price) : f.price,
         currency: p.currency ?? f.currency,
         source_url: p.final_url ?? f.source_url,
