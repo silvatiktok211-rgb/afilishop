@@ -18,7 +18,7 @@ function AdminNotifPage() {
   const [body, setBody] = useState("");
   const [target, setTarget] = useState<"all" | "user">("all");
   const [email, setEmail] = useState("");
-  const [type, setType] = useState<"admin" | "promo" | "new_product">("admin");
+  const [type, setType] = useState<"admin" | "promo" | "new_product" | "price_reduction" | "abandoned_cart" | "favorite_discount">("admin");
   const [loading, setLoading] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
@@ -43,14 +43,18 @@ function AdminNotifPage() {
         <div>
           <Label>Tipo</Label>
           <div className="mt-1 flex gap-2">
-            {(["admin", "promo", "new_product"] as const).map((t) => (
+            {(["admin", "promo", "new_product", "price_reduction", "abandoned_cart", "favorite_discount"] as const).map((t) => (
               <button
                 type="button"
                 key={t}
                 onClick={() => setType(t)}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${type === t ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card"}`}
               >
-                {t === "admin" ? "Aviso" : t === "promo" ? "Promoção" : "Novo produto"}
+                {t === "admin" ? "Aviso" : 
+                 t === "promo" ? "Promoção" : 
+                 t === "new_product" ? "Novo produto" :
+                 t === "price_reduction" ? "Preço reduzido" :
+                 t === "abandoned_cart" ? "Carrinho" : "Favorito"}
               </button>
             ))}
           </div>

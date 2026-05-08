@@ -7,7 +7,7 @@ import type { Database } from "@/integrations/supabase/types";
 const sendSchema = z.object({
   title: z.string().min(1).max(120),
   body: z.string().max(500).optional(),
-  type: z.enum(["admin", "promo", "new_product"]).default("admin"),
+  type: z.enum(["admin", "promo", "new_product", "price_reduction", "abandoned_cart", "favorite_discount"]).default("admin"),
   target: z.enum(["all", "user"]),
   userEmail: z.string().email().optional(),
 });
@@ -41,6 +41,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         title: data.title,
         body: data.body ?? null,
         type: data.type,
+        is_system_protected: data.type === "admin",
       });
       if (error) throw new Error(error.message);
       return { ok: true, sentTo: "all" as const };
@@ -61,6 +62,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       title: data.title,
       body: data.body ?? null,
       type: data.type,
+      is_system_protected: data.type === "admin",
     });
     if (error) throw new Error(error.message);
     return { ok: true, sentTo: target.id };
