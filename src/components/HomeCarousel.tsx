@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
+import { Volume2, VolumeX } from "lucide-react";
 
 type Banner = {
   id: string;
@@ -14,6 +15,8 @@ type Banner = {
 export function HomeCarousel() {
   const [banners, setBanners] = useState<Banner[] | null>(null);
   const [idx, setIdx] = useState(0);
+  const [isMuted, setIsMuted] = useState(true);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -25,11 +28,28 @@ export function HomeCarousel() {
     })();
   }, []);
 
+  const goToNext = () => {
+    if (!banners) return;
+    setIdx((i) => (i + 1) % banners.length);
+  };
+
   useEffect(() => {
     if (!banners || banners.length < 2) return;
-    const t = setInterval(() => setIdx((i) => (i + 1) % banners.length), 5000);
-    return () => clearInterval(t);
-  }, [banners]);
+    
+    const currentBanner = banners[idx];
+    
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    if (currentBanner.type === "video") {
+      return;
+    }
+
+    timerRef.current = setInterval(goToNext, 6000);
+    
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [banners, idx]);
 
   if (banners === null) {
     return <div className="mb-5 aspect-[16/7] w-full animate-pulse rounded-3xl bg-muted" />;
@@ -61,10 +81,10 @@ export function HomeCarousel() {
     <AnimatePresence mode="wait">
       <motion.div
         key={current.id}
-        initial={{ opacity: 0, x: 30 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -30 }}
-        transition={{ duration: 0.4 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.6, ease: "easeInOut" }}
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.2}
@@ -72,18 +92,37 @@ export function HomeCarousel() {
           if (info.offset.x < -60) goTo(idx + 1);
           else if (info.offset.x > 60) goTo(idx - 1);
         }}
-        className="absolute inset-0 cursor-grab active:cursor-grabbing"
+        className="absolute inset-0 cursor-grab active:cursor-grabbing will-change-transform"
       >
         {current.type === "video" ? (
-          <video src={current.media_url} autoPlay muted loop playsInline className="h-full w-full object-cover pointer-events-none" />
+          <video 
+            src={current.media_url} 
+            autoPlay 
+            muted={isMuted}
+            onEnded={goToNext}
+            playsInline 
+            className="h-full w-full object-cover" 
+          />
         ) : (
-          <img src={current.media_url} alt={current.title ?? ""} draggable={false} className="h-full w-full object-cover pointer-events-none" />
+          <img src={current.media_url} alt={current.title ?? ""} loading="eager" draggable={false} className="h-full w-full object-cover" />
         )}
         {(current.title || current.subtitle) && (
           <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/70 via-black/20 to-transparent p-5 text-white pointer-events-none">
             {current.title && <h2 className="text-xl font-display font-bold leading-tight sm:text-2xl">{current.title}</h2>}
             {current.subtitle && <p className="mt-1 text-sm opacity-90">{current.subtitle}</p>}
           </div>
+        )}
+        {current.type === "video" && (
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsMuted(!isMuted);
+            }}
+            className="absolute top-4 right-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition-colors hover:bg-black/50"
+          >
+            {isMuted ? <VolumeX className="h-4.5 w-4.5" /> : <Volume2 className="h-4.5 w-4.5" />}
+          </button>
         )}
       </motion.div>
     </AnimatePresence>
@@ -106,7 +145,7 @@ export function HomeCarousel() {
                 key={i}
                 onClick={() => setIdx(i)}
                 aria-label={`Slide ${i + 1}`}
-                className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === idx ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
               />
             ))}
           </div>
