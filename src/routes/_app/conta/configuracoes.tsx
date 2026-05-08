@@ -15,7 +15,7 @@ export const Route = createFileRoute("/_app/conta/configuracoes")({
 });
 
 function SettingsPage() {
-  const { user, loading } = useAuth();
+  const { user, profile, loading, refreshProfile } = useAuth();
   const { balance } = usePoints();
   const navigate = useNavigate();
   const [form, setForm] = useState({ display_name: "", phone: "" });
