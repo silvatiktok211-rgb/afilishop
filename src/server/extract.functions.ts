@@ -110,7 +110,7 @@ function detectStore(url: string): string | null {
   if (/shopee\./.test(u)) return "Shopee";
   if (/shein\./.test(u)) return "Shein";
   if (/tiktok\.com|vt\.tiktok|shop\.tiktok/.test(u)) return "TikTok Shop";
-  if (/magazineluiza|magalu/.test(u)) return "Magalu";
+  if (/magazineluiza|magalu|magalu\.cc/.test(u)) return "Magalu";
   if (/aliexpress\.|aliexpr/.test(u)) return "AliExpress";
   if (/americanas\./.test(u)) return "Americanas";
   if (/casasbahia/.test(u)) return "Casas Bahia";
@@ -308,7 +308,7 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           if (price) out.price = parsePrice(price);
           
           if (j.imageComponent?.imagePathList) {
-             out.images = j.imageComponent.imagePathList;
+             out.images = j.imageComponent.imagePathList.map((i: string) => i.startsWith("http") ? i : `https:${i}`);
              out.image = out.images[0];
           }
         }
@@ -325,12 +325,17 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
   if (store === "Magalu") {
-    const t = html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i) || html.match(/<h1[^>]*>([^<]+)<\/h1>/i);
+    const t = 
+      html.match(/data-testid="heading-product-title"[^>]*>([^<]+)</i) || 
+      html.match(/<h1[^>]*>([^<]+)<\/h1>/i) ||
+      html.match(/meta\s+property="og:title"\s+content="([^"]+)"/i);
     if (t) out.title = decode(t[1]).trim();
+
     const p = 
       html.match(/data-testid="price-value"[^>]*>([^<]+)</i) || 
       html.match(/"price"\s*:\s*"?([\d.,]+)"?/) ||
-      html.match(/class="price-tag-fraction"[^>]*>([^<]+)</i);
+      html.match(/class="price-tag-fraction"[^>]*>([^<]+)</i) ||
+      html.match(/"priceAmount"\s*:\s*([\d.]+)/);
     if (p) out.price = parsePrice(p[1]);
     
     // Magalu Images
@@ -338,23 +343,30 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     if (imgData) {
       try {
         const state = JSON.parse(imgData[1]);
-        const product = state.product?.product;
+        // Magalu has products nested differently sometimes
+        const product = state.product?.product || state.product;
         if (product?.images) {
-          out.images = product.images.map((img: any) => img.url?.replace(/_[\d]+x[\d]+_/, "_"));
-          out.image = out.images[0];
+          out.images = product.images.map((img: any) => (img.url || img.src)?.replace(/_[\d]+x[\d]+_/, "_")).filter(Boolean);
+          if (out.images.length) out.image = out.images[0];
         }
       } catch { /* ignore */ }
     }
     
     if (!out.image) {
-      const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || html.match(/"image"\s*:\s*"([^"]+)"/);
+      const img = 
+        html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || 
+        html.match(/"image"\s*:\s*"([^"]+)"/) ||
+        html.match(/meta\s+property="og:image"\s+content="([^"]+)"/i);
       if (img) {
         out.image = img[1];
-        out.images = [img[1]];
+        if (out.images.length === 0) out.images = [img[1]];
       }
     }
     
-    const desc = html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i) || html.match(/class="description__content"[^>]*>([\s\S]*?)<\/div>/i);
+    const desc = 
+      html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i) || 
+      html.match(/class="description__content"[^>]*>([\s\S]*?)<\/div>/i) ||
+      html.match(/meta\s+name="description"\s+content="([^"]+)"/i);
     if (desc) out.description = decode(desc[1]).replace(/<[^>]+>/g, " ").trim();
   }
 
@@ -434,14 +446,24 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     }
   }
 
-  if (out.images.length < 2) {
-    const allImgs = Array.from(html.matchAll(/<img[^>]+src="([^"]+\.(?:jpg|jpeg|png|webp))"/gi))
+  // Force search for more images if few were found
+  if (out.images.length < 5) {
+    const allImgs = Array.from(html.matchAll(/<img[^>]+(?:src|data-src|data-lazy|data-zoom)="([^"]+\.(?:jpg|jpeg|png|webp|avif)[^"]*)"/gi))
       .map(m => m[1])
-      .filter(src => !src.includes("icon") && !src.includes("logo") && !src.includes("banner") && !src.startsWith("data:"));
+      .filter(src => {
+        const s = src.toLowerCase();
+        return !s.includes("icon") && !s.includes("logo") && !s.includes("banner") && !s.includes("avatar") && !s.startsWith("data:");
+      })
+      .map(src => src.startsWith("//") ? "https:" + src : src);
+    
     if (allImgs.length) {
-      out.images = Array.from(new Set([...out.images, ...allImgs])).slice(0, 20);
+      out.images = Array.from(new Set([...out.images, ...allImgs])).slice(0, 30);
     }
   }
+
+  // Final cleanup for images
+  out.images = out.images.filter(img => img && typeof img === 'string' && img.length > 10);
+  if (!out.image && out.images.length) out.image = out.images[0];
 
   return out;
 }
