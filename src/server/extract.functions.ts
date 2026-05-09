@@ -415,6 +415,34 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
 
+  // Generic fallbacks for images and description
+  if (!out.description) {
+    const descSelectors = [
+      /class="[^"]*description[^"]*"[^>]*>([\s\S]*?)<\/div>/i,
+      /id="description"[^>]*>([\s\S]*?)<\/div>/i,
+      /<article[^>]*>([\s\S]*?)<\/article>/i,
+    ];
+    for (const re of descSelectors) {
+      const match = html.match(re);
+      if (match) {
+        const text = decode(match[1]).replace(/<[^>]+>/g, " ").trim();
+        if (text.length > 50) {
+          out.description = text;
+          break;
+        }
+      }
+    }
+  }
+
+  if (out.images.length < 2) {
+    const allImgs = Array.from(html.matchAll(/<img[^>]+src="([^"]+\.(?:jpg|jpeg|png|webp))"/gi))
+      .map(m => m[1])
+      .filter(src => !src.includes("icon") && !src.includes("logo") && !src.includes("banner") && !src.startsWith("data:"));
+    if (allImgs.length) {
+      out.images = Array.from(new Set([...out.images, ...allImgs])).slice(0, 20);
+    }
+  }
+
   return out;
 }
 
