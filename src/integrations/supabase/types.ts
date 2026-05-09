@@ -366,10 +366,12 @@ export type Database = {
           created_by: string | null
           currency: string
           description: string | null
+          discount_percentage: number | null
           free_shipping: boolean | null
           id: string
           image_url: string | null
           images: string[] | null
+          old_price: number | null
           price: number | null
           source_url: string | null
           title: string
@@ -382,10 +384,12 @@ export type Database = {
           created_by?: string | null
           currency?: string
           description?: string | null
+          discount_percentage?: number | null
           free_shipping?: boolean | null
           id?: string
           image_url?: string | null
           images?: string[] | null
+          old_price?: number | null
           price?: number | null
           source_url?: string | null
           title: string
@@ -398,10 +402,12 @@ export type Database = {
           created_by?: string | null
           currency?: string
           description?: string | null
+          discount_percentage?: number | null
           free_shipping?: boolean | null
           id?: string
           image_url?: string | null
           images?: string[] | null
+          old_price?: number | null
           price?: number | null
           source_url?: string | null
           title?: string
