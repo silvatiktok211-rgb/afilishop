@@ -28,6 +28,7 @@ import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$s
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
 import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
+import { Route as AppAdminConteudoRouteImport } from './routes/_app/admin/conteudo'
 import { Route as AppAdminConfiguracoesRouteImport } from './routes/_app/admin/configuracoes'
 import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/categorias'
 import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
@@ -127,6 +128,11 @@ const AppAdminNotificacoesRoute = AppAdminNotificacoesRouteImport.update({
   path: '/notificacoes',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminConteudoRoute = AppAdminConteudoRouteImport.update({
+  id: '/conteudo',
+  path: '/conteudo',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminConfiguracoesRoute = AppAdminConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -163,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/admin/banners': typeof AppAdminBannersRoute
   '/admin/categorias': typeof AppAdminCategoriasRoute
   '/admin/configuracoes': typeof AppAdminConfiguracoesRoute
+  '/admin/conteudo': typeof AppAdminConteudoRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -186,6 +193,7 @@ export interface FileRoutesByTo {
   '/admin/banners': typeof AppAdminBannersRoute
   '/admin/categorias': typeof AppAdminCategoriasRoute
   '/admin/configuracoes': typeof AppAdminConfiguracoesRoute
+  '/admin/conteudo': typeof AppAdminConteudoRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -212,6 +220,7 @@ export interface FileRoutesById {
   '/_app/admin/banners': typeof AppAdminBannersRoute
   '/_app/admin/categorias': typeof AppAdminCategoriasRoute
   '/_app/admin/configuracoes': typeof AppAdminConfiguracoesRoute
+  '/_app/admin/conteudo': typeof AppAdminConteudoRoute
   '/_app/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/_app/admin/novo': typeof AppAdminNovoRoute
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -238,6 +247,7 @@ export interface FileRouteTypes {
     | '/admin/banners'
     | '/admin/categorias'
     | '/admin/configuracoes'
+    | '/admin/conteudo'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/admin/banners'
     | '/admin/categorias'
     | '/admin/configuracoes'
+    | '/admin/conteudo'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
@@ -286,6 +297,7 @@ export interface FileRouteTypes {
     | '/_app/admin/banners'
     | '/_app/admin/categorias'
     | '/_app/admin/configuracoes'
+    | '/_app/admin/conteudo'
     | '/_app/admin/notificacoes'
     | '/_app/admin/novo'
     | '/_app/admin/usuarios'
@@ -440,6 +452,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminNotificacoesRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/conteudo': {
+      id: '/_app/admin/conteudo'
+      path: '/conteudo'
+      fullPath: '/admin/conteudo'
+      preLoaderRoute: typeof AppAdminConteudoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/configuracoes': {
       id: '/_app/admin/configuracoes'
       path: '/configuracoes'
@@ -475,6 +494,7 @@ interface AppAdminRouteChildren {
   AppAdminBannersRoute: typeof AppAdminBannersRoute
   AppAdminCategoriasRoute: typeof AppAdminCategoriasRoute
   AppAdminConfiguracoesRoute: typeof AppAdminConfiguracoesRoute
+  AppAdminConteudoRoute: typeof AppAdminConteudoRoute
   AppAdminNotificacoesRoute: typeof AppAdminNotificacoesRoute
   AppAdminNovoRoute: typeof AppAdminNovoRoute
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
@@ -486,6 +506,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminBannersRoute: AppAdminBannersRoute,
   AppAdminCategoriasRoute: AppAdminCategoriasRoute,
   AppAdminConfiguracoesRoute: AppAdminConfiguracoesRoute,
+  AppAdminConteudoRoute: AppAdminConteudoRoute,
   AppAdminNotificacoesRoute: AppAdminNotificacoesRoute,
   AppAdminNovoRoute: AppAdminNovoRoute,
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,

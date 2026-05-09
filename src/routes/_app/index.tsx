@@ -1,15 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
-import { MapPin, Search, Zap } from "lucide-react";
+import { MapPin, Search, Zap, AlertCircle, Info } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 type Category = { id: string; name: string; slug: string };
 
@@ -32,6 +33,7 @@ function HomePage() {
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
   const [timeLeft, setTimeLeft] = useState("00:00:00");
+  const [content, setContent] = useState<Record<string, any>>({});
   const { user, loading: authLoading } = useAuth();
 
   useEffect(() => {
@@ -55,7 +57,7 @@ function HomePage() {
       console.log("HomePage: Fetching initial data...");
       setProducts(null);
       
-      const [pRes, cRes] = await Promise.all([
+      const [pRes, cRes, contentRes] = await Promise.all([
         supabase
           .from("products")
           .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
@@ -64,7 +66,10 @@ function HomePage() {
         supabase
           .from("categories")
           .select("id,name,slug")
-          .order("name")
+          .order("name"),
+        supabase
+          .from("content_settings")
+          .select("*")
       ]);
 
       if (pRes.error) {
@@ -73,6 +78,12 @@ function HomePage() {
       }
       if (cRes.error) {
         console.error("Error fetching categories:", cRes.error);
+      }
+      
+      if (contentRes.data) {
+        const s: Record<string, any> = {};
+        contentRes.data.forEach(item => { s[item.key] = item.value; });
+        setContent(s);
       }
 
       setCategories(cRes.data ?? []);
@@ -115,6 +126,15 @@ function HomePage() {
 
   return (
     <div className="px-4 py-4 space-y-6 max-w-7xl mx-auto">
+      {/* System Alert */}
+      {content.system_alert?.enabled && (
+        <Alert variant={content.system_alert.type === 'destructive' ? 'destructive' : 'default'} className="rounded-2xl border-primary/20 bg-primary/5">
+          {content.system_alert.type === 'destructive' ? <AlertCircle className="h-4 w-4" /> : <Info className="h-4 w-4 text-primary" />}
+          <AlertTitle className="font-bold">Aviso do Sistema</AlertTitle>
+          <AlertDescription>{content.system_alert.message}</AlertDescription>
+        </Alert>
+      )}
+
       {/* Brand Animation */}
       <motion.div 
         initial={{ opacity: 0, scale: 0.9 }}
@@ -123,9 +143,11 @@ function HomePage() {
         className="text-center pt-2"
       >
         <h1 className="text-3xl font-display font-black tracking-tighter">
-          AFILE<span className="text-primary">SHOP</span>
+          {content.home_branding?.title?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{content.home_branding?.title?.includes('SHOP') ? 'SHOP' : (content.home_branding?.title ? '' : 'SHOP')}</span>
         </h1>
-        <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold mt-1">Conexão Segura • Ofertas Reais</p>
+        <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold mt-1">
+          {content.home_branding?.subtitle || "Conexão Segura • Ofertas Reais"}
+        </p>
       </motion.div>
 
       {/* Search & Location Bar */}
@@ -182,8 +204,12 @@ function HomePage() {
           className="relative overflow-hidden rounded-[32px] bg-zinc-950 p-6 text-white"
         >
           <div className="relative z-10">
-            <h3 className="text-xl font-display font-bold">Bem-vindo à Afile Shop!</h3>
-            <p className="mt-2 text-sm text-zinc-400 max-w-[200px]">Crie sua conta agora para salvar favoritos e ganhar pontos.</p>
+            <h3 className="text-xl font-display font-bold">
+              {content.welcome_message?.title || "Bem-vindo à Afile Shop!"}
+            </h3>
+            <p className="mt-2 text-sm text-zinc-400 max-w-[200px]">
+              {content.welcome_message?.subtitle || "Crie sua conta agora para salvar favoritos e ganhar pontos."}
+            </p>
             <Link to="/cadastro">
               <Button className="mt-4 rounded-full bg-primary hover:bg-orange-600 text-white border-none px-6">
                 Crie sua conta
