@@ -189,19 +189,33 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   if (store === "Shopee") {
     // Shopee is harder because it's SSR/Hydrated. Try to find the JSON
     const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/) ||
-              html.match(/<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/);
+              html.match(/<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/) ||
+              html.match(/<script[^>]*>[\s\S]*?window\._DATA\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/);
     if (m) {
       try {
         const content = m[1].trim();
         const j = JSON.parse(content);
-        const item = j?.props?.pageProps?.initialState?.product?.item || j?.props?.pageProps?.product || j?.product?.item;
+        
+        // Comprehensive search for item data in Shopee JSON
+        const findItem = (obj: any): any => {
+          if (!obj || typeof obj !== "object") return null;
+          if (obj.itemid && obj.shopid && (obj.name || obj.title)) return obj;
+          if (obj.item && obj.item.itemid) return obj.item;
+          for (const k in obj) {
+            const res = findItem(obj[k]);
+            if (res) return res;
+          }
+          return null;
+        };
+
+        const item = findItem(j);
         if (item) {
-          out.title = out.title ?? item.name ?? null;
+          out.title = out.title ?? item.name ?? item.title ?? null;
           out.description = out.description ?? item.description ?? null;
-          const price = item.price ?? item.price_min;
+          const price = item.price ?? item.price_min ?? item.price_before_discount;
           if (price) out.price = parsePrice(price / 100000);
           
-          const getImgUrl = (id: string) => `https://cf.shopee.com.br/file/${id}`;
+          const getImgUrl = (id: string) => id.startsWith("http") ? id : `https://cf.shopee.com.br/file/${id}`;
           if (item.image) out.image = getImgUrl(item.image);
           if (Array.isArray(item.images)) {
              out.images = item.images.map((i: string) => getImgUrl(i));
@@ -215,6 +229,10 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     if (!out.title) {
       const t = html.match(/<title>([^<]+)<\/title>/i);
       if (t) out.title = decode(t[1].split("|")[0]).trim();
+    }
+    if (!out.price) {
+      const p = html.match(/"price":\s*([\d.]+)/) || html.match(/class="[^"]*price[^"]*"[^>]*>([\d.,]+)/i);
+      if (p) out.price = parsePrice(p[1]);
     }
   }
 
