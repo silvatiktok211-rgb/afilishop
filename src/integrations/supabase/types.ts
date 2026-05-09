@@ -214,6 +214,38 @@ export type Database = {
         }
         Relationships: []
       }
+      product_clicks: {
+        Row: {
+          clicked_at: string
+          id: string
+          product_id: string
+          store_name: string
+          user_id: string | null
+        }
+        Insert: {
+          clicked_at?: string
+          id?: string
+          product_id: string
+          store_name: string
+          user_id?: string | null
+        }
+        Update: {
+          clicked_at?: string
+          id?: string
+          product_id?: string
+          store_name?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_clicks_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_offers: {
         Row: {
           created_at: string
@@ -338,6 +370,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          cep: string | null
           created_at: string
           display_name: string | null
           id: string
@@ -349,6 +382,7 @@ export type Database = {
         }
         Insert: {
           avatar_url?: string | null
+          cep?: string | null
           created_at?: string
           display_name?: string | null
           id: string
@@ -360,6 +394,7 @@ export type Database = {
         }
         Update: {
           avatar_url?: string | null
+          cep?: string | null
           created_at?: string
           display_name?: string | null
           id?: string
