@@ -28,7 +28,7 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
@@ -161,14 +161,15 @@ function LoginPage() {
           <Link to="/recuperar-senha" className="mt-1 inline-block text-xs text-primary hover:underline">Esqueci minha senha</Link>
         </div>
 
-        <div className="flex items-start space-x-2 py-1">
+        <div className="flex items-center space-x-2 py-2 bg-secondary/30 p-3 rounded-xl border border-border/50">
           <Checkbox 
             id="terms-login" 
             checked={acceptedTerms} 
             onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+            className="h-5 w-5 border-2"
           />
-          <Label htmlFor="terms-login" className="text-[10px] leading-tight text-muted-foreground">
-            Ao entrar, você concorda com nossos <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
+          <Label htmlFor="terms-login" className="text-[11px] leading-tight text-muted-foreground cursor-pointer select-none">
+            Li e aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
           </Label>
         </div>
 
