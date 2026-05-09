@@ -45,42 +45,60 @@ export function ProductCard({ product }: { product: ProductCardData }) {
       to="/produto/$id"
       params={{ id: product.id }}
       onClick={onClick}
-      className="group flex flex-col overflow-hidden rounded-2xl bg-card border border-border transition-all hover:shadow-lg hover:-translate-y-0.5"
+      className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
     >
-      <div className="relative aspect-square overflow-hidden bg-muted">
+      <div className="relative aspect-square overflow-hidden bg-white">
         {product.image_url ? (
           <img
             src={product.image_url}
             alt={product.title}
             loading="lazy"
-            className="h-full w-full object-contain p-2 transition-transform group-hover:scale-105"
+            className="h-full w-full object-contain p-2"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
             <ImageIcon className="h-10 w-10" />
           </div>
         )}
-        {product.free_shipping && (
-          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-primary px-2 py-1 text-[10px] font-bold text-white shadow-lg animate-pulse">
-            <Zap className="h-3 w-3 fill-white" />
-            FRETE GRÁTIS
-          </div>
-        )}
         <button
           onClick={onFav}
           aria-label={fav ? "Remover dos favoritos" : "Favoritar"}
-          className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-card/90 backdrop-blur shadow-sm hover:bg-card"
+          className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/80 backdrop-blur shadow-sm hover:bg-white z-10"
         >
-          <Heart className={`h-4 w-4 ${fav ? "fill-primary text-primary" : "text-muted-foreground"}`} />
+          <Heart className={`h-3.5 w-3.5 ${fav ? "fill-primary text-primary" : "text-muted-foreground"}`} />
         </button>
       </div>
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <h3 className="line-clamp-2 text-sm font-medium leading-snug">{product.title}</h3>
-        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-          <div className="text-base price-text">{formatPrice(product.price, product.currency)}</div>
-          <span className="inline-flex items-center gap-0.5 rounded-full bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">
-            <svg viewBox="0 0 24 24" className="h-2.5 w-2.5" fill="currentColor"><path d="M12 1l3.09 6.26L22 8.27l-5 4.87 1.18 6.88L12 16.77l-6.18 3.25L7 13.14 2 8.27l6.91-1.01L12 1z"/></svg>
-            seguro
+      <div className="flex flex-1 flex-col gap-1 p-3 border-t border-border">
+        <h3 className="line-clamp-2 text-xs font-normal text-zinc-700 leading-snug h-8">{product.title}</h3>
+        
+        <div className="mt-2 space-y-0.5">
+          {product.old_price && (
+            <span className="text-[10px] text-muted-foreground line-through">
+              {formatPrice(product.old_price, product.currency)}
+            </span>
+          )}
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-medium text-zinc-900 leading-none">
+              {formatPrice(product.price, product.currency)}
+            </span>
+            {product.discount_percentage && (
+              <span className="text-xs font-semibold text-green-600">
+                {product.discount_percentage}% OFF
+              </span>
+            )}
+          </div>
+        </div>
+
+        {product.free_shipping && (
+          <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-green-600">
+            Frete grátis
+          </div>
+        )}
+
+        <div className="mt-auto pt-2">
+          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+            <Zap className="h-2 w-2 fill-primary text-primary" />
+            Oferta Especial
           </span>
         </div>
       </div>
