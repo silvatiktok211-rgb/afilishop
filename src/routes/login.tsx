@@ -82,12 +82,11 @@ function LoginPage() {
       }
 
       toast.success("Bem-vindo de volta!");
-      navigate({ to: "/" });
+      // O evento SIGNED_IN do onAuthStateChange cuidará do redirecionamento
     } catch (err: any) {
       console.error("Login error:", err);
       setError(err.message || "Erro desconhecido ao entrar");
-    } finally {
-      setLoading(false);
+      setLoading(false); // Garantir que o loading pare em caso de erro
     }
   };
 
