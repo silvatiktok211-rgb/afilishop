@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useEffect } from "react";
 import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -62,6 +63,23 @@ function AccountPage() {
         </div>
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">recompensas em breve</span>
       </div>
+
+      <Button 
+        variant="outline" 
+        className="mt-3 w-full rounded-2xl border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 h-auto py-3 flex flex-col items-center gap-1"
+        onClick={() => {
+          toast.info("Simulando anúncio...");
+          setTimeout(() => {
+            award("ad_watched", "demo_ad");
+            toast.success("Você ganhou 10 pontos!");
+          }, 2000);
+        }}
+      >
+        <div className="flex items-center gap-2 text-primary font-bold">
+          <Sparkles className="h-4 w-4" /> Assistir anúncio
+        </div>
+        <span className="text-[10px] text-muted-foreground font-medium">+10 pontos por vídeo</span>
+      </Button>
 
       <Link to="/conta/configuracoes" className="mt-3 flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary">
         <SettingsIcon className="h-5 w-5 text-muted-foreground" />
