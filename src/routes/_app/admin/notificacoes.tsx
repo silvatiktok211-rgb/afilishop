@@ -145,7 +145,7 @@ function AdminNotifPage() {
             </div>
             
             <div className="max-h-60 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
-              {filteredUsers.map((u) => (
+              {filteredUsers.map((u: any) => (
                 <div 
                   key={u.id} 
                   className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
