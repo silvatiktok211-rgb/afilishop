@@ -32,6 +32,12 @@ function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) navigate({ to: "/" });
+    });
+  }, [navigate]);
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
