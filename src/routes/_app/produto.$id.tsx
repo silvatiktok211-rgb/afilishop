@@ -59,6 +59,15 @@ function ProductPage() {
     return () => clearTimeout(t);
   }, [user, product, track]);
 
+  // Update recent views cache
+  useEffect(() => {
+    if (!product) return;
+    const recent = localStorage.getItem("recent_views");
+    let ids: string[] = recent ? JSON.parse(recent) : [];
+    ids = [product.id, ...ids.filter(i => i !== product.id)].slice(0, 15);
+    localStorage.setItem("recent_views", JSON.stringify(ids));
+  }, [product]);
+
   if (product === undefined) {
     return (
       <div className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
