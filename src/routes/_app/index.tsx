@@ -165,11 +165,11 @@ function HomePage() {
       {flashDeals.length > 0 && (
         <section className="bg-white dark:bg-zinc-900 rounded-2xl p-4 shadow-sm border border-border">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <div className="flex items-center gap-3">
               <h2 className="text-xl font-display font-bold text-zinc-800">
                 Ofertas Relâmpago
               </h2>
-              <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full w-fit">
+              <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full whitespace-nowrap">
                 Termina em 05:22:10
               </span>
             </div>
