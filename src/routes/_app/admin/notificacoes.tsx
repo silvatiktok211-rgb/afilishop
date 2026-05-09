@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useMemo, Suspense } from "react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Search, User, Users, CheckSquare } from "lucide-react";
+import { Search, User, Users, CheckSquare, Trash2, ExternalLink } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { sendAdminNotification, listUsersWithRoles } from "@/server/notifications.functions";
+import { sendAdminNotification, listUsersWithRoles, deleteNotification } from "@/server/notifications.functions";
 
 export const Route = createFileRoute("/_app/admin/notificacoes")({
   component: () => (
@@ -22,10 +23,24 @@ export const Route = createFileRoute("/_app/admin/notificacoes")({
 
 function AdminNotifPage() {
   const send = useServerFn(sendAdminNotification);
+  const del = useServerFn(deleteNotification);
   const { data: usersData, isLoading: usersLoading } = useQuery({ 
     queryKey: ["admin_users"], 
     queryFn: () => listUsersWithRoles(),
     staleTime: 60 * 1000,
+  });
+
+  const { data: recentNotifs, refetch: refetchNotifs } = useQuery({
+    queryKey: ["recent_notifications"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("notifications")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      return data;
+    }
   });
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -73,6 +88,7 @@ function AdminNotifPage() {
       } });
       toast.success("Notificação enviada");
       setTitle(""); setBody(""); setEmail(""); setSelectedUserIds([]); setLink("");
+      refetchNotifs();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Falha ao enviar");
     } finally {
@@ -226,6 +242,52 @@ function AdminNotifPage() {
           {loading ? "Enviando..." : "Enviar notificação"}
         </Button>
       </form>
+
+      <div className="mt-12 space-y-4">
+        <h2 className="text-xl font-display font-bold">Notificações Recentes</h2>
+        <div className="space-y-2">
+          {recentNotifs?.map((n: any) => (
+            <div key={n.id} className="flex items-center justify-between p-3 border rounded-xl bg-card hover:bg-accent/10 transition-colors">
+              <div className="flex-1 min-w-0 pr-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold truncate">{n.title}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${n.user_id ? "bg-blue-50 text-blue-600 border-blue-100" : "bg-purple-50 text-purple-600 border-purple-100"}`}>
+                    {n.user_id ? "Individual" : "Global"}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground truncate">{n.body || "Sem descrição"}</p>
+                {n.link && (
+                  <a href={n.link} target="_blank" rel="noopener noreferrer" className="text-[10px] text-primary hover:underline flex items-center gap-1 mt-1">
+                    <ExternalLink className="h-2.5 w-2.5" /> {n.link}
+                  </a>
+                ) || n.product_id && (
+                  <span className="text-[10px] text-muted-foreground block mt-1">ID Produto: {n.product_id}</span>
+                )}
+              </div>
+              <Button 
+                variant="ghost" 
+                size="icon" 
+                className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
+                onClick={async () => {
+                  if (!confirm("Excluir esta notificação para todos os destinatários?")) return;
+                  try {
+                    await del({ data: { id: n.id } });
+                    toast.success("Notificação excluída");
+                    refetchNotifs();
+                  } catch (e) {
+                    toast.error("Falha ao excluir");
+                  }
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          {!recentNotifs?.length && (
+            <p className="text-sm text-muted-foreground text-center py-8 border border-dashed rounded-xl">Nenhuma notificação recente encontrada.</p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
