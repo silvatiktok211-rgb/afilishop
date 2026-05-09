@@ -23,6 +23,7 @@ export const Route = createFileRoute("/_app/")({
 });
 
 function HomePage() {
+  console.log("HomePage Rendering");
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<ProductCardData[] | null>(null);
   const [flashDeals, setFlashDeals] = useState<ProductCardData[]>([]);
