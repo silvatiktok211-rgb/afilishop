@@ -271,18 +271,56 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       try {
         const j = JSON.parse(m[1]);
         const stack: any[] = [j];
+        const imgs: string[] = [];
         while (stack.length) {
           const n = stack.pop();
           if (!n || typeof n !== "object") continue;
           if (n.title && (n.price || n.sale_price)) {
             out.title = out.title ?? n.title;
             out.price = out.price ?? parsePrice(n.sale_price ?? n.price);
-            if (n.images && Array.isArray(n.images)) out.images = n.images;
+            if (n.images && Array.isArray(n.images)) {
+               n.images.forEach((img: any) => {
+                 const u = typeof img === 'string' ? img : img.url || img.src;
+                 if (u) imgs.push(u);
+               });
+            }
             if (n.description) out.description = out.description ?? n.description;
           }
           for (const k of Object.keys(n)) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
         }
+        if (imgs.length) {
+          out.images = Array.from(new Set(imgs));
+          if (!out.image) out.image = out.images[0];
+        }
       } catch { /* ignore */ }
+    }
+  }
+
+  if (store === "AliExpress") {
+    const jsonMatch = html.match(/_DATA_FOR_PRODUCT_\s*=\s*({[\s\S]*?});/);
+    if (jsonMatch) {
+      try {
+        const j = JSON.parse(jsonMatch[1]);
+        const item = j.productInfoComponent || j.item;
+        if (item) {
+          out.title = out.title ?? item.subject ?? item.title;
+          const price = j.priceComponent?.discountPrice?.m_amt || j.priceComponent?.originalPrice?.m_amt;
+          if (price) out.price = parsePrice(price);
+          
+          if (j.imageComponent?.imagePathList) {
+             out.images = j.imageComponent.imagePathList;
+             out.image = out.images[0];
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (!out.title) {
+      const t = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      if (t) out.title = decode(t[1]).replace(/<[^>]+>/g, "").trim();
+    }
+    if (!out.price) {
+      const p = html.match(/"salePrice"\s*:\s*"([\d.]+)"/) || html.match(/class="[^"]*price[^"]*"[^>]*>([\d.,]+)/i);
+      if (p) out.price = parsePrice(p[1]);
     }
   }
 
