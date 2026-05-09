@@ -246,6 +246,50 @@ export type Database = {
           },
         ]
       }
+      product_comments: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          is_promoted: boolean | null
+          likes_count: number | null
+          product_id: string
+          rating: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          is_promoted?: boolean | null
+          likes_count?: number | null
+          product_id: string
+          rating?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          is_promoted?: boolean | null
+          likes_count?: number | null
+          product_id?: string
+          rating?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_comments_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_offers: {
         Row: {
           created_at: string

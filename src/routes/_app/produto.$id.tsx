@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon, ExternalLink, ShieldCheck } from "lucide-react";
+import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,6 +12,12 @@ import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
 import { trackProductView } from "@/server/tracking.functions";
+import { addComment, listComments, promoteComment, deleteComment } from "@/server/comments.functions";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
 
 type Offer = { id: string; store: string; url: string; price: number | null; currency: string };
 
@@ -31,9 +37,73 @@ function ProductPage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [history, setHistory] = useState<number[]>([]);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [comments, setComments] = useState<any[]>([]);
+  const [commentText, setCommentText] = useState("");
+  const [rating, setRating] = useState(5);
+  const [submitting, setSubmitting] = useState(false);
+  
   const { isFavorite, toggle } = useFavorites();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const track = useServerFn(trackProductView);
+  const submitComment = useServerFn(addComment);
+  const fetchComments = useServerFn(listComments);
+  const pinComment = useServerFn(promoteComment);
+  const removeComment = useServerFn(deleteComment);
+
+  const loadComments = async () => {
+    try {
+      const res = await fetchComments({ data: { productId: id } });
+      setComments(res.comments || []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    loadComments();
+  }, [id]);
+
+  const handleCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      toast.error("Faça login para comentar");
+      return;
+    }
+    if (!commentText.trim()) return;
+    setSubmitting(true);
+    try {
+      await submitComment({ data: { productId: id, content: commentText, rating } });
+      setCommentText("");
+      setRating(5);
+      loadComments();
+      toast.success("Comentário enviado");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePromote = async (commentId: string, currentStatus: boolean) => {
+    try {
+      await pinComment({ data: { commentId, promote: !currentStatus } });
+      loadComments();
+      toast.success(currentStatus ? "Destaque removido" : "Comentário destacado");
+    } catch (err) {
+      toast.error("Erro ao alterar destaque");
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!confirm("Deseja apagar este comentário?")) return;
+    try {
+      await removeComment({ data: { commentId } });
+      loadComments();
+      toast.success("Comentário apagado");
+    } catch (err) {
+      toast.error("Erro ao apagar");
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -85,109 +155,237 @@ function ProductPage() {
   const fav = isFavorite(product.id);
 
   return (
-    <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
-      <div className="flex flex-col gap-3">
-        <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
-          {selectedImage ? (
-            <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
-          ) : (
-            <ImageIcon className="h-16 w-16 text-muted-foreground" />
+    <>
+      <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
+        <div className="flex flex-col gap-3">
+          <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
+            {selectedImage ? (
+              <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
+            ) : (
+              <ImageIcon className="h-16 w-16 text-muted-foreground" />
+            )}
+          </div>
+          
+          {product.images && product.images.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
+              {product.images.map((img, i) => (
+                <button
+                  key={i}
+                  onClick={() => setSelectedImage(img)}
+                  className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                    selectedImage === img ? "border-primary shadow-md" : "border-transparent bg-muted/50"
+                  }`}
+                >
+                  <img src={img} alt={`${product.title} ${i + 1}`} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
           )}
         </div>
-        
-        {product.images && product.images.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-            {product.images.map((img, i) => (
-              <button
-                key={i}
-                onClick={() => setSelectedImage(img)}
-                className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
-                  selectedImage === img ? "border-primary shadow-md" : "border-transparent bg-muted/50"
-                }`}
-              >
-                <img src={img} alt={`${product.title} ${i + 1}`} className="h-full w-full object-cover" />
-              </button>
-            ))}
+
+        <div className="mt-4 md:mt-0">
+          {product.category && (
+            <Link to="/categoria/$slug" params={{ slug: product.category.slug }} className="text-xs font-semibold uppercase tracking-wider text-primary">
+              {product.category.name}
+            </Link>
+          )}
+          <h1 className="mt-1 text-2xl font-display font-bold leading-tight">{product.title}</h1>
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <span className="text-3xl price-text">{formatPrice(product.price, product.currency)}</span>
+            <PriceBadge trend={computeTrend(product.price, history)} />
           </div>
-        )}
-      </div>
 
-      <div className="mt-4 md:mt-0">
-        {product.category && (
-          <Link to="/categoria/$slug" params={{ slug: product.category.slug }} className="text-xs font-semibold uppercase tracking-wider text-primary">
-            {product.category.name}
-          </Link>
-        )}
-        <h1 className="mt-1 text-2xl font-display font-bold leading-tight">{product.title}</h1>
-        <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className="text-3xl price-text">{formatPrice(product.price, product.currency)}</span>
-          <PriceBadge trend={computeTrend(product.price, history)} />
-        </div>
+          <div className="mt-4">
+            <TrustBadges />
+          </div>
 
-        <div className="mt-4">
-          <TrustBadges />
-        </div>
-
-        {offers.length > 0 && (
-          <div className="mt-5 rounded-2xl border border-border bg-card p-3">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-              <ShieldCheck className="h-3 w-3 text-success" /> Comparador de preços
-            </p>
-            <div className="space-y-1.5">
-              {offers
-                .slice()
-                .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
-                .map((o, i) => {
-                  const s = detectStore(o.url);
-                  return (
-                    <a
-                      key={o.id}
-                      href={o.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 hover:bg-secondary transition-colors"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="h-6 w-6 shrink-0 rounded-md flex items-center justify-center text-[10px] font-bold text-white" style={{ background: s.color }}>
-                          {s.name.slice(0, 2).toUpperCase()}
+          {offers.length > 0 && (
+            <div className="mt-5 rounded-2xl border border-border bg-card p-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                <ShieldCheck className="h-3 w-3 text-success" /> Comparador de preços
+              </p>
+              <div className="space-y-1.5">
+                {offers
+                  .slice()
+                  .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
+                  .map((o, i) => {
+                    const s = detectStore(o.url);
+                    return (
+                      <a
+                        key={o.id}
+                        href={o.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 hover:bg-secondary transition-colors"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="h-6 w-6 shrink-0 rounded-md flex items-center justify-center text-[10px] font-bold text-white" style={{ background: s.color }}>
+                            {s.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="text-sm font-medium truncate">{s.name}</span>
+                          {i === 0 && <PriceBadge trend="best" label="Melhor" />}
                         </span>
-                        <span className="text-sm font-medium truncate">{s.name}</span>
-                        {i === 0 && <PriceBadge trend="best" label="Melhor" />}
-                      </span>
-                      <span className="flex items-center gap-1 text-sm price-text shrink-0">
-                        {formatPrice(o.price, o.currency)}
-                        <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                      </span>
-                    </a>
-                  );
-                })}
+                        <span className="flex items-center gap-1 text-sm price-text shrink-0">
+                          {formatPrice(o.price, o.currency)}
+                          <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                        </span>
+                      </a>
+                    );
+                  })}
+              </div>
             </div>
+          )}
+
+          {product.description && (
+            <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{product.description}</p>
+          )}
+
+          <div className="mt-6 flex gap-2 items-stretch">
+            <BuyButton href={product.affiliate_url} productId={product.id} />
+            <Button
+              variant="outline"
+              size="lg"
+              className="rounded-full h-12 w-12 p-0 shrink-0"
+              onClick={() => user ? toggle(product.id) : null}
+              asChild={!user}
+            >
+              {user ? <Heart className={`h-5 w-5 ${fav ? "fill-primary text-primary" : ""}`} /> : (
+                <Link to="/login"><Heart className="h-5 w-5" /></Link>
+              )}
+            </Button>
+          </div>
+
+          <p className="mt-3 text-xs text-muted-foreground text-center">
+            Você será redirecionado para o site oficial da loja para finalizar a compra.
+          </p>
+        </div>
+      </article>
+      
+      <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
+        <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
+          Comentários e Avaliações
+          <span className="text-sm font-normal text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+            {comments.length}
+          </span>
+        </h3>
+
+        {user ? (
+          <form onSubmit={handleCommentSubmit} className="mb-10 bg-muted/30 p-4 rounded-2xl border border-border">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-sm font-medium">Sua nota:</span>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setRating(s)}
+                    className="transition-transform active:scale-90"
+                  >
+                    <Star className={`h-5 w-5 ${s <= rating ? "fill-primary text-primary" : "text-muted-foreground/30"}`} />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Textarea
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="O que você achou deste produto?"
+              className="min-h-[100px] rounded-xl border-border bg-background focus:ring-primary/20"
+            />
+            <div className="mt-3 flex justify-end">
+              <Button type="submit" disabled={submitting} className="rounded-full px-6">
+                {submitting ? "Enviando..." : "Enviar Comentário"}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="mb-10 p-6 text-center border-2 border-dashed border-border rounded-2xl">
+            <p className="text-muted-foreground mb-4">Você precisa estar logado para avaliar este produto.</p>
+            <Button asChild variant="outline" className="rounded-full">
+              <Link to="/login">Entrar na minha conta</Link>
+            </Button>
           </div>
         )}
 
-        {product.description && (
-          <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{product.description}</p>
-        )}
+        <div className="space-y-6">
+          {comments.length === 0 ? (
+            <p className="text-center text-muted-foreground py-10 italic">Seja o primeiro a comentar!</p>
+          ) : (
+            comments.map((comment) => (
+              <div 
+                key={comment.id} 
+                className={`p-5 rounded-2xl border transition-all ${comment.is_promoted ? "border-primary/30 bg-primary/5 shadow-sm" : "border-border bg-card"}`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Avatar className="h-10 w-10 border border-border">
+                      <AvatarImage src={comment.profile?.avatar_url} />
+                      <AvatarFallback className="bg-primary/10 text-primary font-bold">
+                        {comment.profile?.display_name?.slice(0, 2).toUpperCase() || "U"}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-sm">{comment.profile?.display_name || "Usuário"}</p>
+                        {comment.is_promoted && (
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-primary/20 text-[10px] font-bold text-primary uppercase tracking-tighter">
+                            <Pin className="h-2 w-2" /> Destaque
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star key={s} className={`h-3 w-3 ${s <= comment.rating ? "fill-primary text-primary" : "text-muted-foreground/20"}`} />
+                          ))}
+                        </div>
+                        <span className="text-[10px] text-muted-foreground">•</span>
+                        <time className="text-[10px] text-muted-foreground">
+                          {format(new Date(comment.created_at), "dd 'de' MMMM", { locale: ptBR })}
+                        </time>
+                      </div>
+                    </div>
+                  </div>
 
-        <div className="mt-6 flex gap-2 items-stretch">
-          <BuyButton href={product.affiliate_url} productId={product.id} />
-          <Button
-            variant="outline"
-            size="lg"
-            className="rounded-full h-12 w-12 p-0 shrink-0"
-            onClick={() => user ? toggle(product.id) : null}
-            asChild={!user}
-          >
-            {user ? <Heart className={`h-5 w-5 ${fav ? "fill-primary text-primary" : ""}`} /> : (
-              <Link to="/login"><Heart className="h-5 w-5" /></Link>
-            )}
-          </Button>
+                  {(isAdmin || comment.user_id === user?.id) && (
+                    <div className="flex gap-1">
+                      {isAdmin && (
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          className={`h-8 w-8 rounded-full ${comment.is_promoted ? "text-primary bg-primary/10" : "text-muted-foreground"}`}
+                          onClick={() => handlePromote(comment.id, comment.is_promoted)}
+                        >
+                          <Pin className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        className="h-8 w-8 rounded-full text-muted-foreground hover:text-destructive"
+                        onClick={() => handleDeleteComment(comment.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                
+                <div className="mt-3 text-sm text-foreground/90 leading-relaxed pl-1">
+                  {comment.content}
+                </div>
+
+                <div className="mt-4 flex items-center gap-4 border-t border-border/40 pt-3">
+                  <button className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors">
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                    Útil ({comment.likes_count || 0})
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
-
-        <p className="mt-3 text-xs text-muted-foreground text-center">
-          Você será redirecionado para o site oficial da loja para finalizar a compra.
-        </p>
-      </div>
-    </article>
+      </section>
+    </>
   );
 }
