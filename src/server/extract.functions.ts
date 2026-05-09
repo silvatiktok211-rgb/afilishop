@@ -110,7 +110,7 @@ function detectStore(url: string): string | null {
   if (/shopee\./.test(u)) return "Shopee";
   if (/shein\./.test(u)) return "Shein";
   if (/tiktok\.com|vt\.tiktok|shop\.tiktok/.test(u)) return "TikTok Shop";
-  if (/magazineluiza|magalu/.test(u)) return "Magalu";
+  if (/magazineluiza|magalu|magalu\.cc/.test(u)) return "Magalu";
   if (/aliexpress\.|aliexpr/.test(u)) return "AliExpress";
   if (/americanas\./.test(u)) return "Americanas";
   if (/casasbahia/.test(u)) return "Casas Bahia";
