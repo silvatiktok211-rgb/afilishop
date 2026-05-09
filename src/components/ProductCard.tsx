@@ -78,7 +78,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
             </span>
           )}
           <div className="flex items-center gap-2">
-            <span className="text-lg font-medium text-zinc-900 leading-none">
+            <span className="text-lg font-bold text-primary leading-none">
               {formatPrice(product.price, product.currency)}
             </span>
             {product.discount_percentage && (
