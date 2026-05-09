@@ -189,19 +189,33 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   if (store === "Shopee") {
     // Shopee is harder because it's SSR/Hydrated. Try to find the JSON
     const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/) ||
-              html.match(/<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/);
+              html.match(/<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/) ||
+              html.match(/<script[^>]*>[\s\S]*?window\._DATA\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/);
     if (m) {
       try {
         const content = m[1].trim();
         const j = JSON.parse(content);
-        const item = j?.props?.pageProps?.initialState?.product?.item || j?.props?.pageProps?.product || j?.product?.item;
+        
+        // Comprehensive search for item data in Shopee JSON
+        const findItem = (obj: any): any => {
+          if (!obj || typeof obj !== "object") return null;
+          if (obj.itemid && obj.shopid && (obj.name || obj.title)) return obj;
+          if (obj.item && obj.item.itemid) return obj.item;
+          for (const k in obj) {
+            const res = findItem(obj[k]);
+            if (res) return res;
+          }
+          return null;
+        };
+
+        const item = findItem(j);
         if (item) {
-          out.title = out.title ?? item.name ?? null;
+          out.title = out.title ?? item.name ?? item.title ?? null;
           out.description = out.description ?? item.description ?? null;
-          const price = item.price ?? item.price_min;
+          const price = item.price ?? item.price_min ?? item.price_before_discount;
           if (price) out.price = parsePrice(price / 100000);
           
-          const getImgUrl = (id: string) => `https://cf.shopee.com.br/file/${id}`;
+          const getImgUrl = (id: string) => id.startsWith("http") ? id : `https://cf.shopee.com.br/file/${id}`;
           if (item.image) out.image = getImgUrl(item.image);
           if (Array.isArray(item.images)) {
              out.images = item.images.map((i: string) => getImgUrl(i));
@@ -215,6 +229,10 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     if (!out.title) {
       const t = html.match(/<title>([^<]+)<\/title>/i);
       if (t) out.title = decode(t[1].split("|")[0]).trim();
+    }
+    if (!out.price) {
+      const p = html.match(/"price":\s*([\d.]+)/) || html.match(/class="[^"]*price[^"]*"[^>]*>([\d.,]+)/i);
+      if (p) out.price = parsePrice(p[1]);
     }
   }
 
@@ -306,11 +324,11 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     const p = 
       html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
       html.match(/"price":\s*([\d.]+)/) ||
-      html.match(/class="andes-money-amount__fraction">([\d.]+)</i) ||
+      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i) ||
       html.match(/class="price-tag-fraction">([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
-    // Images
+    // Images - ML often has images in window.__PRELOADED_STATE__ or in gallery tags
     const imgData = html.match(/window\.__PRELOADED_STATE__\s*=\s*({[\s\S]*?});/);
     if (imgData) {
       try {
@@ -323,7 +341,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           if (!n || typeof n !== "object") continue;
           if (n.pictures && Array.isArray(n.pictures)) {
             n.pictures.forEach((p: any) => {
-              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg"));
+              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg").replace("-X.jpg", "-O.jpg"));
+              if (p.secure_url) imgs.push(p.secure_url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg").replace("-X.jpg", "-O.jpg"));
             });
           }
           if (n.picture_config && n.picture_config.pictures) {
@@ -338,6 +357,15 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           out.image = out.images[0];
         }
       } catch { /* ignore */ }
+    }
+
+    if (!out.images || out.images.length === 0) {
+      // Fallback: look for data-zoom or src in figure/img tags
+      const galleryImgs = Array.from(html.matchAll(/data-zoom="([^"]+)"/gi)).map(m => m[1]);
+      if (galleryImgs.length) {
+        out.images = Array.from(new Set(galleryImgs.map(i => i.replace("-V.jpg", "-O.jpg"))));
+        out.image = out.images[0];
+      }
     }
 
     const desc = html.match(/class="ui-pdp-description__content">([\s\S]*?)<\/div>/i) || html.match(/class="ui-pdp-description"[^>]*>([\s\S]*?)<\/div>/i);
