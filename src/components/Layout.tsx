@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export function Layout() {
   const navigate = useNavigate();
@@ -34,11 +35,11 @@ export function Layout() {
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <Link to="/" className="flex shrink-0 items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-[oklch(0.74_0.18_50)] text-primary-foreground font-display font-bold shadow-sm">
-              A
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-display font-black shadow-[0_4px_12px_-2px_rgba(249,115,22,0.4)]">
+              AS
             </div>
-            <span className="hidden text-lg font-display font-bold tracking-tight sm:inline">
-              AfiliShop
+            <span className="hidden text-xl font-display font-black tracking-tighter sm:inline dark:text-white">
+              AFILE<span className="text-primary">SHOP</span>
             </span>
           </Link>
           <form onSubmit={onSearch} className="relative flex-1">
@@ -54,6 +55,7 @@ export function Layout() {
             <span className="hidden lg:inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[10px] font-semibold text-success">
               <ShieldCheck className="h-3 w-3" /> Ambiente seguro
             </span>
+            <ThemeToggle />
             <NotificationBell />
             <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
             {canManageProducts && (
