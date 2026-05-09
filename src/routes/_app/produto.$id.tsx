@@ -138,7 +138,7 @@ function ProductPage() {
                 .slice()
                 .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
                 .map((o, i) => {
-                  const store = detectStore(o.url);
+                  const s = detectStore(o.url);
                   return (
                     <a
                       key={o.id}
@@ -148,10 +148,10 @@ function ProductPage() {
                       className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 hover:bg-secondary transition-colors"
                     >
                       <span className="flex items-center gap-2 min-w-0">
-                        <span className="h-6 w-6 shrink-0 rounded-md flex items-center justify-center text-[10px] font-bold text-white" style={{ background: store.color }}>
-                          {store.name.slice(0, 2).toUpperCase()}
+                        <span className="h-6 w-6 shrink-0 rounded-md flex items-center justify-center text-[10px] font-bold text-white" style={{ background: s.color }}>
+                          {s.name.slice(0, 2).toUpperCase()}
                         </span>
-                        <span className="text-sm font-medium truncate">{o.store || store.name}</span>
+                        <span className="text-sm font-medium truncate">{s.name}</span>
                         {i === 0 && <PriceBadge trend="best" label="Melhor" />}
                       </span>
                       <span className="flex items-center gap-1 text-sm price-text shrink-0">
