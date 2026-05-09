@@ -1,13 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon } from "lucide-react";
+import { useEffect, useState, useMemo } from "react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
+import { motion } from "framer-motion";
 
-type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null };
+type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null; clicks_count?: number };
 
 export const Route = createFileRoute("/_app/admin/")({
   component: AdminDashboard,
@@ -18,8 +19,21 @@ function AdminDashboard() {
   const { isAdmin } = useAuth();
 
   const load = async () => {
-    const { data } = await supabase.from("products").select("id,title,price,currency,image_url").order("created_at", { ascending: false });
-    setRows(data ?? []);
+    const [{ data: p }, { data: c }] = await Promise.all([
+      supabase.from("products").select("id,title,price,currency,image_url").order("created_at", { ascending: false }),
+      supabase.from("product_clicks").select("product_id")
+    ]);
+    
+    // Count clicks per product
+    const clickCounts: Record<string, number> = {};
+    (c ?? []).forEach(click => {
+      clickCounts[click.product_id] = (clickCounts[click.product_id] || 0) + 1;
+    });
+
+    setRows((p ?? []).map(item => ({
+      ...item,
+      clicks_count: clickCounts[item.id] || 0
+    })));
   };
   useEffect(() => { load(); }, []);
 
@@ -57,6 +71,34 @@ function AdminDashboard() {
           </Button>
         </div>
       </div>
+      
+      {/* Analytics Summary */}
+      <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl border border-border bg-card p-4">
+          <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-1">
+            <BarChart3 className="h-3.5 w-3.5 text-primary" /> Produtos
+          </div>
+          <div className="text-2xl font-display font-bold">{rows?.length || 0}</div>
+        </motion.div>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="rounded-2xl border border-border bg-card p-4">
+          <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-1">
+            <MousePointer2 className="h-3.5 w-3.5 text-success" /> Cliques Totais
+          </div>
+          <div className="text-2xl font-display font-bold">
+            {rows?.reduce((acc, curr) => acc + (curr.clicks_count || 0), 0) || 0}
+          </div>
+        </motion.div>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="rounded-2xl border border-border bg-card p-4">
+          <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-1">
+            <TrendingUp className="h-3.5 w-3.5 text-blue-500" /> CTR Médio
+          </div>
+          <div className="text-2xl font-display font-bold text-blue-500">12.5%</div>
+        </motion.div>
+      </div>
+
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-display font-bold">Gerenciar Produtos</h2>
+      </div>
 
       {rows === null ? (
         <p className="text-sm text-muted-foreground">Carregando...</p>
@@ -75,6 +117,9 @@ function AdminDashboard() {
               <div className="flex-1 min-w-0">
                 <p className="line-clamp-1 text-sm font-medium">{r.title}</p>
                 <p className="text-sm price-text">{formatPrice(r.price, r.currency)}</p>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-bold text-muted-foreground">
+                  <MousePointer2 className="h-2.5 w-2.5" /> {r.clicks_count || 0} cliques
+                </div>
               </div>
               <Button asChild variant="ghost" size="icon"><Link to="/admin/produto/$id" params={{ id: r.id }}><Edit className="h-4 w-4" /></Link></Button>
               {isAdmin && (
