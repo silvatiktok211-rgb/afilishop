@@ -319,6 +319,7 @@ export type Database = {
           created_by: string | null
           currency: string
           description: string | null
+          free_shipping: boolean | null
           id: string
           image_url: string | null
           images: string[] | null
@@ -334,6 +335,7 @@ export type Database = {
           created_by?: string | null
           currency?: string
           description?: string | null
+          free_shipping?: boolean | null
           id?: string
           image_url?: string | null
           images?: string[] | null
@@ -349,6 +351,7 @@ export type Database = {
           created_by?: string | null
           currency?: string
           description?: string | null
+          free_shipping?: boolean | null
           id?: string
           image_url?: string | null
           images?: string[] | null
