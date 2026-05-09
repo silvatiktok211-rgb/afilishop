@@ -21,8 +21,8 @@ function AdminDashboard() {
   const load = async () => {
     try {
       const [{ data: p, error: pErr }, { data: c, error: cErr }] = await Promise.all([
-        supabase.from(\"products\").select(\"id,title,price,currency,image_url\").order(\"created_at\", { ascending: false }),
-        supabase.from(\"product_clicks\").select(\"product_id\")
+        supabase.from("products").select("id,title,price,currency,image_url").order("created_at", { ascending: false }),
+        supabase.from("product_clicks").select("product_id")
       ]);
       
       if (pErr) throw pErr;
@@ -39,8 +39,8 @@ function AdminDashboard() {
         clicks_count: clickCounts[item.id] || 0
       })));
     } catch (err) {
-      console.error(\"[AdminDashboard] Error loading data:\", err);
-      toast.error(\"Erro ao carregar dados do painel\");
+      console.error("[AdminDashboard] Error loading data:", err);
+      toast.error("Erro ao carregar dados do painel");
       setRows([]);
     }
   };

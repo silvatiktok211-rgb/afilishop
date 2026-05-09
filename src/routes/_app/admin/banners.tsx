@@ -47,14 +47,14 @@ function BannersAdmin() {
   const load = async () => {
     try {
       const { data, error } = await supabase
-        .from(\"banners\")
-        .select(\"*\")
-        .order(\"sort_order\", { ascending: true });
+        .from("banners")
+        .select("*")
+        .order("sort_order", { ascending: true });
       if (error) throw error;
       setRows((data as Banner[]) ?? []);
     } catch (err) {
-      console.error(\"[BannersAdmin] Error loading:\", err);
-      toast.error(\"Erro ao carregar banners\");
+      console.error("[BannersAdmin] Error loading:", err);
+      toast.error("Erro ao carregar banners");
       setRows([]);
     }
   };
