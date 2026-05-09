@@ -149,7 +149,12 @@ function AdminNotifPage() {
             </div>
             
             <div className="max-h-60 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
-              {filteredUsers.map((u: any) => (
+              {usersLoading ? (
+                <div className="py-10 text-center">
+                  <div className="h-5 w-5 border-2 border-primary border-t-transparent animate-spin rounded-full mx-auto mb-2" />
+                  <p className="text-xs text-muted-foreground">Carregando usuários...</p>
+                </div>
+              ) : filteredUsers.map((u: any) => (
                 <div 
                   key={u.id} 
                   className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
@@ -165,12 +170,12 @@ function AdminNotifPage() {
                     </Avatar>
                     <div className="flex flex-col">
                       <span className="text-sm font-medium leading-none">{u.display_name || "Sem nome"}</span>
-                      <span className="text-[10px] text-muted-foreground">{u.email}</span>
+                      <span className="text-[10px] text-muted-foreground">{u.email || "Sem email"}</span>
                     </div>
                   </div>
                 </div>
               ))}
-              {filteredUsers.length === 0 && (
+              {!usersLoading && filteredUsers.length === 0 && (
                 <div className="py-6 text-center text-muted-foreground text-sm">
                   Nenhum usuário encontrado
                 </div>
