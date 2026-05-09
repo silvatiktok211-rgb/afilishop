@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
     
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, s) => {
-      console.log("AuthProvider: Auth state changed:", event);
+      console.log("AuthProvider: Auth state changed:", event, s?.user?.id);
       if (!isMounted) return;
       
       setSession(s);
@@ -94,16 +94,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRoles([]);
         setProfile(null);
       }
+      setLoading(false);
     });
 
     supabase.auth.getSession().then(({ data: { session: s } }) => {
-      console.log("AuthProvider: Session loaded");
+      console.log("AuthProvider: Initial session loaded:", s?.user?.id);
       if (!isMounted) return;
       
       setSession(s);
       setUser(s?.user ?? null);
-      setLoading(false);
-      if (s?.user) loadData(s.user.id);
+      if (s?.user) {
+        loadData(s.user.id).finally(() => {
+          if (isMounted) setLoading(false);
+        });
+      } else {
+        setLoading(false);
+      }
     });
 
     return () => {
