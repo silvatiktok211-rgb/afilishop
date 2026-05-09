@@ -19,21 +19,30 @@ function AdminDashboard() {
   const { isAdmin } = useAuth();
 
   const load = async () => {
-    const [{ data: p }, { data: c }] = await Promise.all([
-      supabase.from("products").select("id,title,price,currency,image_url").order("created_at", { ascending: false }),
-      supabase.from("product_clicks").select("product_id")
-    ]);
-    
-    // Count clicks per product
-    const clickCounts: Record<string, number> = {};
-    (c ?? []).forEach(click => {
-      clickCounts[click.product_id] = (clickCounts[click.product_id] || 0) + 1;
-    });
+    try {
+      const [{ data: p, error: pErr }, { data: c, error: cErr }] = await Promise.all([
+        supabase.from(\"products\").select(\"id,title,price,currency,image_url\").order(\"created_at\", { ascending: false }),
+        supabase.from(\"product_clicks\").select(\"product_id\")
+      ]);
+      
+      if (pErr) throw pErr;
+      if (cErr) throw cErr;
+      
+      // Count clicks per product
+      const clickCounts: Record<string, number> = {};
+      (c ?? []).forEach(click => {
+        clickCounts[click.product_id] = (clickCounts[click.product_id] || 0) + 1;
+      });
 
-    setRows((p ?? []).map(item => ({
-      ...item,
-      clicks_count: clickCounts[item.id] || 0
-    })));
+      setRows((p ?? []).map(item => ({
+        ...item,
+        clicks_count: clickCounts[item.id] || 0
+      })));
+    } catch (err) {
+      console.error(\"[AdminDashboard] Error loading data:\", err);
+      toast.error(\"Erro ao carregar dados do painel\");
+      setRows([]);
+    }
   };
   useEffect(() => { load(); }, []);
 
