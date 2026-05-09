@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_app/conta")({
 
 function AccountPage() {
   const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading } = useAuth();
-  const { balance } = usePoints();
+  const { balance, award } = usePoints();
   const navigate = useNavigate();
 
   useEffect(() => {
