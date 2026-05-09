@@ -273,7 +273,11 @@ function HomePage() {
           <EmptyState />
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {products.map((p) => <ProductCard key={p.id} product={p} />)}
+            {products.map((p) => (
+              <div key={p.id}>
+                <ProductCard product={p} />
+              </div>
+            ))}
           </div>
         )}
       </section>
