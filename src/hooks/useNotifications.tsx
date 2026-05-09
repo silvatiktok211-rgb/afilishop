@@ -10,6 +10,7 @@ export type Notification = {
   body: string | null;
   type: string;
   product_id: string | null;
+  link: string | null;
   read_at: string | null;
   created_at: string;
   is_system_protected?: boolean;
@@ -98,5 +99,16 @@ export function useNotifications() {
     }
   }, [user]);
 
-  return { items, loading, unreadCount, refresh, markAsRead, markAllRead, clearRead };
+  const deleteItem = useCallback(async (id: string) => {
+    if (!user) return;
+    const { error } = await supabase.from("notifications").delete().eq("id", id);
+    if (error) {
+      toast.error("Erro ao excluir notificação");
+    } else {
+      setItems((prev) => prev.filter((n) => n.id !== id));
+      toast.success("Notificação excluída");
+    }
+  }, [user]);
+
+  return { items, loading, unreadCount, refresh, markAsRead, markAllRead, clearRead, deleteItem };
 }
