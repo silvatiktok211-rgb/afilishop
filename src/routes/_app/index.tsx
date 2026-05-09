@@ -35,62 +35,21 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
-      try {
-        const [{ data: c, error: cErr }, { data: p, error: pErr }] = await Promise.all([
-          supabase.from("categories").select("id,name,slug").order("name"),
-          supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
-        ]);
-        
-        if (cErr) console.error("Categories fetch error:", cErr);
-        if (pErr) console.error("Products fetch error:", pErr);
-        
-      setCategories(c ?? []);
-      console.log("Products from DB:", p?.length);
+      const { data: c } = await supabase.from("categories").select("id,name,slug").order("name");
+      const { data: p, error } = await supabase.from("products").select("*").order("created_at", { ascending: false }).limit(60);
       
-      const allProducts = (p as any[] | null)?.map(item => {
-        const hasDiscount = Math.random() > 0.6;
-        const discountPercentage = hasDiscount ? Math.floor(Math.random() * 30) + 5 : undefined;
-        const oldPrice = discountPercentage ? Number(item.price) * (1 + discountPercentage/100) : null;
-        
-        return { 
-          ...item, 
-          free_shipping: !!item.free_shipping,
-          old_price: oldPrice,
-          discount_percentage: discountPercentage
-        };
-      }) ?? [];
-
-      console.log("Total mapped products:", allProducts.length);
-      setProducts(allProducts);
-      setFlashDeals(allProducts.slice(0, 6));
-      setRecommended(allProducts.slice(10, 20));
-
-      const storedCep = localStorage.getItem("user_cep");
-      if (storedCep) setCep(storedCep);
-      else if (user) {
-         const { data: prof } = await supabase.from("profiles").select("cep").eq("id", user.id).maybeSingle();
-         if (prof?.cep) {
-           setCep(prof.cep);
-           localStorage.setItem("user_cep", prof.cep);
-         }
+      setCategories(c ?? []);
+      if (p) {
+        const mapped = p.map(item => ({
+          ...item,
+          free_shipping: !!item.free_shipping
+        }));
+        setProducts(mapped as any);
+        setFlashDeals(mapped.slice(0, 6) as any);
+        setRecommended(mapped.slice(10, 20) as any);
+      } else if (error) {
+        console.error("Fetch error:", error);
       }
-
-      const recentIdsRaw = localStorage.getItem("recent_views");
-      if (recentIdsRaw) {
-        try {
-          const ids = JSON.parse(recentIdsRaw) as string[];
-          if (ids.length > 0) {
-            const { data: rp } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").in("id", ids.slice(0, 10));
-            if (rp) {
-              const sorted = ids.map(id => rp.find(r => r.id === id)).filter(Boolean).map((item: any) => ({ ...item, free_shipping: !!item.free_shipping })) as ProductCardData[];
-              setRecentProducts(sorted);
-            }
-          }
-        } catch { /* ignore */ }
-      }
-    } catch (err) {
-      console.error("HomePage data fetch error:", err);
-    }
     })();
   }, [user]);
 
