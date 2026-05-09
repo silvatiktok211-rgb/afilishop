@@ -19,13 +19,29 @@ export function HomeCarousel() {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
     (async () => {
-      const { data } = await supabase
-        .from("banners")
-        .select("id,type,media_url,title,subtitle,link_url")
-        .order("sort_order", { ascending: true });
-      setBanners(data ?? []);
+      try {
+        const { data, error } = await supabase
+          .from("banners")
+          .select("id,type,media_url,title,subtitle,link_url")
+          .order("sort_order", { ascending: true });
+        
+        if (error) {
+          console.error("HomeCarousel: Error fetching banners:", error);
+          if (isMounted) setBanners([]);
+          return;
+        }
+        
+        if (isMounted) {
+          setBanners(data ?? []);
+        }
+      } catch (err) {
+        console.error("HomeCarousel: Exception fetching banners:", err);
+        if (isMounted) setBanners([]);
+      }
     })();
+    return () => { isMounted = false; };
   }, []);
 
   const goToNext = () => {
