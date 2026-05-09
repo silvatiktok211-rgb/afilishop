@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, Suspense } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +13,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { sendAdminNotification, listUsersWithRoles } from "@/server/notifications.functions";
 
 export const Route = createFileRoute("/_app/admin/notificacoes")({
-  component: AdminNotifPage,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <AdminNotifPage />
+    </Suspense>
+  ),
 });
 
 function AdminNotifPage() {

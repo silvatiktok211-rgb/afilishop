@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, Suspense } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Save, Sparkles, Camera, Loader2, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,7 +12,11 @@ import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 export const Route = createFileRoute("/_app/conta/configuracoes")({
-  component: SettingsPage,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <SettingsPage />
+    </Suspense>
+  ),
 });
 
 function SettingsPage() {

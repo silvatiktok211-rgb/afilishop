@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, Suspense } from "react";
 import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +11,11 @@ import { motion } from "framer-motion";
 type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null; clicks_count?: number };
 
 export const Route = createFileRoute("/_app/admin/")({
-  component: AdminDashboard,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <AdminDashboard />
+    </Suspense>
+  ),
 });
 
 function AdminDashboard() {

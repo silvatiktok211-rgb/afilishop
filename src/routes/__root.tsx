@@ -1,8 +1,18 @@
 import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
 import { SplashScreen } from "@/components/SplashScreen";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 60 * 5, // 5 minutes
+      retry: 1,
+    },
+  },
+});
 
 import appCss from "../styles.css?url";
 
@@ -90,10 +100,12 @@ function RootComponent() {
   }, []);
 
   return (
-    <AuthProvider>
-      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
-      <Outlet />
-      <Toaster position="top-center" />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+        <Outlet />
+        <Toaster position="top-center" />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
