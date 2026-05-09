@@ -197,7 +197,7 @@ function HomePage() {
                 Ofertas Relâmpago
               </h2>
               <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full whitespace-nowrap">
-                Termina em 05:22:10
+                Termina em {timeLeft}
               </span>
             </div>
             <Link to="/busca" className="text-sm font-semibold text-primary shrink-0">Ver todas</Link>
