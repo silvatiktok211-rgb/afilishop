@@ -8,7 +8,11 @@ import { Button } from "@/components/ui/button";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
 
 export const Route = createFileRoute("/_app/admin/usuarios")({
-  component: AdminUsersPage,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <AdminUsersPage />
+    </Suspense>
+  ),
 });
 
 type Row = {
