@@ -259,5 +259,131 @@ function ProductPage() {
         </p>
       </div>
     </article>
+    
+    <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
+      <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
+        Comentários e Avaliações
+        <span className="text-sm font-normal text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+          {comments.length}
+        </span>
+      </h3>
+
+      {user ? (
+        <form onSubmit={handleCommentSubmit} className="mb-10 bg-muted/30 p-4 rounded-2xl border border-border">
+          <div className="flex items-center gap-2 mb-3">
+            <span className="text-sm font-medium">Sua nota:</span>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setRating(s)}
+                  className="transition-transform active:scale-90"
+                >
+                  <Star className={`h-5 w-5 ${s <= rating ? "fill-primary text-primary" : "text-muted-foreground/30"}`} />
+                </button>
+              ))}
+            </div>
+          </div>
+          <Textarea
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            placeholder="O que você achou deste produto?"
+            className="min-h-[100px] rounded-xl border-border bg-background focus:ring-primary/20"
+          />
+          <div className="mt-3 flex justify-end">
+            <Button type="submit" disabled={submitting} className="rounded-full px-6">
+              {submitting ? "Enviando..." : "Enviar Comentário"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="mb-10 p-6 text-center border-2 border-dashed border-border rounded-2xl">
+          <p className="text-muted-foreground mb-4">Você precisa estar logado para avaliar este produto.</p>
+          <Button asChild variant="outline" className="rounded-full">
+            <Link to="/login">Entrar na minha conta</Link>
+          </Button>
+        </div>
+      )}
+
+      <div className="space-y-6">
+        {comments.length === 0 ? (
+          <p className="text-center text-muted-foreground py-10 italic">Seja o primeiro a comentar!</p>
+        ) : (
+          comments.map((comment) => (
+            <div 
+              key={comment.id} 
+              className={`p-5 rounded-2xl border transition-all ${comment.is_promoted ? "border-primary/30 bg-primary/5 shadow-sm" : "border-border bg-card"}`}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <Avatar className="h-10 w-10 border border-border">
+                    <AvatarImage src={comment.profile?.avatar_url} />
+                    <AvatarFallback className="bg-primary/10 text-primary font-bold">
+                      {comment.profile?.display_name?.slice(0, 2).toUpperCase() || "U"}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="font-bold text-sm">{comment.profile?.display_name || "Usuário"}</p>
+                      {comment.is_promoted && (
+                        <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-primary/20 text-[10px] font-bold text-primary uppercase tracking-tighter">
+                          <Pin className="h-2 w-2" /> Destaque
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex gap-0.5">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star key={s} className={`h-3 w-3 ${s <= comment.rating ? "fill-primary text-primary" : "text-muted-foreground/20"}`} />
+                        ))}
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">•</span>
+                      <time className="text-[10px] text-muted-foreground">
+                        {format(new Date(comment.created_at), "dd 'de' MMMM", { locale: ptBR })}
+                      </time>
+                    </div>
+                  </div>
+                </div>
+
+                {(isAdmin || comment.user_id === user?.id) && (
+                  <div className="flex gap-1">
+                    {isAdmin && (
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        className={`h-8 w-8 rounded-full ${comment.is_promoted ? "text-primary bg-primary/10" : "text-muted-foreground"}`}
+                        onClick={() => handlePromote(comment.id, comment.is_promoted)}
+                      >
+                        <Pin className="h-4 w-4" />
+                      </Button>
+                    )}
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-8 w-8 rounded-full text-muted-foreground hover:text-destructive"
+                      onClick={() => handleDeleteComment(comment.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+              
+              <div className="mt-3 text-sm text-foreground/90 leading-relaxed pl-1">
+                {comment.content}
+              </div>
+
+              <div className="mt-4 flex items-center gap-4 border-t border-border/40 pt-3">
+                <button className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors">
+                  <ThumbsUp className="h-3.5 w-3.5" />
+                  Útil ({comment.likes_count || 0})
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
   );
 }
