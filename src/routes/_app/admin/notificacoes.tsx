@@ -164,8 +164,12 @@ function AdminNotifPage() {
                   className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
                   onClick={() => toggleUser(u.id)}
                 >
-                  <div className="flex items-center gap-3">
-                    <Checkbox checked={selectedUserIds.includes(u.id)} onCheckedChange={() => toggleUser(u.id)} />
+                  <div className="flex items-center gap-3 pointer-events-none">
+                    <Checkbox 
+                      checked={selectedUserIds.includes(u.id)} 
+                      onCheckedChange={() => {}} // Controlled by parent div click
+                      className="pointer-events-auto"
+                    />
                     <Avatar className="h-8 w-8 border">
                       <AvatarImage src={undefined} />
                       <AvatarFallback className="text-[10px] bg-primary/10 text-primary">
