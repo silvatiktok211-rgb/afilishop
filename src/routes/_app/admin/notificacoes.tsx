@@ -158,31 +158,34 @@ function AdminNotifPage() {
                   <div className="h-5 w-5 border-2 border-primary border-t-transparent animate-spin rounded-full mx-auto mb-2" />
                   <p className="text-xs text-muted-foreground">Carregando usuários...</p>
                 </div>
-              ) : filteredUsers.map((u: any) => (
-                <div 
-                  key={u.id} 
-                  className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
-                  onClick={() => toggleUser(u.id)}
-                >
-                  <div className="flex items-center gap-3 pointer-events-none">
-                    <Checkbox 
-                      checked={selectedUserIds.includes(u.id)} 
-                      onCheckedChange={() => {}} // Controlled by parent div click
-                      className="pointer-events-auto"
-                    />
-                    <Avatar className="h-8 w-8 border">
-                      <AvatarImage src={undefined} />
-                      <AvatarFallback className="text-[10px] bg-primary/10 text-primary">
-                        {u.display_name?.slice(0, 2).toUpperCase() || "U"}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex flex-col">
-                      <span className="text-sm font-medium leading-none">{u.display_name || "Sem nome"}</span>
-                      <span className="text-[10px] text-muted-foreground">{u.email || "Sem email"}</span>
+              ) : filteredUsers.map((u: any) => {
+                const isSelected = selectedUserIds.includes(u.id);
+                return (
+                  <div 
+                    key={u.id} 
+                    className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toggleUser(u.id);
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`h-4 w-4 rounded border flex items-center justify-center transition-colors ${isSelected ? "bg-primary border-primary" : "border-input"}`}>
+                        {isSelected && <div className="h-2 w-2 bg-primary-foreground rounded-full" />}
+                      </div>
+                      <Avatar className="h-8 w-8 border">
+                        <AvatarFallback className="text-[10px] bg-primary/10 text-primary">
+                          {u.display_name?.slice(0, 2).toUpperCase() || "U"}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="flex flex-col">
+                        <span className="text-sm font-medium leading-none">{u.display_name || "Sem nome"}</span>
+                        <span className="text-[10px] text-muted-foreground">{u.email || "Sem email"}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {!usersLoading && filteredUsers.length === 0 && (
                 <div className="py-6 text-center text-muted-foreground text-sm">
                   Nenhum usuário encontrado
