@@ -43,7 +43,8 @@ function HomePage() {
         if (cErr) console.error("Categories fetch error:", cErr);
         if (pErr) console.error("Products fetch error:", pErr);
         
-        setCategories(c ?? []);
+      setCategories(c ?? []);
+      console.log("Products from DB:", p?.length);
       
       const allProducts = (p as any[] | null)?.map(item => {
         const hasDiscount = Math.random() > 0.6;
@@ -58,6 +59,7 @@ function HomePage() {
         };
       }) ?? [];
 
+      console.log("Total mapped products:", allProducts.length);
       setProducts(allProducts);
       setFlashDeals(allProducts.slice(0, 6));
       setRecommended(allProducts.slice(10, 20));
