@@ -179,12 +179,16 @@ function HomePage() {
       {/* Flash Deals Section */}
       {flashDeals.length > 0 && (
         <section className="bg-white dark:bg-zinc-900 rounded-2xl p-4 shadow-sm border border-border">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-display font-bold text-zinc-800 flex items-center gap-2">
-              Ofertas Relâmpago
-              <span className="text-xs font-normal text-muted-foreground bg-zinc-100 px-2 py-0.5 rounded">Termina em 05:22:10</span>
-            </h2>
-            <Link to="/busca" className="text-sm font-semibold text-primary">Ver todas</Link>
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+              <h2 className="text-xl font-display font-bold text-zinc-800">
+                Ofertas Relâmpago
+              </h2>
+              <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full w-fit">
+                Termina em 05:22:10
+              </span>
+            </div>
+            <Link to="/busca" className="text-sm font-semibold text-primary shrink-0">Ver todas</Link>
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {flashDeals.map((p) => (
