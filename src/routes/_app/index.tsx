@@ -74,7 +74,7 @@ function HomePage() {
       
       if (pRes.data && pRes.data.length > 0) {
         console.log("HomePage: Products loaded:", pRes.data.length);
-        const mapped = pRes.data.map(item => ({
+        const mapped = pRes.data.map((item: any) => ({
           ...item,
           free_shipping: !!item.free_shipping
         })) as ProductCardData[];
