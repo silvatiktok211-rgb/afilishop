@@ -447,14 +447,26 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
   // Force search for more images if few were found
-  if (out.images.length < 5) {
-    const allImgs = Array.from(html.matchAll(/<img[^>]+(?:src|data-src|data-lazy|data-zoom)="([^"]+\.(?:jpg|jpeg|png|webp|avif)[^"]*)"/gi))
+  if (out.images.length < 10) {
+    const allImgs = Array.from(html.matchAll(/<img[^>]+(?:src|data-src|data-lazy|data-zoom|data-src-hq|data-old-hires)="([^"]+\.(?:jpg|jpeg|png|webp|avif)[^"]*)"/gi))
       .map(m => m[1])
       .filter(src => {
         const s = src.toLowerCase();
-        return !s.includes("icon") && !s.includes("logo") && !s.includes("banner") && !s.includes("avatar") && !s.startsWith("data:");
+        // Skip common UI elements, tracking pixels, etc.
+        if (s.includes("icon") || s.includes("logo") || s.includes("banner") || 
+            s.includes("avatar") || s.startsWith("data:") || s.includes("loading") ||
+            s.includes("placeholder") || s.includes("pixel") || s.includes("sprite")) {
+          return false;
+        }
+        return true;
       })
-      .map(src => src.startsWith("//") ? "https:" + src : src);
+      .map(src => {
+        let clean = src.replace(/\\u002f/gi, "/").replace(/\\/g, "");
+        if (clean.startsWith("//")) return "https:" + clean;
+        if (clean.startsWith("/")) return clean; // relative path, usually won't work without base but we'll try to filter later
+        return clean;
+      })
+      .filter(src => src.startsWith("http"));
     
     if (allImgs.length) {
       out.images = Array.from(new Set([...out.images, ...allImgs])).slice(0, 30);
