@@ -15,6 +15,7 @@ export type ExtractedProduct = {
   store: string | null;
   source_url: string;
   final_url: string;
+  free_shipping?: boolean;
 };
 
 function decode(s: string): string {
@@ -62,10 +63,11 @@ type LdOut = {
   image: string | null;
   images: string[];
   description: string | null;
+  free_shipping: boolean;
 };
 
 function extractFromJsonLd(html: string): LdOut {
-  const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null };
+  const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
@@ -265,6 +267,7 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
   if (store === "Mercado Livre") {
+    out.free_shipping = html.includes("Frete grátis") || html.includes("Gratis") || html.includes("free-shipping");
     // Mercado Livre has good JSON-LD usually, but let's reinforce
     const t = html.match(/class="ui-pdp-title">([^<]+)</i) || html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i);
     if (t) out.title = decode(t[1]).trim();
@@ -394,6 +397,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         store,
         source_url: data.url,
         final_url: finalUrl,
+        free_shipping: sp.free_shipping ?? ld.free_shipping ?? false,
       },
     };
   });
