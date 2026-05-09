@@ -73,15 +73,27 @@ function LoginPage() {
   };
 
   const onGoogle = async () => {
+    setError(null);
     if (!acceptedTerms) {
-      toast.error("Você precisa aceitar os termos de uso para continuar.");
+      toast.error("Você precisa aceitar os termos de uso antes de continuar.");
       return;
     }
     setLoading(true);
-    const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-    if (result.error) { toast.error("Erro ao entrar com Google"); setLoading(false); return; }
-    if (result.redirected) return;
-    navigate({ to: "/" });
+    try {
+      const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+      if (result.error) { 
+        toast.error("Erro ao entrar com Google"); 
+        setError("Não foi possível conectar com o Google. Tente novamente.");
+        setLoading(false); 
+        return; 
+      }
+      if (result.redirected) return;
+      navigate({ to: "/" });
+    } catch (err: any) {
+      console.error("Google login error:", err);
+      setError("Erro ao tentar entrar com o Google.");
+      setLoading(false);
+    }
   };
 
   return (
