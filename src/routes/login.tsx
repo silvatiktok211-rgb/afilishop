@@ -81,16 +81,21 @@ function LoginPage() {
       if (authErr) throw authErr;
 
       if (authData.user) {
+        console.log("Login: Success for user", authData.user.id);
         const { data: prof } = await supabase.from("profiles").select("status").eq("id", authData.user.id).maybeSingle();
         if (prof?.status === "suspended" || prof?.status === "banned") {
           setBanned(prof.status as "suspended" | "banned");
           await supabase.auth.signOut();
+          setLoading(false);
           return;
         }
       }
 
       toast.success("Bem-vindo de volta!");
-      // O evento SIGNED_IN do onAuthStateChange cuidará do redirecionamento
+      // Fallback redirect if onAuthStateChange doesn't trigger it quickly
+      setTimeout(() => {
+        navigate({ to: "/" });
+      }, 500);
     } catch (err: any) {
       console.error("Login error:", err);
       setError(err.message || "Erro desconhecido ao entrar");
