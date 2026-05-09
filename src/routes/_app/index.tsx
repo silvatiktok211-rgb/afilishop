@@ -26,6 +26,8 @@ export const Route = createFileRoute("/_app/")({
 function HomePage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<ProductCardData[] | null>(null);
+  const [flashDeals, setFlashDeals] = useState<ProductCardData[]>([]);
+  const [recommended, setRecommended] = useState<ProductCardData[]>([]);
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
@@ -35,10 +37,27 @@ function HomePage() {
     (async () => {
       const [{ data: c }, { data: p }] = await Promise.all([
         supabase.from("categories").select("id,name,slug").order("name"),
-        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(40),
+        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
       ]);
       setCategories(c ?? []);
-      setProducts((p as any[] | null)?.map(item => ({ ...item, free_shipping: !!item.free_shipping })) ?? []);
+      
+      const allProducts = (p as any[] | null)?.map(item => {
+        // Simulate Mercado Livre style discounts for some products
+        const hasDiscount = Math.random() > 0.6;
+        const discountPercentage = hasDiscount ? Math.floor(Math.random() * 30) + 5 : undefined;
+        const oldPrice = discountPercentage ? Number(item.price) * (1 + discountPercentage/100) : null;
+        
+        return { 
+          ...item, 
+          free_shipping: !!item.free_shipping,
+          old_price: oldPrice,
+          discount_percentage: discountPercentage
+        };
+      }) ?? [];
+
+      setProducts(allProducts);
+      setFlashDeals(allProducts.slice(0, 6)); // First 6 as flash deals
+      setRecommended(allProducts.slice(10, 20)); // Another set as recommended
 
       // Load CEP from local storage or profile
       const storedCep = localStorage.getItem("user_cep");
