@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductCard, type ProductCardData } from "@/components/ProductCard";
+import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
 import { MapPin, Search, Zap } from "lucide-react";
@@ -31,7 +32,7 @@ function HomePage() {
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
   const [timeLeft, setTimeLeft] = useState("00:00:00");
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -50,7 +51,6 @@ function HomePage() {
   }, []);
 
   const loadData = async () => {
-    let isMounted = true;
     try {
       console.log("HomePage: Fetching initial data...");
       setProducts(null);
@@ -67,8 +67,13 @@ function HomePage() {
           .order("name")
       ]);
 
-      if (pRes.error) console.error("Error fetching products:", pRes.error);
-      if (cRes.error) console.error("Error fetching categories:", cRes.error);
+      if (pRes.error) {
+        console.error("Error fetching products:", pRes.error);
+        toast.error("Erro ao carregar produtos");
+      }
+      if (cRes.error) {
+        console.error("Error fetching categories:", cRes.error);
+      }
 
       setCategories(cRes.data ?? []);
       
@@ -82,7 +87,7 @@ function HomePage() {
         setFlashDeals(mapped.slice(0, 6));
         setRecommended(mapped.slice(10, 20));
       } else {
-        console.log("HomePage: No products found");
+        console.log("HomePage: No products found", pRes.data);
         setProducts([]);
       }
     } catch (error) {
@@ -168,7 +173,7 @@ function HomePage() {
 
       <HomeCarousel />
 
-      {!user && (
+      {!authLoading && !user && (
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
