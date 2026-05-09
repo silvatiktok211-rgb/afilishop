@@ -33,24 +33,30 @@ function HomePage() {
   const { user } = useAuth();
 
   useEffect(() => {
+    let isMounted = true;
     (async () => {
       try {
-        const { data: p, error: pErr } = await supabase
-          .from("products")
-          .select("id,title,price,currency,image_url,free_shipping")
-          .order("created_at", { ascending: false })
-          .limit(60);
-        
-        const { data: c, error: cErr } = await supabase
-          .from("categories")
-          .select("id,name,slug")
-          .order("name");
+        console.log("HomePage: Fetching initial data...");
+        const [{ data: p, error: pErr }, { data: c, error: cErr }] = await Promise.all([
+          supabase
+            .from("products")
+            .select("id,title,price,currency,image_url,free_shipping")
+            .order("created_at", { ascending: false })
+            .limit(60),
+          supabase
+            .from("categories")
+            .select("id,name,slug")
+            .order("name")
+        ]);
         
         if (pErr) console.error("Error fetching products:", pErr);
         if (cErr) console.error("Error fetching categories:", cErr);
 
+        if (!isMounted) return;
+
         setCategories(c ?? []);
-        if (p) {
+        if (p && p.length > 0) {
+          console.log("HomePage: Products loaded:", p.length);
           const mapped = p.map(item => ({
             ...item,
             free_shipping: !!item.free_shipping
@@ -59,13 +65,15 @@ function HomePage() {
           setFlashDeals(mapped.slice(0, 6));
           setRecommended(mapped.slice(10, 20));
         } else {
+          console.log("HomePage: No products found or error");
           setProducts([]);
         }
       } catch (error) {
         console.error("HomePage initialization error:", error);
-        setProducts([]);
+        if (isMounted) setProducts([]);
       }
     })();
+    return () => { isMounted = false; };
   }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {

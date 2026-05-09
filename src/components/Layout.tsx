@@ -16,18 +16,31 @@ export function Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
 
   useEffect(() => {
+    let isMounted = true;
     const loadLogo = async () => {
-      const { data } = await supabase.from("site_settings").select("value").eq("key", "site_logo").maybeSingle();
-      if (data) setLogo(data.value);
+      try {
+        const { data, error } = await supabase.from("site_settings").select("value").eq("key", "site_logo").maybeSingle();
+        if (error) {
+          console.error("Layout: Error loading logo:", error);
+          return;
+        }
+        if (isMounted && data) setLogo(data.value);
+      } catch (err) {
+        console.error("Layout: Exception loading logo:", err);
+      }
     };
     loadLogo();
     
     const channel = supabase.channel('site_settings_changes')
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'site_settings' }, (payload) => {
-        if (payload.new.key === 'site_logo') setLogo(payload.new.value);
+        if (isMounted && payload.new.key === 'site_logo') setLogo(payload.new.value);
       })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+      
+    return () => { 
+      isMounted = false;
+      supabase.removeChannel(channel); 
+    };
   }, []);
 
   const onSearch = (e: FormEvent) => {

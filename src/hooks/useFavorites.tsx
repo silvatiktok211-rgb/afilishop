@@ -12,8 +12,16 @@ export function useFavorites() {
       setIds(new Set());
       return;
     }
-    const { data } = await supabase.from("favorites").select("product_id").eq("user_id", user.id);
-    setIds(new Set((data ?? []).map((r) => r.product_id)));
+    try {
+      const { data, error } = await supabase.from("favorites").select("product_id").eq("user_id", user.id);
+      if (error) {
+        console.error("useFavorites: Error fetching favorites:", error);
+        return;
+      }
+      setIds(new Set((data ?? []).map((r) => r.product_id)));
+    } catch (err) {
+      console.error("useFavorites: Exception fetching favorites:", err);
+    }
   }, [user]);
 
   useEffect(() => { refresh(); }, [refresh]);
