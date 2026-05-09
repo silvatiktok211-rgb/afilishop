@@ -35,7 +35,7 @@ function SettingsPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url").eq("id", user.id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status").eq("id", user.id).maybeSingle();
       if (data) {
         setForm({ display_name: data.display_name ?? "", phone: data.phone ?? "" });
         setAvatarUrl(data.avatar_url);
@@ -116,7 +116,7 @@ function SettingsPage() {
       <div className="flex flex-col items-center mb-8">
         <div className="relative group">
           <Avatar className="h-24 w-24 border-4 border-white shadow-xl">
-            <AvatarImage src={avatarUrl || undefined} />
+            <AvatarImage src={avatarUrl ?? undefined} />
             <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
               {form.display_name?.slice(0, 2).toUpperCase() || <User />}
             </AvatarFallback>
