@@ -2,6 +2,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useState, type FormEvent } from "react";
+import { ShieldCheck, ArrowRight, Loader2, AlertCircle, Phone } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AnimatePresence } from "framer-motion";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,10 +28,14 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(true); // Default true for returning users, but required to be checked if unselected
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setBanned(null);
     if (!acceptedTerms) {
       toast.error("Você precisa aceitar os termos de uso para entrar.");
       return;
@@ -36,11 +43,26 @@ function LoginPage() {
     const parsed = schema.safeParse({ email, password });
     if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword(parsed.data);
-    setLoading(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Bem-vindo de volta!");
-    navigate({ to: "/" });
+    try {
+      const { data: authData, error: authErr } = await supabase.auth.signInWithPassword(parsed.data);
+      if (authErr) throw authErr;
+
+      if (authData.user) {
+        const { data: prof } = await supabase.from("profiles").select("status").eq("id", authData.user.id).maybeSingle();
+        if (prof?.status === "suspended" || prof?.status === "banned") {
+          setBanned(prof.status as "suspended" | "banned");
+          await supabase.auth.signOut();
+          return;
+        }
+      }
+
+      toast.success("Bem-vindo de volta!");
+      navigate({ to: "/" });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const onGoogle = async () => {
@@ -78,6 +100,31 @@ function LoginPage() {
       </motion.div>
       <h1 className="text-2xl font-display font-bold">Entrar</h1>
       <p className="mt-1 text-sm text-muted-foreground">Acesse sua conta para favoritar produtos.</p>
+
+      <AnimatePresence>
+        {(error || banned) && (
+          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mt-4">
+            <Alert variant="destructive" className="rounded-2xl bg-destructive/5 border-destructive/20">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle className="font-bold">
+                {banned === "suspended" ? "Conta Suspensa" : banned === "banned" ? "Conta Banida" : "Erro ao entrar"}
+              </AlertTitle>
+              <AlertDescription className="text-xs">
+                {banned 
+                  ? "Esta conta foi restrita por violar nossos termos. Por favor, entre em contato com nosso suporte amigável para resolver isso." 
+                  : error}
+              </AlertDescription>
+              {banned && (
+                <Button variant="outline" size="sm" className="mt-3 w-full rounded-full h-8 text-xs gap-1.5" asChild>
+                  <a href="https://wa.me/5500000000000" target="_blank" rel="noreferrer">
+                    <Phone className="h-3 w-3" /> Falar com suporte
+                  </a>
+                </Button>
+              )}
+            </Alert>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
         <div>

@@ -35,7 +35,7 @@ function SettingsPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url").eq("id", user.id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status").eq("id", user.id).maybeSingle();
       if (data) {
         setForm({ display_name: data.display_name ?? "", phone: data.phone ?? "" });
         setAvatarUrl(data.avatar_url);
