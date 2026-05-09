@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Image, Video, Save, Upload, Trash2 } from "lucide-react";
 
-export const Route = createFileRoute("/_app/admin/banners")({
+export const Route = createFileRoute("/_app/admin/configuracoes")({
   // Note: I'm reusing the existing route but I'll add the Logo settings section there or create a new one.
   // Since I don't want to break existing banners, I'll just check if settings exists.
   component: AdminBannersAndSettings,
