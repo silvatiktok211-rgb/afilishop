@@ -101,7 +101,10 @@ export function HomeCarousel() {
             muted={isMuted}
             onEnded={goToNext}
             playsInline 
+            loop
+            preload="metadata"
             className="h-full w-full object-cover" 
+            style={{ transform: 'translateZ(0)' }}
           />
         ) : (
           <img src={current.media_url} alt={current.title ?? ""} loading="eager" draggable={false} className="h-full w-full object-cover" />
