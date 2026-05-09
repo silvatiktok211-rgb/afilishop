@@ -306,11 +306,11 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     const p = 
       html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
       html.match(/"price":\s*([\d.]+)/) ||
-      html.match(/class="andes-money-amount__fraction">([\d.]+)</i) ||
+      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i) ||
       html.match(/class="price-tag-fraction">([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
-    // Images
+    // Images - ML often has images in window.__PRELOADED_STATE__ or in gallery tags
     const imgData = html.match(/window\.__PRELOADED_STATE__\s*=\s*({[\s\S]*?});/);
     if (imgData) {
       try {
@@ -323,7 +323,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           if (!n || typeof n !== "object") continue;
           if (n.pictures && Array.isArray(n.pictures)) {
             n.pictures.forEach((p: any) => {
-              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg"));
+              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg").replace("-X.jpg", "-O.jpg"));
+              if (p.secure_url) imgs.push(p.secure_url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg").replace("-X.jpg", "-O.jpg"));
             });
           }
           if (n.picture_config && n.picture_config.pictures) {
@@ -338,6 +339,15 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           out.image = out.images[0];
         }
       } catch { /* ignore */ }
+    }
+
+    if (!out.images || out.images.length === 0) {
+      // Fallback: look for data-zoom or src in figure/img tags
+      const galleryImgs = Array.from(html.matchAll(/data-zoom="([^"]+)"/gi)).map(m => m[1]);
+      if (galleryImgs.length) {
+        out.images = Array.from(new Set(galleryImgs.map(i => i.replace("-V.jpg", "-O.jpg"))));
+        out.image = out.images[0];
+      }
     }
 
     const desc = html.match(/class="ui-pdp-description__content">([\s\S]*?)<\/div>/i) || html.match(/class="ui-pdp-description"[^>]*>([\s\S]*?)<\/div>/i);

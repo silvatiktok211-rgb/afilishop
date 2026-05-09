@@ -60,7 +60,7 @@ export function useNotifications() {
     };
   }, [user]);
 
-  const unreadCount = items.filter((n) => !n.read_at && (n.user_id === user?.id)).length;
+  const unreadCount = items.filter((n) => !n.read_at).length;
 
   const markAsRead = useCallback(
     async (id: string) => {

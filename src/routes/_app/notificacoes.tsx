@@ -74,7 +74,7 @@ function NotifPage() {
         <ul className="space-y-2">
           {items.map((n) => {
             const Icon = ICONS[n.type] ?? Bell;
-            const unread = !n.read_at && n.user_id === user.id;
+            const unread = !n.read_at;
             const inner = (
               <div className={`flex items-start gap-3 rounded-2xl border p-3 transition-colors ${unread ? "border-primary/40 bg-accent/40" : "border-border bg-card"}`}>
                 <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${unread ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
