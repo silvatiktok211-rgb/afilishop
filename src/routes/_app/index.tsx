@@ -129,6 +129,26 @@ function HomePage() {
 
       <HomeCarousel />
 
+      {!user && (
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="relative overflow-hidden rounded-[32px] bg-zinc-950 p-6 text-white"
+        >
+          <div className="relative z-10">
+            <h3 className="text-xl font-display font-bold">Bem-vindo à Afile Shop!</h3>
+            <p className="mt-2 text-sm text-zinc-400 max-w-[200px]">Crie sua conta agora para salvar favoritos e ganhar pontos.</p>
+            <Link to="/cadastro">
+              <Button className="mt-4 rounded-full bg-primary hover:bg-orange-600 text-white border-none px-6">
+                Crie sua conta
+              </Button>
+            </Link>
+          </div>
+          <div className="absolute -right-4 -top-4 h-32 w-32 rounded-full bg-primary/20 blur-3xl" />
+          <div className="absolute -bottom-8 right-8 h-24 w-24 rounded-full bg-orange-600/10 blur-2xl" />
+        </motion.div>
+      )}
+
       {/* Recommended Section (Recent Views) */}
       {recentProducts.length > 0 && (
         <section>
