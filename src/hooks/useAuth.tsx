@@ -8,6 +8,8 @@ export type AppRole = "admin" | "editor" | "user";
 export type Profile = {
   display_name: string | null;
   phone: string | null;
+  avatar_url: string | null;
+  status: "active" | "suspended" | "banned";
   verification_type: VerificationType;
 } | null;
 
@@ -47,24 +49,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadData = async (uid: string) => {
     const [{ data: rolesData }, { data: profileData }] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", uid),
-      supabase.from("profiles").select("display_name, phone, verification_type").eq("id", uid).maybeSingle()
+      supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", uid).maybeSingle()
     ]);
+    const p = profileData as Profile;
     setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
-    setProfile(profileData as Profile);
+    setProfile(p);
+
+    if (p && (p.status === "suspended" || p.status === "banned")) {
+      await supabase.auth.signOut();
+    }
   };
 
   const refreshProfile = async () => {
     if (!user) return;
-    const { data } = await supabase.from("profiles").select("display_name, phone, verification_type").eq("id", user.id).maybeSingle();
-    setProfile(data as Profile);
+    const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", user.id).maybeSingle();
+    const p = data as Profile;
+    setProfile(p);
+    
+    if (p && (p.status === "suspended" || p.status === "banned")) {
+      await supabase.auth.signOut();
+    }
   };
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, s) => {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        loadData(s.user.id);
+        await loadData(s.user.id);
       } else {
         setRoles([]);
         setProfile(null);

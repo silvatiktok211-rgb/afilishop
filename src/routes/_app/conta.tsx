@@ -43,7 +43,6 @@ function AccountPage() {
     if (!loading && !user) navigate({ to: "/login" });
     if (profile) {
       setNewName(profile.display_name || "");
-      // @ts-ignore - avatar_url exists in DB but might be missing in Profile type
       setAvatarUrl(profile.avatar_url || "");
     }
     
@@ -149,7 +148,7 @@ function AccountPage() {
         <div className="flex flex-col items-center gap-4 mb-6">
           <div className="relative group">
             <Avatar className="h-24 w-24 border-2 border-primary/20">
-              <AvatarImage src={avatarUrl} />
+              <AvatarImage src={avatarUrl || undefined} />
               <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
                 {profile?.display_name?.charAt(0) || user.email?.charAt(0).toUpperCase()}
               </AvatarFallback>
