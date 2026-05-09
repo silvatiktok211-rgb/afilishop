@@ -82,6 +82,19 @@ function HomePage() {
 
   return (
     <div className="px-4 py-4 space-y-6">
+      {/* Brand Animation */}
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.8, ease: "easeOut" }}
+        className="text-center pt-2"
+      >
+        <h1 className="text-3xl font-display font-black tracking-tighter">
+          AFILE<span className="text-primary">SHOP</span>
+        </h1>
+        <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold mt-1">Conexão Segura • Ofertas Reais</p>
+      </motion.div>
+
       {/* Search & Location Bar */}
       <div className="flex flex-col gap-3">
         <motion.div 
