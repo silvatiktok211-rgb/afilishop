@@ -1,16 +1,187 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { toast } from "sonner";
-import { Image, Video, Save, Upload, Trash2 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 
 export const Route = createFileRoute("/_app/admin/configuracoes")({
-  // Note: I'm reusing the existing route but I'll add the Logo settings section there or create a new one.
-  // Since I don't want to break existing banners, I'll just check if settings exists.
-  component: AdminBannersAndSettings,
+  component: AdminSettings,
 });
 
-// Since the user asked for Admin Panel to change logo, I'll check banners.tsx content first.
+type LogoConfig = {
+  type: "text" | "image" | "video";
+  content?: string; // URL for image/video or initials for text
+  full_name?: string; // e.g. "AFILESHOP"
+};
+
+function AdminSettings() {
+  const { user } = useAuth();
+  const [logo, setLogo] = useState<LogoConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    async function load() {
+      const { data } = await supabase.from("site_settings").select("*").eq("key", "site_logo").maybeSingle();
+      if (data) {
+        setLogo(data.value as LogoConfig);
+      } else {
+        setLogo({ type: "text", content: "AS", full_name: "AFILESHOP" });
+      }
+      setLoading(false);
+    }
+    load();
+  }, []);
+
+  const onSave = async () => {
+    if (!logo) return;
+    setSaving(true);
+    const { error } = await supabase.from("site_settings").upsert({
+      key: "site_logo",
+      value: logo,
+      updated_at: new Date().toISOString()
+    });
+    setSaving(false);
+    if (error) toast.error("Erro ao salvar: " + error.message);
+    else toast.success("Configurações salvas com sucesso!");
+  };
+
+  const handleUpload = async (file: File) => {
+    const isVideo = file.type.startsWith("video/");
+    const maxSize = isVideo ? 50 : 5; // 50MB video, 5MB image
+    if (file.size > maxSize * 1024 * 1024) {
+      toast.error(`Arquivo muito grande (máx ${maxSize}MB)`);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const ext = file.name.split(".").pop();
+      const path = `logo/${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from("banners").upload(path, file);
+      if (error) throw error;
+
+      const { data: pub } = supabase.storage.from("banners").getPublicUrl(path);
+      setLogo(prev => prev ? { ...prev, type: isVideo ? "video" : "image", content: pub.publicUrl } : null);
+      toast.success("Mídia da logo enviada");
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-6">
+      <div className="mb-6 flex items-center gap-2">
+        <Button asChild variant="ghost" size="icon"><Link to="/admin"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <h1 className="text-2xl font-display font-bold">Configurações Gerais</h1>
+      </div>
+
+      <div className="space-y-6 rounded-2xl border bg-card p-6">
+        <div>
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <ImageIcon className="h-5 w-5 text-primary" /> Logotipo do Site
+          </h2>
+          
+          <div className="space-y-4">
+            <div>
+              <Label>Modo da Logo</Label>
+              <div className="mt-2 flex gap-2">
+                {["text", "image", "video"].map((type) => (
+                  <Button
+                    key={type}
+                    variant={logo?.type === type ? "default" : "outline"}
+                    size="sm"
+                    className="rounded-full capitalize"
+                    onClick={() => setLogo(prev => prev ? { ...prev, type: type as any } : null)}
+                  >
+                    {type === "text" ? "Texto" : type === "image" ? "Imagem" : "Vídeo"}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            {logo?.type === "text" ? (
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label>Iniciais (Ex: AS)</Label>
+                  <Input 
+                    value={logo.content || ""} 
+                    onChange={e => setLogo({ ...logo, content: e.target.value })}
+                    maxLength={3}
+                  />
+                </div>
+                <div>
+                  <Label>Nome Completo (Ex: AFILESHOP)</Label>
+                  <Input 
+                    value={logo.full_name || ""} 
+                    onChange={e => setLogo({ ...logo, full_name: e.target.value })}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <Label>{logo?.type === "image" ? "Imagem da Logo" : "Vídeo da Logo"}</Label>
+                <div className="flex flex-col gap-3">
+                  <Input 
+                    placeholder="URL da mídia..."
+                    value={logo?.content || ""}
+                    onChange={e => setLogo(prev => prev ? { ...prev, content: e.target.value } : null)}
+                  />
+                  <div className="relative">
+                    <input 
+                      type="file" 
+                      ref={fileRef} 
+                      className="hidden" 
+                      accept={logo?.type === "image" ? "image/*" : "video/*"}
+                      onChange={e => e.target.files?.[0] && handleUpload(e.target.files[0])}
+                    />
+                    <Button 
+                      variant="secondary" 
+                      className="w-full rounded-xl border-2 border-dashed h-24"
+                      onClick={() => fileRef.current?.click()}
+                      disabled={uploading}
+                    >
+                      {uploading ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                      {uploading ? "Enviando..." : `Upload de ${logo?.type === "image" ? "Imagem" : "Vídeo"}`}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {logo?.content && (
+              <div className="mt-4 p-4 rounded-xl bg-secondary/30 border border-dashed flex flex-col items-center">
+                <span className="text-xs text-muted-foreground mb-2 self-start">Prévia:</span>
+                {logo.type === "image" ? (
+                  <img src={logo.content} alt="Logo Preview" className="h-12 object-contain" />
+                ) : logo.type === "video" ? (
+                  <video src={logo.content} autoPlay muted loop className="h-12 rounded-lg" />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="h-9 w-9 bg-primary text-primary-foreground flex items-center justify-center rounded-xl font-bold">{logo.content}</div>
+                    <span className="font-black text-xl tracking-tighter">{logo.full_name}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <Button onClick={onSave} disabled={saving} className="w-full rounded-full font-bold">
+          {saving ? "Salvando..." : "Salvar Configurações"}
+          <Save className="ml-2 h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
