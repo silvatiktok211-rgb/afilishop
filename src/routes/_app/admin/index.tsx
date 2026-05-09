@@ -69,6 +69,9 @@ function AdminDashboard() {
           <Button asChild variant="outline" size="sm" className="rounded-full">
             <Link to="/admin/banners"><BannerIcon className="mr-1.5 h-4 w-4" /> Banners</Link>
           </Button>
+          <Button asChild variant="outline" size="sm" className="rounded-full">
+            <Link to="/admin/configuracoes"><ImageIcon className="mr-1.5 h-4 w-4" /> Logo</Link>
+          </Button>
           {isAdmin && (
             <>
               <Button asChild variant="outline" size="sm" className="rounded-full">
