@@ -30,58 +30,69 @@ function HomePage() {
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
+  const [timeLeft, setTimeLeft] = useState("00:00:00");
   const { user } = useAuth();
 
   useEffect(() => {
-    let isMounted = true;
-    const loadData = async () => {
-      try {
-        console.log("HomePage: Fetching initial data...");
-        // Fetching separately to isolate potential failures
-        const { data: p, error: pErr } = await supabase
-          .from("products")
-          .select("id,title,price,currency,image_url,free_shipping")
-          .order("created_at", { ascending: false })
-          .limit(60);
-        
-        if (pErr) {
-          console.error("Error fetching products:", pErr);
-        }
+    const timer = setInterval(() => {
+      const now = new Date();
+      const end = new Date();
+      end.setHours(23, 59, 59, 999);
+      const diff = end.getTime() - now.getTime();
+      
+      const h = Math.floor(diff / (1000 * 60 * 60));
+      const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const s = Math.floor((diff % (1000 * 60)) / 1000);
+      
+      setTimeLeft(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-        const { data: c, error: cErr } = await supabase
+  const loadData = async () => {
+    let isMounted = true;
+    try {
+      console.log("HomePage: Fetching initial data...");
+      setProducts(null);
+      
+      const [pRes, cRes] = await Promise.all([
+        supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .order("created_at", { ascending: false })
+          .limit(60),
+        supabase
           .from("categories")
           .select("id,name,slug")
-          .order("name");
-        
-        if (cErr) {
-          console.error("Error fetching categories:", cErr);
-        }
+          .order("name")
+      ]);
 
-        if (!isMounted) return;
+      if (pRes.error) console.error("Error fetching products:", pRes.error);
+      if (cRes.error) console.error("Error fetching categories:", cRes.error);
 
-        setCategories(c ?? []);
-        
-        if (p && p.length > 0) {
-          console.log("HomePage: Products loaded:", p.length);
-          const mapped = p.map(item => ({
-            ...item,
-            free_shipping: !!item.free_shipping
-          })) as ProductCardData[];
-          setProducts(mapped);
-          setFlashDeals(mapped.slice(0, 6));
-          setRecommended(mapped.slice(10, 20));
-        } else {
-          console.log("HomePage: No products found or error in fetch");
-          setProducts([]);
-        }
-      } catch (error) {
-        console.error("HomePage initialization error:", error);
-        if (isMounted) setProducts([]);
+      setCategories(cRes.data ?? []);
+      
+      if (pRes.data && pRes.data.length > 0) {
+        console.log("HomePage: Products loaded:", pRes.data.length);
+        const mapped = pRes.data.map(item => ({
+          ...item,
+          free_shipping: !!item.free_shipping
+        })) as ProductCardData[];
+        setProducts(mapped);
+        setFlashDeals(mapped.slice(0, 6));
+        setRecommended(mapped.slice(10, 20));
+      } else {
+        console.log("HomePage: No products found");
+        setProducts([]);
       }
-    };
+    } catch (error) {
+      console.error("HomePage initialization error:", error);
+      setProducts([]);
+    }
+  };
 
+  useEffect(() => {
     loadData();
-    return () => { isMounted = false; };
   }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {
