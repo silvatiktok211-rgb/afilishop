@@ -264,6 +264,51 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     if (desc) out.description = decode(desc[1]).replace(/<[^>]+>/g, " ").trim();
   }
 
+  if (store === "Mercado Livre") {
+    // Mercado Livre has good JSON-LD usually, but let's reinforce
+    const t = html.match(/class="ui-pdp-title">([^<]+)</i) || html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i);
+    if (t) out.title = decode(t[1]).trim();
+    
+    const p = 
+      html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
+      html.match(/"price":\s*([\d.]+)/) ||
+      html.match(/class="andes-money-amount__fraction">([\d.]+)</i);
+    if (p) out.price = parsePrice(p[1]);
+
+    // Images
+    const imgData = html.match(/window\.__PRELOADED_STATE__\s*=\s*({[\s\S]*?});/);
+    if (imgData) {
+      try {
+        const state = JSON.parse(imgData[1]);
+        const initialProps = state.initialProps || state.components;
+        const stack = [initialProps];
+        const imgs: string[] = [];
+        while (stack.length) {
+          const n = stack.pop();
+          if (!n || typeof n !== "object") continue;
+          if (n.pictures && Array.isArray(n.pictures)) {
+            n.pictures.forEach((p: any) => {
+              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg"));
+            });
+          }
+          if (n.picture_config && n.picture_config.pictures) {
+             n.picture_config.pictures.forEach((p: any) => {
+              if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg"));
+            });
+          }
+          for (const k in n) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
+        }
+        if (imgs.length) {
+          out.images = Array.from(new Set(imgs)).slice(0, 20);
+          out.image = out.images[0];
+        }
+      } catch { /* ignore */ }
+    }
+
+    const desc = html.match(/class="ui-pdp-description__content">([\s\S]*?)<\/div>/i);
+    if (desc) out.description = decode(desc[1]).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").trim();
+  }
+
   return out;
 }
 
