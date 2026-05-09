@@ -23,7 +23,6 @@ export const Route = createFileRoute("/_app/")({
 });
 
 function HomePage() {
-  console.log("HomePage Rendering");
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<ProductCardData[] | null>(null);
   const [flashDeals, setFlashDeals] = useState<ProductCardData[]>([]);
@@ -35,20 +34,20 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
+      const { data: p } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60);
       const { data: c } = await supabase.from("categories").select("id,name,slug").order("name");
-      const { data: p, error } = await supabase.from("products").select("*").order("created_at", { ascending: false }).limit(60);
       
       setCategories(c ?? []);
       if (p) {
         const mapped = p.map(item => ({
           ...item,
           free_shipping: !!item.free_shipping
-        }));
-        setProducts(mapped as any);
-        setFlashDeals(mapped.slice(0, 6) as any);
-        setRecommended(mapped.slice(10, 20) as any);
-      } else if (error) {
-        console.error("Fetch error:", error);
+        })) as ProductCardData[];
+        setProducts(mapped);
+        setFlashDeals(mapped.slice(0, 6));
+        setRecommended(mapped.slice(10, 20));
+      } else {
+        setProducts([]);
       }
     })();
   }, [user]);
