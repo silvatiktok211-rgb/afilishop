@@ -11,7 +11,11 @@ import { motion } from "framer-motion";
 type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null; clicks_count?: number };
 
 export const Route = createFileRoute("/_app/admin/")({
-  component: AdminDashboard,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <AdminDashboard />
+    </Suspense>
+  ),
 });
 
 function AdminDashboard() {
