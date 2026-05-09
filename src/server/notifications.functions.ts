@@ -37,15 +37,26 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
     });
 
     if (data.target === "all") {
-      const { error } = await admin.from("notifications").insert({
-        user_id: null,
+      const { data: profiles, error: profErr } = await admin
+        .from("profiles")
+        .select("id");
+      
+      if (profErr) throw new Error(profErr.message);
+      
+      const inserts = (profiles ?? []).map(p => ({
+        user_id: p.id,
         title: data.title,
         body: data.body ?? null,
         type: data.type,
         is_system_protected: data.type === "admin",
-      });
-      if (error) throw new Error(error.message);
-      return { ok: true, sentTo: "all" as const };
+      }));
+
+      if (inserts.length > 0) {
+        const { error } = await admin.from("notifications").insert(inserts);
+        if (error) throw new Error(error.message);
+      }
+      
+      return { ok: true, sentTo: inserts.length };
     }
 
     if (data.target === "multiple") {
