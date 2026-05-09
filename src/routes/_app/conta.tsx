@@ -1,11 +1,11 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect } from "react";
-import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, User, Trash2, ArrowLeft, Loader2 } from "lucide-react";
+import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2 } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -43,10 +43,10 @@ function AccountPage() {
     if (!loading && !user) navigate({ to: "/login" });
     if (profile) {
       setNewName(profile.display_name || "");
+      // @ts-ignore - avatar_url exists in DB but might be missing in Profile type
       setAvatarUrl(profile.avatar_url || "");
     }
     
-    // Fetch site settings to check if ads are enabled
     const fetchSettings = async () => {
       const { data } = await supabase.from("site_settings").select("*").single();
       setSiteSettings(data);
@@ -88,7 +88,7 @@ function AccountPage() {
     setIsUpdating(true);
     try {
       const fileExt = file.name.split(".").pop();
-      const filePath = `${user.id}-${Math.random()}.${fileExt}`;
+      const filePath = `${user.id}/${Math.random()}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
         .from("avatars")
@@ -125,8 +125,8 @@ function AccountPage() {
     }
   };
 
-  // Check if ads should be visible
   const adsEnabled = siteSettings?.ads_enabled !== false;
+  // @ts-ignore - locale exists in DB
   const isRegionDisabled = siteSettings?.disabled_regions?.includes(profile?.locale || "");
   const showAds = adsEnabled && !isRegionDisabled;
 
