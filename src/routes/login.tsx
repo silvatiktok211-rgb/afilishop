@@ -28,7 +28,7 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
@@ -59,7 +59,8 @@ function LoginPage() {
       toast.success("Bem-vindo de volta!");
       navigate({ to: "/" });
     } catch (err: any) {
-      setError(err.message);
+      console.error("Login error:", err);
+      setError(err.message || "Erro desconhecido ao entrar");
     } finally {
       setLoading(false);
     }
