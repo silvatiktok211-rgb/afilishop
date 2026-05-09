@@ -100,10 +100,12 @@ function RootComponent() {
   }, []);
 
   return (
-    <AuthProvider>
-      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
-      <Outlet />
-      <Toaster position="top-center" />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+        <Outlet />
+        <Toaster position="top-center" />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
