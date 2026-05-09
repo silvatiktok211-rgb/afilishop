@@ -70,7 +70,7 @@ function AdminDashboard() {
             <Link to="/admin/banners"><BannerIcon className="mr-1.5 h-4 w-4" /> Banners</Link>
           </Button>
           <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/admin/configuracoes"><ImageIcon className="mr-1.5 h-4 w-4" /> Logo</Link>
+            <Link to="/admin/configuracoes"><SettingsIcon className="mr-1.5 h-4 w-4" /> Configurações</Link>
           </Button>
           {isAdmin && (
             <>

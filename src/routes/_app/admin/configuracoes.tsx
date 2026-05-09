@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2 } from "lucide-react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -14,13 +14,19 @@ export const Route = createFileRoute("/_app/admin/configuracoes")({
 
 type LogoConfig = {
   type: "text" | "image" | "video";
-  content?: string; // URL for image/video or initials for text
-  full_name?: string; // e.g. "AFILESHOP"
+  content?: string;
+  full_name?: string;
+};
+
+type AdsConfig = {
+  ads_enabled: boolean;
+  disabled_regions: string[];
 };
 
 function AdminSettings() {
   const { user } = useAuth();
   const [logo, setLogo] = useState<LogoConfig | null>(null);
+  const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -28,12 +34,18 @@ function AdminSettings() {
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase.from("site_settings").select("*").eq("key", "site_logo").maybeSingle();
-      if (data) {
-        setLogo(data.value as LogoConfig);
+      const { data: logoData } = await supabase.from("site_settings").select("*").eq("key", "site_logo").maybeSingle();
+      if (logoData) {
+        setLogo(logoData.value as LogoConfig);
       } else {
         setLogo({ type: "text", content: "AS", full_name: "AFILESHOP" });
       }
+
+      const { data: adsData } = await supabase.from("site_settings").select("*").eq("key", "ads_config").maybeSingle();
+      if (adsData) {
+        setAds(adsData.value as AdsConfig);
+      }
+      
       setLoading(false);
     }
     load();
@@ -42,14 +54,25 @@ function AdminSettings() {
   const onSave = async () => {
     if (!logo) return;
     setSaving(true);
-    const { error } = await supabase.from("site_settings").upsert({
-      key: "site_logo",
-      value: logo,
-      updated_at: new Date().toISOString()
-    });
-    setSaving(false);
-    if (error) toast.error("Erro ao salvar: " + error.message);
-    else toast.success("Configurações salvas com sucesso!");
+    try {
+      await Promise.all([
+        supabase.from("site_settings").upsert({
+          key: "site_logo",
+          value: logo,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "ads_config",
+          value: ads,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' })
+      ]);
+      toast.success("Configurações salvas com sucesso!");
+    } catch (error: any) {
+      toast.error("Erro ao salvar: " + error.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleUpload = async (file: File) => {
@@ -177,7 +200,57 @@ function AdminSettings() {
           </div>
         </div>
 
-        <Button onClick={onSave} disabled={saving} className="w-full rounded-full font-bold">
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-primary" /> Sistema "Assista e Ganhe"
+          </h2>
+          
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label className="text-base">Anúncios Ativados</Label>
+                <p className="text-xs text-muted-foreground">Ativa ou desativa para todos os usuários</p>
+              </div>
+              <input 
+                type="checkbox" 
+                checked={ads.ads_enabled}
+                onChange={e => setAds({ ...ads, ads_enabled: e.target.checked })}
+                className="h-5 w-5 rounded border-gray-300 text-primary focus:ring-primary"
+              />
+            </div>
+
+            <div>
+              <Label className="flex items-center gap-1.5">
+                <Globe className="h-3.5 w-3.5" /> Bloquear por Região (Cultura/Localidade)
+              </Label>
+              <p className="text-xs text-muted-foreground mb-2">Ex: pt-BR, en-US. Adicione e pressione Enter.</p>
+              <div className="flex flex-wrap gap-2 mb-2">
+                {ads.disabled_regions?.map(reg => (
+                  <span key={reg} className="inline-flex items-center gap-1.5 bg-secondary px-2.5 py-1 rounded-full text-xs font-medium">
+                    {reg}
+                    <button onClick={() => setAds({ ...ads, disabled_regions: ads.disabled_regions.filter(r => r !== reg) })}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <Input 
+                placeholder="Ex: pt-BR" 
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    const val = (e.target as HTMLInputElement).value.trim();
+                    if (val && !ads.disabled_regions?.includes(val)) {
+                      setAds({ ...ads, disabled_regions: [...ads.disabled_regions, val] });
+                      (e.target as HTMLInputElement).value = '';
+                    }
+                  }
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <Button onClick={onSave} disabled={saving} className="w-full rounded-full font-bold h-12 shadow-lg shadow-primary/20">
           {saving ? "Salvando..." : "Salvar Configurações"}
           <Save className="ml-2 h-4 w-4" />
         </Button>
