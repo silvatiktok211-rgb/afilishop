@@ -99,7 +99,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const initAuth = async () => {
       try {
-        const { data: { session: s } } = await supabase.auth.getSession();
+        const { data: { session: s }, error: sessionErr } = await supabase.auth.getSession();
+        if (sessionErr) throw sessionErr;
+        
         console.log("AuthProvider: Initial session loaded:", s?.user?.id);
         if (!isMounted) return;
         
@@ -112,7 +114,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } catch (err) {
         console.error("AuthProvider: Init error:", err);
-        if (isMounted) setLoading(false);
+        // Em caso de erro de rede ou sessão expirada, garante que não fique preso
+        if (isMounted) {
+          setLoading(false);
+          setSession(null);
+          setUser(null);
+        }
       }
     };
 
