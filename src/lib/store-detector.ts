@@ -13,7 +13,6 @@ const STORES: Array<{ match: RegExp; info: StoreInfo }> = [
       key: "mercadolivre",
       name: "Mercado Livre",
       color: "#FFE600",
-      appScheme: (u) => `meli://${u.replace(/^https?:\/\//, "")}`,
     },
   },
   {
