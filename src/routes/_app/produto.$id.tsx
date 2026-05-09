@@ -37,9 +37,73 @@ function ProductPage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [history, setHistory] = useState<number[]>([]);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [comments, setComments] = useState<any[]>([]);
+  const [commentText, setCommentText] = useState("");
+  const [rating, setRating] = useState(5);
+  const [submitting, setSubmitting] = useState(false);
+  
   const { isFavorite, toggle } = useFavorites();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const track = useServerFn(trackProductView);
+  const submitComment = useServerFn(addComment);
+  const fetchComments = useServerFn(listComments);
+  const pinComment = useServerFn(promoteComment);
+  const removeComment = useServerFn(deleteComment);
+
+  const loadComments = async () => {
+    try {
+      const res = await fetchComments({ data: { productId: id } });
+      setComments(res.comments || []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    loadComments();
+  }, [id]);
+
+  const handleCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      toast.error("Faça login para comentar");
+      return;
+    }
+    if (!commentText.trim()) return;
+    setSubmitting(true);
+    try {
+      await submitComment({ data: { productId: id, content: commentText, rating } });
+      setCommentText("");
+      setRating(5);
+      loadComments();
+      toast.success("Comentário enviado");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePromote = async (commentId: string, currentStatus: boolean) => {
+    try {
+      await pinComment({ data: { commentId, promote: !currentStatus } });
+      loadComments();
+      toast.success(currentStatus ? "Destaque removido" : "Comentário destacado");
+    } catch (err) {
+      toast.error("Erro ao alterar destaque");
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    if (!confirm("Deseja apagar este comentário?")) return;
+    try {
+      await removeComment({ data: { commentId } });
+      loadComments();
+      toast.success("Comentário apagado");
+    } catch (err) {
+      toast.error("Erro ao apagar");
+    }
+  };
 
   useEffect(() => {
     (async () => {
