@@ -18,7 +18,11 @@ export const Route = createFileRoute("/_app/admin/notificacoes")({
 
 function AdminNotifPage() {
   const send = useServerFn(sendAdminNotification);
-  const { data: usersData } = useQuery({ queryKey: ["admin_users"], queryFn: () => listUsersWithRoles() });
+  const { data: usersData, isLoading: usersLoading } = useQuery({ 
+    queryKey: ["admin_users"], 
+    queryFn: () => listUsersWithRoles(),
+    staleTime: 60 * 1000,
+  });
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [target, setTarget] = useState<"all" | "user" | "multiple">("all");
