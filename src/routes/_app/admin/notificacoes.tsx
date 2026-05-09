@@ -32,6 +32,7 @@ function AdminNotifPage() {
   const [target, setTarget] = useState<"all" | "user" | "multiple">("all");
   const [email, setEmail] = useState("");
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [link, setLink] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [type, setType] = useState<"admin" | "promo" | "new_product" | "price_reduction" | "abandoned_cart" | "favorite_discount">("admin");
   const [loading, setLoading] = useState(false);
@@ -67,10 +68,11 @@ function AdminNotifPage() {
         target, 
         userEmail: target === "user" ? email : undefined, 
         userIds: target === "multiple" ? selectedUserIds : undefined,
-        type 
+        type,
+        link: link || undefined
       } });
       toast.success("Notificação enviada");
-      setTitle(""); setBody(""); setEmail(""); setSelectedUserIds([]);
+      setTitle(""); setBody(""); setEmail(""); setSelectedUserIds([]); setLink("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Falha ao enviar");
     } finally {
@@ -208,6 +210,11 @@ function AdminNotifPage() {
         <div>
           <Label htmlFor="title">Título</Label>
           <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required />
+        </div>
+
+        <div>
+          <Label htmlFor="link">Link de destino (Opcional)</Label>
+          <Input id="link" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://..." />
         </div>
 
         <div>
