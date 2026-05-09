@@ -47,27 +47,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const loadData = async (uid: string) => {
-    const [{ data: rolesData }, { data: profileData }] = await Promise.all([
-      supabase.from("user_roles").select("role").eq("user_id", uid),
-      supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", uid).maybeSingle()
-    ]);
-    const p = profileData as Profile;
-    setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
-    setProfile(p);
+    try {
+      const [{ data: rolesData }, { data: profileData }] = await Promise.all([
+        supabase.from("user_roles").select("role").eq("user_id", uid),
+        supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", uid).maybeSingle()
+      ]);
+      const p = profileData as Profile;
+      setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
+      setProfile(p);
 
-    if (p && (p.status === "suspended" || p.status === "banned")) {
-      await supabase.auth.signOut();
+      if (p && (p.status === "suspended" || p.status === "banned")) {
+        await supabase.auth.signOut();
+      }
+    } catch (err) {
+      console.error("Error loading user data:", err);
     }
   };
 
   const refreshProfile = async () => {
     if (!user) return;
-    const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", user.id).maybeSingle();
-    const p = data as Profile;
-    setProfile(p);
-    
-    if (p && (p.status === "suspended" || p.status === "banned")) {
-      await supabase.auth.signOut();
+    try {
+      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", user.id).maybeSingle();
+      const p = data as Profile;
+      setProfile(p);
+      
+      if (p && (p.status === "suspended" || p.status === "banned")) {
+        await supabase.auth.signOut();
+      }
+    } catch (err) {
+      console.error("Error refreshing profile:", err);
     }
   };
 

@@ -34,51 +34,20 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
-      const [{ data: c }, { data: p }] = await Promise.all([
-        supabase.from("categories").select("id,name,slug").order("name"),
-        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
-      ]);
-      setCategories(c ?? []);
+      const { data: p } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60);
+      const { data: c } = await supabase.from("categories").select("id,name,slug").order("name");
       
-      const allProducts = (p as any[] | null)?.map(item => {
-        const hasDiscount = Math.random() > 0.6;
-        const discountPercentage = hasDiscount ? Math.floor(Math.random() * 30) + 5 : undefined;
-        const oldPrice = discountPercentage ? Number(item.price) * (1 + discountPercentage/100) : null;
-        
-        return { 
-          ...item, 
-          free_shipping: !!item.free_shipping,
-          old_price: oldPrice,
-          discount_percentage: discountPercentage
-        };
-      }) ?? [];
-
-      setProducts(allProducts);
-      setFlashDeals(allProducts.slice(0, 6));
-      setRecommended(allProducts.slice(10, 20));
-
-      const storedCep = localStorage.getItem("user_cep");
-      if (storedCep) setCep(storedCep);
-      else if (user) {
-         const { data: prof } = await supabase.from("profiles").select("cep").eq("id", user.id).maybeSingle();
-         if (prof?.cep) {
-           setCep(prof.cep);
-           localStorage.setItem("user_cep", prof.cep);
-         }
-      }
-
-      const recentIdsRaw = localStorage.getItem("recent_views");
-      if (recentIdsRaw) {
-        try {
-          const ids = JSON.parse(recentIdsRaw) as string[];
-          if (ids.length > 0) {
-            const { data: rp } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").in("id", ids.slice(0, 10));
-            if (rp) {
-              const sorted = ids.map(id => rp.find(r => r.id === id)).filter(Boolean).map((item: any) => ({ ...item, free_shipping: !!item.free_shipping })) as ProductCardData[];
-              setRecentProducts(sorted);
-            }
-          }
-        } catch { /* ignore */ }
+      setCategories(c ?? []);
+      if (p) {
+        const mapped = p.map(item => ({
+          ...item,
+          free_shipping: !!item.free_shipping
+        })) as ProductCardData[];
+        setProducts(mapped);
+        setFlashDeals(mapped.slice(0, 6));
+        setRecommended(mapped.slice(10, 20));
+      } else {
+        setProducts([]);
       }
     })();
   }, [user]);
