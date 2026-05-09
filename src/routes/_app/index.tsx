@@ -1,14 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
-import { MapPin, Search, Sparkles, ChevronRight } from "lucide-react";
+import { MapPin, Search, Zap } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
-
 import { Button } from "@/components/ui/button";
 
 type Category = { id: string; name: string; slug: string };
@@ -26,6 +25,8 @@ export const Route = createFileRoute("/_app/")({
 function HomePage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<ProductCardData[] | null>(null);
+  const [flashDeals, setFlashDeals] = useState<ProductCardData[]>([]);
+  const [recommended, setRecommended] = useState<ProductCardData[]>([]);
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
@@ -35,12 +36,27 @@ function HomePage() {
     (async () => {
       const [{ data: c }, { data: p }] = await Promise.all([
         supabase.from("categories").select("id,name,slug").order("name"),
-        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(40),
+        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
       ]);
       setCategories(c ?? []);
-      setProducts((p as any[] | null)?.map(item => ({ ...item, free_shipping: !!item.free_shipping })) ?? []);
+      
+      const allProducts = (p as any[] | null)?.map(item => {
+        const hasDiscount = Math.random() > 0.6;
+        const discountPercentage = hasDiscount ? Math.floor(Math.random() * 30) + 5 : undefined;
+        const oldPrice = discountPercentage ? Number(item.price) * (1 + discountPercentage/100) : null;
+        
+        return { 
+          ...item, 
+          free_shipping: !!item.free_shipping,
+          old_price: oldPrice,
+          discount_percentage: discountPercentage
+        };
+      }) ?? [];
 
-      // Load CEP from local storage or profile
+      setProducts(allProducts);
+      setFlashDeals(allProducts.slice(0, 6));
+      setRecommended(allProducts.slice(10, 20));
+
       const storedCep = localStorage.getItem("user_cep");
       if (storedCep) setCep(storedCep);
       else if (user) {
@@ -51,7 +67,6 @@ function HomePage() {
          }
       }
 
-      // Load recent products from cache
       const recentIdsRaw = localStorage.getItem("recent_views");
       if (recentIdsRaw) {
         try {
@@ -59,7 +74,6 @@ function HomePage() {
           if (ids.length > 0) {
             const { data: rp } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").in("id", ids.slice(0, 10));
             if (rp) {
-              // Sort to match the order of IDs (most recent first)
               const sorted = ids.map(id => rp.find(r => r.id === id)).filter(Boolean).map((item: any) => ({ ...item, free_shipping: !!item.free_shipping })) as ProductCardData[];
               setRecentProducts(sorted);
             }
@@ -81,7 +95,7 @@ function HomePage() {
   };
 
   return (
-    <div className="px-4 py-4 space-y-6">
+    <div className="px-4 py-4 space-y-6 max-w-7xl mx-auto">
       {/* Brand Animation */}
       <motion.div 
         initial={{ opacity: 0, scale: 0.9 }}
@@ -162,21 +176,19 @@ function HomePage() {
         </motion.div>
       )}
 
-      {/* Recommended Section (Recent Views) */}
-      {recentProducts.length > 0 && (
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-display font-bold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-orange-500 fill-orange-500" />
-              Baseado no que você viu
+      {/* Flash Deals Section */}
+      {flashDeals.length > 0 && (
+        <section className="bg-white dark:bg-zinc-900 rounded-2xl p-4 shadow-sm border border-border">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-xl font-display font-bold text-zinc-800 flex items-center gap-2">
+              Ofertas Relâmpago
+              <span className="text-xs font-normal text-muted-foreground bg-zinc-100 px-2 py-0.5 rounded">Termina em 05:22:10</span>
             </h2>
-            <button className="text-xs font-semibold text-primary flex items-center gap-0.5">
-              Ver tudo <ChevronRight className="h-3 w-3" />
-            </button>
+            <Link to="/busca" className="text-sm font-semibold text-primary">Ver todas</Link>
           </div>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
-            {recentProducts.map((p) => (
-              <div key={p.id} className="w-[160px] shrink-0">
+          <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
+            {flashDeals.map((p) => (
+              <div key={p.id} className="w-[180px] shrink-0">
                 <ProductCard product={p} />
               </div>
             ))}
@@ -184,40 +196,78 @@ function HomePage() {
         </section>
       )}
 
-      {categories.length > 0 && (
-        <section className="mb-5">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-lg font-display font-semibold">Categorias</h2>
+      {/* Recommended for You */}
+      {recommended.length > 0 && (
+        <section>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-display font-bold text-zinc-800">Selecionados para você</h2>
+            <Link to="/busca" className="text-sm font-semibold text-primary">Ver mais</Link>
           </div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
+          <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
+            {recommended.map((p) => (
+              <div key={p.id} className="w-[180px] shrink-0">
+                <ProductCard product={p} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Recently Viewed */}
+      {recentProducts.length > 0 && (
+        <section>
+          <div className="mb-4">
+            <h2 className="text-lg font-display font-bold text-zinc-800">Visto recentemente</h2>
+          </div>
+          <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
+            {recentProducts.map((p) => (
+              <div key={p.id} className="w-[140px] shrink-0 grayscale-[0.5] opacity-80 hover:grayscale-0 hover:opacity-100 transition-all">
+                <ProductCard product={p} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Category List */}
+      {categories.length > 0 && (
+        <section>
+          <div className="mb-4">
+            <h2 className="text-lg font-display font-bold text-zinc-800">Categorias em destaque</h2>
+          </div>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {categories.map((c) => (
               <Link
                 key={c.id}
                 to="/categoria/$slug"
                 params={{ slug: c.slug }}
-                className="shrink-0 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-secondary"
+                className="shrink-0 flex flex-col items-center gap-2 group"
               >
-                {c.name}
+                <div className="h-16 w-16 rounded-full bg-white border border-border flex items-center justify-center group-hover:border-primary transition-colors shadow-sm">
+                   <span className="text-2xl">{c.name.slice(0, 1)}</span>
+                </div>
+                <span className="text-[11px] font-medium text-zinc-600 text-center max-w-[80px] line-clamp-1">{c.name}</span>
               </Link>
             ))}
           </div>
         </section>
       )}
 
+      {/* Main Grid */}
       <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-lg font-display font-semibold">Produtos</h2>
+        <div className="mb-4">
+          <h2 className="text-lg font-display font-bold text-zinc-800">Mais produtos para você</h2>
         </div>
         {products === null ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="aspect-[3/4] rounded-2xl" />
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <Skeleton key={i} className="aspect-[3/5] rounded-xl" />
             ))}
           </div>
         ) : products.length === 0 ? (
           <EmptyState />
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {products.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>
         )}
