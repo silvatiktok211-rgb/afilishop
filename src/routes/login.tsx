@@ -33,23 +33,31 @@ function LoginPage() {
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
     const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        console.log("Session found, navigating to home");
-        navigate({ to: "/" });
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session && isMounted) {
+          console.log("LoginPage: Session found, navigating to home");
+          navigate({ to: "/" });
+        }
+      } catch (err) {
+        console.error("LoginPage: Error checking session:", err);
       }
     };
     checkSession();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      console.log("Auth state change in login page:", event);
-      if (event === 'SIGNED_IN' && session) {
+      console.log("LoginPage: Auth state change:", event);
+      if (event === 'SIGNED_IN' && session && isMounted) {
         navigate({ to: "/" });
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, [navigate]);
 
   const onSubmit = async (e: FormEvent) => {
