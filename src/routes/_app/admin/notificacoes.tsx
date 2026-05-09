@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { useServerFn, useServerQuery } from "@tanstack/react-start";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/_app/admin/notificacoes")({
 
 function AdminNotifPage() {
   const send = useServerFn(sendAdminNotification);
-  const { data: usersData } = useServerQuery({ queryKey: ["admin_users"], queryFn: () => listUsersWithRoles() });
+  const { data: usersData } = useQuery({ queryKey: ["admin_users"], queryFn: () => listUsersWithRoles() });
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [target, setTarget] = useState<"all" | "user" | "multiple">("all");
@@ -30,7 +31,7 @@ function AdminNotifPage() {
   const filteredUsers = useMemo(() => {
     if (!usersData?.users) return [];
     const term = searchTerm.toLowerCase();
-    return usersData.users.filter(u => 
+    return usersData.users.filter((u: any) => 
       (u.display_name?.toLowerCase().includes(term)) || 
       (u.email?.toLowerCase().includes(term))
     );
@@ -43,7 +44,7 @@ function AdminNotifPage() {
   };
 
   const selectAllFiltered = () => {
-    const allIds = filteredUsers.map(u => u.id);
+    const allIds = filteredUsers.map((u: any) => u.id);
     setSelectedUserIds(allIds);
   };
 
