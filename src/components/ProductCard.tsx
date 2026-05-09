@@ -13,6 +13,8 @@ export type ProductCardData = {
   currency: string;
   image_url: string | null;
   free_shipping?: boolean;
+  old_price?: number | null;
+  discount_percentage?: number;
 };
 
 export function ProductCard({ product }: { product: ProductCardData }) {
