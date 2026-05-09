@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon, ExternalLink, ShieldCheck } from "lucide-react";
+import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,6 +12,12 @@ import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
 import { trackProductView } from "@/server/tracking.functions";
+import { addComment, listComments, promoteComment, deleteComment } from "@/server/comments.functions";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import { format } from "date-fns";
+import { ptBR } from "date-fns/locale";
 
 type Offer = { id: string; store: string; url: string; price: number | null; currency: string };
 
