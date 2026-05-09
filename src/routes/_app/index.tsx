@@ -34,23 +34,39 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
-      const { data: p } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60);
-      const { data: c } = await supabase.from("categories").select("id,name,slug").order("name");
-      
-      setCategories(c ?? []);
-      if (p) {
-        const mapped = p.map(item => ({
-          ...item,
-          free_shipping: !!item.free_shipping
-        })) as ProductCardData[];
-        setProducts(mapped);
-        setFlashDeals(mapped.slice(0, 6));
-        setRecommended(mapped.slice(10, 20));
-      } else {
+      try {
+        const { data: p, error: pErr } = await supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping")
+          .order("created_at", { ascending: false })
+          .limit(60);
+        
+        const { data: c, error: cErr } = await supabase
+          .from("categories")
+          .select("id,name,slug")
+          .order("name");
+        
+        if (pErr) console.error("Error fetching products:", pErr);
+        if (cErr) console.error("Error fetching categories:", cErr);
+
+        setCategories(c ?? []);
+        if (p) {
+          const mapped = p.map(item => ({
+            ...item,
+            free_shipping: !!item.free_shipping
+          })) as ProductCardData[];
+          setProducts(mapped);
+          setFlashDeals(mapped.slice(0, 6));
+          setRecommended(mapped.slice(10, 20));
+        } else {
+          setProducts([]);
+        }
+      } catch (error) {
+        console.error("HomePage initialization error:", error);
         setProducts([]);
       }
     })();
-  }, [user]);
+  }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,11 +165,11 @@ function HomePage() {
       {flashDeals.length > 0 && (
         <section className="bg-white dark:bg-zinc-900 rounded-2xl p-4 shadow-sm border border-border">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+            <div className="flex items-center gap-3">
               <h2 className="text-xl font-display font-bold text-zinc-800">
                 Ofertas Relâmpago
               </h2>
-              <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full w-fit">
+              <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full whitespace-nowrap">
                 Termina em 05:22:10
               </span>
             </div>
