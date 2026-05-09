@@ -186,10 +186,12 @@ function LoginPage() {
         Continuar com Google
       </Button>
 
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Não tem conta?{" "}
-        <Link to="/cadastro" className="font-semibold text-primary hover:underline">Cadastre-se</Link>
-      </p>
+      <div className="mt-10 text-center">
+        <p className="text-sm text-muted-foreground mb-3">Não tem uma conta?</p>
+        <Button variant="outline" asChild className="w-full rounded-full h-11 border-primary/20 hover:bg-primary/5 text-primary font-bold">
+          <Link to="/cadastro">Criar minha conta gratuita</Link>
+        </Button>
+      </div>
     </div>
   );
 }
