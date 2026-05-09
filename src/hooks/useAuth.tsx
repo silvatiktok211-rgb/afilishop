@@ -97,20 +97,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
-    supabase.auth.getSession().then(({ data: { session: s } }) => {
-      console.log("AuthProvider: Initial session loaded:", s?.user?.id);
-      if (!isMounted) return;
-      
-      setSession(s);
-      setUser(s?.user ?? null);
-      if (s?.user) {
-        loadData(s.user.id).finally(() => {
-          if (isMounted) setLoading(false);
-        });
-      } else {
-        setLoading(false);
+    const initAuth = async () => {
+      try {
+        const { data: { session: s } } = await supabase.auth.getSession();
+        console.log("AuthProvider: Initial session loaded:", s?.user?.id);
+        if (!isMounted) return;
+        
+        setSession(s);
+        setUser(s?.user ?? null);
+        if (s?.user) {
+          await loadData(s.user.id);
+        }
+      } catch (err) {
+        console.error("AuthProvider: Init error:", err);
+      } finally {
+        if (isMounted) setLoading(false);
       }
-    });
+    };
+
+    initAuth();
 
     return () => {
       isMounted = false;
