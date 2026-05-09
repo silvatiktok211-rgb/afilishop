@@ -31,13 +31,25 @@ export const listComments = createServerFn({ method: "GET" })
     const { supabase } = await import("@/integrations/supabase/client");
     const { data: comments, error } = await supabase
       .from("product_comments")
-      .select("*, profile:profiles(display_name, avatar_url)")
+      .select("*")
       .eq("product_id", data.productId)
       .order("is_promoted", { ascending: false })
       .order("created_at", { ascending: false });
-    
+
     if (error) throw new Error(error.message);
-    return { comments };
+
+    const userIds = Array.from(new Set((comments ?? []).map((c: any) => c.user_id).filter(Boolean)));
+    let profilesMap: Record<string, { display_name: string | null; avatar_url: string | null }> = {};
+    if (userIds.length) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, display_name, avatar_url")
+        .in("id", userIds);
+      profilesMap = Object.fromEntries((profiles ?? []).map((p: any) => [p.id, { display_name: p.display_name, avatar_url: p.avatar_url }]));
+    }
+
+    const enriched = (comments ?? []).map((c: any) => ({ ...c, profile: profilesMap[c.user_id] ?? null }));
+    return { comments: enriched };
   });
 
 export const promoteComment = createServerFn({ method: "POST" })
