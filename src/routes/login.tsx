@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { motion } from "framer-motion";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -46,7 +47,25 @@ function LoginPage() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6 py-10">
-      <Link to="/" className="mb-6 self-center text-2xl font-display font-bold text-primary">AfiliShop</Link>
+      <motion.div
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ 
+          type: "spring",
+          stiffness: 260,
+          damping: 20 
+        }}
+        className="mb-6 self-center"
+      >
+        <Link to="/" className="text-3xl font-display font-black tracking-tighter">
+          <div className="flex flex-col items-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground font-display font-black shadow-[0_8px_20px_-4px_rgba(249,115,22,0.4)] mb-2">
+              AS
+            </div>
+            <span>AFILE<span className="text-primary">SHOP</span></span>
+          </div>
+        </Link>
+      </motion.div>
       <h1 className="text-2xl font-display font-bold">Entrar</h1>
       <p className="mt-1 text-sm text-muted-foreground">Acesse sua conta para favoritar produtos.</p>
 

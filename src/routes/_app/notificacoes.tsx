@@ -47,9 +47,13 @@ function NotifPage() {
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-display font-bold">Notificações</h1>
         <div className="flex gap-1">
-          {items.some(n => n.read_at && !n.is_system_protected) && (
-            <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={clearRead}>
-              <Trash2 className="mr-1.5 h-4 w-4" /> Limpar lidas
+          {items.length > 0 && (
+            <Button variant="ghost" size="sm" className="rounded-full text-destructive hover:bg-destructive/10" onClick={() => {
+              if (confirm("Apagar todas as notificações?")) {
+                items.forEach(n => deleteItem(n.id));
+              }
+            }}>
+              <Trash2 className="mr-1.5 h-4 w-4" /> Apagar todas
             </Button>
           )}
           {unreadCount > 0 && (
