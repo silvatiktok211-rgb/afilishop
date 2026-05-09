@@ -33,9 +33,23 @@ function LoginPage() {
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) navigate({ to: "/" });
+    const checkSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        console.log("Session found, navigating to home");
+        navigate({ to: "/" });
+      }
+    };
+    checkSession();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      console.log("Auth state change in login page:", event);
+      if (event === 'SIGNED_IN' && session) {
+        navigate({ to: "/" });
+      }
     });
+
+    return () => subscription.unsubscribe();
   }, [navigate]);
 
   const onSubmit = async (e: FormEvent) => {
@@ -68,12 +82,11 @@ function LoginPage() {
       }
 
       toast.success("Bem-vindo de volta!");
-      navigate({ to: "/" });
+      // O evento SIGNED_IN do onAuthStateChange cuidará do redirecionamento
     } catch (err: any) {
       console.error("Login error:", err);
       setError(err.message || "Erro desconhecido ao entrar");
-    } finally {
-      setLoading(false);
+      setLoading(false); // Garantir que o loading pare em caso de erro
     }
   };
 
