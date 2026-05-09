@@ -133,7 +133,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/id="priceblock_(?:ourprice|dealprice|saleprice)"[^>]*>([^<]+)</i) ||
       html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
       html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i) ||
-      html.match(/priceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
+      html.match(/priceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i) ||
+      html.match(/apexPriceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
     // Description from bullets or product description
@@ -150,25 +151,26 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
     }
 
     // Improved Amazon Images (all)
-    const imgData = html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/) || html.match(/ImageBlockATF[\s\S]*?initial:\s*(\[[\s\S]*?\])/);
+    const imgData = 
+      html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/) || 
+      html.match(/ImageBlockATF[\s\S]*?initial:\s*(\[[\s\S]*?\])/) ||
+      html.match(/'initial':\s*(\[[\s\S]*?\])/);
     if (imgData) {
       try {
         const raw = imgData[1].replace(/'/g, '"');
         const j = JSON.parse(raw);
         const imgs: string[] = [];
+        const process = (item: any) => {
+          const url = item.hiRes || item.large || item.main?.url || (typeof item === 'string' ? item : null);
+          if (url && typeof url === 'string') imgs.push(url.replace(/\._[^.]+\./, "."));
+        };
+
         if (Array.isArray(j)) {
-          j.forEach((img: any) => {
-            const url = img.hiRes || img.large || img.main?.url;
-            if (url) imgs.push(url.replace(/\._[^.]+\./, "."));
-          });
+          j.forEach(process);
         } else {
           for (const k in j) {
-            if (Array.isArray(j[k])) {
-              j[k].forEach((img: any) => {
-                const url = img.hiRes || img.large || img.main?.url;
-                if (url) imgs.push(url.replace(/\._[^.]+\./, "."));
-              });
-            }
+            if (Array.isArray(j[k])) j[k].forEach(process);
+            else if (typeof j[k] === 'object') process(j[k]);
           }
         }
         if (imgs.length) {
@@ -176,7 +178,9 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
           out.image = out.images[0];
         }
       } catch { /* ignore */ }
-    } else {
+    } 
+    
+    if (!out.image) {
       const img = html.match(/"hiRes"\s*:\s*"([^"]+)"/) || html.match(/"large"\s*:\s*"([^"]+)"/) || html.match(/id="landingImage"[^>]+src="([^"]+)"/i);
       if (img) {
         const cleanImg = img[1].replace(/\\u002F/g, "/").replace(/\._[^.]+\./, ".");
@@ -267,18 +271,56 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       try {
         const j = JSON.parse(m[1]);
         const stack: any[] = [j];
+        const imgs: string[] = [];
         while (stack.length) {
           const n = stack.pop();
           if (!n || typeof n !== "object") continue;
           if (n.title && (n.price || n.sale_price)) {
             out.title = out.title ?? n.title;
             out.price = out.price ?? parsePrice(n.sale_price ?? n.price);
-            if (n.images && Array.isArray(n.images)) out.images = n.images;
+            if (n.images && Array.isArray(n.images)) {
+               n.images.forEach((img: any) => {
+                 const u = typeof img === 'string' ? img : img.url || img.src;
+                 if (u) imgs.push(u);
+               });
+            }
             if (n.description) out.description = out.description ?? n.description;
           }
           for (const k of Object.keys(n)) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
         }
+        if (imgs.length) {
+          out.images = Array.from(new Set(imgs));
+          if (!out.image) out.image = out.images[0];
+        }
       } catch { /* ignore */ }
+    }
+  }
+
+  if (store === "AliExpress") {
+    const jsonMatch = html.match(/_DATA_FOR_PRODUCT_\s*=\s*({[\s\S]*?});/);
+    if (jsonMatch) {
+      try {
+        const j = JSON.parse(jsonMatch[1]);
+        const item = j.productInfoComponent || j.item;
+        if (item) {
+          out.title = out.title ?? item.subject ?? item.title;
+          const price = j.priceComponent?.discountPrice?.m_amt || j.priceComponent?.originalPrice?.m_amt;
+          if (price) out.price = parsePrice(price);
+          
+          if (j.imageComponent?.imagePathList) {
+             out.images = j.imageComponent.imagePathList;
+             out.image = out.images[0];
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (!out.title) {
+      const t = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      if (t) out.title = decode(t[1]).replace(/<[^>]+>/g, "").trim();
+    }
+    if (!out.price) {
+      const p = html.match(/"salePrice"\s*:\s*"([\d.]+)"/) || html.match(/class="[^"]*price[^"]*"[^>]*>([\d.,]+)/i);
+      if (p) out.price = parsePrice(p[1]);
     }
   }
 
@@ -373,6 +415,34 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   }
 
 
+  // Generic fallbacks for images and description
+  if (!out.description) {
+    const descSelectors = [
+      /class="[^"]*description[^"]*"[^>]*>([\s\S]*?)<\/div>/i,
+      /id="description"[^>]*>([\s\S]*?)<\/div>/i,
+      /<article[^>]*>([\s\S]*?)<\/article>/i,
+    ];
+    for (const re of descSelectors) {
+      const match = html.match(re);
+      if (match) {
+        const text = decode(match[1]).replace(/<[^>]+>/g, " ").trim();
+        if (text.length > 50) {
+          out.description = text;
+          break;
+        }
+      }
+    }
+  }
+
+  if (out.images.length < 2) {
+    const allImgs = Array.from(html.matchAll(/<img[^>]+src="([^"]+\.(?:jpg|jpeg|png|webp))"/gi))
+      .map(m => m[1])
+      .filter(src => !src.includes("icon") && !src.includes("logo") && !src.includes("banner") && !src.startsWith("data:"));
+    if (allImgs.length) {
+      out.images = Array.from(new Set([...out.images, ...allImgs])).slice(0, 20);
+    }
+  }
+
   return out;
 }
 
@@ -381,11 +451,18 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
     const res = await fetch(url, {
       redirect: "follow",
       headers: {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-        "Cache-Control": "no-cache",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Cache-Control": "max-age=0",
         "Upgrade-Insecure-Requests": "1",
+        "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"Windows"',
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1",
       },
     });
     if (!res.ok) return { error: `Falha ao acessar URL (${res.status})` };
