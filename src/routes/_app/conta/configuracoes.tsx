@@ -12,7 +12,11 @@ import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 export const Route = createFileRoute("/_app/conta/configuracoes")({
-  component: SettingsPage,
+  component: () => (
+    <Suspense fallback={<div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>}>
+      <SettingsPage />
+    </Suspense>
+  ),
 });
 
 function SettingsPage() {
