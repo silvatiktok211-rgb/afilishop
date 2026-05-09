@@ -31,11 +31,11 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     }
     const wasFav = fav;
     await toggle(product.id);
-    if (!wasFav) award("favorite", product.id);
+    if (!wasFav) { /* favorites no longer give points per request */ }
   };
 
   const onClick = () => {
-    if (user) award("click_product", product.id);
+    if (user) { /* clicks no longer give points per request */ }
   };
 
   return (
