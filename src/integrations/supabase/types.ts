@@ -458,19 +458,25 @@ export type Database = {
       }
       site_settings: {
         Row: {
+          ads_enabled: boolean | null
           created_at: string
+          disabled_regions: string[] | null
           key: string
           updated_at: string
           value: Json
         }
         Insert: {
+          ads_enabled?: boolean | null
           created_at?: string
+          disabled_regions?: string[] | null
           key: string
           updated_at?: string
           value: Json
         }
         Update: {
+          ads_enabled?: boolean | null
           created_at?: string
+          disabled_regions?: string[] | null
           key?: string
           updated_at?: string
           value?: Json
@@ -521,6 +527,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      delete_user_account: { Args: never; Returns: undefined }
       has_any_role: {
         Args: {
           _roles: Database["public"]["Enums"]["app_role"][]
