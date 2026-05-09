@@ -34,27 +34,33 @@ function HomePage() {
 
   useEffect(() => {
     let isMounted = true;
-    (async () => {
+    const loadData = async () => {
       try {
         console.log("HomePage: Fetching initial data...");
-        const [{ data: p, error: pErr }, { data: c, error: cErr }] = await Promise.all([
-          supabase
-            .from("products")
-            .select("id,title,price,currency,image_url,free_shipping")
-            .order("created_at", { ascending: false })
-            .limit(60),
-          supabase
-            .from("categories")
-            .select("id,name,slug")
-            .order("name")
-        ]);
+        // Fetching separately to isolate potential failures
+        const { data: p, error: pErr } = await supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping")
+          .order("created_at", { ascending: false })
+          .limit(60);
         
-        if (pErr) console.error("Error fetching products:", pErr);
-        if (cErr) console.error("Error fetching categories:", cErr);
+        if (pErr) {
+          console.error("Error fetching products:", pErr);
+        }
+
+        const { data: c, error: cErr } = await supabase
+          .from("categories")
+          .select("id,name,slug")
+          .order("name");
+        
+        if (cErr) {
+          console.error("Error fetching categories:", cErr);
+        }
 
         if (!isMounted) return;
 
         setCategories(c ?? []);
+        
         if (p && p.length > 0) {
           console.log("HomePage: Products loaded:", p.length);
           const mapped = p.map(item => ({
@@ -65,14 +71,16 @@ function HomePage() {
           setFlashDeals(mapped.slice(0, 6));
           setRecommended(mapped.slice(10, 20));
         } else {
-          console.log("HomePage: No products found or error");
+          console.log("HomePage: No products found or error in fetch");
           setProducts([]);
         }
       } catch (error) {
         console.error("HomePage initialization error:", error);
         if (isMounted) setProducts([]);
       }
-    })();
+    };
+
+    loadData();
     return () => { isMounted = false; };
   }, []);
 
@@ -265,7 +273,11 @@ function HomePage() {
           <EmptyState />
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {products.map((p) => <ProductCard key={p.id} product={p} />)}
+            {products.map((p) => (
+              <div key={p.id}>
+                <ProductCard product={p} />
+              </div>
+            ))}
           </div>
         )}
       </section>
