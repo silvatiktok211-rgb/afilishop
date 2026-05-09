@@ -16,9 +16,19 @@ export function usePoints() {
 
   const refresh = useCallback(async () => {
     if (!user) { setBalance(0); setLoading(false); return; }
-    const { data } = await supabase.from("user_points").select("balance").eq("user_id", user.id).maybeSingle();
-    setBalance(data?.balance ?? 0);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase.from("user_points").select("balance").eq("user_id", user.id).maybeSingle();
+      if (error) {
+        console.error("usePoints: Error fetching balance:", error);
+        setLoading(false);
+        return;
+      }
+      setBalance(data?.balance ?? 0);
+    } catch (err) {
+      console.error("usePoints: Exception fetching balance:", err);
+    } finally {
+      setLoading(false);
+    }
   }, [user]);
 
   useEffect(() => { refresh(); }, [refresh]);
