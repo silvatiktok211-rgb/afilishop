@@ -132,21 +132,43 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/"priceAmount"\s*:\s*([\d.]+)/) ||
       html.match(/id="priceblock_(?:ourprice|dealprice|saleprice)"[^>]*>([^<]+)</i) ||
       html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
-      html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i);
+      html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i) ||
+      html.match(/priceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
+    // Description from bullets or product description
+    const d = html.match(/id="feature-bullets"[\s\S]*?<\/ul>/i) || html.match(/id="productDescription"[\s\S]*?<p>([\s\S]*?)<\/p>/i);
+    if (d) {
+      if (d[0].includes("a-list-item")) {
+        const bullets = Array.from(d[0].matchAll(/<span[^>]*class="a-list-item"[^>]*>([\s\S]*?)<\/span>/gi))
+          .map((b) => decode(b[1]).replace(/<[^>]+>/g, "").trim())
+          .filter(Boolean);
+        if (bullets.length) out.description = bullets.join("\n• ");
+      } else {
+        out.description = decode(d[1] || d[0]).replace(/<[^>]+>/g, "").trim();
+      }
+    }
+
     // Improved Amazon Images (all)
-    const imgData = html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/);
+    const imgData = html.match(/'colorImages':\s*({[\s\S]*?}),\s*'initial'/) || html.match(/ImageBlockATF[\s\S]*?initial:\s*(\[[\s\S]*?\])/);
     if (imgData) {
       try {
-        const j = JSON.parse(imgData[1].replace(/'/g, '"'));
+        const raw = imgData[1].replace(/'/g, '"');
+        const j = JSON.parse(raw);
         const imgs: string[] = [];
-        for (const k in j) {
-          if (Array.isArray(j[k])) {
-            j[k].forEach((img: any) => {
-              const url = img.hiRes || img.large || img.main?.url;
-              if (url) imgs.push(url.replace(/\._[^.]+\./, ".")); // Remove sizing tags
-            });
+        if (Array.isArray(j)) {
+          j.forEach((img: any) => {
+            const url = img.hiRes || img.large || img.main?.url;
+            if (url) imgs.push(url.replace(/\._[^.]+\./, "."));
+          });
+        } else {
+          for (const k in j) {
+            if (Array.isArray(j[k])) {
+              j[k].forEach((img: any) => {
+                const url = img.hiRes || img.large || img.main?.url;
+                if (url) imgs.push(url.replace(/\._[^.]+\./, "."));
+              });
+            }
           }
         }
         if (imgs.length) {
@@ -162,22 +184,17 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
         out.images = [cleanImg];
       }
     }
-
-    const d = html.match(/id="feature-bullets"[\s\S]*?<\/ul>/i);
-    if (d) {
-      const bullets = Array.from(d[0].matchAll(/<span[^>]*class="a-list-item"[^>]*>([\s\S]*?)<\/span>/gi))
-        .map((b) => decode(b[1]).replace(/<[^>]+>/g, "").trim())
-        .filter(Boolean);
-      if (bullets.length) out.description = bullets.join(" • ");
-    }
   }
 
   if (store === "Shopee") {
-    const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    // Shopee is harder because it's SSR/Hydrated. Try to find the JSON
+    const m = html.match(/<script[^>]+id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/) ||
+              html.match(/<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?});[\s\S]*?<\/script>/);
     if (m) {
       try {
-        const j = JSON.parse(m[1]);
-        const item = j?.props?.pageProps?.initialState?.product?.item || j?.props?.pageProps?.product;
+        const content = m[1].trim();
+        const j = JSON.parse(content);
+        const item = j?.props?.pageProps?.initialState?.product?.item || j?.props?.pageProps?.product || j?.product?.item;
         if (item) {
           out.title = out.title ?? item.name ?? null;
           out.description = out.description ?? item.description ?? null;
@@ -194,36 +211,35 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
         }
       } catch { /* ignore */ }
     }
+    // Fallback selectors for Shopee if JSON fails
+    if (!out.title) {
+      const t = html.match(/<title>([^<]+)<\/title>/i);
+      if (t) out.title = decode(t[1].split("|")[0]).trim();
+    }
   }
 
   if (store === "Shein") {
     const p = 
       html.match(/"salePrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) || 
       html.match(/"retailPrice"\s*:\s*\{[^}]*"amount"\s*:\s*"([\d.,]+)"/) ||
-      html.match(/"price"\s*:\s*([\d.]+)/);
+      html.match(/"price"\s*:\s*([\d.]+)/) ||
+      html.match(/class="product-intro__head-mainprice"[^>]*>([\d.,]+)/);
     if (p) out.price = parsePrice(p[1]);
     
     const t = html.match(/"goods_name"\s*:\s*"([^"]+)"/) || html.match(/<title>([^<]+)<\/title>/i);
-    if (t) out.title = decode(t[1]).trim();
+    if (t) out.title = decode(t[1].split("-")[0]).trim();
     
-    // Improved Shein images
-    const imgMatch = html.match(/"goods_img"\s*:\s*"([^"]+)"/) || html.match(/"original_img"\s*:\s*"([^"]+)"/);
-    if (imgMatch) {
-      const main = imgMatch[1].replace(/\\\//g, "/").replace(/^\/\//, "https://");
-      out.image = main;
-    }
-    
-    const gallery = html.match(/"image_list"\s*:\s*(\[[^\]]+\])/);
+    const gallery = html.match(/"image_list"\s*:\s*(\[[^\]]+\])/) || html.match(/goods_img_list\s*:\s*(\[[^\]]+\])/);
     if (gallery) {
       try {
-        const list = JSON.parse(gallery[1]);
+        const list = JSON.parse(gallery[1].replace(/'/g, '"'));
         out.images = list.map((i: any) => (i.origin_image || i.image_url || i).replace(/^\/\//, "https://"));
         if (!out.image && out.images?.length) out.image = out.images[0];
       } catch { /* ignore */ }
     }
     
-    const d = html.match(/"description"\s*:\s*"([^"]+)"/);
-    if (d) out.description = decode(d[1]);
+    const d = html.match(/"description"\s*:\s*"([^"]+)"/) || html.match(/class="product-intro__description-content"[^>]*>([\s\S]*?)<\/div>/i);
+    if (d) out.description = decode(d[1] || d[0]).replace(/<[^>]+>/g, "").trim();
   }
 
   if (store === "TikTok Shop") {
@@ -240,6 +256,7 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
             out.title = out.title ?? n.title;
             out.price = out.price ?? parsePrice(n.sale_price ?? n.price);
             if (n.images && Array.isArray(n.images)) out.images = n.images;
+            if (n.description) out.description = out.description ?? n.description;
           }
           for (const k of Object.keys(n)) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
         }
@@ -256,26 +273,41 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/class="price-tag-fraction"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
     
-    const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || html.match(/"image"\s*:\s*"([^"]+)"/);
-    if (img) {
-      out.image = img[1];
-      out.images = [img[1]];
+    // Magalu Images
+    const imgData = html.match(/window\.__PRELOADED_STATE__\s*=\s*({[\s\S]*?});/);
+    if (imgData) {
+      try {
+        const state = JSON.parse(imgData[1]);
+        const product = state.product?.product;
+        if (product?.images) {
+          out.images = product.images.map((img: any) => img.url?.replace(/_[\d]+x[\d]+_/, "_"));
+          out.image = out.images[0];
+        }
+      } catch { /* ignore */ }
     }
     
-    const desc = html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i);
+    if (!out.image) {
+      const img = html.match(/data-testid="image-selected-thumbnail"[^>]+src="([^"]+)"/i) || html.match(/"image"\s*:\s*"([^"]+)"/);
+      if (img) {
+        out.image = img[1];
+        out.images = [img[1]];
+      }
+    }
+    
+    const desc = html.match(/data-testid="description-content"[^>]*>([\s\S]*?)<\/div>/i) || html.match(/class="description__content"[^>]*>([\s\S]*?)<\/div>/i);
     if (desc) out.description = decode(desc[1]).replace(/<[^>]+>/g, " ").trim();
   }
 
   if (store === "Mercado Livre") {
     out.free_shipping = html.includes("Frete grátis") || html.includes("Gratis") || html.includes("free-shipping");
-    // Mercado Livre has good JSON-LD usually, but let's reinforce
     const t = html.match(/class="ui-pdp-title">([^<]+)</i) || html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i);
     if (t) out.title = decode(t[1]).trim();
     
     const p = 
       html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
       html.match(/"price":\s*([\d.]+)/) ||
-      html.match(/class="andes-money-amount__fraction">([\d.]+)</i);
+      html.match(/class="andes-money-amount__fraction">([\d.]+)</i) ||
+      html.match(/class="price-tag-fraction">([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
     // Images
@@ -308,9 +340,10 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       } catch { /* ignore */ }
     }
 
-    const desc = html.match(/class="ui-pdp-description__content">([\s\S]*?)<\/div>/i);
+    const desc = html.match(/class="ui-pdp-description__content">([\s\S]*?)<\/div>/i) || html.match(/class="ui-pdp-description"[^>]*>([\s\S]*?)<\/div>/i);
     if (desc) out.description = decode(desc[1]).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").trim();
   }
+
 
   return out;
 }
