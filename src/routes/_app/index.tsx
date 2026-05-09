@@ -34,23 +34,39 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
-      const { data: p } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60);
-      const { data: c } = await supabase.from("categories").select("id,name,slug").order("name");
-      
-      setCategories(c ?? []);
-      if (p) {
-        const mapped = p.map(item => ({
-          ...item,
-          free_shipping: !!item.free_shipping
-        })) as ProductCardData[];
-        setProducts(mapped);
-        setFlashDeals(mapped.slice(0, 6));
-        setRecommended(mapped.slice(10, 20));
-      } else {
+      try {
+        const { data: p, error: pErr } = await supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping")
+          .order("created_at", { ascending: false })
+          .limit(60);
+        
+        const { data: c, error: cErr } = await supabase
+          .from("categories")
+          .select("id,name,slug")
+          .order("name");
+        
+        if (pErr) console.error("Error fetching products:", pErr);
+        if (cErr) console.error("Error fetching categories:", cErr);
+
+        setCategories(c ?? []);
+        if (p) {
+          const mapped = p.map(item => ({
+            ...item,
+            free_shipping: !!item.free_shipping
+          })) as ProductCardData[];
+          setProducts(mapped);
+          setFlashDeals(mapped.slice(0, 6));
+          setRecommended(mapped.slice(10, 20));
+        } else {
+          setProducts([]);
+        }
+      } catch (error) {
+        console.error("HomePage initialization error:", error);
         setProducts([]);
       }
     })();
-  }, [user]);
+  }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
