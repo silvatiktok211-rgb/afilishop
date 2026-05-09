@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, ImageIcon } from "lucide-react";
+import { Heart, ImageIcon, Zap } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,6 +12,7 @@ export type ProductCardData = {
   price: number | null;
   currency: string;
   image_url: string | null;
+  free_shipping?: boolean;
 };
 
 export function ProductCard({ product }: { product: ProductCardData }) {
@@ -30,11 +31,11 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     }
     const wasFav = fav;
     await toggle(product.id);
-    if (!wasFav) award("favorite", product.id);
+    if (!wasFav) { /* favorites no longer give points per request */ }
   };
 
   const onClick = () => {
-    if (user) award("click_product", product.id);
+    if (user) { /* clicks no longer give points per request */ }
   };
 
   return (
@@ -55,6 +56,12 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
             <ImageIcon className="h-10 w-10" />
+          </div>
+        )}
+        {product.free_shipping && (
+          <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-primary px-2 py-1 text-[10px] font-bold text-white shadow-lg animate-pulse">
+            <Zap className="h-3 w-3 fill-white" />
+            FRETE GRÁTIS
           </div>
         )}
         <button

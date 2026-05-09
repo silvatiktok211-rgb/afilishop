@@ -3,10 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
 export const POINT_RULES = {
-  click_product: 1,
-  view_product: 1,
-  favorite: 2,
-  purchase: 10,
+  purchase: 50,
+  ad_watched: 10,
 } as const;
 
 export type PointReason = keyof typeof POINT_RULES;

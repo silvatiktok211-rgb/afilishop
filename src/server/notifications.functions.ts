@@ -8,8 +8,9 @@ const sendSchema = z.object({
   title: z.string().min(1).max(120),
   body: z.string().max(500).optional(),
   type: z.enum(["admin", "promo", "new_product", "price_reduction", "abandoned_cart", "favorite_discount"]).default("admin"),
-  target: z.enum(["all", "user"]),
+  target: z.enum(["all", "user", "multiple"]),
   userEmail: z.string().email().optional(),
+  userIds: z.array(z.string().uuid()).optional(),
 });
 
 export const sendAdminNotification = createServerFn({ method: "POST" })
@@ -47,25 +48,45 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       return { ok: true, sentTo: "all" as const };
     }
 
-    if (!data.userEmail) {
-      throw new Error("userEmail is required when target=user");
+    if (data.target === "multiple") {
+      if (!data.userIds || data.userIds.length === 0) {
+        throw new Error("Pelo menos um usuário deve ser selecionado");
+      }
+      const inserts = data.userIds.map(uid => ({
+        user_id: uid,
+        title: data.title,
+        body: data.body ?? null,
+        type: data.type,
+        is_system_protected: data.type === "admin",
+      }));
+      const { error } = await admin.from("notifications").insert(inserts);
+      if (error) throw new Error(error.message);
+      return { ok: true, sentTo: data.userIds.length };
     }
 
-    // Find user by email via admin auth
-    const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-    if (listErr) throw new Error(listErr.message);
-    const target = usersList.users.find((u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase());
-    if (!target) throw new Error("Usuário não encontrado");
+    if (data.target === "user") {
+      if (!data.userEmail) {
+        throw new Error("userEmail is required when target=user");
+      }
 
-    const { error } = await admin.from("notifications").insert({
-      user_id: target.id,
-      title: data.title,
-      body: data.body ?? null,
-      type: data.type,
-      is_system_protected: data.type === "admin",
-    });
-    if (error) throw new Error(error.message);
-    return { ok: true, sentTo: target.id };
+      // Find user by email via admin auth
+      const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      if (listErr) throw new Error(listErr.message);
+      const target = usersList.users.find((u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase());
+      if (!target) throw new Error("Usuário não encontrado");
+
+      const { error } = await admin.from("notifications").insert({
+        user_id: target.id,
+        title: data.title,
+        body: data.body ?? null,
+        type: data.type,
+        is_system_protected: data.type === "admin",
+      });
+      if (error) throw new Error(error.message);
+      return { ok: true, sentTo: target.id };
+    }
+
+    return { ok: false, error: "Alvo inválido" };
   });
 
 const updateRoleSchema = z.object({

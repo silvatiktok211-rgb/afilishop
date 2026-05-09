@@ -1,31 +1,42 @@
-import { useState } from "react";
-import { ExternalLink, ShieldCheck } from "lucide-react";
-import { motion } from "framer-motion";
+import { useState, useEffect } from "react";
+import { ExternalLink, ShieldCheck, Lock, Loader2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { detectStore } from "@/lib/store-detector";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
-export function BuyButton({ href, label = "Comprar agora" }: { href: string; label?: string }) {
+export function BuyButton({ href, label = "Comprar agora", productId }: { href: string; label?: string; productId?: string }) {
   const [open, setOpen] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const { user } = useAuth();
+  const store = detectStore(href);
 
-  let host = "loja parceira";
-  try {
-    host = new URL(href).hostname.replace(/^www\./, "");
-  } catch {
-    /* noop */
-  }
+  const confirm = async () => {
+    setConnecting(true);
+    
+    // Track click
+    if (productId) {
+      supabase.from("product_clicks").insert({
+        product_id: productId,
+        user_id: user?.id,
+        store_name: store.name
+      }).then(({ error }) => { if (error) console.error(error); });
+    }
 
-  const confirm = () => {
-    window.open(href, "_blank", "noopener,noreferrer");
-    setOpen(false);
+    // Elegant transition delay
+    setTimeout(() => {
+      window.open(href, "_blank", "noopener,noreferrer");
+      setOpen(false);
+      setConnecting(false);
+    }, 2500);
   };
 
   return (
@@ -34,30 +45,81 @@ export function BuyButton({ href, label = "Comprar agora" }: { href: string; lab
         <Button
           onClick={() => setOpen(true)}
           size="lg"
-          className="w-full rounded-full font-semibold h-12 text-base bg-gradient-to-r from-primary to-[oklch(0.74_0.18_50)] shadow-[0_8px_24px_-8px_oklch(0.68_0.19_42_/_0.55)] hover:opacity-95"
+          className="w-full rounded-full font-semibold h-12 text-base bg-gradient-to-r from-primary to-orange-600 shadow-lg shadow-primary/20 hover:shadow-primary/30 transition-all hover:-translate-y-0.5"
         >
           {label}
           <ExternalLink className="ml-2 h-4 w-4" />
         </Button>
       </motion.div>
 
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-success/10">
-              <ShieldCheck className="h-6 w-6 text-success animate-pulse" />
-            </div>
-            <AlertDialogTitle className="text-center">Redirecionamento oficial</AlertDialogTitle>
-            <AlertDialogDescription className="text-center">
-              Você será redirecionado para o site oficial da loja <strong>{host}</strong> para finalizar a compra com segurança.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="sm:justify-center">
-            <AlertDialogCancel className="rounded-full">Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={confirm} className="rounded-full bg-primary">
-              Continuar para a loja
-            </AlertDialogAction>
-          </AlertDialogFooter>
+      <AlertDialog open={open} onOpenChange={(v) => !connecting && setOpen(v)}>
+        <AlertDialogContent className="max-w-[380px] rounded-[32px] overflow-hidden border-none p-0 bg-white dark:bg-zinc-900">
+          <div className="p-8 flex flex-col items-center text-center">
+            <AnimatePresence mode="wait">
+              {!connecting ? (
+                <motion.div 
+                  key="confirm"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  className="w-full"
+                >
+                  <div 
+                    className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl text-white text-2xl font-bold shadow-xl"
+                    style={{ background: store.color }}
+                  >
+                    {store.name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="text-xl font-display font-bold">Ir para a {store.name}?</AlertDialogTitle>
+                    <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+                      Você será redirecionado para finalizar sua compra no site oficial com total segurança.
+                    </p>
+                  </AlertDialogHeader>
+                  <div className="mt-8 flex flex-col gap-3">
+                    <Button onClick={confirm} className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-base shadow-lg shadow-primary/20">
+                      Continuar para a loja
+                    </Button>
+                    <AlertDialogCancel className="w-full h-12 rounded-2xl border-none bg-secondary hover:bg-secondary/80 text-secondary-foreground font-semibold m-0">
+                      Cancelar
+                    </AlertDialogCancel>
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div 
+                  key="connecting"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="py-6 flex flex-col items-center"
+                >
+                  <div className="relative mb-8">
+                    <motion.div 
+                      animate={{ rotate: 360 }}
+                      transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+                      className="h-24 w-24 rounded-full border-4 border-primary/10 border-t-primary"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Lock className="h-8 w-8 text-primary animate-pulse" />
+                    </div>
+                  </div>
+                  <h3 className="text-lg font-bold mb-2">Conexão Segura</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed max-w-[240px]">
+                    O <strong>Afile Shop</strong> está estabelecendo uma conexão segura e criptografada com <strong>{store.name}</strong>.
+                  </p>
+                  <div className="mt-6 flex gap-1">
+                    {[0, 1, 2].map((i) => (
+                      <motion.div
+                        key={i}
+                        animate={{ opacity: [0.3, 1, 0.3] }}
+                        transition={{ duration: 1, repeat: Infinity, delay: i * 0.2 }}
+                        className="h-1.5 w-1.5 rounded-full bg-primary"
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
     </>
