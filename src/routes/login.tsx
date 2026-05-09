@@ -47,7 +47,12 @@ function LoginPage() {
       return;
     }
     const parsed = schema.safeParse({ email, password });
-    if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
+    if (!parsed.success) { 
+      const msg = parsed.error.issues[0].message;
+      toast.error(msg); 
+      setError(msg);
+      return; 
+    }
     setLoading(true);
     try {
       const { data: authData, error: authErr } = await supabase.auth.signInWithPassword(parsed.data);
