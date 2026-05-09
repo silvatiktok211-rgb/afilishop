@@ -33,7 +33,7 @@ function timeAgo(iso: string) {
 
 function NotifPage() {
   const { user, loading } = useAuth();
-  const { items, loading: lo, unreadCount, markAsRead, markAllRead, clearRead } = useNotifications();
+  const { items, loading: lo, unreadCount, markAsRead, markAllRead, clearRead, deleteItem } = useNotifications();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -76,7 +76,7 @@ function NotifPage() {
             const Icon = ICONS[n.type] ?? Bell;
             const unread = !n.read_at;
             const inner = (
-              <div className={`flex items-start gap-3 rounded-2xl border p-3 transition-colors ${unread ? "border-primary/40 bg-accent/40" : "border-border bg-card"}`}>
+              <div className={`group relative flex items-start gap-3 rounded-2xl border p-3 transition-colors ${unread ? "border-primary/40 bg-accent/40" : "border-border bg-card"}`}>
                 <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${unread ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
                   <Icon className="h-5 w-5" />
                 </div>
@@ -87,12 +87,24 @@ function NotifPage() {
                   </div>
                   {n.body && <p className="mt-0.5 text-xs text-muted-foreground">{n.body}</p>}
                 </div>
+                <button 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    deleteItem(n.id);
+                  }}
+                  className="opacity-0 group-hover:opacity-100 p-1.5 text-muted-foreground hover:text-destructive transition-all"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
               </div>
             );
             return (
               <li key={n.id} onClick={() => unread && markAsRead(n.id)}>
                 {n.product_id ? (
                   <Link to="/produto/$id" params={{ id: n.product_id }}>{inner}</Link>
+                ) : n.link ? (
+                  <a href={n.link} target="_blank" rel="noopener noreferrer">{inner}</a>
                 ) : (
                   inner
                 )}

@@ -11,6 +11,7 @@ const sendSchema = z.object({
   target: z.enum(["all", "user", "multiple"]),
   userEmail: z.string().email().optional(),
   userIds: z.array(z.string().uuid()).optional(),
+  link: z.string().url().optional().or(z.string().length(0)),
 });
 
 export const sendAdminNotification = createServerFn({ method: "POST" })
@@ -43,6 +44,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         title: data.title,
         body: data.body ?? null,
         type: data.type,
+        link: data.link || null,
         is_system_protected: data.type === "admin",
       });
       
@@ -59,6 +61,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         title: data.title,
         body: data.body ?? null,
         type: data.type,
+        link: data.link || null,
         is_system_protected: data.type === "admin",
       }));
       const { error } = await admin.from("notifications").insert(inserts);
@@ -82,6 +85,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         title: data.title,
         body: data.body ?? null,
         type: data.type,
+        link: data.link || null,
         is_system_protected: data.type === "admin",
       });
       if (error) throw new Error(error.message);
@@ -257,6 +261,56 @@ export const setUserStatus = createServerFn({ method: "POST" })
     });
 
     const { error } = await admin.from("profiles").update({ status: data.status }).eq("id", data.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteNotification = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+
+    // First check if the user is an admin
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+
+    let query = supabase.from("notifications").delete().eq("id", data.id);
+
+    // If not admin, they can only delete their own
+    if (!roleRow) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteGlobalNotification = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (!roleRow) throw new Error("Forbidden");
+
+    const SUPABASE_URL = process.env.SUPABASE_URL!;
+    const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { error } = await admin.from("notifications").delete().eq("id", data.id).is("user_id", null);
     if (error) throw new Error(error.message);
     return { ok: true };
   });

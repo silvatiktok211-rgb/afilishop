@@ -136,6 +136,7 @@ export type Database = {
           created_at: string
           id: string
           is_system_protected: boolean | null
+          link: string | null
           product_id: string | null
           read_at: string | null
           title: string
@@ -147,6 +148,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_system_protected?: boolean | null
+          link?: string | null
           product_id?: string | null
           read_at?: string | null
           title: string
@@ -158,6 +160,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_system_protected?: boolean | null
+          link?: string | null
           product_id?: string | null
           read_at?: string | null
           title?: string
