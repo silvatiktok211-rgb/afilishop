@@ -1,8 +1,9 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -11,7 +12,23 @@ export function Layout() {
   const navigate = useNavigate();
   const { user, canManageProducts } = useAuth();
   const [q, setQ] = useState("");
+  const [logo, setLogo] = useState<any>(null);
   const path = useRouterState({ select: (s) => s.location.pathname });
+
+  useEffect(() => {
+    const loadLogo = async () => {
+      const { data } = await supabase.from("site_settings").select("value").eq("key", "site_logo").maybeSingle();
+      if (data) setLogo(data.value);
+    };
+    loadLogo();
+    
+    const channel = supabase.channel('site_settings_changes')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'site_settings' }, (payload) => {
+        if (payload.new.key === 'site_logo') setLogo(payload.new.value);
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, []);
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -35,12 +52,20 @@ export function Layout() {
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <Link to="/" className="flex shrink-0 items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-display font-black shadow-[0_4px_12px_-2px_rgba(249,115,22,0.4)]">
-              AS
-            </div>
-            <span className="hidden text-xl font-display font-black tracking-tighter sm:inline dark:text-white">
-              AFILE<span className="text-primary">SHOP</span>
-            </span>
+            {logo?.type === "image" ? (
+              <img src={logo.content} alt="Logo" className="h-9 w-auto max-w-[150px] object-contain" />
+            ) : logo?.type === "video" ? (
+              <video src={logo.content} autoPlay muted loop playsInline className="h-9 w-auto rounded-lg" />
+            ) : (
+              <>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-display font-black shadow-[0_4px_12px_-2px_rgba(249,115,22,0.4)]">
+                  {logo?.content || "AS"}
+                </div>
+                <span className="hidden text-xl font-display font-black tracking-tighter sm:inline dark:text-white">
+                  {logo?.full_name?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{logo?.full_name?.includes('SHOP') ? 'SHOP' : ''}</span>
+                </span>
+              </>
+            )}
           </Link>
           <form onSubmit={onSearch} className="relative flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
