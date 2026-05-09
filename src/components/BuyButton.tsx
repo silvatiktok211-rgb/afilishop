@@ -24,11 +24,11 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
     
     // Track click
     if (productId) {
-      await supabase.from("product_clicks").insert({
+      supabase.from("product_clicks").insert({
         product_id: productId,
         user_id: user?.id,
         store_name: store.name
-      }).catch(console.error);
+      }).then(({ error }) => { if (error) console.error(error); });
     }
 
     // Elegant transition delay

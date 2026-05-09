@@ -161,7 +161,7 @@ function ProductPage() {
         )}
 
         <div className="mt-6 flex gap-2 items-stretch">
-          <BuyButton href={product.affiliate_url} />
+          <BuyButton href={product.affiliate_url} productId={product.id} />
           <Button
             variant="outline"
             size="lg"
