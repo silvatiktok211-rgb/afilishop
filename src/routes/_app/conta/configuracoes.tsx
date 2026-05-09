@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, Save, Sparkles, Camera, Loader2, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 export const Route = createFileRoute("/_app/conta/configuracoes")({
   component: SettingsPage,
@@ -19,7 +20,9 @@ function SettingsPage() {
   const { balance } = usePoints();
   const navigate = useNavigate();
   const [form, setForm] = useState({ display_name: "", phone: "" });
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
@@ -28,10 +31,48 @@ function SettingsPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("display_name, phone").eq("id", user.id).maybeSingle();
-      if (data) setForm({ display_name: data.display_name ?? "", phone: data.phone ?? "" });
+      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url").eq("id", user.id).maybeSingle();
+      if (data) {
+        setForm({ display_name: data.display_name ?? "", phone: data.phone ?? "" });
+        setAvatarUrl(data.avatar_url);
+      }
     })();
   }, [user]);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    
+    setUploading(true);
+    try {
+      const fileExt = file.name.split('.').pop();
+      const filePath = `${user.id}/${Math.random()}.${fileExt}`;
+      
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file);
+
+      if (uploadError) throw uploadError;
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('avatars')
+        .getPublicUrl(filePath);
+
+      const { error: updateError } = await supabase.from('profiles')
+        .update({ avatar_url: publicUrl })
+        .eq('id', user.id);
+
+      if (updateError) throw updateError;
+      
+      setAvatarUrl(publicUrl);
+      await refreshProfile();
+      toast.success("Foto de perfil atualizada");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar foto");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const onSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -66,6 +107,22 @@ function SettingsPage() {
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Seus pontos</p>
           <p className="text-2xl font-display font-bold text-primary">{balance.toLocaleString("pt-BR")}</p>
         </div>
+      </div>
+
+      <div className="flex flex-col items-center mb-8">
+        <div className="relative group">
+          <Avatar className="h-24 w-24 border-4 border-white shadow-xl">
+            <AvatarImage src={avatarUrl || undefined} />
+            <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
+              {form.display_name?.slice(0, 2).toUpperCase() || <User />}
+            </AvatarFallback>
+          </Avatar>
+          <label className="absolute bottom-0 right-0 h-9 w-9 bg-primary text-white rounded-full flex items-center justify-center cursor-pointer shadow-lg hover:bg-orange-600 transition-colors border-2 border-white">
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+            <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} disabled={uploading} />
+          </label>
+        </div>
+        <h2 className="mt-3 font-display font-bold text-lg">{form.display_name || "Seu Perfil"}</h2>
       </div>
 
       <form onSubmit={onSave} className="rounded-2xl border border-border bg-card p-4 space-y-4">
