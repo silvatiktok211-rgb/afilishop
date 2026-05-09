@@ -81,7 +81,9 @@ function HomePage() {
         console.log("HomePage: Products loaded:", pRes.data.length);
         const mapped = pRes.data.map((item: any) => ({
           ...item,
-          free_shipping: !!item.free_shipping
+          free_shipping: !!item.free_shipping,
+          price: Number(item.price),
+          old_price: item.old_price ? Number(item.old_price) : null
         })) as ProductCardData[];
         setProducts(mapped);
         setFlashDeals(mapped.slice(0, 6));

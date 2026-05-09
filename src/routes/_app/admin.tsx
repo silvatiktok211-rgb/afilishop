@@ -12,12 +12,22 @@ function AdminGate() {
 
   useEffect(() => {
     if (loading) return;
-    if (!user) navigate({ to: "/login" });
-    else if (!canManageProducts) navigate({ to: "/" });
+    if (!user) {
+      console.log("AdminGate: No user, redirecting to login");
+      navigate({ to: "/login" });
+    } else if (!canManageProducts) {
+      console.log("AdminGate: Not authorized, redirecting to home");
+      navigate({ to: "/" });
+    }
   }, [user, canManageProducts, loading, navigate]);
 
-  if (loading || !user || !canManageProducts) {
-    return <div className="p-6 text-sm text-muted-foreground">Verificando permissões...</div>;
+  if (loading) {
+    return <div className="p-10 text-center text-sm text-muted-foreground">Verificando permissões...</div>;
   }
+
+  if (!user || !canManageProducts) {
+    return null;
+  }
+
   return <Outlet />;
 }

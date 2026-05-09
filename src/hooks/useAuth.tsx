@@ -93,8 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else {
         setRoles([]);
         setProfile(null);
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     const initAuth = async () => {
@@ -107,10 +107,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(s?.user ?? null);
         if (s?.user) {
           await loadData(s.user.id);
+        } else {
+          setLoading(false);
         }
       } catch (err) {
         console.error("AuthProvider: Init error:", err);
-      } finally {
         if (isMounted) setLoading(false);
       }
     };
@@ -125,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isAdmin = roles.includes("admin");
   const isEditor = roles.includes("editor");
-  const canManageProducts = isAdmin || isEditor;
+  const canManageProducts = roles.some(r => ["admin", "editor"].includes(r));
 
   const signOut = async () => {
     await supabase.auth.signOut();
