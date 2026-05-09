@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -24,9 +25,14 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(true); // Default true for returning users, but required to be checked if unselected
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      toast.error("Você precisa aceitar os termos de uso para entrar.");
+      return;
+    }
     const parsed = schema.safeParse({ email, password });
     if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
     setLoading(true);
@@ -38,6 +44,10 @@ function LoginPage() {
   };
 
   const onGoogle = async () => {
+    if (!acceptedTerms) {
+      toast.error("Você precisa aceitar os termos de uso para continuar.");
+      return;
+    }
     setLoading(true);
     const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
     if (result.error) { toast.error("Erro ao entrar com Google"); setLoading(false); return; }
@@ -79,6 +89,18 @@ function LoginPage() {
           <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <Link to="/recuperar-senha" className="mt-1 inline-block text-xs text-primary hover:underline">Esqueci minha senha</Link>
         </div>
+
+        <div className="flex items-start space-x-2 py-1">
+          <Checkbox 
+            id="terms-login" 
+            checked={acceptedTerms} 
+            onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+          />
+          <Label htmlFor="terms-login" className="text-[10px] leading-tight text-muted-foreground">
+            Ao entrar, você concorda com nossos <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
+          </Label>
+        </div>
+
         <Button type="submit" disabled={loading} className="w-full rounded-full h-11 font-semibold">
           {loading ? "Entrando..." : "Entrar"}
         </Button>

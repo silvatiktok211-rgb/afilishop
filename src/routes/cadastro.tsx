@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,10 +23,15 @@ const schema = z.object({
 function SignupPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!acceptedTerms) {
+      toast.error("Você precisa aceitar os termos de uso.");
+      return;
+    }
     const parsed = schema.safeParse(form);
     if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
     setLoading(true);
@@ -44,6 +50,10 @@ function SignupPage() {
   };
 
   const onGoogle = async () => {
+    if (!acceptedTerms) {
+      toast.error("Você precisa aceitar os termos de uso antes de continuar.");
+      return;
+    }
     const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
     if (result.error) toast.error("Erro ao entrar com Google");
   };
@@ -67,6 +77,18 @@ function SignupPage() {
           <Label htmlFor="password">Senha</Label>
           <Input id="password" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         </div>
+
+        <div className="flex items-start space-x-2 pt-2">
+          <Checkbox 
+            id="terms" 
+            checked={acceptedTerms} 
+            onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+          />
+          <Label htmlFor="terms" className="text-xs leading-tight text-muted-foreground">
+            Eu aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link> e a Política de Privacidade do AfiliShop.
+          </Label>
+        </div>
+
         <Button type="submit" disabled={loading} className="w-full rounded-full h-11 font-semibold">
           {loading ? "Criando..." : "Criar conta"}
         </Button>
