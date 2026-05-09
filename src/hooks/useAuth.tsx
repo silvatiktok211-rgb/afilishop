@@ -80,7 +80,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    let isMounted = true;
+    
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, s) => {
+      console.log("AuthProvider: Auth state changed:", event);
+      if (!isMounted) return;
+      
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
@@ -92,13 +97,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     supabase.auth.getSession().then(({ data: { session: s } }) => {
+      console.log("AuthProvider: Session loaded");
+      if (!isMounted) return;
+      
       setSession(s);
       setUser(s?.user ?? null);
       setLoading(false);
       if (s?.user) loadData(s.user.id);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const isAdmin = roles.includes("admin");
