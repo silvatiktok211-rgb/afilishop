@@ -34,15 +34,16 @@ function HomePage() {
 
   useEffect(() => {
     (async () => {
-      const [{ data: c, error: cErr }, { data: p, error: pErr }] = await Promise.all([
-        supabase.from("categories").select("id,name,slug").order("name"),
-        supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
-      ]);
-      
-      if (cErr) console.error("Categories fetch error:", cErr);
-      if (pErr) console.error("Products fetch error:", pErr);
-      
-      setCategories(c ?? []);
+      try {
+        const [{ data: c, error: cErr }, { data: p, error: pErr }] = await Promise.all([
+          supabase.from("categories").select("id,name,slug").order("name"),
+          supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(60),
+        ]);
+        
+        if (cErr) console.error("Categories fetch error:", cErr);
+        if (pErr) console.error("Products fetch error:", pErr);
+        
+        setCategories(c ?? []);
       
       const allProducts = (p as any[] | null)?.map(item => {
         const hasDiscount = Math.random() > 0.6;
@@ -84,6 +85,9 @@ function HomePage() {
           }
         } catch { /* ignore */ }
       }
+    } catch (err) {
+      console.error("HomePage data fetch error:", err);
+    }
     })();
   }, [user]);
 
