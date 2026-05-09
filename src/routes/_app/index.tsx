@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 
+import { Button } from "@/components/ui/button";
+
 type Category = { id: string; name: string; slug: string };
 
 export const Route = createFileRoute("/_app/")({
@@ -36,7 +38,7 @@ function HomePage() {
         supabase.from("products").select("id,title,price,currency,image_url,free_shipping").order("created_at", { ascending: false }).limit(40),
       ]);
       setCategories(c ?? []);
-      setProducts(p ?? []);
+      setProducts((p as any[] | null)?.map(item => ({ ...item, free_shipping: !!item.free_shipping })) ?? []);
 
       // Load CEP from local storage or profile
       const storedCep = localStorage.getItem("user_cep");
@@ -58,7 +60,7 @@ function HomePage() {
             const { data: rp } = await supabase.from("products").select("id,title,price,currency,image_url,free_shipping").in("id", ids.slice(0, 10));
             if (rp) {
               // Sort to match the order of IDs (most recent first)
-              const sorted = ids.map(id => rp.find(r => r.id === id)).filter(Boolean) as ProductCardData[];
+              const sorted = ids.map(id => rp.find(r => r.id === id)).filter(Boolean).map((item: any) => ({ ...item, free_shipping: !!item.free_shipping })) as ProductCardData[];
               setRecentProducts(sorted);
             }
           }
