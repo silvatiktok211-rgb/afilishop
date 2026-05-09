@@ -23,7 +23,7 @@ const schema = z.object({
 function SignupPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", password: "" });
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [loading, setLoading] = useState(false);
 
   const onSubmit = async (e: FormEvent) => {
@@ -78,14 +78,15 @@ function SignupPage() {
           <Input id="password" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         </div>
 
-        <div className="flex items-start space-x-2 pt-2">
+        <div className="flex items-center space-x-2 py-2 bg-secondary/30 p-3 rounded-xl border border-border/50">
           <Checkbox 
             id="terms" 
             checked={acceptedTerms} 
             onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+            className="h-5 w-5 border-2"
           />
-          <Label htmlFor="terms" className="text-xs leading-tight text-muted-foreground">
-            Eu aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link> e a Política de Privacidade do AfiliShop.
+          <Label htmlFor="terms" className="text-[11px] leading-tight text-muted-foreground cursor-pointer select-none">
+            Eu aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link> e a Política de Privacidade.
           </Label>
         </div>
 

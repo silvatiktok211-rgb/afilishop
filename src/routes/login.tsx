@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, useEffect } from "react";
 import { ShieldCheck, ArrowRight, Loader2, AlertCircle, Phone } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AnimatePresence } from "framer-motion";
@@ -32,6 +32,12 @@ function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) navigate({ to: "/" });
+    });
+  }, [navigate]);
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -41,7 +47,12 @@ function LoginPage() {
       return;
     }
     const parsed = schema.safeParse({ email, password });
-    if (!parsed.success) { toast.error(parsed.error.issues[0].message); return; }
+    if (!parsed.success) { 
+      const msg = parsed.error.issues[0].message;
+      toast.error(msg); 
+      setError(msg);
+      return; 
+    }
     setLoading(true);
     try {
       const { data: authData, error: authErr } = await supabase.auth.signInWithPassword(parsed.data);
@@ -59,22 +70,35 @@ function LoginPage() {
       toast.success("Bem-vindo de volta!");
       navigate({ to: "/" });
     } catch (err: any) {
-      setError(err.message);
+      console.error("Login error:", err);
+      setError(err.message || "Erro desconhecido ao entrar");
     } finally {
       setLoading(false);
     }
   };
 
   const onGoogle = async () => {
+    setError(null);
     if (!acceptedTerms) {
-      toast.error("Você precisa aceitar os termos de uso para continuar.");
+      toast.error("Você precisa aceitar os termos de uso antes de continuar.");
       return;
     }
     setLoading(true);
-    const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-    if (result.error) { toast.error("Erro ao entrar com Google"); setLoading(false); return; }
-    if (result.redirected) return;
-    navigate({ to: "/" });
+    try {
+      const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+      if (result.error) { 
+        toast.error("Erro ao entrar com Google"); 
+        setError("Não foi possível conectar com o Google. Tente novamente.");
+        setLoading(false); 
+        return; 
+      }
+      if (result.redirected) return;
+      navigate({ to: "/" });
+    } catch (err: any) {
+      console.error("Google login error:", err);
+      setError("Erro ao tentar entrar com o Google.");
+      setLoading(false);
+    }
   };
 
   return (
@@ -137,14 +161,15 @@ function LoginPage() {
           <Link to="/recuperar-senha" className="mt-1 inline-block text-xs text-primary hover:underline">Esqueci minha senha</Link>
         </div>
 
-        <div className="flex items-start space-x-2 py-1">
+        <div className="flex items-center space-x-2 py-2 bg-secondary/30 p-3 rounded-xl border border-border/50">
           <Checkbox 
             id="terms-login" 
             checked={acceptedTerms} 
             onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+            className="h-5 w-5 border-2"
           />
-          <Label htmlFor="terms-login" className="text-[10px] leading-tight text-muted-foreground">
-            Ao entrar, você concorda com nossos <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
+          <Label htmlFor="terms-login" className="text-[11px] leading-tight text-muted-foreground cursor-pointer select-none">
+            Li e aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
           </Label>
         </div>
 
@@ -161,10 +186,12 @@ function LoginPage() {
         Continuar com Google
       </Button>
 
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Não tem conta?{" "}
-        <Link to="/cadastro" className="font-semibold text-primary hover:underline">Cadastre-se</Link>
-      </p>
+      <div className="mt-10 text-center">
+        <p className="text-sm text-muted-foreground mb-3">Não tem uma conta?</p>
+        <Button variant="outline" asChild className="w-full rounded-full h-11 border-primary/20 hover:bg-primary/5 text-primary font-bold">
+          <Link to="/cadastro">Criar minha conta gratuita</Link>
+        </Button>
+      </div>
     </div>
   );
 }
