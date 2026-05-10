@@ -187,16 +187,22 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     }
 
     return {
-      users: (profiles ?? []).map((p) => ({
-        id: p.id,
-        email: emailById.get(p.id) ?? "",
-        created_at: p.created_at,
-        roles: rolesByUser.get(p.id) ?? [],
-        status: p.status ?? "active",
-        display_name: p.display_name ?? null,
-        phone: p.phone ?? null,
-        verification_type: (p.verification_type as any) ?? "none",
-      })),
+      users: (profiles ?? []).map((p) => {
+        const pRoles = rolesByUser.get(p.id) ?? [];
+        if (p.role && !pRoles.includes(p.role)) pRoles.push(p.role);
+        if (p.is_admin && !pRoles.includes("admin")) pRoles.push("admin");
+        
+        return {
+          id: p.id,
+          email: emailById.get(p.id) ?? "",
+          created_at: p.created_at,
+          roles: Array.from(new Set(pRoles)),
+          status: p.status ?? "active",
+          display_name: p.display_name ?? null,
+          phone: p.phone ?? null,
+          verification_type: (p.verification_type as any) ?? "none",
+        };
+      }),
     };
   });
 
