@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Sparkles } from "lucide-react";
+import { Sparkles, Check, Image as ImageIcon, Trash2, Plus, Loader2 } from "lucide-react";
+import { ProductCard } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractProductFromUrl } from "@/server/extract.functions";
@@ -24,11 +25,15 @@ export type ProductFormValues = {
   affiliate_url: string;
   source_url: string;
   category_id: string | null;
+  old_price?: string;
+  discount_percentage?: number;
+  free_shipping?: boolean;
 };
 
 export const emptyForm: ProductFormValues = {
   title: "", description: "", price: "", currency: "BRL",
   image_url: "", images: [], affiliate_url: "", source_url: "", category_id: null,
+  old_price: "", discount_percentage: 0, free_shipping: false,
 };
 
 export function ProductForm({
@@ -47,11 +52,12 @@ export function ProductForm({
     supabase.from("categories").select("id,name").order("name").then(({ data }) => setCats(data ?? []));
   }, []);
 
-  const onExtract = async () => {
-    if (!form.affiliate_url) { toast.error("Cole o link primeiro"); return; }
+  const onExtract = async (urlOverride?: string) => {
+    const urlToExtract = urlOverride || form.affiliate_url;
+    if (!urlToExtract) { toast.error("Cole o link primeiro"); return; }
     setExtracting(true);
     try {
-      const result = await extract({ data: { url: form.affiliate_url } });
+      const result = await extract({ data: { url: urlToExtract } });
       if (!result.ok) { toast.error(result.error); return; }
       const p = result.product;
       setForm((f) => ({
@@ -63,8 +69,11 @@ export function ProductForm({
         price: p.price != null ? String(p.price) : f.price,
         currency: p.currency ?? f.currency,
         source_url: p.final_url ?? f.source_url,
+        old_price: p.old_price != null ? String(p.old_price) : f.old_price,
+        discount_percentage: p.discount_percentage ?? f.discount_percentage,
+        free_shipping: p.free_shipping ?? f.free_shipping,
       }));
-      toast.success("Dados extraídos! Revise antes de salvar.");
+      toast.success("Dados extraídos com sucesso!");
     } catch (e) {
       toast.error("Erro ao extrair dados");
     } finally {
@@ -86,6 +95,9 @@ export function ProductForm({
       affiliate_url: form.affiliate_url.trim(),
       source_url: form.source_url.trim() || null,
       category_id: form.category_id || null,
+      old_price: form.old_price ? Number(form.old_price) : null,
+      discount_percentage: form.discount_percentage || null,
+      free_shipping: form.free_shipping || false,
     };
 
     const { error } = productId
@@ -98,68 +110,191 @@ export function ProductForm({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-        <Label htmlFor="affiliate_url">Link de afiliado</Label>
-        <div className="flex gap-2">
-          <Input
-            id="affiliate_url"
-            placeholder="https://..."
-            value={form.affiliate_url}
-            onChange={(e) => setForm({ ...form, affiliate_url: e.target.value })}
-          />
-          <Button type="button" onClick={onExtract} disabled={extracting} className="rounded-full shrink-0">
-            <Sparkles className="mr-1.5 h-4 w-4" /> {extracting ? "Lendo..." : "Extrair"}
-          </Button>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 pb-20">
+      <div className="space-y-6">
+        {/* URL Input Area */}
+        <div className="rounded-3xl border-2 border-primary/20 bg-primary/5 p-6 shadow-sm">
+          <Label htmlFor="affiliate_url" className="text-base font-bold text-primary mb-2 block">
+            Colar Link de Afiliado
+          </Label>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Input
+                id="affiliate_url"
+                placeholder="Ex: https://produto.mercadolivre.com.br/..."
+                value={form.affiliate_url}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setForm({ ...form, affiliate_url: val });
+                  if (val.startsWith('http') && val.length > 15) {
+                    onExtract(val);
+                  }
+                }}
+                className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
+              />
+              {extracting && (
+                <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                   <div className="h-5 w-5 border-2 border-primary border-t-transparent animate-spin rounded-full" />
+                </div>
+              )}
+            </div>
+            <Button 
+              type="button" 
+              onClick={() => onExtract()} 
+              disabled={extracting} 
+              className="rounded-2xl h-12 px-6 font-bold shadow-lg shadow-primary/20"
+            >
+              {extracting ? "Extraindo..." : "Extrair"}
+            </Button>
+          </div>
+          <p className="mt-3 text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
+            <Sparkles className="h-3 w-3 text-primary" /> 
+            O sistema preencherá automaticamente título, fotos, preços e descrição.
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">Tentamos preencher os campos automaticamente a partir do link. Você pode editar tudo abaixo.</p>
-      </div>
 
-      <div>
-        <Label htmlFor="title">Título</Label>
-        <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-      </div>
+        {/* Manual Editing Area */}
+        <div className="space-y-5 rounded-3xl border border-border bg-card p-6">
+          <h3 className="font-display font-bold text-lg mb-2">Detalhes do Produto</h3>
+          
+          <div>
+            <Label htmlFor="title">Título do Produto</Label>
+            <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="rounded-xl mt-1" />
+          </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <div className="col-span-2">
-          <Label htmlFor="price">Preço</Label>
-          <Input id="price" inputMode="decimal" placeholder="0.00" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="price">Preço Atual</Label>
+              <Input 
+                id="price" 
+                inputMode="decimal" 
+                placeholder="0.00" 
+                value={form.price} 
+                onChange={(e) => setForm({ ...form, price: e.target.value })} 
+                className="rounded-xl mt-1"
+              />
+            </div>
+            <div>
+              <Label htmlFor="old_price">Preço Original (Riscado)</Label>
+              <Input 
+                id="old_price" 
+                inputMode="decimal" 
+                placeholder="0.00" 
+                value={form.old_price} 
+                onChange={(e) => setForm({ ...form, old_price: e.target.value })} 
+                className="rounded-xl mt-1"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label>Categoria</Label>
+              <Select value={form.category_id ?? "none"} onValueChange={(v) => setForm({ ...form, category_id: v === "none" ? null : v })}>
+                <SelectTrigger className="rounded-xl mt-1"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem categoria</SelectItem>
+                  {cats.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input 
+                  type="checkbox" 
+                  checked={form.free_shipping} 
+                  onChange={e => setForm({ ...form, free_shipping: e.target.checked })}
+                  className="h-5 w-5 rounded border-gray-300 text-primary focus:ring-primary"
+                />
+                <span className="text-sm font-medium">Frete Grátis</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="desc">Descrição Detalhada</Label>
+            <Textarea 
+              id="desc" 
+              rows={5} 
+              value={form.description} 
+              onChange={(e) => setForm({ ...form, description: e.target.value })} 
+              className="rounded-xl mt-1 resize-none"
+            />
+          </div>
+
+          <div>
+             <Label className="mb-2 block">Galeria de Imagens</Label>
+             <div className="flex flex-wrap gap-2">
+               {form.images.map((img, idx) => (
+                 <div key={idx} className={`relative h-20 w-20 rounded-xl overflow-hidden border-2 ${form.image_url === img ? 'border-primary' : 'border-border'}`}>
+                   <img src={img} className="h-full w-full object-cover cursor-pointer" onClick={() => setForm({ ...form, image_url: img })} />
+                   <button 
+                    onClick={() => setForm({ ...form, images: form.images.filter((_, i) => i !== idx) })}
+                    className="absolute top-1 right-1 bg-destructive text-white p-0.5 rounded-full"
+                   >
+                     <Trash2 className="h-3 w-3" />
+                   </button>
+                   {form.image_url === img && (
+                     <div className="absolute inset-0 bg-primary/20 flex items-center justify-center pointer-events-none">
+                       <Check className="h-5 w-5 text-primary" strokeWidth={3} />
+                     </div>
+                   )}
+                 </div>
+               ))}
+               <button className="h-20 w-20 rounded-xl border-2 border-dashed border-border flex items-center justify-center text-muted-foreground hover:text-primary hover:border-primary transition-colors">
+                 <Plus className="h-6 w-6" />
+               </button>
+             </div>
+             <p className="text-[10px] text-muted-foreground mt-2 uppercase font-bold tracking-wider">A primeira imagem será a capa do card.</p>
+          </div>
         </div>
-        <div>
-          <Label htmlFor="currency">Moeda</Label>
-          <Input id="currency" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
+      </div>
+
+      {/* Preview Area */}
+      <div className="space-y-6">
+        <div className="sticky top-6">
+          <h3 className="font-display font-bold text-lg mb-4 flex items-center gap-2">
+            <ImageIcon className="h-5 w-5 text-primary" /> Prévia da Vitrine
+          </h3>
+          
+          <div className="mx-auto max-w-[280px]">
+            {extracting ? (
+              <div className="aspect-[3/5] w-full rounded-2xl bg-muted animate-pulse flex items-center justify-center">
+                <Sparkles className="h-10 w-10 text-muted-foreground/20" />
+              </div>
+            ) : (
+              <ProductCard product={{
+                id: "preview",
+                title: form.title || "Título do Produto aparecerá aqui",
+                price: form.price ? Number(form.price) : 0,
+                old_price: form.old_price ? Number(form.old_price) : null,
+                currency: "BRL",
+                image_url: form.image_url || null,
+                free_shipping: form.free_shipping,
+                discount_percentage: form.discount_percentage,
+                affiliate_url: "#"
+              }} />
+            )}
+          </div>
+
+          <div className="mt-8 space-y-3">
+            <Button 
+              onClick={onSave} 
+              disabled={saving || extracting || !form.title} 
+              className="w-full rounded-2xl h-14 text-base font-bold shadow-xl shadow-primary/25"
+            >
+              {saving ? <Loader2 className="h-5 w-5 animate-spin mr-2" /> : <Check className="h-5 w-5 mr-2" />}
+              {productId ? "Confirmar Edição" : "Confirmar e Publicar na Vitrine"}
+            </Button>
+            <Button 
+              variant="ghost" 
+              onClick={() => navigate({ to: "/admin" })} 
+              className="w-full rounded-2xl h-12 font-medium"
+            >
+              Cancelar e Voltar
+            </Button>
+          </div>
         </div>
-      </div>
-
-      <div>
-        <Label htmlFor="image">Imagem (URL)</Label>
-        <Input id="image" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} />
-        {form.image_url && (
-          <img src={form.image_url} alt="preview" className="mt-2 h-32 w-32 rounded-xl object-contain bg-white border border-border p-2" />
-        )}
-      </div>
-
-      <div>
-        <Label>Categoria</Label>
-        <Select value={form.category_id ?? "none"} onValueChange={(v) => setForm({ ...form, category_id: v === "none" ? null : v })}>
-          <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Sem categoria</SelectItem>
-            {cats.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div>
-        <Label htmlFor="desc">Descrição</Label>
-        <Textarea id="desc" rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-      </div>
-
-      <div className="flex gap-2 pt-2">
-        <Button onClick={onSave} disabled={saving} className="flex-1 rounded-full h-11 font-semibold">
-          {saving ? "Salvando..." : "Salvar produto"}
-        </Button>
-        <Button variant="outline" onClick={() => navigate({ to: "/admin" })} className="rounded-full h-11">Cancelar</Button>
       </div>
     </div>
   );

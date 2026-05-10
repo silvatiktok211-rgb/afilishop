@@ -25,6 +25,9 @@ type Product = {
   id: string; title: string; description: string | null; price: number | null;
   currency: string; image_url: string | null; images: string[]; affiliate_url: string;
   category: { name: string; slug: string } | null;
+  old_price: number | null;
+  discount_percentage: number | null;
+  free_shipping: boolean;
 };
 
 export const Route = createFileRoute("/_app/produto/$id")({
@@ -108,7 +111,7 @@ function ProductPage() {
   useEffect(() => {
     (async () => {
       const [{ data: p }, { data: o }, { data: h }] = await Promise.all([
-        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,category:categories(name,slug)").eq("id", id).maybeSingle(),
+        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,old_price,discount_percentage,free_shipping,category:categories(name,slug)").eq("id", id).maybeSingle(),
         supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
         supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
       ]);
@@ -190,9 +193,28 @@ function ProductPage() {
             </Link>
           )}
           <h1 className="mt-1 text-2xl font-display font-bold leading-tight">{product.title}</h1>
-          <div className="mt-3 flex items-center gap-2 flex-wrap">
-            <span className="text-3xl price-text">{formatPrice(product.price, product.currency)}</span>
+          <div className="mt-3 flex items-center gap-3 flex-wrap">
+            <div className="flex flex-col">
+              {product.old_price && (
+                <span className="text-sm text-muted-foreground line-through decoration-destructive/50">
+                  {formatPrice(product.old_price, product.currency)}
+                </span>
+              )}
+              <div className="flex items-center gap-2">
+                <span className="text-3xl font-display font-black text-primary">{formatPrice(product.price, product.currency)}</span>
+                {product.discount_percentage && (
+                  <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded-lg text-xs font-bold">
+                    {product.discount_percentage}% OFF
+                  </span>
+                )}
+              </div>
+            </div>
             <PriceBadge trend={computeTrend(product.price, history)} />
+            {product.free_shipping && (
+              <div className="bg-success/10 text-success text-[10px] font-bold uppercase px-2 py-1 rounded-full flex items-center gap-1">
+                <ShieldCheck className="h-3 w-3" /> Frete Grátis
+              </div>
+            )}
           </div>
 
           <div className="mt-4">

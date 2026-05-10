@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -63,19 +63,28 @@ function AdminDashboard() {
   };
 
   return (
-    <div className="px-4 py-6 max-w-5xl mx-auto">
+    <div className="px-4 py-6 max-w-6xl mx-auto">
       <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-display font-black tracking-tight">Painel de Controle</h1>
           <p className="text-sm text-muted-foreground font-medium">Gestão centralizada da plataforma AfiliShop</p>
         </div>
-        <Button asChild size="lg" className="rounded-full shadow-lg shadow-primary/25 font-bold px-6">
-          <Link to="/admin/novo"><Plus className="mr-2 h-5 w-5" /> Novo Produto</Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button asChild size="lg" className="rounded-2xl shadow-lg shadow-primary/25 font-bold px-6 h-14 bg-primary hover:bg-orange-600 border-none">
+            <Link to="/admin/novo"><Sparkles className="mr-2 h-5 w-5" /> Novo via Link</Link>
+          </Button>
+        </div>
       </div>
 
       {/* Primary Navigation Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-8">
+        <Link to="/admin/novo" className="group p-4 rounded-2xl border-2 border-primary/20 bg-primary/5 hover:border-primary transition-all shadow-md">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Sparkles className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Novo Produto</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Link Inteligente</p>
+        </Link>
         <Link to="/admin/usuarios" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Users className="h-6 w-6" />
