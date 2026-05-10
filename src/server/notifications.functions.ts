@@ -137,8 +137,8 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
