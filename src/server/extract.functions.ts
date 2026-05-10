@@ -552,6 +552,10 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
     console.log(`[Extract] Successfully fetched ${html.length} bytes from ${url}`);
     return { html, finalUrl: res.url || url };
   } catch (e) {
+    clearTimeout(timeoutId);
+    if (e instanceof Error && e.name === "AbortError") {
+       return { error: "O site demorou muito para responder. Tente novamente ou use o link direto do produto." };
+    }
     console.error(`[Extract] Exception fetching ${url}:`, e);
     return { error: e instanceof Error ? e.message : "Erro de conexão desconhecido" };
   }
