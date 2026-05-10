@@ -71,7 +71,7 @@ export const Route = createFileRoute("/_app/")({
 function HomePage() {
   const data = Route.useLoaderData();
   const [categories, setCategories] = useState<Category[]>(data.categories);
-  const [products, setProducts] = useState<ProductCardData[]>(data.products);
+  const [products, setProducts] = useState<ProductCardData[] | null>(data.products?.length > 0 ? data.products : null);
   const [content, setContent] = useState<Record<string, any>>(data.content);
 
   useEffect(() => {
@@ -105,8 +105,8 @@ function HomePage() {
     fetchFresh();
   }, []);
   
-  const flashDeals = useMemo(() => products.slice(0, 6), [products]);
-  const recommended = useMemo(() => products.slice(10, 20), [products]);
+  const flashDeals = useMemo(() => products?.slice(0, 6) || [], [products]);
+  const recommended = useMemo(() => products?.slice(10, 20) || [], [products]);
   
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
