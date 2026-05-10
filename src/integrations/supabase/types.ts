@@ -65,18 +65,21 @@ export type Database = {
       categories: {
         Row: {
           created_at: string
+          icon: string | null
           id: string
           name: string
           slug: string
         }
         Insert: {
           created_at?: string
+          icon?: string | null
           id?: string
           name: string
           slug: string
         }
         Update: {
           created_at?: string
+          icon?: string | null
           id?: string
           name?: string
           slug?: string
