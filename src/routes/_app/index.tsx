@@ -355,7 +355,7 @@ function HomePage() {
         <div className="mb-4">
           <h2 className="text-lg font-display font-bold text-zinc-800">Mais produtos para você</h2>
         </div>
-        {products === null ? (
+        {!products ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {Array.from({ length: 10 }).map((_, i) => (
               <Skeleton key={i} className="aspect-[3/5] rounded-xl" />
