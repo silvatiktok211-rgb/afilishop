@@ -16,6 +16,8 @@ export const Route = createFileRoute("/_app/admin/categorias")({
 function CategoriesAdmin() {
   const [cats, setCats] = useState<Cat[]>([]);
   const [name, setName] = useState("");
+  const [icon, setIcon] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
     try {
