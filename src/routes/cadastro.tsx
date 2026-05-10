@@ -31,7 +31,7 @@ function SignupPage() {
   useEffect(() => {
     if (!authLoading && user && profile) {
       const route = getDashboardRoute();
-      navigate({ to: route });
+      window.location.replace(route);
     }
   }, [user, profile, authLoading, navigate, getDashboardRoute]);
 
