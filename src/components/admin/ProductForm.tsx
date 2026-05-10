@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Sparkles, Check, Image as ImageIcon, Trash2, Plus, Loader2 } from "lucide-react";
@@ -53,25 +53,28 @@ export function ProductForm({
   }, []);
 
   const lastExtractedUrl = useRef("");
+  const extractTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const onExtract = async (urlOverride?: string) => {
-    const urlToExtract = urlOverride || form.affiliate_url;
+  const onExtract = useCallback(async (urlOverride?: string) => {
+    const urlToExtract = (urlOverride || form.affiliate_url).trim();
     if (!urlToExtract || !urlToExtract.startsWith("http")) {
       if (!urlOverride) toast.error("Cole um link válido primeiro"); 
       return; 
     }
     
-    // Avoid double extraction of the same URL
-    if (urlToExtract === lastExtractedUrl.current && urlOverride) return;
+    if (urlToExtract === lastExtractedUrl.current) return;
     if (extracting) return;
 
     setExtracting(true);
     lastExtractedUrl.current = urlToExtract;
     
     try {
+      console.log("[ProductForm] Starting extraction for:", urlToExtract);
       const result = await extract({ data: { url: urlToExtract } });
+      
       if (!result.ok) { 
-        toast.error(result.error); 
+        console.error("[ProductForm] Extraction failed:", result.error);
+        toast.error(result.error || "Não foi possível extrair os dados automaticamente."); 
         return; 
       }
       
@@ -89,12 +92,24 @@ export function ProductForm({
         discount_percentage: p.discount_percentage || f.discount_percentage,
         free_shipping: p.free_shipping ?? f.free_shipping,
       }));
-      toast.success("Dados extraídos!");
+      toast.success("Dados extraídos com sucesso!");
     } catch (e) {
       console.error("[onExtract] Error:", e);
-      toast.error("Ocorreu um erro na extração automática.");
+      toast.error("Ocorreu um erro na extração. Verifique o link e tente novamente.");
     } finally {
       setExtracting(false);
+    }
+  }, [form.affiliate_url, extracting, extract]);
+
+  const handleUrlChange = (val: string) => {
+    setForm(f => ({ ...f, affiliate_url: val }));
+    
+    if (extractTimeout.current) clearTimeout(extractTimeout.current);
+    
+    if (val.startsWith('http') && val.length > 20) {
+      extractTimeout.current = setTimeout(() => {
+        onExtract(val);
+      }, 1000);
     }
   };
 
@@ -140,13 +155,7 @@ export function ProductForm({
                 id="affiliate_url"
                 placeholder="Ex: https://produto.mercadolivre.com.br/..."
                 value={form.affiliate_url}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setForm({ ...form, affiliate_url: val });
-                  if (val.startsWith('http') && val.length > 15) {
-                    onExtract(val);
-                  }
-                }}
+                onChange={(e) => handleUrlChange(e.target.value)}
                 className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
               />
               {extracting && (
