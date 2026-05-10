@@ -9,6 +9,7 @@ import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
+import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -31,6 +32,15 @@ function LoginPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
+
+  const { user: authUser, loading: authLoading } = useAuth();
+
+  useEffect(() => {
+    if (!authLoading && authUser) {
+      console.log("LoginPage: User already logged in, redirecting to home");
+      navigate({ to: "/" });
+    }
+  }, [authUser, authLoading, navigate]);
 
   useEffect(() => {
     let isMounted = true;
@@ -97,13 +107,15 @@ function LoginPage() {
     }
     setLoading(true);
     try {
-      console.log("Login: Starting Google login with Lovable Managed Auth...");
-      const result = await lovable.auth.signInWithOAuth('google', {
-        redirect_uri: window.location.origin,
+      console.log("Login: Starting Google login with Supabase (Managed)...");
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
       });
       
-      if (result.error) throw result.error;
-      // If result.redirected is true, the user is already being redirected
+      if (error) throw error;
     } catch (err: any) {
       console.error("Google login error:", err);
       setError("Erro ao tentar entrar com o Google.");
