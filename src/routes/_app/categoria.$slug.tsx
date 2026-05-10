@@ -36,7 +36,7 @@ export const Route = createFileRoute("/_app/categoria/$slug")({
 function CategoryPage() {
   const { slug } = Route.useParams();
   const loaderData = Route.useLoaderData();
-  const [items, setItems] = useState<ProductCardData[] | null>(loaderData.products?.length > 0 ? loaderData.products : null);
+  const [items, setItems] = useState<ProductCardData[] | null>(loaderData?.products || null);
   const [name, setName] = useState(loaderData.name);
 
   useEffect(() => {
