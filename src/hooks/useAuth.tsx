@@ -118,6 +118,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isEditor = profile?.role === "editor" || isAdmin;
   const canManageProducts = isAdmin || isEditor;
 
+  // New Routing Logic for specific requirements
+  const getDashboardRoute = () => {
+    const role = profile?.role || "usuario";
+    console.log(`Auth: Routing for role ${role}`);
+    switch (role) {
+      case "admin": return "/admin";
+      case "editor": return "/admin"; // Or specific editor panel if created
+      case "usuario": return "/";
+      default: return "/";
+    }
+  };
+
   const signOut = async () => {
     try {
       setLoading(true);
@@ -136,7 +148,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, session, profile, isAdmin, isEditor, canManageProducts, loading, signOut, refreshProfile }}>
+    <Ctx.Provider value={{ 
+      user, 
+      session, 
+      profile, 
+      isAdmin, 
+      isEditor, 
+      canManageProducts, 
+      loading, 
+      signOut, 
+      refreshProfile,
+      // @ts-ignore - added to context
+      getDashboardRoute 
+    }}>
       {children}
     </Ctx.Provider>
   );
