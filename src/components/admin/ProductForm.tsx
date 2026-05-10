@@ -35,7 +35,6 @@ export const emptyForm: ProductFormValues = {
   image_url: "", images: [], affiliate_url: "", source_url: "", category_id: null,
   old_price: "", discount_percentage: 0, free_shipping: false,
 };
-};
 
 export function ProductForm({
   initial,
