@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, Suspense } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award } from "lucide-react";
+import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award, ArrowLeft } from "lucide-react";
 import { listUsersWithRoles, setUserRole, setUserStatus, setUserVerification } from "@/server/notifications.functions";
 import { Button } from "@/components/ui/button";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
