@@ -55,14 +55,14 @@ export function ProductForm({
   const lastExtractedUrl = useRef("");
   const extractTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const onExtract = useCallback(async (urlOverride?: string) => {
+  const onExtract = useCallback(async (urlOverride?: string, force = false) => {
     const urlToExtract = (urlOverride || form.affiliate_url).trim();
     if (!urlToExtract || !urlToExtract.startsWith("http")) {
       if (!urlOverride) toast.error("Cole um link válido primeiro"); 
       return; 
     }
     
-    if (urlToExtract === lastExtractedUrl.current) return;
+    if (!force && urlToExtract === lastExtractedUrl.current) return;
     if (extracting) return;
 
     setExtracting(true);
@@ -75,6 +75,7 @@ export function ProductForm({
       if (!result.ok) { 
         console.error("[ProductForm] Extraction failed:", result.error);
         toast.error(result.error || "Não foi possível extrair os dados automaticamente."); 
+        lastExtractedUrl.current = ""; // Allow retry
         return; 
       }
       
@@ -166,7 +167,7 @@ export function ProductForm({
             </div>
             <Button 
               type="button" 
-              onClick={() => onExtract()} 
+              onClick={() => onExtract(undefined, true)} 
               disabled={extracting} 
               className="rounded-2xl h-12 px-6 font-bold shadow-lg shadow-primary/20"
             >
