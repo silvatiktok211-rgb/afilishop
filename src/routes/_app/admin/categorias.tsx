@@ -34,9 +34,17 @@ function CategoriesAdmin() {
   const onAdd = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const { error } = await supabase.from("categories").insert({ name: name.trim(), slug: slugify(name) });
+    setLoading(true);
+    const { error } = await supabase.from("categories").insert({ 
+      name: name.trim(), 
+      slug: slugify(name),
+      icon: icon.trim() || null 
+    });
+    setLoading(false);
     if (error) { toast.error(error.message); return; }
     setName("");
+    setIcon("");
+    toast.success("Categoria criada");
     load();
   };
 
