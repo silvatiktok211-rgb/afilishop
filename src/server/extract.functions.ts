@@ -74,6 +74,7 @@ function extractFromJsonLd(html: string): LdOut {
   const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false, old_price: null };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
+  const seen = new Set();
   
   while ((m = re.exec(html)) !== null) {
     try {
@@ -85,7 +86,8 @@ function extractFromJsonLd(html: string): LdOut {
         const stack: any[] = [it];
         while (stack.length) {
           const node = stack.pop();
-          if (!node || typeof node !== "object") continue;
+          if (!node || typeof node !== "object" || seen.has(node)) continue;
+          seen.add(node);
           
           const type = node["@type"];
           const isProduct = type === "Product" || (Array.isArray(type) && type.includes("Product")) || node.offers || node.sku;
@@ -107,16 +109,14 @@ function extractFromJsonLd(html: string): LdOut {
                if (!offer) continue;
                out.price = out.price ?? parsePrice(offer.price ?? offer.lowPrice ?? null);
                out.currency = out.currency ?? offer.priceCurrency ?? null;
-               if (offer.itemCondition?.includes("NewCondition")) { /* preference? */ }
             }
           }
           
-          // Traverse deeper if needed, but limit to avoid infinite recursion (circular refs)
+          if (seen.size > 500) break; // Safety limit
+          
           for (const k of Object.keys(node)) {
-            if (node[k] && typeof node[k] === "object" && k !== "parent") {
-               // Simple depth limit or just avoid re-adding seen objects if we were being fancy
-               // For LD-JSON usually it's a tree, so simple stack is fine
-               if (stack.length < 50) stack.push(node[k]);
+            if (node[k] && typeof node[k] === "object") {
+               if (stack.length < 100) stack.push(node[k]);
             }
           }
         }
@@ -426,9 +426,12 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
         const initialProps = state.initialProps || state.components;
         const stack = [initialProps];
         const imgs: string[] = [];
+        const seen = new Set();
         while (stack.length) {
           const n = stack.pop();
-          if (!n || typeof n !== "object") continue;
+          if (!n || typeof n !== "object" || seen.has(n)) continue;
+          seen.add(n);
+          
           if (n.pictures && Array.isArray(n.pictures)) {
             n.pictures.forEach((p: any) => {
               if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg").replace("-I.jpg", "-O.jpg").replace("-X.jpg", "-O.jpg"));
@@ -440,6 +443,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
               if (p.url) imgs.push(p.url.replace("-V.jpg", "-O.jpg"));
             });
           }
+          
+          if (seen.size > 500) break;
           for (const k in n) if (n[k] && typeof n[k] === "object") stack.push(n[k]);
         }
         if (imgs.length) {
@@ -642,7 +647,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
     let discount = null;
     if (!title && !price && images.length === 0) {
       console.warn(`[Extract] No data found for ${finalUrl}`);
-      return { ok: false, error: "O sistema não conseguiu ler os dados automaticamente. Por favor, preencha os campos manualmente." };
+      return { ok: false, error: "Não foi possível extrair dados automaticamente deste link. Tente um link direto do produto ou preencha manualmente." };
     }
 
     console.log(`[Extract] Success: ${title} - Price: ${price}`);
@@ -650,7 +655,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
     return {
       ok: true,
       product: {
-        title: title?.replace(/^(Produto: |Comprar |Oferta: )/i, "").slice(0, 250) ?? "Novo Produto",
+        title: title?.replace(/^(Produto: |Comprar |Oferta: )/i, "").slice(0, 250) ?? null,
         description: description?.slice(0, 2000) ?? null,
         image_url: image,
         images: images.slice(0, 20),
