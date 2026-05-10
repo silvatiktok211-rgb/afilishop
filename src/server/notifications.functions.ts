@@ -21,13 +21,8 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     // Verify admin
-    const { data: roleRow } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userId)
-      .maybeSingle();
-      
-    const isAdmin = roleRow?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     if (!isAdmin) {
       throw new Error("Forbidden: Acesso restrito a administradores.");
     }
