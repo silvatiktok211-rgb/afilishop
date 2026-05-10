@@ -70,8 +70,8 @@ export const Route = createFileRoute("/_app/")({
 
 function HomePage() {
   const data = Route.useLoaderData();
-  const [categories, setCategories] = useState<Category[]>(data.categories);
-  const [products, setProducts] = useState<ProductCardData[] | null>(data.products?.length > 0 ? data.products : null);
+  const [categories, setCategories] = useState<Category[]>(data.categories || []);
+  const [products, setProducts] = useState<ProductCardData[] | null>(data.products || null);
   const [content, setContent] = useState<Record<string, any>>(data.content);
 
   useEffect(() => {
