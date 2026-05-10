@@ -110,6 +110,15 @@ export function Layout() {
             </span>
             <ThemeToggle />
             <NotificationBell />
+            {user && (
+              <button 
+                onClick={() => signOut()} 
+                className="flex items-center justify-center rounded-full p-2 text-red-500 hover:bg-red-50 md:hidden"
+                aria-label="Sair"
+              >
+                <LogOut className="h-5 w-5" />
+              </button>
+            )}
             <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
             {canManageProducts && (
               <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
