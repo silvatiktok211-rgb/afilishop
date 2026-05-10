@@ -31,7 +31,7 @@ export const Route = createFileRoute("/_app/")({
           .limit(60),
         supabase
           .from("categories")
-          .select("id,name,slug")
+          .select("id,name,slug,icon")
           .order("name"),
         supabase
           .from("content_settings")
