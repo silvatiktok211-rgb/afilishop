@@ -48,7 +48,11 @@ function AdminDashboard() {
       setRows([]);
     }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { 
+    load();
+    const interval = setInterval(load, 30000); // Auto refresh every 30s
+    return () => clearInterval(interval);
+  }, []);
 
   const onDelete = async (id: string) => {
     if (!confirm("Remover este produto?")) return;
