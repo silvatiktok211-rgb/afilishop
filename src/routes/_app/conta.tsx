@@ -278,20 +278,9 @@ function AccountPage() {
         <Button 
           variant="outline" 
           className="w-full rounded-2xl h-12 border-red-100 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200" 
-          onClick={async () => { 
-            try {
-              toast.loading("Saindo...");
-              await signOut(); 
-              toast.dismiss();
-              toast.success("Até logo!");
-              navigate({ to: "/login" }); 
-            } catch (err) {
-              toast.dismiss();
-              console.error("Logout error:", err);
-              toast.error("Erro ao sair da conta");
-              // Fallback for UI redirection anyway
-              navigate({ to: "/login" });
-            }
+          onClick={() => { 
+            toast.success("Até logo!");
+            signOut(); 
           }}
         >
           <LogOut className="mr-2 h-4 w-4" /> Sair da conta
