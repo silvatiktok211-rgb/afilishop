@@ -13,6 +13,7 @@ export type Profile = {
   is_admin: boolean;
   is_banned: boolean;
   role: AppRole;
+  verification_type?: string | null;
 } | null;
 
 type AuthCtx = {
@@ -21,6 +22,7 @@ type AuthCtx = {
   profile: Profile;
   isAdmin: boolean;
   isEditor: boolean;
+  canManageProducts: boolean;
   loading: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -47,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { data, error } = await supabase
         .from("profiles")
-        .select("id, display_name, avatar_url, status, is_admin, is_banned, role")
+        .select("id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type")
         .eq("id", uid)
         .maybeSingle();
 
@@ -112,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isAdmin = profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com";
   const isEditor = profile?.role === "editor" || isAdmin;
+  const canManageProducts = isAdmin || isEditor;
 
   const signOut = async () => {
     try {
@@ -131,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, session, profile, isAdmin, isEditor, loading, signOut, refreshProfile }}>
+    <Ctx.Provider value={{ user, session, profile, isAdmin, isEditor, canManageProducts, loading, signOut, refreshProfile }}>
       {children}
     </Ctx.Provider>
   );
