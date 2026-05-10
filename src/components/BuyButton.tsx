@@ -12,11 +12,13 @@ import {
 import { detectStore } from "@/lib/store-detector";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { usePoints } from "@/hooks/usePoints";
 
 export function BuyButton({ href, label = "Comprar agora", productId }: { href: string; label?: string; productId?: string }) {
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const { user } = useAuth();
+  const { award } = usePoints();
   const store = detectStore(href);
 
   const confirm = async () => {
@@ -28,7 +30,10 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
         product_id: productId,
         user_id: user?.id,
         store_name: store.name
-      }).then(({ error }) => { if (error) console.error(error); });
+      }).then(({ error }) => { 
+        if (error) console.error(error); 
+        else if (user) award("purchase", productId);
+      });
     }
 
     // Fast transition delay
