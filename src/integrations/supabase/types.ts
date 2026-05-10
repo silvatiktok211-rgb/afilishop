@@ -133,6 +133,42 @@ export type Database = {
           },
         ]
       }
+      home_slots: {
+        Row: {
+          created_at: string | null
+          id: string
+          is_active: boolean | null
+          link_url: string | null
+          media_url: string
+          slot_type: string
+          sort_order: number | null
+          title: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          link_url?: string | null
+          media_url: string
+          slot_type: string
+          sort_order?: number | null
+          title?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          link_url?: string | null
+          media_url?: string
+          slot_type?: string
+          sort_order?: number | null
+          title?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       notification_preferences: {
         Row: {
           allow_price_alerts: boolean
