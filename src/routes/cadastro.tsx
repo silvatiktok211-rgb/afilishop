@@ -25,6 +25,13 @@ function SignupPage() {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [loading, setLoading] = useState(false);
+  const { user, loading: authLoading } = useAuth();
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      navigate({ to: "/" });
+    }
+  }, [user, authLoading, navigate]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
