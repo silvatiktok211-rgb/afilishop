@@ -28,6 +28,7 @@ import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$s
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
 import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
+import { Route as AppAdminMensagensRouteImport } from './routes/_app/admin/mensagens'
 import { Route as AppAdminConteudoRouteImport } from './routes/_app/admin/conteudo'
 import { Route as AppAdminConfiguracoesRouteImport } from './routes/_app/admin/configuracoes'
 import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/categorias'
@@ -128,6 +129,11 @@ const AppAdminNotificacoesRoute = AppAdminNotificacoesRouteImport.update({
   path: '/notificacoes',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminMensagensRoute = AppAdminMensagensRouteImport.update({
+  id: '/mensagens',
+  path: '/mensagens',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminConteudoRoute = AppAdminConteudoRouteImport.update({
   id: '/conteudo',
   path: '/conteudo',
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/admin/categorias': typeof AppAdminCategoriasRoute
   '/admin/configuracoes': typeof AppAdminConfiguracoesRoute
   '/admin/conteudo': typeof AppAdminConteudoRoute
+  '/admin/mensagens': typeof AppAdminMensagensRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/admin/categorias': typeof AppAdminCategoriasRoute
   '/admin/configuracoes': typeof AppAdminConfiguracoesRoute
   '/admin/conteudo': typeof AppAdminConteudoRoute
+  '/admin/mensagens': typeof AppAdminMensagensRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -221,6 +229,7 @@ export interface FileRoutesById {
   '/_app/admin/categorias': typeof AppAdminCategoriasRoute
   '/_app/admin/configuracoes': typeof AppAdminConfiguracoesRoute
   '/_app/admin/conteudo': typeof AppAdminConteudoRoute
+  '/_app/admin/mensagens': typeof AppAdminMensagensRoute
   '/_app/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/_app/admin/novo': typeof AppAdminNovoRoute
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
@@ -248,6 +257,7 @@ export interface FileRouteTypes {
     | '/admin/categorias'
     | '/admin/configuracoes'
     | '/admin/conteudo'
+    | '/admin/mensagens'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
@@ -272,6 +282,7 @@ export interface FileRouteTypes {
     | '/admin/categorias'
     | '/admin/configuracoes'
     | '/admin/conteudo'
+    | '/admin/mensagens'
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
@@ -298,6 +309,7 @@ export interface FileRouteTypes {
     | '/_app/admin/categorias'
     | '/_app/admin/configuracoes'
     | '/_app/admin/conteudo'
+    | '/_app/admin/mensagens'
     | '/_app/admin/notificacoes'
     | '/_app/admin/novo'
     | '/_app/admin/usuarios'
@@ -452,6 +464,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminNotificacoesRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/mensagens': {
+      id: '/_app/admin/mensagens'
+      path: '/mensagens'
+      fullPath: '/admin/mensagens'
+      preLoaderRoute: typeof AppAdminMensagensRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/conteudo': {
       id: '/_app/admin/conteudo'
       path: '/conteudo'
@@ -495,6 +514,7 @@ interface AppAdminRouteChildren {
   AppAdminCategoriasRoute: typeof AppAdminCategoriasRoute
   AppAdminConfiguracoesRoute: typeof AppAdminConfiguracoesRoute
   AppAdminConteudoRoute: typeof AppAdminConteudoRoute
+  AppAdminMensagensRoute: typeof AppAdminMensagensRoute
   AppAdminNotificacoesRoute: typeof AppAdminNotificacoesRoute
   AppAdminNovoRoute: typeof AppAdminNovoRoute
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
@@ -507,6 +527,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminCategoriasRoute: AppAdminCategoriasRoute,
   AppAdminConfiguracoesRoute: AppAdminConfiguracoesRoute,
   AppAdminConteudoRoute: AppAdminConteudoRoute,
+  AppAdminMensagensRoute: AppAdminMensagensRoute,
   AppAdminNotificacoesRoute: AppAdminNotificacoesRoute,
   AppAdminNovoRoute: AppAdminNovoRoute,
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
