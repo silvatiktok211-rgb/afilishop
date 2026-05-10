@@ -49,18 +49,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
-      setLoading(true);
-      await supabase.auth.signOut();
+      // Immediate UI update
       setSession(null);
       setUser(null);
       setProfile(null);
+      
+      // Clear all storage for absolute logout
       window.localStorage.clear();
+      window.sessionStorage.clear();
+      
+      // Fire and forget or quick wait
+      supabase.auth.signOut().catch(err => console.error("SignOut error:", err));
+      
+      // Instant redirect
       window.location.replace("/login");
     } catch (err) {
       console.error("Auth: SignOut error:", err);
       window.location.replace("/login");
-    } finally {
-      setLoading(false);
     }
   }, []);
 
