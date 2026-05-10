@@ -41,15 +41,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     if (user) { /* clicks no longer give points per request */ }
   };
 
-  return (
-    <div className="flex flex-col h-full">
-      <Link
-        to="/produto/$id"
-        params={{ id: product.id }}
-        onClick={onClick}
-        className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
-      >
-        <div className="relative aspect-square overflow-hidden bg-white">
+  const CardContent = (
+    <>
+      <div className="relative aspect-square overflow-hidden bg-white">
         {product.image_url ? (
           <img
             src={product.image_url}
@@ -104,19 +98,40 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           </span>
         </div>
       </div>
-    </Link>
+    </>
+  );
+
+  return (
+    <div className="flex flex-col h-full">
+      {product.affiliate_url ? (
+        <a
+          href={product.affiliate_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+        >
+          {CardContent}
+        </a>
+      ) : (
+        <Link
+          to="/produto/$id"
+          params={{ id: product.id }}
+          onClick={onClick}
+          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+        >
+          {CardContent}
+        </Link>
+      )}
       
       {product.affiliate_url && (
-        <div className="px-3 pb-3">
-          <a
-            href={product.affiliate_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-bold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors shadow-sm"
+        <div className="px-1 pb-1 mt-2">
+          <Link
+            to="/produto/$id"
+            params={{ id: product.id }}
+            className="w-full flex items-center justify-center gap-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-primary transition-colors"
           >
-            Ir para a loja <Zap className="h-3 w-3 fill-current" />
-          </a>
+            Ver detalhes e comentários
+          </Link>
         </div>
       )}
     </div>
