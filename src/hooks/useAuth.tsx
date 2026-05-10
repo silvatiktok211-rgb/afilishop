@@ -128,6 +128,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .subscribe();
     }
 
+  const signOut = useCallback(async () => {
+    try {
+      setLoading(true);
+      await supabase.auth.signOut();
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      window.localStorage.clear();
+      window.location.replace("/login");
+    } catch (err) {
+      console.error("Auth: SignOut error:", err);
+      window.location.replace("/login");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    // Initial session check
+    const init = async () => {
+      const { data: { session: initialSession } } = await supabase.auth.getSession();
+      if (isMounted) await handleAuthChange(initialSession);
+    };
+
+    init();
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, s) => {
+      console.log("Auth: State change event:", _event);
+      if (isMounted) await handleAuthChange(s);
+    });
+
+    // Realtime ban check
+    let profileSubscription: any = null;
+    if (user?.id) {
+      profileSubscription = supabase
+        .channel(`profile-${user.id}`)
+        .on('postgres_changes', { 
+          event: 'UPDATE', 
+          schema: 'public', 
+          table: 'profiles', 
+          filter: `id=eq.${user.id}` 
+        }, (payload) => {
+          const p = payload.new as any;
+          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+            console.warn("Auth: User restricted via realtime.");
+            signOut();
+          }
+        })
+        .subscribe();
+    }
+
     return () => {
       isMounted = false;
       subscription.unsubscribe();
@@ -149,23 +203,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       default: return "/";
     }
   }, [profile]);
-
-  const signOut = async () => {
-    try {
-      setLoading(true);
-      await supabase.auth.signOut();
-      setSession(null);
-      setUser(null);
-      setProfile(null);
-      window.localStorage.clear();
-      window.location.replace("/login");
-    } catch (err) {
-      console.error("Auth: SignOut error:", err);
-      window.location.replace("/login");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <Ctx.Provider value={{ 
