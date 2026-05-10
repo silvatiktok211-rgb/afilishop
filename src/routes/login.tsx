@@ -8,6 +8,7 @@ import { AnimatePresence } from "framer-motion";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -73,20 +74,16 @@ function LoginPage() {
     }
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/login`,
-          queryParams: {
-            access_type: 'offline',
-            prompt: 'consent',
-          },
-        },
+      const result = await lovable.auth.signInWithOAuth("google", {
+        redirect_uri: window.location.origin,
       });
-      if (error) throw error;
+      if (result.error) {
+        throw new Error(result.error.message || "Erro ao autenticar com Google");
+      }
+      if (result.redirected) return;
     } catch (err: any) {
       console.error("Google login error:", err);
-      setError("Erro ao autenticar com Google");
+      setError(err.message || "Erro ao autenticar com Google");
       setLoading(false);
     }
   };

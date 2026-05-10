@@ -64,16 +64,14 @@ function SignupPage() {
     }
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-        },
+      const result = await lovable.auth.signInWithOAuth("google", {
+        redirect_uri: window.location.origin,
       });
-      if (error) throw error;
+      if (result.error) throw new Error(result.error.message || "Erro ao entrar com Google");
+      if (result.redirected) return;
     } catch (err: any) {
       console.error("Google signup error:", err);
-      toast.error("Erro ao entrar com Google");
+      toast.error(err.message || "Erro ao entrar com Google");
       setLoading(false);
     }
   };
