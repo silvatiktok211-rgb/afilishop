@@ -119,16 +119,13 @@ function LoginPage() {
     }
     setLoading(true);
     try {
-      console.log("Login: Starting Google login...");
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-        },
+      console.log("Login: Starting Google login with Lovable Managed Auth...");
+      const result = await lovable.auth.signInWithOAuth('google', {
+        redirect_uri: window.location.origin,
       });
       
-      if (error) throw error;
-      // The user will be redirected to Google for authentication
+      if (result.error) throw result.error;
+      // If result.redirected is true, the user is already being redirected
     } catch (err: any) {
       console.error("Google login error:", err);
       setError("Erro ao tentar entrar com o Google.");
