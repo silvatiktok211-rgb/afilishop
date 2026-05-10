@@ -47,6 +47,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile>(null);
   const [loading, setLoading] = useState(true);
 
+  const signOut = useCallback(async () => {
+    try {
+      setLoading(true);
+      await supabase.auth.signOut();
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      window.localStorage.clear();
+      window.location.replace("/login");
+    } catch (err) {
+      console.error("Auth: SignOut error:", err);
+      window.location.replace("/login");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const loadProfile = useCallback(async (uid: string) => {
     try {
       const { data, error } = await supabase
@@ -64,8 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
         console.warn("Auth: User restricted, signing out.");
         toast.error("Sua conta está restrita.");
-        await supabase.auth.signOut();
-        window.location.replace("/login");
+        await signOut();
         return null;
       }
       return p;
@@ -73,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error("Auth: Error loading profile:", err);
       return null;
     }
-  }, []);
+  }, [signOut]);
 
   const refreshProfile = async () => {
     if (user) await loadProfile(user.id);
@@ -90,60 +106,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setLoading(false);
   }, [loadProfile]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    // Initial session check
-    const init = async () => {
-      const { data: { session: initialSession } } = await supabase.auth.getSession();
-      if (isMounted) await handleAuthChange(initialSession);
-    };
-
-    init();
-
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, s) => {
-      console.log("Auth: State change event:", _event);
-      if (isMounted) await handleAuthChange(s);
-    });
-
-    // Realtime ban check
-    let profileSubscription: any = null;
-    if (user?.id) {
-      profileSubscription = supabase
-        .channel(`profile-${user.id}`)
-        .on('postgres_changes', { 
-          event: 'UPDATE', 
-          schema: 'public', 
-          table: 'profiles', 
-          filter: `id=eq.${user.id}` 
-        }, (payload) => {
-          const p = payload.new as any;
-          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
-            console.warn("Auth: User restricted via realtime.");
-            signOut();
-          }
-        })
-        .subscribe();
-    }
-
-  const signOut = useCallback(async () => {
-    try {
-      setLoading(true);
-      await supabase.auth.signOut();
-      setSession(null);
-      setUser(null);
-      setProfile(null);
-      window.localStorage.clear();
-      window.location.replace("/login");
-    } catch (err) {
-      console.error("Auth: SignOut error:", err);
-      window.location.replace("/login");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
     let isMounted = true;
