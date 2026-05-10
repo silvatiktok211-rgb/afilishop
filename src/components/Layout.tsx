@@ -97,7 +97,7 @@ export function Layout() {
             <NotificationBell />
             <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
             {canManageProducts && (
-              <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex"><ShieldCheck className="h-5 w-5" /></Link>
+              <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
             )}
             {user ? (
               <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
