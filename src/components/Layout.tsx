@@ -12,28 +12,33 @@ export function Layout() {
   const navigate = useNavigate();
   const { user, canManageProducts } = useAuth();
   const [q, setQ] = useState("");
-  const [logo, setLogo] = useState<any>(null);
+  const [settings, setSettings] = useState<Record<string, any>>({});
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const logo = settings.site_logo;
 
   useEffect(() => {
     let isMounted = true;
-    const loadLogo = async () => {
+    const loadSettings = async () => {
       try {
-        const { data, error } = await supabase.from("site_settings").select("value").eq("key", "site_logo").maybeSingle();
+        const { data, error } = await supabase.from("site_settings").select("*");
         if (error) {
-          console.error("Layout: Error loading logo:", error);
+          console.error("Layout: Error loading settings:", error);
           return;
         }
-        if (isMounted && data) setLogo(data.value);
+        if (isMounted && data) {
+          const s: Record<string, any> = {};
+          data.forEach(item => { s[item.key] = item.value; });
+          setSettings(s);
+        }
       } catch (err) {
-        console.error("Layout: Exception loading logo:", err);
+        console.error("Layout: Exception loading settings:", err);
       }
     };
-    loadLogo();
+    loadSettings();
     
     const channel = supabase.channel('site_settings_changes')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'site_settings' }, (payload) => {
-        if (isMounted && payload.new.key === 'site_logo') setLogo(payload.new.value);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, () => {
+        loadSettings();
       })
       .subscribe();
       
