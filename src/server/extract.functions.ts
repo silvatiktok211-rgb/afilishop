@@ -147,7 +147,9 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   if (!store) return out;
 
   if (store === "Amazon") {
-    const t = html.match(/id="productTitle"[^>]*>([^<]+)</i);
+    const t = 
+      html.match(/id="productTitle"[^>]*>([^<]+)</i) ||
+      html.match(/meta\s+property="og:title"\s+content="([^"]+)"/i);
     if (t) out.title = decode(t[1]).trim();
     
     // Improved Amazon Price
@@ -157,7 +159,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
       html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i) ||
       html.match(/priceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i) ||
-      html.match(/apexPriceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
+      html.match(/apexPriceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i) ||
+      html.match(/class="a-price\s+a-text-price\s+a-size-medium\s+apexPriceToPay"[^>]*>[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
     // Description from bullets or product description
