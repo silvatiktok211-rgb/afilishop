@@ -170,7 +170,10 @@ function AdminDashboard() {
       </div>
 
       {rows === null ? (
-        <p className="text-sm text-muted-foreground">Carregando...</p>
+        <div className="flex flex-col items-center justify-center py-12 space-y-4">
+          <div className="h-8 w-8 border-4 border-primary border-t-transparent animate-spin rounded-full" />
+          <p className="text-sm text-muted-foreground font-medium">Sincronizando com o banco de dados...</p>
+        </div>
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center">
           <p className="text-sm text-muted-foreground">Nenhum produto cadastrado.</p>

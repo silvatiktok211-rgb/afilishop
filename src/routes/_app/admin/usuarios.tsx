@@ -43,6 +43,9 @@ function AdminUsersPage() {
       const res = await list();
       console.log("[AdminUsersPage] Users received:", res?.users?.length);
       setRows(res?.users || []);
+      if (!res?.users || res.users.length === 0) {
+        toast.info("Nenhum usuário cadastrado além de você.");
+      }
     } catch (e) {
       console.error("[AdminUsersPage] Load error:", e);
       const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
@@ -94,7 +97,10 @@ function AdminUsersPage() {
         </div>
       </div>
       {loading ? (
-        <p className="text-sm text-muted-foreground">Carregando...</p>
+        <div className="flex flex-col items-center justify-center py-12 space-y-3">
+          <div className="h-8 w-8 border-4 border-primary border-t-transparent animate-spin rounded-full" />
+          <p className="text-sm text-muted-foreground font-medium animate-pulse">Carregando lista real de usuários...</p>
+        </div>
       ) : error ? (
         <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center">
           <p className="text-sm font-medium text-destructive mb-3">Erro ao carregar usuários</p>

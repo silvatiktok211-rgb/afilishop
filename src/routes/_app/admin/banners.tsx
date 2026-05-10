@@ -107,7 +107,8 @@ function BannersAdmin() {
     });
     setSaving(false);
     if (error) { toast.error(error.message); return; }
-    toast.success("Banner publicado");
+    toast.success("Banner publicado com sucesso!");
+    // Clear and refresh
     setForm({ type: "image", media_url: "", title: "", subtitle: "", link_url: "", sort_order: 0, is_active: true });
     setPreview(null);
     if (fileRef.current) fileRef.current.value = "";
