@@ -553,14 +553,19 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       sp.title ||
       meta(html, "property", "og:title") ||
       meta(html, "name", "twitter:title") ||
+      meta(html, "name", "title") ||
       ld.title ||
+      html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, "").trim() ||
+      html.match(/itemprop="name"[^>]*>([^<]+)</i)?.[1]?.trim() ||
       (html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? null);
 
     const description =
       sp.description ||
       meta(html, "property", "og:description") ||
+      meta(html, "name", "twitter:description") ||
       meta(html, "name", "description") ||
       ld.description ||
+      html.match(/itemprop="description"[^>]*>([^<]+)</i)?.[1]?.trim() ||
       null;
 
     const image =
@@ -569,6 +574,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       meta(html, "property", "og:image") ||
       meta(html, "name", "twitter:image") ||
       ld.image ||
+      html.match(/itemprop="image"[^>]+src="([^"]+)"/i)?.[1] ||
       null;
 
     const images = Array.from(new Set([
