@@ -77,13 +77,20 @@ function AdminDashboard() {
       </div>
 
       {/* Primary Navigation Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-8">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-8">
         <Link to="/admin/novo" className="group p-4 rounded-2xl border-2 border-primary/20 bg-primary/5 hover:border-primary transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Sparkles className="h-6 w-6" />
           </div>
           <p className="font-bold">Novo Produto</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Link Inteligente</p>
+        </Link>
+        <Link to="/admin/categorias" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-green-500/10 text-green-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <FolderTree className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Categorias</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Organização</p>
         </Link>
         <Link to="/admin/usuarios" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
