@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense, useRef } from "react";
 import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";

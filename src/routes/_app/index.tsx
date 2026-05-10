@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_app/")({
   }),
   loader: async () => {
     try {
-      const [pRes, cRes, contentRes, bRes] = await Promise.all([
+      const [pRes, cRes, contentRes, bRes, sRes] = await Promise.all([
         supabase
           .from("products")
           .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
@@ -39,6 +39,11 @@ export const Route = createFileRoute("/_app/")({
         supabase
           .from("banners")
           .select("id,type,media_url,title,subtitle,link_url")
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("home_slots")
+          .select("*")
+          .eq("is_active", true)
           .order("sort_order", { ascending: true })
       ]);
 
@@ -58,7 +63,8 @@ export const Route = createFileRoute("/_app/")({
         products,
         categories: cRes.data ?? [],
         content,
-        banners: bRes.data ?? []
+        banners: bRes.data ?? [],
+        slots: sRes.data ?? []
       };
     } catch (err) {
       console.error("HomePage loader error:", err);
@@ -252,6 +258,17 @@ function HomePage() {
       </div>
 
       <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+          {data.slots?.map((s: any) => (
+            <div key={s.id} className="aspect-video rounded-xl overflow-hidden bg-black/10 border border-white/20">
+              {s.slot_type === 'video' ? (
+                <video src={s.media_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
+              ) : (
+                <img src={s.media_url} alt="" className="w-full h-full object-cover" />
+              )}
+            </div>
+          ))}
+        </div>
         <HomeCarousel initialBanners={data.banners} />
       </div>
 
