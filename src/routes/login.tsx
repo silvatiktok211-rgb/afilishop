@@ -38,9 +38,10 @@ function LoginPage() {
     if (!authLoading && user && profile) {
       const route = getDashboardRoute();
       console.log("Login: Redirecting to", route);
-      window.location.replace(route);
+      // Mantém a sessão ativa e redireciona
+      navigate({ to: route });
     }
-  }, [user, profile, authLoading, getDashboardRoute]);
+  }, [user, profile, authLoading, getDashboardRoute, navigate]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
