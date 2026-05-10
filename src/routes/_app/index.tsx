@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-type Category = { id: string; name: string; slug: string };
+type Category = { id: string; name: string; slug: string; icon: string | null };
 
 export const Route = createFileRoute("/_app/")({
   head: () => ({
