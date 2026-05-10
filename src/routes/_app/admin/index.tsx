@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useMemo, Suspense } from "react";
+import { useEffect, useState, useMemo, Suspense, useRef } from "react";
 import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -20,7 +22,49 @@ export const Route = createFileRoute("/_app/admin/")({
 
 function AdminDashboard() {
   const [rows, setRows] = useState<Row[] | null>(null);
-  const { isAdmin, signOut } = useAuth();
+  const [slots, setSlots] = useState<any[] | null>(null);
+  const [slotForm, setSlotForm] = useState({ slot_type: 'image' as 'image' | 'video', media_url: '', title: '', link_url: '', sort_order: 0 });
+  const [savingSlot, setSavingSlot] = useState(false);
+  const [uploadingSlot, setUploadingSlot] = useState(false);
+  const slotFileRef = useRef<HTMLInputElement>(null);
+  const { isAdmin, signOut, user } = useAuth();
+
+  const loadSlots = async () => {
+    const { data } = await supabase.from('home_slots').select('*').order('sort_order', { ascending: true });
+    setSlots(data || []);
+  };
+
+  const onAddSlot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slotForm.media_url) return;
+    setSavingSlot(true);
+    const { error } = await supabase.from('home_slots').insert(slotForm);
+    setSavingSlot(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Slot adicionado");
+    setSlotForm({ slot_type: 'image', media_url: '', title: '', link_url: '', sort_order: 0 });
+    loadSlots();
+  };
+
+  const onDeleteSlot = async (id: string) => {
+    if (!confirm("Remover slot?")) return;
+    const { error } = await supabase.from('home_slots').delete().eq('id', id);
+    if (error) toast.error(error.message);
+    else loadSlots();
+  };
+
+  const handleSlotUpload = async (file: File) => {
+    setUploadingSlot(true);
+    try {
+      const ext = file.name.split('.').pop();
+      const path = `slots/${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from('banners').upload(path, file);
+      if (error) throw error;
+      const { data: pub } = supabase.storage.from('banners').getPublicUrl(path);
+      setSlotForm(f => ({ ...f, media_url: pub.publicUrl, slot_type: file.type.startsWith('video/') ? 'video' : 'image' }));
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingSlot(false); }
+  };
 
   const load = async () => {
     try {
@@ -50,7 +94,8 @@ function AdminDashboard() {
   };
   useEffect(() => { 
     load();
-    const interval = setInterval(load, 30000); // Auto refresh every 30s
+    loadSlots();
+    const interval = setInterval(() => { load(); loadSlots(); }, 30000); // Auto refresh every 30s
     return () => clearInterval(interval);
   }, []);
 
@@ -135,6 +180,44 @@ function AdminDashboard() {
           <p className="font-bold">Conteúdo</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Textos e Alertas</p>
         </Link>
+      </div>
+      
+      {/* Home Slots Management */}
+      <div className="mb-8 rounded-2xl border bg-card p-6">
+        <h2 className="text-xl font-display font-bold mb-4 flex items-center gap-2">
+          <ImageIcon className="h-5 w-5 text-primary" /> Slots da Área Amarela (Topo)
+        </h2>
+        <form onSubmit={onAddSlot} className="space-y-4 mb-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Mídia (URL ou Upload)</Label>
+              <Input value={slotForm.media_url} onChange={e => setSlotForm({...slotForm, media_url: e.target.value})} placeholder="URL..." />
+              <input type="file" ref={slotFileRef} className="hidden" onChange={e => e.target.files?.[0] && handleSlotUpload(e.target.files[0])} />
+              <Button type="button" variant="outline" className="w-full" onClick={() => slotFileRef.current?.click()} disabled={uploadingSlot}>
+                {uploadingSlot ? "Enviando..." : "Fazer Upload"}
+              </Button>
+            </div>
+            <div className="space-y-2">
+              <Label>Tipo</Label>
+              <select className="w-full h-10 rounded-xl border bg-background px-3" value={slotForm.slot_type} onChange={e => setSlotForm({...slotForm, slot_type: e.target.value as any})}>
+                <option value="image">Imagem</option>
+                <option value="video">Vídeo</option>
+              </select>
+            </div>
+          </div>
+          <Button type="submit" disabled={savingSlot || uploadingSlot} className="w-full rounded-full">Adicionar Slot Fixo</Button>
+        </form>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {slots?.map(s => (
+            <div key={s.id} className="relative group rounded-xl overflow-hidden aspect-video bg-muted border">
+              {s.slot_type === 'video' ? <video src={s.media_url} className="w-full h-full object-cover" /> : <img src={s.media_url} className="w-full h-full object-cover" />}
+              <button onClick={() => onDeleteSlot(s.id)} className="absolute top-1 right-1 h-6 w-6 bg-destructive text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
       
       {/* Analytics Summary */}
