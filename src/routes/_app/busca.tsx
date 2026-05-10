@@ -35,6 +35,8 @@ export const Route = createFileRoute("/_app/busca")({
   component: SearchPage,
 });
 
+import { Search } from "lucide-react";
+
 function SearchPage() {
   const { q } = Route.useSearch();
   const loaderData = Route.useLoaderData();
@@ -79,13 +81,19 @@ function SearchPage() {
       
       {items === null ? (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {Array.from({ length: 8 }).map((_, i) => (
+          {Array.from({ length: 10 }).map((_, i) => (
             <Skeleton key={i} className="aspect-[3/5] rounded-xl" />
           ))}
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border p-8 text-center bg-card/50">
-          <p className="text-sm text-muted-foreground">Nenhum produto encontrado.</p>
+        <div className="rounded-2xl border border-dashed border-border p-12 text-center bg-card/50 flex flex-col items-center gap-4">
+          <div className="h-16 w-16 rounded-full bg-secondary flex items-center justify-center">
+            <Search className="h-8 w-8 text-muted-foreground" />
+          </div>
+          <div>
+            <p className="font-semibold">Nenhum produto encontrado</p>
+            <p className="text-sm text-muted-foreground">Tente buscar por termos diferentes ou explore as categorias.</p>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">

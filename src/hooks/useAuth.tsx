@@ -140,25 +140,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     try {
       console.log("Starting signOut process...");
-      // Redirecionamento imediato para não deixar o usuário esperando a rede
-      window.location.href = "/login";
       
-      // Limpeza agressiva local
-      window.localStorage.clear();
-      window.sessionStorage.clear();
-      
-      // Tentar notificar o servidor em segundo plano (best effort)
-      supabase.auth.signOut().catch(err => {
-        console.warn("Supabase signOut (background) error:", err);
-      });
-      
+      // Limpeza imediata local para o app reagir instantaneamente
       setSession(null);
       setUser(null);
       setRoles([]);
       setProfile(null);
+      
+      // Limpeza de storage
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      
+      // Redirecionamento forçado imediato
+      window.location.replace("/login");
+      
+      // Tenta deslogar do Supabase em background sem travar o UI
+      supabase.auth.signOut().catch(() => {});
     } catch (err) {
       console.error("Critical error during signOut:", err);
-      window.location.href = "/login";
+      window.location.replace("/login");
     }
   };
 

@@ -279,7 +279,6 @@ function AccountPage() {
           variant="outline" 
           className="w-full rounded-2xl h-12 border-red-100 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200" 
           onClick={() => { 
-            toast.success("Até logo!");
             signOut(); 
           }}
         >
