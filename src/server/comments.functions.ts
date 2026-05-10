@@ -29,6 +29,7 @@ export const listComments = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ productId: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
     const { supabase } = await import("@/integrations/supabase/client");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: comments, error } = await supabase
       .from("product_comments")
       .select("*")
@@ -41,7 +42,8 @@ export const listComments = createServerFn({ method: "GET" })
     const userIds = Array.from(new Set((comments ?? []).map((c: any) => c.user_id).filter(Boolean)));
     let profilesMap: Record<string, { display_name: string | null; avatar_url: string | null }> = {};
     if (userIds.length) {
-      const { data: profiles } = await supabase
+      // Read only safe display columns via admin client (RLS now restricts authenticated reads to own row).
+      const { data: profiles } = await supabaseAdmin
         .from("profiles")
         .select("id, display_name, avatar_url")
         .in("id", userIds);
