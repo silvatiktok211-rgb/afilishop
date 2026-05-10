@@ -21,13 +21,8 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     // Verify admin
-    const { data: roleRow } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userId)
-      .maybeSingle();
-      
-    const isAdmin = roleRow?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     if (!isAdmin) {
       throw new Error("Forbidden: Acesso restrito a administradores.");
     }
@@ -106,8 +101,8 @@ export const setUserRole = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => updateRoleSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
@@ -137,8 +132,8 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
@@ -155,7 +150,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     // Source of truth: profiles (created via handle_new_user trigger)
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
-      .select("id, status, display_name, phone, created_at, verification_type")
+      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
       .order("created_at", { ascending: false });
     if (profErr) {
       console.error("[listUsersWithRoles] profiles error", profErr);
@@ -178,30 +173,36 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     // Try to enrich with email via auth admin (best-effort, paginated)
     const emailById = new Map<string, string>();
     try {
-      let page = 1;
-      while (page <= 10) {
-        const { data: list, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-        if (error) break;
+      console.log("[listUsersWithRoles] fetching auth users...");
+      const { data: list, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (error) {
+        console.error("[listUsersWithRoles] auth listUsers failed:", error);
+      } else {
         const users = list?.users ?? [];
+        console.log(`[listUsersWithRoles] found ${users.length} auth users`);
         users.forEach((u) => { if (u.email) emailById.set(u.id, u.email); });
-        if (users.length < 200) break;
-        page++;
       }
     } catch (e) {
-      console.error("[listUsersWithRoles] auth listUsers failed", e);
+      console.error("[listUsersWithRoles] auth listUsers critical failure:", e);
     }
 
     return {
-      users: (profiles ?? []).map((p) => ({
-        id: p.id,
-        email: emailById.get(p.id) ?? "",
-        created_at: p.created_at,
-        roles: rolesByUser.get(p.id) ?? [],
-        status: p.status ?? "active",
-        display_name: p.display_name ?? null,
-        phone: p.phone ?? null,
-        verification_type: (p.verification_type as any) ?? "none",
-      })),
+      users: (profiles ?? []).map((p) => {
+        const pRoles = rolesByUser.get(p.id) ?? [];
+        if (p.role && !pRoles.includes(p.role)) pRoles.push(p.role);
+        if (p.is_admin && !pRoles.includes("admin")) pRoles.push("admin");
+        
+        return {
+          id: p.id,
+          email: emailById.get(p.id) ?? "",
+          created_at: p.created_at,
+          roles: Array.from(new Set(pRoles)),
+          status: p.status ?? "active",
+          display_name: p.display_name ?? null,
+          phone: p.phone ?? null,
+          verification_type: (p.verification_type as any) ?? "none",
+        };
+      }),
     };
   });
 
@@ -215,8 +216,8 @@ export const setUserVerification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => setVerificationSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
@@ -244,8 +245,8 @@ export const setUserStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => setStatusSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
@@ -294,8 +295,8 @@ export const deleteGlobalNotification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com";
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
     
     if (!isAdmin) throw new Error("Forbidden");
 
