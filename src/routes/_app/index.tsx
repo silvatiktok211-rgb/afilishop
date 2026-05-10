@@ -21,112 +21,69 @@ export const Route = createFileRoute("/_app/")({
       { name: "description", content: "Encontre produtos com as melhores ofertas de marketplaces parceiros." },
     ],
   }),
+  loader: async () => {
+    try {
+      console.log("HomePage: SSR Loader starting...");
+      const [pRes, cRes, contentRes, bRes] = await Promise.all([
+        supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .order("created_at", { ascending: false })
+          .limit(60),
+        supabase
+          .from("categories")
+          .select("id,name,slug")
+          .order("name"),
+        supabase
+          .from("content_settings")
+          .select("*"),
+        supabase
+          .from("banners")
+          .select("id,type,media_url,title,subtitle,link_url")
+          .order("sort_order", { ascending: true })
+      ]);
+
+      const content: Record<string, any> = {};
+      if (contentRes.data) {
+        contentRes.data.forEach(item => { content[item.key] = item.value; });
+      }
+
+      const products = (pRes.data ?? []).map((item: any) => ({
+        ...item,
+        free_shipping: !!item.free_shipping,
+        price: item.price ? Number(item.price) : 0,
+        old_price: item.old_price ? Number(item.old_price) : null
+      })) as ProductCardData[];
+
+      return {
+        products,
+        categories: cRes.data ?? [],
+        content,
+        banners: bRes.data ?? []
+      };
+    } catch (err) {
+      console.error("HomePage loader error:", err);
+      return { products: [], categories: [], content: {}, banners: [] };
+    }
+  },
   component: HomePage,
 });
 
 function HomePage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<ProductCardData[] | null>(null);
-  const [flashDeals, setFlashDeals] = useState<ProductCardData[]>([]);
-  const [recommended, setRecommended] = useState<ProductCardData[]>([]);
+  const data = Route.useLoaderData();
+  const [categories] = useState<Category[]>(data.categories);
+  const [products] = useState<ProductCardData[]>(data.products);
+  const [content] = useState<Record<string, any>>(data.content);
+  
+  const flashDeals = useMemo(() => products.slice(0, 6), [products]);
+  const recommended = useMemo(() => products.slice(10, 20), [products]);
+  
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
   const [timeLeft, setTimeLeft] = useState("00:00:00");
-  const [content, setContent] = useState<Record<string, any>>({});
   const { user, loading: authLoading } = useAuth();
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = new Date();
-      const end = new Date();
-      end.setHours(23, 59, 59, 999);
-      const diff = end.getTime() - now.getTime();
-      
-      const h = Math.floor(diff / (1000 * 60 * 60));
-      const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const s = Math.floor((diff % (1000 * 60)) / 1000);
-      
-      setTimeLeft(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const loadData = async () => {
-    try {
-      console.log("HomePage: Fetching initial data...");
-      setProducts(null);
-      
-      const productsPromise = supabase
-        .from("products")
-        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
-        .order("created_at", { ascending: false })
-        .limit(60);
-
-      const categoriesPromise = supabase
-        .from("categories")
-        .select("id,name,slug")
-        .order("name");
-
-      const contentPromise = supabase
-        .from("content_settings")
-        .select("*");
-
-      const [pRes, cRes, contentRes] = await Promise.all([
-        productsPromise,
-        categoriesPromise,
-        contentPromise
-      ]);
-
-      console.log("HomePage: Results received", { 
-        productsError: pRes.error, 
-        categoriesError: cRes.error, 
-        contentError: contentRes.error,
-        productsCount: pRes.data?.length,
-        categoriesCount: cRes.data?.length
-      });
-
-      if (pRes.error) {
-        console.error("Error fetching products:", pRes.error);
-        toast.error("Erro ao carregar produtos: " + pRes.error.message);
-      }
-      
-      if (cRes.error) {
-        console.error("Error fetching categories:", cRes.error);
-      }
-      
-      if (contentRes.data) {
-        const s: Record<string, any> = {};
-        contentRes.data.forEach(item => { s[item.key] = item.value; });
-        setContent(s);
-      }
-
-      setCategories(cRes.data ?? []);
-      
-      if (pRes.data && pRes.data.length > 0) {
-        const mapped = pRes.data.map((item: any) => ({
-          ...item,
-          free_shipping: !!item.free_shipping,
-          price: item.price ? Number(item.price) : 0,
-          old_price: item.old_price ? Number(item.old_price) : null
-        })) as ProductCardData[];
-        setProducts(mapped);
-        setFlashDeals(mapped.slice(0, 6));
-        setRecommended(mapped.slice(10, 20));
-      } else {
-        console.log("HomePage: No products found or data is null", pRes.data);
-        setProducts([]);
-      }
-    } catch (error: any) {
-      console.error("HomePage initialization error:", error);
-      toast.error("Erro crítico ao inicializar página");
-      setProducts([]);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
