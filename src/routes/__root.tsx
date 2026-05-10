@@ -90,6 +90,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const [showSplash, setShowSplash] = useState(false);
+  console.log("RootComponent: Rendering on", typeof window === 'undefined' ? 'server' : 'client');
+
 
   useEffect(() => {
     if (typeof window === "undefined") return;

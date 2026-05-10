@@ -90,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(s?.user ?? null);
       if (s?.user) {
         await loadData(s.user.id);
+        if (isMounted) setLoading(false);
       } else {
         setRoles([]);
         setProfile(null);
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(s?.user ?? null);
         if (s?.user) {
           await loadData(s.user.id);
+          if (isMounted) setLoading(false);
         } else {
           setLoading(false);
         }

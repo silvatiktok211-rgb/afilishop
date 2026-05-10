@@ -12,13 +12,15 @@ type Banner = {
   link_url: string | null;
 };
 
-export function HomeCarousel() {
-  const [banners, setBanners] = useState<Banner[] | null>(null);
+export function HomeCarousel({ initialBanners }: { initialBanners?: Banner[] }) {
+  const [banners, setBanners] = useState<Banner[] | null>(initialBanners || null);
   const [idx, setIdx] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
+    if (initialBanners) return;
+    
     let isMounted = true;
     (async () => {
       try {
@@ -42,7 +44,7 @@ export function HomeCarousel() {
       }
     })();
     return () => { isMounted = false; };
-  }, []);
+  }, [initialBanners]);
 
   const goToNext = () => {
     if (!banners) return;
