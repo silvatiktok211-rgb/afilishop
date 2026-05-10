@@ -64,10 +64,13 @@ function SignupPage() {
     }
     setLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth('google', {
-        redirect_uri: window.location.origin,
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
       });
-      if (result.error) throw result.error;
+      if (error) throw error;
     } catch (err: any) {
       console.error("Google signup error:", err);
       toast.error("Erro ao entrar com Google");
