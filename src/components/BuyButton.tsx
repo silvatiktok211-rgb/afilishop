@@ -31,12 +31,12 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
       }).then(({ error }) => { if (error) console.error(error); });
     }
 
-    // Elegant transition delay
+    // Fast transition delay
     setTimeout(() => {
       window.open(href, "_blank", "noopener,noreferrer");
       setOpen(false);
       setConnecting(false);
-    }, 2500);
+    }, 800);
   };
 
   return (
