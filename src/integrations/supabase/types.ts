@@ -455,6 +455,7 @@ export type Database = {
           is_banned: boolean | null
           locale: string
           phone: string | null
+          role: string | null
           status: string
           updated_at: string
           verification_type: string | null
@@ -469,6 +470,7 @@ export type Database = {
           is_banned?: boolean | null
           locale?: string
           phone?: string | null
+          role?: string | null
           status?: string
           updated_at?: string
           verification_type?: string | null
@@ -483,6 +485,7 @@ export type Database = {
           is_banned?: boolean | null
           locale?: string
           phone?: string | null
+          role?: string | null
           status?: string
           updated_at?: string
           verification_type?: string | null
@@ -575,7 +578,9 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_admin: { Args: { user_id: string }; Returns: boolean }
+      is_admin:
+        | { Args: never; Returns: boolean }
+        | { Args: { user_id: string }; Returns: boolean }
       is_editor: { Args: { user_id: string }; Returns: boolean }
     }
     Enums: {
