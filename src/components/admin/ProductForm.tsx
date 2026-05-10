@@ -52,30 +52,47 @@ export function ProductForm({
     supabase.from("categories").select("id,name").order("name").then(({ data }) => setCats(data ?? []));
   }, []);
 
+  const lastExtractedUrl = useRef("");
+
   const onExtract = async (urlOverride?: string) => {
     const urlToExtract = urlOverride || form.affiliate_url;
-    if (!urlToExtract) { toast.error("Cole o link primeiro"); return; }
+    if (!urlToExtract || !urlToExtract.startsWith("http")) {
+      if (!urlOverride) toast.error("Cole um link válido primeiro"); 
+      return; 
+    }
+    
+    // Avoid double extraction of the same URL
+    if (urlToExtract === lastExtractedUrl.current && !urlOverride) return;
+    if (extracting) return;
+
     setExtracting(true);
+    lastExtractedUrl.current = urlToExtract;
+    
     try {
       const result = await extract({ data: { url: urlToExtract } });
-      if (!result.ok) { toast.error(result.error); return; }
+      if (!result.ok) { 
+        toast.error(result.error); 
+        return; 
+      }
+      
       const p = result.product;
       setForm((f) => ({
         ...f,
-        title: p.title ?? f.title,
-        description: p.description ?? f.description,
-        image_url: p.image_url ?? f.image_url,
-        images: p.images ?? f.images,
+        title: p.title || f.title,
+        description: p.description || f.description,
+        image_url: p.image_url || f.image_url,
+        images: p.images.length > 0 ? p.images : f.images,
         price: p.price != null ? String(p.price) : f.price,
-        currency: p.currency ?? f.currency,
-        source_url: p.final_url ?? f.source_url,
+        currency: p.currency || f.currency,
+        source_url: p.final_url || f.source_url,
         old_price: p.old_price != null ? String(p.old_price) : f.old_price,
-        discount_percentage: p.discount_percentage ?? f.discount_percentage,
+        discount_percentage: p.discount_percentage || f.discount_percentage,
         free_shipping: p.free_shipping ?? f.free_shipping,
       }));
-      toast.success("Dados extraídos com sucesso!");
+      toast.success("Dados extraídos!");
     } catch (e) {
-      toast.error("Erro ao extrair dados");
+      console.error("[onExtract] Error:", e);
+      toast.error("Ocorreu um erro na extração automática.");
     } finally {
       setExtracting(false);
     }
