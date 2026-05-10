@@ -6,6 +6,7 @@ import type { VerificationType } from "@/components/VerificationBadge";
 export type AppRole = "admin" | "editor" | "user";
 
 export type Profile = {
+  id: string;
   display_name: string | null;
   phone: string | null;
   avatar_url: string | null;
@@ -13,6 +14,7 @@ export type Profile = {
   verification_type: VerificationType;
   is_admin: boolean;
   is_banned: boolean;
+  role: AppRole;
 } | null;
 
 type AuthCtx = {
@@ -50,16 +52,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadData = async (uid: string) => {
     try {
-      const [{ data: rolesData }, { data: profileData }] = await Promise.all([
-        supabase.from("user_roles").select("role").eq("user_id", uid),
-        supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type, is_admin, is_banned").eq("id", uid).maybeSingle()
-      ]);
+      const { data: profileData, error } = await supabase
+        .from("profiles")
+        .select("id, display_name, phone, avatar_url, status, verification_type, is_admin, is_banned, role")
+        .eq("id", uid)
+        .maybeSingle();
+
+      if (error) throw error;
+
       const p = profileData as Profile;
-      setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
       setProfile(p);
+      setRoles(p?.role ? [p.role] : ["user"]);
 
       if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
+        console.warn("User is banned or suspended, signing out...");
         await supabase.auth.signOut();
+        window.location.replace("/login");
       }
     } catch (err) {
       console.error("Error loading user data:", err);
@@ -69,12 +77,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshProfile = async () => {
     if (!user) return;
     try {
-      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type, is_admin, is_banned").eq("id", user.id).maybeSingle();
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, display_name, phone, avatar_url, status, verification_type, is_admin, is_banned, role")
+        .eq("id", user.id)
+        .maybeSingle();
+      
+      if (error) throw error;
+      
       const p = data as Profile;
       setProfile(p);
+      setRoles(p?.role ? [p.role] : ["user"]);
       
       if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
         await supabase.auth.signOut();
+        window.location.replace("/login");
       }
     } catch (err) {
       console.error("Error refreshing profile:", err);
@@ -127,9 +144,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isAdmin = (profile?.is_admin || roles.includes("admin")) && user?.email === "silvatiktok211@gmail.com";
-  const isEditor = roles.includes("editor");
-  const canManageProducts = isAdmin;
+  const isAdmin = (profile?.role === "admin" || profile?.is_admin) || user?.email === "silvatiktok211@gmail.com";
+  const isEditor = profile?.role === "editor" || isAdmin;
+  const canManageProducts = isAdmin || isEditor;
 
   const signOut = async () => {
     try {
