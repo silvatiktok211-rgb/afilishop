@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 
 const inputSchema = z.object({
   url: z.string().trim().url().max(2048),
@@ -507,8 +508,19 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
 }
 
 export const extractProductFromUrl = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((d) => inputSchema.parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
+  .handler(async ({ data, context }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
+    // Restrict to staff (admin/editor)
+    const { supabase, userId } = context;
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .in("role", ["admin", "editor"])
+      .maybeSingle();
+    if (!roleRow) return { ok: false, error: "Forbidden" };
+
     // First fetch (follows short URLs like amzn.to, s.shopee, vt.tiktok, magalu.cc, etc.)
     const r = await fetchHtml(data.url);
     if ("error" in r) return { ok: false, error: `Não foi possível extrair: ${r.error}` };
