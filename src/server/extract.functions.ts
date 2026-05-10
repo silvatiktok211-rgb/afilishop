@@ -620,14 +620,17 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
     const price = sp.price ?? parsePrice(priceRaw) ?? ld.price;
     const oldPrice = sp.old_price ?? ld.old_price ?? null;
     let discount = null;
-    if (price && oldPrice && oldPrice > price) {
-      discount = Math.round(((oldPrice - price) / oldPrice) * 100);
+    if (!title && !price && images.length === 0) {
+      console.warn(`[Extract] No data found for ${finalUrl}`);
+      return { ok: false, error: "O sistema não conseguiu ler os dados automaticamente. Por favor, preencha os campos manualmente." };
     }
+
+    console.log(`[Extract] Success: ${title} - Price: ${price}`);
 
     return {
       ok: true,
       product: {
-        title: title?.slice(0, 250) ?? null,
+        title: title?.replace(/^(Produto: |Comprar |Oferta: )/i, "").slice(0, 250) ?? "Novo Produto",
         description: description?.slice(0, 2000) ?? null,
         image_url: image,
         images: images.slice(0, 20),
