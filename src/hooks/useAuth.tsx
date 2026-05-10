@@ -138,7 +138,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canManageProducts = roles.some(r => ["admin", "editor"].includes(r));
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+      setSession(null);
+      setUser(null);
+      setRoles([]);
+      setProfile(null);
+    } catch (err) {
+      console.error("Error during signOut:", err);
+    }
   };
 
   return (
