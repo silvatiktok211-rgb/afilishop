@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { slugify } from "@/lib/format";
 
-type Cat = { id: string; name: string; slug: string };
+type Cat = { id: string; name: string; slug: string; icon: string | null };
 
 export const Route = createFileRoute("/_app/admin/categorias")({
   component: CategoriesAdmin,
