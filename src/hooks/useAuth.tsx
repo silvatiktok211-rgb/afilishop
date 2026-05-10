@@ -119,16 +119,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canManageProducts = isAdmin || isEditor;
 
   // New Routing Logic for specific requirements
-  const getDashboardRoute = () => {
-    const role = profile?.role || "usuario";
+  const getDashboardRoute = useCallback(() => {
+    const role = profile?.role || "user";
     console.log(`Auth: Routing for role ${role}`);
     switch (role) {
       case "admin": return "/admin";
-      case "editor": return "/admin"; // Or specific editor panel if created
-      case "usuario": return "/";
+      case "editor": return "/admin/conteudo";
       default: return "/";
     }
-  };
+  }, [profile]);
 
   const signOut = async () => {
     try {
