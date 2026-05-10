@@ -7,8 +7,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/busca")({
   validateSearch: z.object({ q: z.string().optional() }),
-  loader: async ({ search }) => {
-    const { q } = search;
+  loaderDeps: ({ search: { q } }) => ({ q }),
+  loader: async ({ deps: { q } }) => {
     try {
       let qb = supabase
         .from("products")
