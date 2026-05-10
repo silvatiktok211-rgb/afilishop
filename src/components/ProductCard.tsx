@@ -103,7 +103,8 @@ export function ProductCard({ product }: { product: ProductCardData }) {
             Oferta Especial
           </span>
         </div>
-      </Link>
+      </div>
+    </Link>
       
       {product.affiliate_url && (
         <div className="px-3 pb-3">
