@@ -52,11 +52,12 @@ export function ProductForm({
     supabase.from("categories").select("id,name").order("name").then(({ data }) => setCats(data ?? []));
   }, []);
 
-  const onExtract = async () => {
-    if (!form.affiliate_url) { toast.error("Cole o link primeiro"); return; }
+  const onExtract = async (urlOverride?: string) => {
+    const urlToExtract = urlOverride || form.affiliate_url;
+    if (!urlToExtract) { toast.error("Cole o link primeiro"); return; }
     setExtracting(true);
     try {
-      const result = await extract({ data: { url: form.affiliate_url } });
+      const result = await extract({ data: { url: urlToExtract } });
       if (!result.ok) { toast.error(result.error); return; }
       const p = result.product;
       setForm((f) => ({
@@ -68,8 +69,11 @@ export function ProductForm({
         price: p.price != null ? String(p.price) : f.price,
         currency: p.currency ?? f.currency,
         source_url: p.final_url ?? f.source_url,
+        old_price: p.old_price != null ? String(p.old_price) : f.old_price,
+        discount_percentage: p.discount_percentage ?? f.discount_percentage,
+        free_shipping: p.free_shipping ?? f.free_shipping,
       }));
-      toast.success("Dados extraídos! Revise antes de salvar.");
+      toast.success("Dados extraídos com sucesso!");
     } catch (e) {
       toast.error("Erro ao extrair dados");
     } finally {
