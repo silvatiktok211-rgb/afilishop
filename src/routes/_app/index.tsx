@@ -181,7 +181,7 @@ function HomePage() {
   };
 
   return (
-    <div className="px-4 py-4 space-y-6 max-w-7xl mx-auto">
+    <div className="px-4 py-4 space-y-6 max-w-7xl mx-auto pb-10">
       {/* System Alert */}
       {content.system_alert?.enabled && (
         <Alert variant={content.system_alert.type === 'destructive' ? 'destructive' : 'default'} className="rounded-2xl border-primary/20 bg-primary/5">
