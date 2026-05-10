@@ -57,25 +57,40 @@ function HomePage() {
       console.log("HomePage: Fetching initial data...");
       setProducts(null);
       
+      const productsPromise = supabase
+        .from("products")
+        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+        .order("created_at", { ascending: false })
+        .limit(60);
+
+      const categoriesPromise = supabase
+        .from("categories")
+        .select("id,name,slug")
+        .order("name");
+
+      const contentPromise = supabase
+        .from("content_settings")
+        .select("*");
+
       const [pRes, cRes, contentRes] = await Promise.all([
-        supabase
-          .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
-          .order("created_at", { ascending: false })
-          .limit(60),
-        supabase
-          .from("categories")
-          .select("id,name,slug")
-          .order("name"),
-        supabase
-          .from("content_settings")
-          .select("*")
+        productsPromise,
+        categoriesPromise,
+        contentPromise
       ]);
+
+      console.log("HomePage: Results received", { 
+        productsError: pRes.error, 
+        categoriesError: cRes.error, 
+        contentError: contentRes.error,
+        productsCount: pRes.data?.length,
+        categoriesCount: cRes.data?.length
+      });
 
       if (pRes.error) {
         console.error("Error fetching products:", pRes.error);
-        toast.error("Erro ao carregar produtos");
+        toast.error("Erro ao carregar produtos: " + pRes.error.message);
       }
+      
       if (cRes.error) {
         console.error("Error fetching categories:", cRes.error);
       }
@@ -89,22 +104,22 @@ function HomePage() {
       setCategories(cRes.data ?? []);
       
       if (pRes.data && pRes.data.length > 0) {
-        console.log("HomePage: Products loaded:", pRes.data.length);
         const mapped = pRes.data.map((item: any) => ({
           ...item,
           free_shipping: !!item.free_shipping,
-          price: Number(item.price),
+          price: item.price ? Number(item.price) : 0,
           old_price: item.old_price ? Number(item.old_price) : null
         })) as ProductCardData[];
         setProducts(mapped);
         setFlashDeals(mapped.slice(0, 6));
         setRecommended(mapped.slice(10, 20));
       } else {
-        console.log("HomePage: No products found", pRes.data);
+        console.log("HomePage: No products found or data is null", pRes.data);
         setProducts([]);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("HomePage initialization error:", error);
+      toast.error("Erro crítico ao inicializar página");
       setProducts([]);
     }
   };
