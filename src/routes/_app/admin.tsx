@@ -34,19 +34,5 @@ function AdminGate() {
     return null;
   }
 
-  return (
-    <div className="px-4 py-6 md:px-8 max-w-7xl mx-auto">
-      <header className="mb-8 flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-display font-black tracking-tighter">
-            PAINEL <span className="text-primary">ADMIN</span>
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Gestão sistêmica de produtos, banners e configurações.
-          </p>
-        </div>
-      </header>
-      <Outlet />
-    </div>
-  );
+  return <Outlet />;
 }
