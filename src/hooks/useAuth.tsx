@@ -108,11 +108,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isMounted) await handleAuthChange(s);
     });
 
+    // Realtime ban check
+    let profileSubscription: any = null;
+    if (user?.id) {
+      profileSubscription = supabase
+        .channel(`profile-${user.id}`)
+        .on('postgres_changes', { 
+          event: 'UPDATE', 
+          schema: 'public', 
+          table: 'profiles', 
+          filter: `id=eq.${user.id}` 
+        }, (payload) => {
+          const p = payload.new as any;
+          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+            console.warn("Auth: User restricted via realtime.");
+            signOut();
+          }
+        })
+        .subscribe();
+    }
+
     return () => {
       isMounted = false;
       subscription.unsubscribe();
+      if (profileSubscription) supabase.removeChannel(profileSubscription);
     };
-  }, [handleAuthChange]);
+  }, [handleAuthChange, user?.id, signOut]);
 
   const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin"));
   const isEditor = !!(profile?.role === "editor" || isAdmin);
