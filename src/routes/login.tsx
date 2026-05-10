@@ -37,8 +37,18 @@ function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && authUser) {
-      console.log("LoginPage: User already logged in, redirecting to home");
-      navigate({ to: "/" });
+      console.log("LoginPage: User already logged in, checking role for redirect");
+      const checkRoleAndRedirect = async () => {
+        const { data: prof } = await supabase.from("profiles").select("role, is_admin").eq("id", authUser.id).maybeSingle();
+        const isAdmin = prof?.role === "admin" || prof?.is_admin || authUser.email === "silvatiktok211@gmail.com";
+        
+        if (isAdmin) {
+          navigate({ to: "/admin" });
+        } else {
+          navigate({ to: "/" });
+        }
+      };
+      checkRoleAndRedirect();
     }
   }, [authUser, authLoading, navigate]);
 
