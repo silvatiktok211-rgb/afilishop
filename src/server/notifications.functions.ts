@@ -21,6 +21,11 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     // Verify admin
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
@@ -105,6 +110,11 @@ export const setUserRole = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => updateRoleSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
@@ -126,6 +136,11 @@ export const setUserRole = createServerFn({ method: "POST" })
     } else {
       await admin.from("user_roles").insert({ user_id: data.userId, role: "user" });
     }
+    
+    // Also update profiles table for consistency
+    await admin.from("profiles").update({ 
+      is_admin: data.role === "admin" 
+    }).eq("id", data.userId);
     return { ok: true };
   });
 
@@ -133,6 +148,11 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
@@ -214,6 +234,11 @@ export const setUserVerification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => setVerificationSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
@@ -246,6 +271,11 @@ export const setUserStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => setStatusSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
@@ -260,7 +290,10 @@ export const setUserStatus = createServerFn({ method: "POST" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { error } = await admin.from("profiles").update({ status: data.status }).eq("id", data.userId);
+    const { error } = await admin.from("profiles").update({ 
+      status: data.status,
+      is_banned: data.status === "banned"
+    }).eq("id", data.userId);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -296,6 +329,11 @@ export const deleteGlobalNotification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const { data: adminUser } = await supabase.auth.getUser();
+    if (adminUser.user?.email !== "silvatiktok211@gmail.com") {
+      throw new Error("Forbidden: Apenas o administrador principal tem acesso.");
+    }
+
     const { data: roleRow } = await supabase
       .from("user_roles")
       .select("role")
