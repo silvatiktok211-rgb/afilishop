@@ -90,18 +90,25 @@ function LoginPage() {
 
       if (authData.user) {
         console.log("Login: Success for user", authData.user.id);
-        const { data: prof } = await supabase.from("profiles").select("status").eq("id", authData.user.id).maybeSingle();
+        const { data: prof } = await supabase.from("profiles").select("status, role, is_admin").eq("id", authData.user.id).maybeSingle();
+        
         if (prof?.status === "suspended" || prof?.status === "banned") {
           setBanned(prof.status as "suspended" | "banned");
           await supabase.auth.signOut();
           setLoading(false);
           return;
         }
-      }
 
-      toast.success("Bem-vindo de volta!");
-      setLoading(false);
-      window.location.replace("/");
+        const isAdmin = prof?.role === "admin" || prof?.is_admin || authData.user.email === "silvatiktok211@gmail.com";
+        toast.success("Bem-vindo de volta!");
+        setLoading(false);
+        
+        if (isAdmin) {
+          window.location.replace("/admin");
+        } else {
+          window.location.replace("/");
+        }
+      }
     } catch (err: any) {
       console.error("Login error:", err);
       setError(err.message || "Erro desconhecido ao entrar");
