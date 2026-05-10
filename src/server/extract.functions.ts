@@ -488,6 +488,7 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
 }
 
 async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string } | { error: string }> {
+  console.log(`[Extract] Fetching URL: ${url}`);
   try {
     const res = await fetch(url, {
       redirect: "follow",
@@ -495,8 +496,8 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
         "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cache-Control": "max-age=0",
-        "Upgrade-Insecure-Requests": "1",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
         "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
         "Sec-Ch-Ua-Mobile": "?0",
         "Sec-Ch-Ua-Platform": '"Windows"',
@@ -506,10 +507,18 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
         "Sec-Fetch-User": "?1",
       },
     });
-    if (!res.ok) return { error: `Falha ao acessar URL (${res.status})` };
-    return { html: await res.text(), finalUrl: res.url || url };
+    
+    if (!res.ok) {
+      console.error(`[Extract] Fetch failed with status ${res.status} for ${url}`);
+      return { error: `Erro de conexão (${res.status}). O site pode estar bloqueando o acesso automatizado.` };
+    }
+    
+    const html = await res.text();
+    console.log(`[Extract] Successfully fetched ${html.length} bytes from ${url}`);
+    return { html, finalUrl: res.url || url };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "erro desconhecido" };
+    console.error(`[Extract] Exception fetching ${url}:`, e);
+    return { error: e instanceof Error ? e.message : "Erro de conexão desconhecido" };
   }
 }
 
