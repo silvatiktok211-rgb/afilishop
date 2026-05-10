@@ -111,13 +111,16 @@ function AccountPage() {
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
     try {
-      const { error } = await supabase.rpc("delete_user_account");
-      if (error) throw error;
+      const { error: rpcError } = await supabase.rpc("delete_user_account");
+      if (rpcError) throw rpcError;
 
-      await signOut();
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
+
       toast.success("Conta excluída. Sentiremos sua falta!");
-      navigate({ to: "/" });
+      window.location.replace("/");
     } catch (error: any) {
+      console.error("Delete account error:", error);
       toast.error("Erro ao excluir conta: " + error.message);
     } finally {
       setIsDeleting(false);
