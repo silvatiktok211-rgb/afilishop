@@ -251,7 +251,9 @@ function HomePage() {
         </Link>
       </div>
 
-      <HomeCarousel initialBanners={data.banners} />
+      <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden">
+        <HomeCarousel initialBanners={data.banners} />
+      </div>
 
       {!authLoading && !user && (
         <motion.div 
