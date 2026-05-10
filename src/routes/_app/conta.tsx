@@ -112,18 +112,28 @@ function AccountPage() {
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
     try {
+      // Direct deletion call
       const { error: rpcError } = await supabase.rpc("delete_user_account");
       if (rpcError) throw rpcError;
 
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) throw signOutError;
-
-      toast.success("Conta excluída. Sentiremos sua falta!");
-      window.location.replace("/");
+      // Absolute and instant cleanup
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      
+      // Fire sign out but don't wait if it hangs
+      supabase.auth.signOut().finally(() => {
+        window.location.replace("/");
+      });
+      
+      // Safety redirect if signOut hangs
+      setTimeout(() => {
+        window.location.replace("/");
+      }, 500);
+      
+      toast.success("Conta excluída definitivamente.");
     } catch (error: any) {
       console.error("Delete account error:", error);
       toast.error("Erro ao excluir conta: " + error.message);
-    } finally {
       setIsDeleting(false);
     }
   };
@@ -285,9 +295,9 @@ function AccountPage() {
         <Button 
           variant="outline" 
           className="w-full rounded-2xl h-12 border-red-100 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200" 
-          onClick={async () => { 
-            await signOut();
-            toast.success("Você saiu da conta.");
+          onClick={() => { 
+            toast.success("Saindo...");
+            signOut();
           }}
         >
           <LogOut className="mr-2 h-4 w-4" /> Sair da conta
