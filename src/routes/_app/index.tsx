@@ -70,12 +70,43 @@ export const Route = createFileRoute("/_app/")({
 
 function HomePage() {
   const data = Route.useLoaderData();
-  const [categories] = useState<Category[]>(data.categories);
-  const [products] = useState<ProductCardData[]>(data.products);
-  const [content] = useState<Record<string, any>>(data.content);
+  const [categories, setCategories] = useState<Category[]>(data.categories);
+  const [products, setProducts] = useState<ProductCardData[] | null>(data.products?.length > 0 ? data.products : null);
+  const [content, setContent] = useState<Record<string, any>>(data.content);
+
+  useEffect(() => {
+    if (data.products?.length > 0) setProducts(data.products);
+    if (data.categories?.length > 0) setCategories(data.categories);
+    if (data.content) setContent(data.content);
+  }, [data]);
+
+  useEffect(() => {
+    const fetchFresh = async () => {
+      try {
+        const { data: freshProducts } = await supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .order("created_at", { ascending: false })
+          .limit(60);
+        
+        if (freshProducts) {
+          const mapped = freshProducts.map((item: any) => ({
+            ...item,
+            free_shipping: !!item.free_shipping,
+            price: item.price ? Number(item.price) : 0,
+            old_price: item.old_price ? Number(item.old_price) : null
+          })) as ProductCardData[];
+          setProducts(mapped);
+        }
+      } catch (err) {
+        console.error("Fetch fresh products error:", err);
+      }
+    };
+    fetchFresh();
+  }, []);
   
-  const flashDeals = useMemo(() => products.slice(0, 6), [products]);
-  const recommended = useMemo(() => products.slice(10, 20), [products]);
+  const flashDeals = useMemo(() => products?.slice(0, 6) || [], [products]);
+  const recommended = useMemo(() => products?.slice(10, 20) || [], [products]);
   
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
@@ -324,7 +355,7 @@ function HomePage() {
         <div className="mb-4">
           <h2 className="text-lg font-display font-bold text-zinc-800">Mais produtos para você</h2>
         </div>
-        {products === null ? (
+        {!products ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {Array.from({ length: 10 }).map((_, i) => (
               <Skeleton key={i} className="aspect-[3/5] rounded-xl" />
