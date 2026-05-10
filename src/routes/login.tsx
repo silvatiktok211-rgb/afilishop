@@ -34,41 +34,19 @@ function LoginPage() {
 
   useEffect(() => {
     let isMounted = true;
-    const checkSession = async () => {
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session && isMounted) {
-          console.log("LoginPage: Session found, navigating to home");
-          window.location.replace("/");
-        }
-      } catch (err) {
-        console.error("LoginPage: Error checking session:", err);
-      }
-    };
-    checkSession();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      console.log("LoginPage: Auth state change:", event);
-      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session && isMounted) {
-        setLoading(false);
-        window.location.replace("/");
-      }
-    });
-
+    
     // Timeout de segurança para não ficar preso no loading
     const timeout = setTimeout(() => {
       if (isMounted && loading) {
         setLoading(false);
-        setError("O login está demorando mais do que o esperado. Tente atualizar a página.");
       }
     }, 10000);
 
     return () => {
       isMounted = false;
-      subscription.unsubscribe();
       clearTimeout(timeout);
     };
-  }, [navigate, loading]);
+  }, [loading]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
