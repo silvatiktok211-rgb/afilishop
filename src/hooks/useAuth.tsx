@@ -114,9 +114,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [handleAuthChange]);
 
-  const isAdmin = profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin");
-  const isEditor = profile?.role === "editor" || isAdmin;
-  const canManageProducts = isAdmin || isEditor;
+  const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin"));
+  const isEditor = !!(profile?.role === "editor" || isAdmin);
+  const canManageProducts = !!(isAdmin || isEditor);
 
   // New Routing Logic for specific requirements
   const getDashboardRoute = useCallback(() => {
