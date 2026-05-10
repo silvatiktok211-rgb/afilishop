@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings } from "lucide-react";
+import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -10,7 +10,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 
 export function Layout() {
   const navigate = useNavigate();
-  const { user, canManageProducts } = useAuth();
+  const { user, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
   const [settings, setSettings] = useState<Record<string, any>>({});
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -110,12 +110,29 @@ export function Layout() {
             </span>
             <ThemeToggle />
             <NotificationBell />
+            {user && (
+              <button 
+                onClick={() => signOut()} 
+                className="flex items-center justify-center rounded-full p-2 text-red-500 hover:bg-red-50 md:hidden"
+                aria-label="Sair"
+              >
+                <LogOut className="h-5 w-5" />
+              </button>
+            )}
             <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
             {canManageProducts && (
               <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
             )}
             {user ? (
-              <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
+              <div className="flex items-center gap-2">
+                <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
+                <button 
+                  onClick={() => signOut()} 
+                  className="hidden items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-100 md:inline-flex transition-colors"
+                >
+                  <LogOut className="h-4 w-4" /> Sair
+                </button>
+              </div>
             ) : (
               <Link to="/login" className="hidden rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90 md:inline-flex">Entrar</Link>
             )}

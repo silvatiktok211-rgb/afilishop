@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ export const Route = createFileRoute("/_app/admin/")({
 
 function AdminDashboard() {
   const [rows, setRows] = useState<Row[] | null>(null);
-  const { isAdmin } = useAuth();
+  const { isAdmin, signOut } = useAuth();
 
   const load = async () => {
     try {
@@ -70,6 +70,14 @@ function AdminDashboard() {
           <p className="text-sm text-muted-foreground font-medium">Gestão centralizada da plataforma AfiliShop</p>
         </div>
         <div className="flex gap-2">
+          <Button 
+            variant="outline" 
+            size="lg" 
+            className="rounded-2xl border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 font-bold px-6 h-14"
+            onClick={() => signOut()}
+          >
+            <LogOut className="mr-2 h-5 w-5" /> Sair
+          </Button>
           <Button asChild size="lg" className="rounded-2xl shadow-lg shadow-primary/25 font-bold px-6 h-14 bg-primary hover:bg-orange-600 border-none">
             <Link to="/admin/novo"><Sparkles className="mr-2 h-5 w-5" /> Novo via Link</Link>
           </Button>
