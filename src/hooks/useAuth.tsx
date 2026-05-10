@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode, useCall
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import type { VerificationType } from "@/components/VerificationBadge";
 
 export type AppRole = "admin" | "editor" | "user";
 
@@ -13,7 +14,7 @@ export type Profile = {
   is_admin: boolean;
   is_banned: boolean;
   role: AppRole;
-  verification_type?: string | null;
+  verification_type: VerificationType;
 } | null;
 
 type AuthCtx = {
