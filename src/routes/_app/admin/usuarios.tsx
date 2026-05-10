@@ -82,8 +82,14 @@ function AdminUsersPage() {
   };
 
   return (
-    <div className="px-4 py-4">
-      <h1 className="text-2xl font-display font-bold mb-4">Usuários e permissões</h1>
+    <div className="px-4 py-6 max-w-4xl mx-auto">
+      <div className="mb-6 flex items-center gap-2">
+        <Button asChild variant="ghost" size="icon"><Link to="/admin"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <div>
+          <h1 className="text-2xl font-display font-bold leading-none mb-1">Gestão de Usuários</h1>
+          <p className="text-sm text-muted-foreground">Promova cargos ou bloqueie acessos indevidos</p>
+        </div>
+      </div>
       {loading ? (
         <p className="text-sm text-muted-foreground">Carregando...</p>
       ) : error ? (
