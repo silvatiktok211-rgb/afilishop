@@ -50,6 +50,7 @@ function LoginPage() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       console.log("LoginPage: Auth state change:", event);
       if (event === 'SIGNED_IN' && session && isMounted) {
+        setLoading(false);
         navigate({ to: "/" });
       }
     });
@@ -92,10 +93,8 @@ function LoginPage() {
       }
 
       toast.success("Bem-vindo de volta!");
-      // Fallback redirect if onAuthStateChange doesn't trigger it quickly
-      setTimeout(() => {
-        navigate({ to: "/" });
-      }, 500);
+      setLoading(false);
+      navigate({ to: "/" });
     } catch (err: any) {
       console.error("Login error:", err);
       setError(err.message || "Erro desconhecido ao entrar");

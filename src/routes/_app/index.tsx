@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_app/")({
       const [pRes, cRes, contentRes, bRes] = await Promise.all([
         supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
           .order("created_at", { ascending: false })
           .limit(60),
         supabase
@@ -85,7 +85,7 @@ function HomePage() {
       try {
         const { data: freshProducts } = await supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
           .order("created_at", { ascending: false })
           .limit(60);
         
@@ -139,7 +139,7 @@ function HomePage() {
         if (ids.length === 0) return;
         const { data: recentData } = await supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
           .in("id", ids.slice(0, 10));
         
         if (recentData) {
