@@ -56,22 +56,61 @@ function CategoriesAdmin() {
   };
 
   return (
-    <div className="px-4 py-4">
-      <h1 className="mb-4 text-2xl font-display font-bold">Categorias</h1>
-      <form onSubmit={onAdd} className="mb-4 flex gap-2">
-        <Input placeholder="Nova categoria" value={name} onChange={(e) => setName(e.target.value)} />
-        <Button type="submit" className="rounded-full">Adicionar</Button>
-      </form>
-      <div className="space-y-2">
-        {cats.map((c) => (
-          <div key={c.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3">
-            <div className="flex-1">
-              <p className="font-medium">{c.name}</p>
-              <p className="text-xs text-muted-foreground">{c.slug}</p>
-            </div>
-            <Button variant="ghost" size="icon" onClick={() => onDelete(c.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+    <div className="px-4 py-6 max-w-2xl mx-auto">
+      <div className="mb-6 flex items-center gap-2">
+        <Button asChild variant="ghost" size="icon"><Link to="/admin"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <div>
+          <h1 className="text-2xl font-display font-bold leading-none mb-1">Categorias</h1>
+          <p className="text-sm text-muted-foreground">Organize seus produtos em grupos</p>
+        </div>
+      </div>
+
+      <form onSubmit={onAdd} className="mb-8 rounded-2xl border bg-card p-6 shadow-sm space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Nome da Categoria</label>
+            <Input 
+              placeholder="Ex: Eletrônicos" 
+              value={name} 
+              onChange={(e) => setName(e.target.value)} 
+              className="rounded-xl"
+            />
           </div>
-        ))}
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Emoji ou Ícone (Opcional)</label>
+            <Input 
+              placeholder="Ex: 📱" 
+              value={icon} 
+              onChange={(e) => setIcon(e.target.value)} 
+              className="rounded-xl"
+            />
+          </div>
+        </div>
+        <Button type="submit" disabled={loading} className="w-full rounded-full font-bold h-11">
+          {loading ? "Adicionando..." : <><Plus className="mr-2 h-4 w-4" /> Adicionar Categoria</>}
+        </Button>
+      </form>
+
+      <div className="space-y-2">
+        <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3 px-1">Existentes</h2>
+        {cats.length === 0 ? (
+          <p className="text-center py-8 text-sm text-muted-foreground">Nenhuma categoria cadastrada.</p>
+        ) : (
+          cats.map((c) => (
+            <div key={c.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3 group hover:border-primary/50 transition-colors">
+              <div className="h-10 w-10 rounded-xl bg-secondary flex items-center justify-center text-lg">
+                {c.icon || <Tag className="h-5 w-5 text-muted-foreground" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-sm">{c.name}</p>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-tight">{c.slug}</p>
+              </div>
+              <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => onDelete(c.id)}>
+                <Trash2 className="h-4 w-4 text-destructive" />
+              </Button>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
