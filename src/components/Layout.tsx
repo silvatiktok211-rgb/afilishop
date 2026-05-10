@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck } from "lucide-react";
+import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -61,6 +61,16 @@ export function Layout() {
 
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0">
+      {canManageProducts && (
+        <div className="fixed bottom-24 right-6 z-50 md:bottom-10 md:right-10">
+          <Link 
+            to="/admin" 
+            className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-xl shadow-primary/30 transition-all hover:scale-110 active:scale-95"
+          >
+            <Settings className="h-7 w-7" />
+          </Link>
+        </div>
+      )}
       <OfflineBanner />
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
