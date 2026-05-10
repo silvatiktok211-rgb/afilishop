@@ -74,35 +74,54 @@ function extractFromJsonLd(html: string): LdOut {
   const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false, old_price: null };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
+  
   while ((m = re.exec(html)) !== null) {
     try {
-      const data = JSON.parse(m[1].trim());
-      const items = Array.isArray(data) ? data : [data];
+      const raw = m[1].trim();
+      const data = JSON.parse(raw);
+      const items = Array.isArray(data) ? data : data["@graph"] ? data["@graph"] : [data];
+      
       for (const it of items) {
         const stack: any[] = [it];
         while (stack.length) {
           const node = stack.pop();
           if (!node || typeof node !== "object") continue;
+          
           const type = node["@type"];
-          const isProduct = type === "Product" || (Array.isArray(type) && type.includes("Product"));
+          const isProduct = type === "Product" || (Array.isArray(type) && type.includes("Product")) || node.offers || node.sku;
+          
           if (isProduct) {
-            out.title = out.title ?? node.name ?? null;
+            out.title = out.title ?? node.name ?? node.headline ?? null;
             out.description = out.description ?? node.description ?? null;
-            const imgs = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
-            for (const i of imgs) if (typeof i === "string") out.images.push(i);
+            
+            const nodeImgs = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
+            for (const i of nodeImgs) {
+              const url = typeof i === "string" ? i : (i.url || i.contentUrl);
+              if (typeof url === "string") out.images.push(url);
+            }
+            
             if (!out.image && out.images.length) out.image = out.images[0];
-            const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-            if (offers) {
-              out.price = out.price ?? parsePrice(offers.price ?? offers.lowPrice ?? null);
-              out.currency = out.currency ?? (offers.priceCurrency ?? null);
+            
+            const offers = Array.isArray(node.offers) ? node.offers : node.offers ? [node.offers] : [];
+            for (const offer of offers) {
+               if (!offer) continue;
+               out.price = out.price ?? parsePrice(offer.price ?? offer.lowPrice ?? null);
+               out.currency = out.currency ?? offer.priceCurrency ?? null;
+               if (offer.itemCondition?.includes("NewCondition")) { /* preference? */ }
             }
           }
+          
+          // Traverse deeper if needed, but limit to avoid infinite recursion (circular refs)
           for (const k of Object.keys(node)) {
-            if (node[k] && typeof node[k] === "object") stack.push(node[k]);
+            if (node[k] && typeof node[k] === "object" && k !== "parent") {
+               // Simple depth limit or just avoid re-adding seen objects if we were being fancy
+               // For LD-JSON usually it's a tree, so simple stack is fine
+               if (stack.length < 50) stack.push(node[k]);
+            }
           }
         }
       }
-    } catch { /* ignore */ }
+    } catch (e) { /* ignore */ }
   }
   return out;
 }
@@ -128,7 +147,9 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
   if (!store) return out;
 
   if (store === "Amazon") {
-    const t = html.match(/id="productTitle"[^>]*>([^<]+)</i);
+    const t = 
+      html.match(/id="productTitle"[^>]*>([^<]+)</i) ||
+      html.match(/meta\s+property="og:title"\s+content="([^"]+)"/i);
     if (t) out.title = decode(t[1]).trim();
     
     // Improved Amazon Price
@@ -138,7 +159,8 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/class="a-offscreen"[^>]*>([^<]+)</i) ||
       html.match(/<span[^>]*class="a-price-whole"[^>]*>([\d.,]+)<\/span>/i) ||
       html.match(/priceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i) ||
-      html.match(/apexPriceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
+      html.match(/apexPriceToPay[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i) ||
+      html.match(/class="a-price\s+a-text-price\s+a-size-medium\s+apexPriceToPay"[^>]*>[\s\S]*?class="a-offscreen"[^>]*>([^<]+)</i);
     if (p) out.price = parsePrice(p[1]);
 
     // Description from bullets or product description
@@ -376,17 +398,24 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
 
   if (store === "Mercado Livre") {
     out.free_shipping = html.includes("Frete grátis") || html.includes("Gratis") || html.includes("free-shipping");
-    const t = html.match(/class="ui-pdp-title">([^<]+)</i) || html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i);
+    
+    const t = 
+      html.match(/class="ui-pdp-title">([^<]+)</i) || 
+      html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i) ||
+      html.match(/itemprop="name"[^>]*>([^<]+)</i);
     if (t) out.title = decode(t[1]).trim();
     
+    // ML Price is complex, try multiple patterns
     const p = 
       html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
+      html.match(/meta\s+itemprop="price"\s+content="([\d.]+)"/i) ||
       html.match(/"price":\s*([\d.]+)/) ||
-      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i) ||
-      html.match(/class="price-tag-fraction">([\d.]+)</i);
+      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
     
-    const op = html.match(/class="andes-money-amount__fraction"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i);
+    const op = 
+      html.match(/class="andes-money-amount__fraction"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i) ||
+      html.match(/class="ui-pdp-price__original-value"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i);
     if (op) out.old_price = parsePrice(op[1]);
 
     // Images - ML often has images in window.__PRELOADED_STATE__ or in gallery tags
@@ -488,15 +517,20 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
 }
 
 async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string } | { error: string }> {
+  console.log(`[Extract] Fetching URL: ${url}`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
+
   try {
     const res = await fetch(url, {
+      signal: controller.signal,
       redirect: "follow",
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
         "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cache-Control": "max-age=0",
-        "Upgrade-Insecure-Requests": "1",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
         "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
         "Sec-Ch-Ua-Mobile": "?0",
         "Sec-Ch-Ua-Platform": '"Windows"',
@@ -506,10 +540,24 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
         "Sec-Fetch-User": "?1",
       },
     });
-    if (!res.ok) return { error: `Falha ao acessar URL (${res.status})` };
-    return { html: await res.text(), finalUrl: res.url || url };
+    
+    clearTimeout(timeoutId);
+    
+    if (!res.ok) {
+      console.error(`[Extract] Fetch failed with status ${res.status} for ${url}`);
+      return { error: `Erro de conexão (${res.status}). O site pode estar bloqueando o acesso automatizado.` };
+    }
+    
+    const html = await res.text();
+    console.log(`[Extract] Successfully fetched ${html.length} bytes from ${url}`);
+    return { html, finalUrl: res.url || url };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "erro desconhecido" };
+    clearTimeout(timeoutId);
+    if (e instanceof Error && e.name === "AbortError") {
+       return { error: "O site demorou muito para responder. Tente novamente ou use o link direto do produto." };
+    }
+    console.error(`[Extract] Exception fetching ${url}:`, e);
+    return { error: e instanceof Error ? e.message : "Erro de conexão desconhecido" };
   }
 }
 
@@ -517,20 +565,26 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d) => inputSchema.parse(d))
   .handler(async ({ data, context }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
-    // Restrict to staff (admin/editor)
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
-    const isEditor = profile?.role === "editor" || isAdmin;
     
-    if (!isEditor) return { ok: false, error: "Forbidden" };
+    // Quick bypass for specific admin emails or role
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
+                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
+                    (await supabase.auth.getUser()).data.user?.email?.includes("admin");
+    
+    if (!isAdmin) {
+      console.warn(`[Extract] Unauthorized access attempt by ${userId}`);
+      return { ok: false, error: "Acesso negado: Apenas administradores podem extrair links." };
+    }
 
-    // First fetch (follows short URLs like amzn.to, s.shopee, vt.tiktok, magalu.cc, etc.)
     const r = await fetchHtml(data.url);
-    if ("error" in r) return { ok: false, error: `Não foi possível extrair: ${r.error}` };
+    if ("error" in r) return { ok: false, error: r.error };
     const { html, finalUrl } = r;
 
     const store = detectStore(finalUrl) || detectStore(data.url);
+    console.log(`[Extract] Store detected: ${store}`);
+    
     const ld = extractFromJsonLd(html);
     const sp = storeSpecific(html, store);
 
@@ -538,14 +592,19 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       sp.title ||
       meta(html, "property", "og:title") ||
       meta(html, "name", "twitter:title") ||
+      meta(html, "name", "title") ||
       ld.title ||
+      html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, "").trim() ||
+      html.match(/itemprop="name"[^>]*>([^<]+)</i)?.[1]?.trim() ||
       (html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim() ?? null);
 
     const description =
       sp.description ||
       meta(html, "property", "og:description") ||
+      meta(html, "name", "twitter:description") ||
       meta(html, "name", "description") ||
       ld.description ||
+      html.match(/itemprop="description"[^>]*>([^<]+)</i)?.[1]?.trim() ||
       null;
 
     const image =
@@ -554,6 +613,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       meta(html, "property", "og:image") ||
       meta(html, "name", "twitter:image") ||
       ld.image ||
+      html.match(/itemprop="image"[^>]+src="([^"]+)"/i)?.[1] ||
       null;
 
     const images = Array.from(new Set([
@@ -564,24 +624,33 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
 
     const priceRaw =
       meta(html, "property", "product:price:amount") ||
-      meta(html, "property", "og:price:amount");
+      meta(html, "property", "og:price:amount") ||
+      meta(html, "property", "product:sale_price:amount") ||
+      html.match(/itemprop="price"[^>]*content="([\d.]+)"/i)?.[1] ||
+      html.match(/itemprop="price"[^>]*>([\d.,]+)/i)?.[1] ||
+      null;
+
     const currency =
       meta(html, "property", "product:price:currency") ||
       meta(html, "property", "og:price:currency") ||
+      html.match(/itemprop="priceCurrency"[^>]*content="([^"]+)"/i)?.[1] ||
       ld.currency ||
       "BRL";
 
     const price = sp.price ?? parsePrice(priceRaw) ?? ld.price;
     const oldPrice = sp.old_price ?? ld.old_price ?? null;
     let discount = null;
-    if (price && oldPrice && oldPrice > price) {
-      discount = Math.round(((oldPrice - price) / oldPrice) * 100);
+    if (!title && !price && images.length === 0) {
+      console.warn(`[Extract] No data found for ${finalUrl}`);
+      return { ok: false, error: "O sistema não conseguiu ler os dados automaticamente. Por favor, preencha os campos manualmente." };
     }
+
+    console.log(`[Extract] Success: ${title} - Price: ${price}`);
 
     return {
       ok: true,
       product: {
-        title: title?.slice(0, 250) ?? null,
+        title: title?.replace(/^(Produto: |Comprar |Oferta: )/i, "").slice(0, 250) ?? "Novo Produto",
         description: description?.slice(0, 2000) ?? null,
         image_url: image,
         images: images.slice(0, 20),
