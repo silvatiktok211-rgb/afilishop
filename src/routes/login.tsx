@@ -8,7 +8,6 @@ import { AnimatePresence } from "framer-motion";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -31,112 +30,67 @@ function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [banned, setBanned] = useState<"suspended" | "banned" | null>(null);
 
-  const { user: authUser, loading: authLoading } = useAuth();
-
-  useEffect(() => {
-    if (!authLoading && authUser) {
-      console.log("LoginPage: User already logged in, checking role for redirect");
-      const checkRoleAndRedirect = async () => {
-        const { data: prof } = await supabase.from("profiles").select("role, is_admin").eq("id", authUser.id).maybeSingle();
-        const isAdmin = prof?.role === "admin" || prof?.is_admin || authUser.email === "silvatiktok211@gmail.com";
-        
-        if (isAdmin) {
-          navigate({ to: "/admin" });
-        } else {
-          navigate({ to: "/" });
-        }
-      };
-      checkRoleAndRedirect();
-    }
-  }, [authUser, authLoading, navigate]);
+  const { user, profile, isAdmin, loading: authLoading } = useAuth();
 
   useEffect(() => {
-    let isMounted = true;
-    
-    // Timeout de segurança para não ficar preso no loading
-    const timeout = setTimeout(() => {
-      if (isMounted && loading) {
-        setLoading(false);
+    if (!authLoading && user && profile) {
+      if (isAdmin) {
+        window.location.replace("/admin");
+      } else if (profile.role === "editor") {
+        window.location.replace("/admin"); // Or specific editor panel
+      } else {
+        window.location.replace("/");
       }
-    }, 10000);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timeout);
-    };
-  }, [loading]);
+    }
+  }, [user, profile, isAdmin, authLoading]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    setBanned(null);
     if (!acceptedTerms) {
-      toast.error("Você precisa aceitar os termos de uso para entrar.");
+      toast.error("Você precisa aceitar os termos de uso.");
       return;
     }
     const parsed = schema.safeParse({ email, password });
-    if (!parsed.success) { 
-      const msg = parsed.error.issues[0].message;
-      toast.error(msg); 
-      setError(msg);
-      return; 
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0].message);
+      return;
     }
+
     setLoading(true);
     try {
-      const { data: authData, error: authErr } = await supabase.auth.signInWithPassword(parsed.data);
+      const { error: authErr } = await supabase.auth.signInWithPassword(parsed.data);
       if (authErr) throw authErr;
-
-      if (authData.user) {
-        console.log("Login: Success for user", authData.user.id);
-        const { data: prof } = await supabase.from("profiles").select("status, role, is_admin").eq("id", authData.user.id).maybeSingle();
-        
-        if (prof?.status === "suspended" || prof?.status === "banned") {
-          setBanned(prof.status as "suspended" | "banned");
-          await supabase.auth.signOut();
-          setLoading(false);
-          return;
-        }
-
-        const isAdmin = prof?.role === "admin" || prof?.is_admin || authData.user.email === "silvatiktok211@gmail.com";
-        toast.success("Bem-vindo de volta!");
-        setLoading(false);
-        
-        if (isAdmin) {
-          window.location.replace("/admin");
-        } else {
-          window.location.replace("/");
-        }
-      }
+      toast.success("Bem-vindo de volta!");
     } catch (err: any) {
       console.error("Login error:", err);
-      setError(err.message || "Erro desconhecido ao entrar");
-      setLoading(false); // Garantir que o loading pare em caso de erro
+      setError(err.message || "Credenciais inválidas");
+      setLoading(false);
     }
   };
 
   const onGoogle = async () => {
-    setError(null);
     if (!acceptedTerms) {
-      toast.error("Você precisa aceitar os termos de uso antes de continuar.");
+      toast.error("Você precisa aceitar os termos.");
       return;
     }
     setLoading(true);
     try {
-      console.log("Login: Starting Google login with Supabase (Managed)...");
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: window.location.origin,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
         },
       });
-      
       if (error) throw error;
     } catch (err: any) {
       console.error("Google login error:", err);
-      setError("Erro ao tentar entrar com o Google.");
-      toast.error("Erro ao entrar com Google");
+      setError("Erro ao autenticar com Google");
       setLoading(false);
     }
   };
@@ -146,89 +100,112 @@ function LoginPage() {
       <motion.div
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ 
-          type: "spring",
-          stiffness: 260,
-          damping: 20 
-        }}
-        className="mb-6 self-center"
+        className="mb-8 self-center"
       >
-        <Link to="/" className="text-3xl font-display font-black tracking-tighter">
-          <div className="flex flex-col items-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground font-display font-black shadow-[0_8px_20px_-4px_rgba(249,115,22,0.4)] mb-2">
-              AS
-            </div>
-            <span>AFILE<span className="text-primary">SHOP</span></span>
+        <Link to="/" className="text-3xl font-display font-black tracking-tighter flex flex-col items-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg mb-2">
+            AS
           </div>
+          <span>AFILE<span className="text-primary">SHOP</span></span>
         </Link>
       </motion.div>
-      <h1 className="text-2xl font-display font-bold">Entrar</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Acesse sua conta para favoritar produtos.</p>
+
+      <div className="space-y-1 mb-6">
+        <h1 className="text-2xl font-bold">Boas-vindas</h1>
+        <p className="text-sm text-muted-foreground font-medium">Entre para acessar as melhores ofertas.</p>
+      </div>
 
       <AnimatePresence>
-        {(error || banned) && (
-          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mt-4">
-            <Alert variant="destructive" className="rounded-2xl bg-destructive/5 border-destructive/20">
+        {error && (
+          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="mb-4">
+            <Alert variant="destructive" className="rounded-xl">
               <AlertCircle className="h-4 w-4" />
-              <AlertTitle className="font-bold">
-                {banned === "suspended" ? "Conta Suspensa" : banned === "banned" ? "Conta Banida" : "Erro ao entrar"}
-              </AlertTitle>
-              <AlertDescription className="text-xs">
-                {banned 
-                  ? "Esta conta foi restrita por violar nossos termos. Por favor, entre em contato com nosso suporte amigável para resolver isso." 
-                  : error}
-              </AlertDescription>
-              {banned && (
-                <Button variant="outline" size="sm" className="mt-3 w-full rounded-full h-8 text-xs gap-1.5" asChild>
-                  <a href="https://wa.me/5500000000000" target="_blank" rel="noreferrer">
-                    <Phone className="h-3 w-3" /> Falar com suporte
-                  </a>
-                </Button>
-              )}
+              <AlertTitle>Erro ao entrar</AlertTitle>
+              <AlertDescription className="text-xs">{error}</AlertDescription>
             </Alert>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <form onSubmit={onSubmit} className="mt-6 space-y-4">
-        <div>
-          <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </div>
-        <div>
-          <Label htmlFor="password">Senha</Label>
-          <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <Link to="/recuperar-senha" className="mt-1 inline-block text-xs text-primary hover:underline">Esqueci minha senha</Link>
-        </div>
-
-        <div className="flex items-center space-x-2 py-2 bg-secondary/30 p-3 rounded-xl border border-border/50">
-          <Checkbox 
-            id="terms-login" 
-            checked={acceptedTerms} 
-            onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
-            className="h-5 w-5 border-2"
-          />
-          <Label htmlFor="terms-login" className="text-[11px] leading-tight text-muted-foreground cursor-pointer select-none">
-            Li e aceito os <Link to="/termos" className="text-primary font-bold hover:underline">Termos de Uso</Link>.
-          </Label>
-        </div>
-
-        <Button type="submit" disabled={loading} className="w-full rounded-full h-11 font-semibold">
-          {loading ? "Entrando..." : "Entrar"}
+      <div className="space-y-4">
+        <Button 
+          variant="outline" 
+          onClick={onGoogle} 
+          disabled={loading} 
+          className="w-full rounded-xl h-12 font-semibold border-2 hover:bg-secondary/50 transition-all flex gap-3"
+        >
+          {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : (
+            <>
+              <svg viewBox="0 0 24 24" className="h-5 w-5" xmlns="http://www.w3.org/2000/svg">
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+              </svg>
+              Continuar com Google
+            </>
+          )}
         </Button>
-      </form>
 
-      <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-        <div className="h-px flex-1 bg-border" /> ou <div className="h-px flex-1 bg-border" />
+        <div className="relative my-6">
+          <div className="absolute inset-0 flex items-center">
+            <span className="w-full border-t" />
+          </div>
+          <div className="relative flex justify-center text-xs uppercase">
+            <span className="bg-background px-2 text-muted-foreground">ou entre com email</span>
+          </div>
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input 
+              id="email" 
+              type="email" 
+              placeholder="seu@email.com" 
+              className="rounded-xl h-11"
+              value={email} 
+              onChange={(e) => setEmail(e.target.value)} 
+              required 
+            />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password">Senha</Label>
+              <Link to="/recuperar-senha" title="Esqueci minha senha" className="text-xs text-primary font-bold hover:underline">
+                Esqueceu?
+              </Link>
+            </div>
+            <Input 
+              id="password" 
+              type="password" 
+              className="rounded-xl h-11"
+              value={password} 
+              onChange={(e) => setPassword(e.target.value)} 
+              required 
+            />
+          </div>
+
+          <div className="flex items-center space-x-2 py-2">
+            <Checkbox 
+              id="terms" 
+              checked={acceptedTerms} 
+              onCheckedChange={(checked) => setAcceptedTerms(!!checked)} 
+            />
+            <Label htmlFor="terms" className="text-xs text-muted-foreground leading-tight cursor-pointer">
+              Aceito os <Link to="/termos" className="text-primary font-bold">Termos de Uso</Link>
+            </Label>
+          </div>
+
+          <Button type="submit" disabled={loading} className="w-full rounded-xl h-12 font-bold text-base shadow-lg shadow-primary/20 transition-all active:scale-[0.98]">
+            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Entrar na conta"}
+          </Button>
+        </form>
       </div>
 
-      <Button variant="outline" onClick={onGoogle} disabled={loading} className="w-full rounded-full h-11">
-        Continuar com Google
-      </Button>
-
-      <div className="mt-10 text-center">
-        <p className="text-sm text-muted-foreground mb-3">Não tem uma conta?</p>
-        <Button variant="outline" asChild className="w-full rounded-full h-11 border-primary/20 hover:bg-primary/5 text-primary font-bold">
+      <div className="mt-8 text-center space-y-4">
+        <p className="text-sm text-muted-foreground">Ainda não tem conta?</p>
+        <Button variant="ghost" asChild className="w-full rounded-xl h-11 font-bold text-primary hover:bg-primary/5 hover:text-primary">
           <Link to="/cadastro">Criar minha conta gratuita</Link>
         </Button>
       </div>
