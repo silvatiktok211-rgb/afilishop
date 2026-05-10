@@ -178,17 +178,17 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     // Try to enrich with email via auth admin (best-effort, paginated)
     const emailById = new Map<string, string>();
     try {
-      let page = 1;
-      while (page <= 10) {
-        const { data: list, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-        if (error) break;
+      console.log("[listUsersWithRoles] fetching auth users...");
+      const { data: list, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (error) {
+        console.error("[listUsersWithRoles] auth listUsers failed:", error);
+      } else {
         const users = list?.users ?? [];
+        console.log(`[listUsersWithRoles] found ${users.length} auth users`);
         users.forEach((u) => { if (u.email) emailById.set(u.id, u.email); });
-        if (users.length < 200) break;
-        page++;
       }
     } catch (e) {
-      console.error("[listUsersWithRoles] auth listUsers failed", e);
+      console.error("[listUsersWithRoles] auth listUsers critical failure:", e);
     }
 
     return {
