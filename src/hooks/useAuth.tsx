@@ -11,6 +11,8 @@ export type Profile = {
   avatar_url: string | null;
   status: "active" | "suspended" | "banned";
   verification_type: VerificationType;
+  is_admin: boolean;
+  is_banned: boolean;
 } | null;
 
 type AuthCtx = {
@@ -50,13 +52,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const [{ data: rolesData }, { data: profileData }] = await Promise.all([
         supabase.from("user_roles").select("role").eq("user_id", uid),
-        supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", uid).maybeSingle()
+        supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type, is_admin, is_banned").eq("id", uid).maybeSingle()
       ]);
       const p = profileData as Profile;
       setRoles(((rolesData ?? []) as { role: AppRole }[]).map((r) => r.role));
       setProfile(p);
 
-      if (p && (p.status === "suspended" || p.status === "banned")) {
+      if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
         await supabase.auth.signOut();
       }
     } catch (err) {
@@ -67,11 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshProfile = async () => {
     if (!user) return;
     try {
-      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type").eq("id", user.id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status, verification_type, is_admin, is_banned").eq("id", user.id).maybeSingle();
       const p = data as Profile;
       setProfile(p);
       
-      if (p && (p.status === "suspended" || p.status === "banned")) {
+      if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
         await supabase.auth.signOut();
       }
     } catch (err) {
@@ -133,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isAdmin = roles.includes("admin") && user?.email === "silvatiktok211@gmail.com";
+  const isAdmin = (profile?.is_admin || roles.includes("admin")) && user?.email === "silvatiktok211@gmail.com";
   const isEditor = roles.includes("editor");
   const canManageProducts = isAdmin;
 

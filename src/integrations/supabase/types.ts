@@ -451,6 +451,8 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
+          is_admin: boolean | null
+          is_banned: boolean | null
           locale: string
           phone: string | null
           status: string
@@ -463,6 +465,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id: string
+          is_admin?: boolean | null
+          is_banned?: boolean | null
           locale?: string
           phone?: string | null
           status?: string
@@ -475,6 +479,8 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
+          is_admin?: boolean | null
+          is_banned?: boolean | null
           locale?: string
           phone?: string | null
           status?: string
