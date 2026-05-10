@@ -38,7 +38,7 @@ export const Route = createFileRoute("/_app/busca")({
 function SearchPage() {
   const { q } = Route.useSearch();
   const loaderData = Route.useLoaderData();
-  const [items, setItems] = useState<ProductCardData[] | null>(loaderData.products?.length > 0 ? loaderData.products : null);
+  const [items, setItems] = useState<ProductCardData[] | null>(loaderData?.products || null);
 
   useEffect(() => {
     const fetchFresh = async () => {
