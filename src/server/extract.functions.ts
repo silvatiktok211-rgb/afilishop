@@ -585,10 +585,15 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
 
     const priceRaw =
       meta(html, "property", "product:price:amount") ||
-      meta(html, "property", "og:price:amount");
+      meta(html, "property", "og:price:amount") ||
+      meta(html, "property", "product:sale_price:amount") ||
+      html.match(/itemprop="price"[^>]*content="([\d.]+)"/i)?.[1] ||
+      html.match(/itemprop="price"[^>]*>([\d.,]+)/i)?.[1];
+
     const currency =
       meta(html, "property", "product:price:currency") ||
       meta(html, "property", "og:price:currency") ||
+      html.match(/itemprop="priceCurrency"[^>]*content="([^"]+)"/i)?.[1] ||
       ld.currency ||
       "BRL";
 
