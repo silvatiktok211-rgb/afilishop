@@ -54,8 +54,20 @@ function SignupPage() {
       toast.error("Você precisa aceitar os termos de uso antes de continuar.");
       return;
     }
-    const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-    if (result.error) toast.error("Erro ao entrar com Google");
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) throw error;
+    } catch (err: any) {
+      console.error("Google signup error:", err);
+      toast.error("Erro ao entrar com Google");
+      setLoading(false);
+    }
   };
 
   return (
