@@ -31,19 +31,15 @@ function LoginPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const { user, profile, isAdmin, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading, getDashboardRoute } = useAuth() as any;
 
   useEffect(() => {
     if (!authLoading && user && profile) {
-      if (isAdmin) {
-        window.location.replace("/admin");
-      } else if (profile.role === "editor") {
-        window.location.replace("/admin"); // Or specific editor panel
-      } else {
-        window.location.replace("/");
-      }
+      const route = getDashboardRoute();
+      console.log("Login: Redirecting to", route);
+      window.location.replace(route);
     }
-  }, [user, profile, isAdmin, authLoading]);
+  }, [user, profile, authLoading, getDashboardRoute]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,7 +76,7 @@ function LoginPage() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: `${window.location.origin}/login`,
           queryParams: {
             access_type: 'offline',
             prompt: 'consent',

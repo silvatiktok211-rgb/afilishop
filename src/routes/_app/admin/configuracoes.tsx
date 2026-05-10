@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X } from "lucide-react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ function AdminSettings() {
   const { user } = useAuth();
   const [logo, setLogo] = useState<LogoConfig | null>(null);
   const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
+  const [affiliateLink, setAffiliateLink] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -44,6 +45,11 @@ function AdminSettings() {
       const { data: adsData } = await supabase.from("site_settings").select("*").eq("key", "ads_config").maybeSingle();
       if (adsData) {
         setAds(adsData.value as AdsConfig);
+      }
+      
+      const { data: affData } = await supabase.from("site_settings").select("*").eq("key", "global_affiliate_link").maybeSingle();
+      if (affData) {
+        setAffiliateLink(affData.value as string);
       }
       
       setLoading(false);
@@ -64,6 +70,11 @@ function AdminSettings() {
         supabase.from("site_settings").upsert({
           key: "ads_config",
           value: ads,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "global_affiliate_link",
+          value: affiliateLink,
           updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
       ]);
@@ -246,6 +257,27 @@ function AdminSettings() {
                   }
                 }}
               />
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <ShoppingCart className="h-5 w-5 text-primary" /> Links de Afiliado (Mercado Livre)
+          </h2>
+          <div className="space-y-4">
+            <div>
+              <Label>Link Global de Afiliado</Label>
+              <p className="text-xs text-muted-foreground mb-2">Este link será refletido imediatamente no app dos usuários.</p>
+              <div className="relative">
+                <LinkIcon className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Input 
+                  className="pl-10"
+                  placeholder="https://mercadolivre.com.br/..." 
+                  value={affiliateLink}
+                  onChange={e => setAffiliateLink(e.target.value)}
+                />
+              </div>
             </div>
           </div>
         </div>
