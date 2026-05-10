@@ -110,18 +110,20 @@ function LoginPage() {
     }
     setLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-      if (result.error) { 
-        toast.error("Erro ao entrar com Google"); 
-        setError("Não foi possível conectar com o Google. Tente novamente.");
-        setLoading(false); 
-        return; 
-      }
-      if (result.redirected) return;
-      navigate({ to: "/" });
+      console.log("Login: Starting Google login...");
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      
+      if (error) throw error;
+      // The user will be redirected to Google for authentication
     } catch (err: any) {
       console.error("Google login error:", err);
       setError("Erro ao tentar entrar com o Google.");
+      toast.error("Erro ao entrar com Google");
       setLoading(false);
     }
   };
