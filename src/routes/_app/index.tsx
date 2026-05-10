@@ -23,7 +23,6 @@ export const Route = createFileRoute("/_app/")({
   }),
   loader: async () => {
     try {
-      console.log("HomePage: SSR Loader starting...");
       const [pRes, cRes, contentRes, bRes] = await Promise.all([
         supabase
           .from("products")
@@ -84,6 +83,52 @@ function HomePage() {
   const [timeLeft, setTimeLeft] = useState("00:00:00");
   const { user, loading: authLoading } = useAuth();
 
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      const end = new Date();
+      end.setHours(23, 59, 59, 999);
+      const diff = end.getTime() - now.getTime();
+      
+      const h = Math.floor(diff / (1000 * 60 * 60));
+      const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const s = Math.floor((diff % (1000 * 60)) / 1000);
+      
+      setTimeLeft(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const loadRecent = async () => {
+      const recent = localStorage.getItem("recent_views");
+      if (!recent) return;
+      try {
+        const ids = JSON.parse(recent) as string[];
+        if (ids.length === 0) return;
+        const { data: recentData } = await supabase
+          .from("products")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .in("id", ids.slice(0, 10));
+        
+        if (recentData) {
+          const mapped = recentData.map((item: any) => ({
+            ...item,
+            free_shipping: !!item.free_shipping,
+            price: Number(item.price),
+            old_price: item.old_price ? Number(item.old_price) : null
+          })) as ProductCardData[];
+          setRecentProducts(mapped);
+        }
+      } catch (e) {
+        console.error("Error loading recent products:", e);
+      }
+    };
+    loadRecent();
+    
+    const savedCep = localStorage.getItem("user_cep");
+    if (savedCep) setCep(savedCep);
+  }, []);
 
   const handleCepSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,7 +212,7 @@ function HomePage() {
         </Link>
       </div>
 
-      <HomeCarousel />
+      <HomeCarousel initialBanners={data.banners} />
 
       {!authLoading && !user && (
         <motion.div 
