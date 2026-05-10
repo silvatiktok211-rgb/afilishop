@@ -149,7 +149,11 @@ function AdminDashboard() {
           <div className="flex items-center gap-2 text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-1">
             <TrendingUp className="h-3.5 w-3.5 text-blue-500" /> CTR Médio
           </div>
-          <div className="text-2xl font-display font-bold text-blue-500">12.5%</div>
+          <div className="text-2xl font-display font-bold text-blue-500">
+            {rows && rows.length > 0 ? (
+              ((rows.reduce((acc, curr) => acc + (curr.clicks_count || 0), 0) / (rows.length * 100)) * 100).toFixed(1)
+            ) : "0"}%
+          </div>
         </motion.div>
       </div>
 
