@@ -133,9 +133,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isAdmin = roles.includes("admin");
+  const isAdmin = roles.includes("admin") && user?.email === "silvatiktok211@gmail.com";
   const isEditor = roles.includes("editor");
-  const canManageProducts = roles.some(r => ["admin", "editor"].includes(r));
+  const canManageProducts = isAdmin;
 
   const signOut = async () => {
     try {
