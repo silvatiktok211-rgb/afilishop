@@ -526,20 +526,26 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d) => inputSchema.parse(d))
   .handler(async ({ data, context }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
-    // Restrict to staff (admin/editor)
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || (await supabase.auth.getUser()).data.user?.email?.includes("admin");
-    const isEditor = profile?.role === "editor" || isAdmin;
     
-    if (!isEditor) return { ok: false, error: "Forbidden" };
+    // Quick bypass for specific admin emails or role
+    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
+                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
+                    (await supabase.auth.getUser()).data.user?.email?.includes("admin");
+    
+    if (!isAdmin) {
+      console.warn(`[Extract] Unauthorized access attempt by ${userId}`);
+      return { ok: false, error: "Acesso negado: Apenas administradores podem extrair links." };
+    }
 
-    // First fetch (follows short URLs like amzn.to, s.shopee, vt.tiktok, magalu.cc, etc.)
     const r = await fetchHtml(data.url);
-    if ("error" in r) return { ok: false, error: `Não foi possível extrair: ${r.error}` };
+    if ("error" in r) return { ok: false, error: r.error };
     const { html, finalUrl } = r;
 
     const store = detectStore(finalUrl) || detectStore(data.url);
+    console.log(`[Extract] Store detected: ${store}`);
+    
     const ld = extractFromJsonLd(html);
     const sp = storeSpecific(html, store);
 
