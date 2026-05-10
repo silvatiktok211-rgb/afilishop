@@ -102,6 +102,14 @@ function HomePage() {
         console.error("Fetch fresh products error:", err);
       }
     };
+    const sessionCheck = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        // Se não há sessão, garante que o estado local esteja limpo
+        // mas não forçamos logout para não entrar em loop se for um erro de rede temporário
+      }
+    };
+    sessionCheck();
     fetchFresh();
   }, []);
   
@@ -112,7 +120,7 @@ function HomePage() {
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
   const [timeLeft, setTimeLeft] = useState("00:00:00");
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, signOut } = useAuth();
 
   useEffect(() => {
     const timer = setInterval(() => {

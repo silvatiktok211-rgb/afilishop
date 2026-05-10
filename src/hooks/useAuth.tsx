@@ -92,12 +92,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(s?.user ?? null);
       if (s?.user) {
         await loadData(s.user.id);
-        if (isMounted) setLoading(false);
       } else {
         setRoles([]);
         setProfile(null);
-        setLoading(false);
       }
+      setLoading(false);
     });
 
     const initAuth = async () => {
@@ -112,18 +111,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(s?.user ?? null);
         if (s?.user) {
           await loadData(s.user.id);
-          if (isMounted) setLoading(false);
-        } else {
-          setLoading(false);
         }
       } catch (err) {
         console.error("AuthProvider: Init error:", err);
-        // Em caso de erro de rede ou sessão expirada, garante que não fique preso
-        if (isMounted) {
-          setLoading(false);
-          setSession(null);
-          setUser(null);
-        }
+      } finally {
+        if (isMounted) setLoading(false);
       }
     };
 
