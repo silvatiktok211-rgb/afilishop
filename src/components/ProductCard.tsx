@@ -12,6 +12,7 @@ export type ProductCardData = {
   price: number | null;
   currency: string;
   image_url: string | null;
+  affiliate_url?: string;
   free_shipping?: boolean;
   old_price?: number | null;
   discount_percentage?: number;
@@ -41,13 +42,14 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   };
 
   return (
-    <Link
-      to="/produto/$id"
-      params={{ id: product.id }}
-      onClick={onClick}
-      className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
-    >
-      <div className="relative aspect-square overflow-hidden bg-white">
+    <div className="flex flex-col h-full">
+      <Link
+        to="/produto/$id"
+        params={{ id: product.id }}
+        onClick={onClick}
+        className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+      >
+        <div className="relative aspect-square overflow-hidden bg-white">
         {product.image_url ? (
           <img
             src={product.image_url}
@@ -101,7 +103,21 @@ export function ProductCard({ product }: { product: ProductCardData }) {
             Oferta Especial
           </span>
         </div>
-      </div>
-    </Link>
+      </Link>
+      
+      {product.affiliate_url && (
+        <div className="px-3 pb-3">
+          <a
+            href={product.affiliate_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-bold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors shadow-sm"
+          >
+            Ir para a loja <Zap className="h-3 w-3 fill-current" />
+          </a>
+        </div>
+      )}
+    </div>
   );
 }

@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_app/busca")({
     try {
       let qb = supabase
         .from("products")
-        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
         .order("created_at", { ascending: false })
         .limit(60);
       
@@ -45,7 +45,7 @@ function SearchPage() {
       try {
         let qb = supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
           .order("created_at", { ascending: false })
           .limit(60);
         
