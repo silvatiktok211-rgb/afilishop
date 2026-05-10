@@ -65,6 +65,7 @@ function AdminMessagesPage() {
         } 
       });
       toast.success("Mensagem enviada com sucesso!");
+      // Instant clear and reload
       setTitle("");
       setBody("");
       setLink("");

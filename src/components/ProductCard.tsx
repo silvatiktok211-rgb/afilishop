@@ -38,7 +38,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     }
     const wasFav = fav;
     await toggle(product.id);
-    if (!wasFav) { /* favorites no longer give points per request */ }
+    // Force sync with DB is handled inside useFavorites.tsx toggle
   };
 
   const onClick = () => {

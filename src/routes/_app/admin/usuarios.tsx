@@ -43,6 +43,9 @@ function AdminUsersPage() {
       const res = await list();
       console.log("[AdminUsersPage] Users received:", res?.users?.length);
       setRows(res?.users || []);
+      if (!res?.users || res.users.length === 0) {
+        toast.info("Nenhum usuário cadastrado além de você.");
+      }
     } catch (e) {
       console.error("[AdminUsersPage] Load error:", e);
       const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
