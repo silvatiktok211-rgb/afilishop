@@ -74,35 +74,54 @@ function extractFromJsonLd(html: string): LdOut {
   const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false, old_price: null };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
+  
   while ((m = re.exec(html)) !== null) {
     try {
-      const data = JSON.parse(m[1].trim());
-      const items = Array.isArray(data) ? data : [data];
+      const raw = m[1].trim();
+      const data = JSON.parse(raw);
+      const items = Array.isArray(data) ? data : data["@graph"] ? data["@graph"] : [data];
+      
       for (const it of items) {
         const stack: any[] = [it];
         while (stack.length) {
           const node = stack.pop();
           if (!node || typeof node !== "object") continue;
+          
           const type = node["@type"];
-          const isProduct = type === "Product" || (Array.isArray(type) && type.includes("Product"));
+          const isProduct = type === "Product" || (Array.isArray(type) && type.includes("Product")) || node.offers || node.sku;
+          
           if (isProduct) {
-            out.title = out.title ?? node.name ?? null;
+            out.title = out.title ?? node.name ?? node.headline ?? null;
             out.description = out.description ?? node.description ?? null;
-            const imgs = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
-            for (const i of imgs) if (typeof i === "string") out.images.push(i);
+            
+            const nodeImgs = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
+            for (const i of nodeImgs) {
+              const url = typeof i === "string" ? i : (i.url || i.contentUrl);
+              if (typeof url === "string") out.images.push(url);
+            }
+            
             if (!out.image && out.images.length) out.image = out.images[0];
-            const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-            if (offers) {
-              out.price = out.price ?? parsePrice(offers.price ?? offers.lowPrice ?? null);
-              out.currency = out.currency ?? (offers.priceCurrency ?? null);
+            
+            const offers = Array.isArray(node.offers) ? node.offers : node.offers ? [node.offers] : [];
+            for (const offer of offers) {
+               if (!offer) continue;
+               out.price = out.price ?? parsePrice(offer.price ?? offer.lowPrice ?? null);
+               out.currency = out.currency ?? offer.priceCurrency ?? null;
+               if (offer.itemCondition?.includes("NewCondition")) { /* preference? */ }
             }
           }
+          
+          // Traverse deeper if needed, but limit to avoid infinite recursion (circular refs)
           for (const k of Object.keys(node)) {
-            if (node[k] && typeof node[k] === "object") stack.push(node[k]);
+            if (node[k] && typeof node[k] === "object" && k !== "parent") {
+               // Simple depth limit or just avoid re-adding seen objects if we were being fancy
+               // For LD-JSON usually it's a tree, so simple stack is fine
+               if (stack.length < 50) stack.push(node[k]);
+            }
           }
         }
       }
-    } catch { /* ignore */ }
+    } catch (e) { /* ignore */ }
   }
   return out;
 }
