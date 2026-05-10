@@ -588,7 +588,8 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       meta(html, "property", "og:price:amount") ||
       meta(html, "property", "product:sale_price:amount") ||
       html.match(/itemprop="price"[^>]*content="([\d.]+)"/i)?.[1] ||
-      html.match(/itemprop="price"[^>]*>([\d.,]+)/i)?.[1];
+      html.match(/itemprop="price"[^>]*>([\d.,]+)/i)?.[1] ||
+      null;
 
     const currency =
       meta(html, "property", "product:price:currency") ||
