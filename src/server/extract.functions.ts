@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 
 const inputSchema = z.object({
   url: z.string().trim().url().max(2048),
