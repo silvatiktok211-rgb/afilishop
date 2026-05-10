@@ -395,17 +395,24 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
 
   if (store === "Mercado Livre") {
     out.free_shipping = html.includes("Frete grátis") || html.includes("Gratis") || html.includes("free-shipping");
-    const t = html.match(/class="ui-pdp-title">([^<]+)</i) || html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i);
+    
+    const t = 
+      html.match(/class="ui-pdp-title">([^<]+)</i) || 
+      html.match(/<h1[^>]*class="[^"]*title[^"]*"[^>]*>([^<]+)<\/h1>/i) ||
+      html.match(/itemprop="name"[^>]*>([^<]+)</i);
     if (t) out.title = decode(t[1]).trim();
     
+    // ML Price is complex, try multiple patterns
     const p = 
       html.match(/meta\s+property="item:price:amount"\s+content="([\d.]+)"/i) ||
+      html.match(/meta\s+itemprop="price"\s+content="([\d.]+)"/i) ||
       html.match(/"price":\s*([\d.]+)/) ||
-      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i) ||
-      html.match(/class="price-tag-fraction">([\d.]+)</i);
+      html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
     
-    const op = html.match(/class="andes-money-amount__fraction"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i);
+    const op = 
+      html.match(/class="andes-money-amount__fraction"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i) ||
+      html.match(/class="ui-pdp-price__original-value"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i);
     if (op) out.old_price = parsePrice(op[1]);
 
     // Images - ML often has images in window.__PRELOADED_STATE__ or in gallery tags
