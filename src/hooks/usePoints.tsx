@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useServerFn } from "@tanstack/react-start";
+import { awardPoints } from "@/server/points.functions";
 
 export const POINT_RULES = {
   purchase: 50,
@@ -13,6 +15,7 @@ export function usePoints() {
   const { user } = useAuth();
   const [balance, setBalance] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const awardFn = useServerFn(awardPoints);
 
   const refresh = useCallback(async () => {
     if (!user) { setBalance(0); setLoading(false); return; }
@@ -33,21 +36,18 @@ export function usePoints() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  // Award points (client-side; protected by RLS WITH CHECK auth.uid() = user_id)
-  // Throttled per (reason, refId) per session to prevent farming.
+  // Award points via server function (server validates reason, delta and throttle).
   const award = useCallback(async (reason: PointReason, refId?: string) => {
     if (!user) return;
-    const key = `pts:${user.id}:${reason}:${refId ?? "_"}`;
-    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(key)) return;
-    const delta = POINT_RULES[reason];
-    const { error } = await supabase.from("point_transactions").insert({
-      user_id: user.id, delta, reason, ref_id: refId ?? null,
-    });
-    if (!error) {
-      sessionStorage.setItem(key, "1");
-      setBalance((b) => b + delta);
+    try {
+      const res = await awardFn({ data: { reason, refId: refId ?? null } });
+      if (res.ok) {
+        setBalance((b) => b + res.delta);
+      }
+    } catch (err) {
+      console.error("usePoints: award failed:", err);
     }
-  }, [user]);
+  }, [user, awardFn]);
 
   return { balance, loading, award, refresh };
 }
