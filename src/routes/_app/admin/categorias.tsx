@@ -19,9 +19,9 @@ function CategoriesAdmin() {
 
   const load = async () => {
     try {
-      const { data, error } = await supabase.from("categories").select("id,name,slug").order("name");
+      const { data, error } = await supabase.from("categories").select("id,name,slug,icon").order("name");
       if (error) throw error;
-      setCats(data ?? []);
+      setCats((data as Cat[]) ?? []);
     } catch (err) {
       console.error("[CategoriesAdmin] Error loading:", err);
       toast.error("Erro ao carregar categorias");
