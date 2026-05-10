@@ -39,9 +39,12 @@ function AdminUsersPage() {
     setLoading(true);
     setError(null);
     try {
+      console.log("[AdminUsersPage] Fetching users...");
       const res = await list();
-      setRows(res.users);
+      console.log("[AdminUsersPage] Users received:", res?.users?.length);
+      setRows(res?.users || []);
     } catch (e) {
+      console.error("[AdminUsersPage] Load error:", e);
       const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
       setError(msg);
       toast.error(msg);
