@@ -34,6 +34,7 @@ const Ctx = createContext<AuthCtx>({
   profile: null,
   isAdmin: false,
   isEditor: false,
+  canManageProducts: false,
   loading: true,
   signOut: async () => {},
   refreshProfile: async () => {},
