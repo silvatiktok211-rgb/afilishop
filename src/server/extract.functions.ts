@@ -541,6 +541,8 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
       },
     });
     
+    clearTimeout(timeoutId);
+    
     if (!res.ok) {
       console.error(`[Extract] Fetch failed with status ${res.status} for ${url}`);
       return { error: `Erro de conexão (${res.status}). O site pode estar bloqueando o acesso automatizado.` };
