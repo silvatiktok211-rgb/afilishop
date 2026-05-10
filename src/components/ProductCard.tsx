@@ -5,6 +5,8 @@ import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "@tanstack/react-router";
 import { usePoints } from "@/hooks/usePoints";
+import { useTracking } from "@/hooks/useTracking";
+import { useSettings } from "@/hooks/useSettings";
 
 export type ProductCardData = {
   id: string;
@@ -22,6 +24,8 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const { award } = usePoints();
+  const { trackClick } = useTracking();
+  const { settings } = useSettings();
   const navigate = useNavigate();
   const fav = isFavorite(product.id);
 
@@ -38,7 +42,11 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   };
 
   const onClick = () => {
-    if (user) { /* clicks no longer give points per request */ }
+    trackClick(product.id);
+  };
+
+  const onAffiliateClick = () => {
+    trackClick(product.id, "Affiliate");
   };
 
   const CardContent = (
@@ -103,12 +111,13 @@ export function ProductCard({ product }: { product: ProductCardData }) {
 
   return (
     <div className="flex flex-col h-full">
-      {product.affiliate_url ? (
+      {(product.affiliate_url || settings.global_affiliate_link) ? (
         <a
-          href={product.affiliate_url}
+          href={product.affiliate_url || settings.global_affiliate_link}
           target="_blank"
           rel="noopener noreferrer"
           className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+          onClick={onAffiliateClick}
         >
           {CardContent}
         </a>

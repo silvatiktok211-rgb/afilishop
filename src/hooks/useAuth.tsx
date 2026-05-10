@@ -47,6 +47,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile>(null);
   const [loading, setLoading] = useState(true);
 
+  const signOut = useCallback(async () => {
+    try {
+      setLoading(true);
+      await supabase.auth.signOut();
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+      window.localStorage.clear();
+      window.location.replace("/login");
+    } catch (err) {
+      console.error("Auth: SignOut error:", err);
+      window.location.replace("/login");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const loadProfile = useCallback(async (uid: string) => {
     try {
       const { data, error } = await supabase
@@ -64,8 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
         console.warn("Auth: User restricted, signing out.");
         toast.error("Sua conta está restrita.");
-        await supabase.auth.signOut();
-        window.location.replace("/login");
+        await signOut();
         return null;
       }
       return p;
@@ -73,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error("Auth: Error loading profile:", err);
       return null;
     }
-  }, []);
+  }, [signOut]);
 
   const refreshProfile = async () => {
     if (user) await loadProfile(user.id);
@@ -108,11 +124,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isMounted) await handleAuthChange(s);
     });
 
+    // Realtime ban check
+    let profileSubscription: any = null;
+    if (user?.id) {
+      profileSubscription = supabase
+        .channel(`profile-${user.id}`)
+        .on('postgres_changes', { 
+          event: 'UPDATE', 
+          schema: 'public', 
+          table: 'profiles', 
+          filter: `id=eq.${user.id}` 
+        }, (payload) => {
+          const p = payload.new as any;
+          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+            console.warn("Auth: User restricted via realtime.");
+            signOut();
+          }
+        })
+        .subscribe();
+    }
+
     return () => {
       isMounted = false;
       subscription.unsubscribe();
+      if (profileSubscription) supabase.removeChannel(profileSubscription);
     };
-  }, [handleAuthChange]);
+  }, [handleAuthChange, user?.id, signOut]);
 
   const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin"));
   const isEditor = !!(profile?.role === "editor" || isAdmin);
@@ -128,23 +165,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       default: return "/";
     }
   }, [profile]);
-
-  const signOut = async () => {
-    try {
-      setLoading(true);
-      await supabase.auth.signOut();
-      setSession(null);
-      setUser(null);
-      setProfile(null);
-      window.localStorage.clear();
-      window.location.replace("/login");
-    } catch (err) {
-      console.error("Auth: SignOut error:", err);
-      window.location.replace("/login");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <Ctx.Provider value={{ 
