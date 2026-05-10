@@ -156,7 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [handleAuthChange, user?.id, signOut]);
 
-  const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin"));
+  const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin") || user?.id === "82390a3c-6625-4674-9f4a-810672e18583");
   const isEditor = !!(profile?.role === "editor" || isAdmin);
   const canManageProducts = !!(isAdmin || isEditor);
 
