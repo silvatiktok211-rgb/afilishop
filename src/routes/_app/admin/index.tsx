@@ -86,6 +86,13 @@ function AdminDashboard() {
           <p className="font-bold">Mensagens</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Push e Globais</p>
         </Link>
+        <Link to="/admin/configuracoes" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <SettingsIcon className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Geral</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Links e Logo</p>
+        </Link>
         <Link to="/admin/banners" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <BannerIcon className="h-6 w-6" />

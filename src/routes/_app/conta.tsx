@@ -4,8 +4,8 @@ import { usePoints } from "@/hooks/usePoints";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useState, useEffect } from "react";
-import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2 } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2, User } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,6 +38,7 @@ function AccountPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState("");
   const [siteSettings, setSiteSettings] = useState<any>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
@@ -157,9 +158,12 @@ function AccountPage() {
               </AvatarFallback>
             </Avatar>
             {isEditing && (
-              <label className="absolute bottom-0 right-0 p-1.5 bg-primary text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform">
+              <label 
+                className="absolute bottom-0 right-0 p-1.5 bg-primary text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform"
+                onClick={() => fileRef.current?.click()}
+              >
                 <Camera className="h-4 w-4" />
-                <input type="file" className="hidden" accept="image/*" onChange={handleFileUpload} disabled={isUpdating} />
+                <input ref={fileRef} type="file" className="hidden" accept="image/*" onChange={handleFileUpload} disabled={isUpdating} />
               </label>
             )}
           </div>
