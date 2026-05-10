@@ -17,6 +17,8 @@ export type ExtractedProduct = {
   source_url: string;
   final_url: string;
   free_shipping?: boolean;
+  old_price?: number | null;
+  discount_percentage?: number | null;
 };
 
 function decode(s: string): string {
@@ -65,10 +67,11 @@ type LdOut = {
   images: string[];
   description: string | null;
   free_shipping: boolean;
+  old_price: number | null;
 };
 
 function extractFromJsonLd(html: string): LdOut {
-  const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false };
+  const out: LdOut = { price: null, currency: null, title: null, image: null, images: [], description: null, free_shipping: false, old_price: null };
   const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
@@ -382,6 +385,9 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
       html.match(/class="andes-money-amount__fraction"[^>]*>([\d.]+)</i) ||
       html.match(/class="price-tag-fraction">([\d.]+)</i);
     if (p) out.price = parsePrice(p[1]);
+    
+    const op = html.match(/class="andes-money-amount__fraction"[\s\S]*?class="andes-money-amount__fraction">([\d.]+)</i);
+    if (op) out.old_price = parsePrice(op[1]);
 
     // Images - ML often has images in window.__PRELOADED_STATE__ or in gallery tags
     const imgData = html.match(/window\.__PRELOADED_STATE__\s*=\s*({[\s\S]*?});/);
@@ -566,6 +572,11 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       "BRL";
 
     const price = sp.price ?? parsePrice(priceRaw) ?? ld.price;
+    const oldPrice = sp.old_price ?? ld.old_price ?? null;
+    let discount = null;
+    if (price && oldPrice && oldPrice > price) {
+      discount = Math.round(((oldPrice - price) / oldPrice) * 100);
+    }
 
     return {
       ok: true,
@@ -580,6 +591,8 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         source_url: data.url,
         final_url: finalUrl,
         free_shipping: sp.free_shipping ?? ld.free_shipping ?? false,
+        old_price: oldPrice,
+        discount_percentage: discount,
       },
     };
   });
