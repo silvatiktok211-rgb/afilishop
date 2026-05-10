@@ -59,36 +59,47 @@ function AdminDashboard() {
   };
 
   return (
-    <div className="px-4 py-4">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-display font-bold">Painel Admin</h1>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/admin/categorias"><FolderTree className="mr-1.5 h-4 w-4" /> Categorias</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/admin/banners"><BannerIcon className="mr-1.5 h-4 w-4" /> Banners</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/admin/configuracoes"><SettingsIcon className="mr-1.5 h-4 w-4" /> Geral</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/admin/conteudo"><Type className="mr-1.5 h-4 w-4" /> Conteúdo</Link>
-          </Button>
-          {isAdmin && (
-            <>
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <Link to="/admin/notificacoes"><Bell className="mr-1.5 h-4 w-4" /> Notificações</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <Link to="/admin/usuarios"><Users className="mr-1.5 h-4 w-4" /> Usuários</Link>
-              </Button>
-            </>
-          )}
-          <Button asChild size="sm" className="rounded-full">
-            <Link to="/admin/novo"><Plus className="mr-1.5 h-4 w-4" /> Novo produto</Link>
-          </Button>
+    <div className="px-4 py-6 max-w-5xl mx-auto">
+      <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-display font-black tracking-tight">Painel de Controle</h1>
+          <p className="text-sm text-muted-foreground font-medium">Gestão centralizada da plataforma AfiliShop</p>
         </div>
+        <Button asChild size="lg" className="rounded-full shadow-lg shadow-primary/25 font-bold px-6">
+          <Link to="/admin/novo"><Plus className="mr-2 h-5 w-5" /> Novo Produto</Link>
+        </Button>
+      </div>
+
+      {/* Primary Navigation Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <Link to="/admin/usuarios" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Users className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Usuários</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Gestão e Bans</p>
+        </Link>
+        <Link to="/admin/configuracoes" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <SettingsIcon className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Geral</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Links e Logo</p>
+        </Link>
+        <Link to="/admin/banners" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <BannerIcon className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Banners</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Home Rotativa</p>
+        </Link>
+        <Link to="/admin/conteudo" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Type className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Conteúdo</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Textos e Alertas</p>
+        </Link>
       </div>
       
       {/* Analytics Summary */}

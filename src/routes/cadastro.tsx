@@ -26,13 +26,14 @@ function SignupPage() {
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [loading, setLoading] = useState(false);
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading, getDashboardRoute } = useAuth() as any;
 
   useEffect(() => {
-    if (!authLoading && user) {
-      navigate({ to: "/" });
+    if (!authLoading && user && profile) {
+      const route = getDashboardRoute();
+      window.location.replace(route);
     }
-  }, [user, authLoading, navigate]);
+  }, [user, profile, authLoading, navigate, getDashboardRoute]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
