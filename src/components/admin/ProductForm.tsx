@@ -62,7 +62,7 @@ export function ProductForm({
     }
     
     // Avoid double extraction of the same URL
-    if (urlToExtract === lastExtractedUrl.current && !urlOverride) return;
+    if (urlToExtract === lastExtractedUrl.current && urlOverride) return;
     if (extracting) return;
 
     setExtracting(true);
