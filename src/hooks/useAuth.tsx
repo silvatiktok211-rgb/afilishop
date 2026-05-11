@@ -57,14 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setProfile(null);
       setRoles([]);
-      
+
       // Clear all storage for absolute logout
       window.localStorage.clear();
       window.sessionStorage.clear();
-      
+
       // Fire and forget or quick wait
-      supabase.auth.signOut().catch(err => console.error("SignOut error:", err));
-      
+      supabase.auth.signOut().catch((err) => console.error("SignOut error:", err));
+
       // Instant redirect
       window.location.replace("/login");
     } catch (err) {
@@ -73,81 +73,95 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadProfile = useCallback(async (uid: string) => {
-    try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type")
-        .eq("id", uid)
-        .maybeSingle();
+  const loadProfile = useCallback(
+    async (uid: string) => {
+      try {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select(
+            "id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type",
+          )
+          .eq("id", uid)
+          .maybeSingle();
 
-      if (error) throw error;
+        if (error) throw error;
 
-      const p = data as Profile;
+        const p = data as Profile;
 
-      const { data: roleRows, error: rolesError } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", uid);
+        const { data: roleRows, error: rolesError } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", uid);
 
-      if (rolesError) {
-        console.error("Auth: Error loading roles:", rolesError);
-      }
+        if (rolesError) {
+          console.error("Auth: Error loading roles:", rolesError);
+        }
 
-      const nextRoles = Array.from(new Set([
-        ...((roleRows ?? []) as RoleRow[]).map((row) => row.role),
-        ...(p?.role ? [p.role] : []),
-        ...(p?.is_admin ? ["admin" as AppRole] : []),
-      ]));
+        const nextRoles = Array.from(
+          new Set([
+            ...((roleRows ?? []) as RoleRow[]).map((row) => row.role),
+            ...(p?.role ? [p.role] : []),
+            ...(p?.is_admin ? ["admin" as AppRole] : []),
+          ]),
+        );
 
-      setProfile(p);
-      setRoles(nextRoles);
+        setProfile(p);
+        setRoles(nextRoles);
 
-      // Ban/Suspension check
-      if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
-        console.warn("Auth: User restricted, signing out.");
-        toast.error("Sua conta está restrita.");
-        await signOut();
+        // Ban/Suspension check
+        if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
+          console.warn("Auth: User restricted, signing out.");
+          toast.error("Sua conta está restrita.");
+          await signOut();
+          return null;
+        }
+        return p;
+      } catch (err) {
+        console.error("Auth: Error loading profile:", err);
+        setRoles([]);
         return null;
       }
-      return p;
-    } catch (err) {
-      console.error("Auth: Error loading profile:", err);
-      setRoles([]);
-      return null;
-    }
-  }, [signOut]);
+    },
+    [signOut],
+  );
 
   const refreshProfile = async () => {
     if (user) await loadProfile(user.id);
   };
 
-  const handleAuthChange = useCallback(async (s: Session | null) => {
-    setSession(s);
-    setUser(s?.user ?? null);
-    
-    if (s?.user) {
-      await loadProfile(s.user.id);
-    } else {
-      setProfile(null);
-      setRoles([]);
-    }
-    setLoading(false);
-  }, [loadProfile]);
+  const handleAuthChange = useCallback(
+    async (s: Session | null) => {
+      setSession(s);
+      setUser(s?.user ?? null);
+
+      if (s?.user) {
+        await loadProfile(s.user.id);
+      } else {
+        setProfile(null);
+        setRoles([]);
+      }
+      setLoading(false);
+    },
+    [loadProfile],
+  );
 
   useEffect(() => {
     let isMounted = true;
 
     // Initial session check
     const init = async () => {
-      const { data: { session: initialSession } } = await supabase.auth.getSession();
+      const {
+        data: { session: initialSession },
+      } = await supabase.auth.getSession();
       if (isMounted) await handleAuthChange(initialSession);
     };
 
     init();
 
     // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, s) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, s) => {
       console.log("Auth: State change event:", _event);
       if (isMounted) await handleAuthChange(s);
     });
@@ -157,18 +171,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user?.id) {
       profileSubscription = supabase
         .channel(`profile-${user.id}`)
-        .on('postgres_changes', { 
-          event: 'UPDATE', 
-          schema: 'public', 
-          table: 'profiles', 
-          filter: `id=eq.${user.id}` 
-        }, (payload) => {
-          const p = payload.new as any;
-          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
-            console.warn("Auth: User restricted via realtime.");
-            signOut();
-          }
-        })
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "profiles",
+            filter: `id=eq.${user.id}`,
+          },
+          (payload) => {
+            const p = payload.new as any;
+            if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+              console.warn("Auth: User restricted via realtime.");
+              signOut();
+            }
+          },
+        )
         .subscribe();
     }
 
@@ -179,7 +197,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [handleAuthChange, user?.id, signOut]);
 
-  const isAdmin = !!(roles.includes("admin") || profile?.role === "admin" || profile?.is_admin === true);
+  const isAdmin = !!(
+    roles.includes("admin") ||
+    profile?.role === "admin" ||
+    profile?.is_admin === true
+  );
   const isEditor = !!(roles.includes("editor") || profile?.role === "editor" || isAdmin);
   const canManageProducts = !!(isAdmin || isEditor);
 
@@ -188,26 +210,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const role = profile?.role || "user";
     console.log(`Auth: Routing for role ${role}`);
     switch (role) {
-      case "admin": return "/admin";
-      case "editor": return "/admin/conteudo";
-      default: return "/";
+      case "admin":
+        return "/admin";
+      case "editor":
+        return "/admin/conteudo";
+      default:
+        return "/";
     }
   }, [profile]);
 
   return (
-    <Ctx.Provider value={{ 
-      user, 
-      session, 
-      profile, 
-      isAdmin, 
-      isEditor, 
-      canManageProducts, 
-      loading, 
-      signOut, 
-      refreshProfile,
-      // @ts-ignore - added to context
-      getDashboardRoute 
-    }}>
+    <Ctx.Provider
+      value={{
+        user,
+        session,
+        profile,
+        isAdmin,
+        isEditor,
+        canManageProducts,
+        loading,
+        signOut,
+        refreshProfile,
+        // @ts-ignore - added to context
+        getDashboardRoute,
+      }}
+    >
       {children}
     </Ctx.Provider>
   );

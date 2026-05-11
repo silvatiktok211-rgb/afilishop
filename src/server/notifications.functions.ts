@@ -7,7 +7,16 @@ import type { Database } from "@/integrations/supabase/types";
 const sendSchema = z.object({
   title: z.string().min(1).max(120),
   body: z.string().max(500).optional(),
-  type: z.enum(["admin", "promo", "new_product", "price_reduction", "abandoned_cart", "favorite_discount"]).default("admin"),
+  type: z
+    .enum([
+      "admin",
+      "promo",
+      "new_product",
+      "price_reduction",
+      "abandoned_cart",
+      "favorite_discount",
+    ])
+    .default("admin"),
   target: z.enum(["all", "user", "multiple"]),
   userEmail: z.string().email().optional(),
   userIds: z.array(z.string().uuid()).optional(),
@@ -39,8 +48,13 @@ async function assertAdminUser(context: any, source: string) {
     console.error(`[${source}] profile admin check failed:`, profileError);
   }
 
-  const isAdmin = roleRow?.role === "admin" || profile?.role === "admin" || profile?.is_admin === true;
-  console.log(`[${source}] admin permission result`, { isAdmin, role: roleRow?.role, profileRole: profile?.role });
+  const isAdmin =
+    roleRow?.role === "admin" || profile?.role === "admin" || profile?.is_admin === true;
+  console.log(`[${source}] admin permission result`, {
+    isAdmin,
+    role: roleRow?.role,
+    profileRole: profile?.role,
+  });
 
   if (!isAdmin) {
     throw new Error("Forbidden: Acesso restrito a administradores.");
@@ -69,7 +83,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         link: data.link || null,
         is_system_protected: data.type === "admin",
       });
-      
+
       if (error) throw new Error(error.message);
       return { ok: true, sentTo: "all" };
     }
@@ -78,7 +92,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       if (!data.userIds || data.userIds.length === 0) {
         throw new Error("Pelo menos um usuário deve ser selecionado");
       }
-      const inserts = data.userIds.map(uid => ({
+      const inserts = data.userIds.map((uid) => ({
         user_id: uid,
         title: data.title,
         body: data.body ?? null,
@@ -97,9 +111,14 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       }
 
       // Find user by email via admin auth
-      const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({
+        page: 1,
+        perPage: 200,
+      });
       if (listErr) throw new Error(listErr.message);
-      const target = usersList.users.find((u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase());
+      const target = usersList.users.find(
+        (u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase(),
+      );
       if (!target) throw new Error("Usuário não encontrado");
 
       const { error } = await admin.from("notifications").insert({
@@ -136,17 +155,22 @@ export const setUserRole = createServerFn({ method: "POST" })
 
     await admin.from("user_roles").delete().eq("user_id", data.userId);
     if (data.role !== "user") {
-      const { error } = await admin.from("user_roles").insert({ user_id: data.userId, role: data.role });
+      const { error } = await admin
+        .from("user_roles")
+        .insert({ user_id: data.userId, role: data.role });
       if (error) throw new Error(error.message);
     } else {
       await admin.from("user_roles").insert({ user_id: data.userId, role: "user" });
     }
-    
+
     // Also update profiles table for consistency
-    await admin.from("profiles").update({ 
-      role: data.role,
-      is_admin: data.role === "admin" 
-    }).eq("id", data.userId);
+    await admin
+      .from("profiles")
+      .update({
+        role: data.role,
+        is_admin: data.role === "admin",
+      })
+      .eq("id", data.userId);
     return { ok: true };
   });
 
@@ -154,13 +178,13 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
-    
+
     console.log(`[listUsersWithRoles] Start for user: ${userId}`);
     await assertAdminUser(context, "listUsersWithRoles");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-    
+
     if (!SUPABASE_URL || !SERVICE_KEY) {
       console.error("[listUsersWithRoles] Server misconfigured: Missing env vars");
       throw new Error("Erro interno: Servidor não configurado corretamente.");
@@ -176,12 +200,12 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
       .from("profiles")
       .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
       .order("created_at", { ascending: false });
-    
+
     if (profErr) {
       console.error("[listUsersWithRoles] Profiles query failed:", profErr);
       throw new Error(`Erro ao buscar perfis: ${profErr.message}`);
     }
-    
+
     console.log(`[listUsersWithRoles] Found ${profiles?.length || 0} profiles`);
 
     const ids = (profiles ?? []).map((p) => p.id);
@@ -192,7 +216,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
         .from("user_roles")
         .select("user_id, role")
         .in("user_id", ids);
-        
+
       if (rolesErr) {
         console.error("[listUsersWithRoles] Roles query failed:", rolesErr);
       } else {
@@ -217,7 +241,9 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
       } else {
         const users = list?.users ?? [];
         console.log(`[listUsersWithRoles] found ${users.length} auth users`);
-        users.forEach((u) => { if (u.email) emailById.set(u.id, u.email); });
+        users.forEach((u) => {
+          if (u.email) emailById.set(u.id, u.email);
+        });
       }
     } catch (e) {
       console.error("[listUsersWithRoles] auth listUsers critical failure:", e);
@@ -228,7 +254,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
         const pRoles = rolesByUser.get(p.id) ?? [];
         if (p.role && !pRoles.includes(p.role)) pRoles.push(p.role);
         if (p.is_admin && !pRoles.includes("admin")) pRoles.push("admin");
-        
+
         return {
           id: p.id,
           email: emailById.get(p.id) ?? "",
@@ -285,10 +311,13 @@ export const setUserStatus = createServerFn({ method: "POST" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { error } = await admin.from("profiles").update({ 
-      status: data.status,
-      is_banned: data.status === "banned"
-    }).eq("id", data.userId);
+    const { error } = await admin
+      .from("profiles")
+      .update({
+        status: data.status,
+        is_banned: data.status === "banned",
+      })
+      .eq("id", data.userId);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -331,7 +360,11 @@ export const deleteGlobalNotification = createServerFn({ method: "POST" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { error } = await admin.from("notifications").delete().eq("id", data.id).is("user_id", null);
+    const { error } = await admin
+      .from("notifications")
+      .delete()
+      .eq("id", data.id)
+      .is("user_id", null);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
