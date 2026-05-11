@@ -126,12 +126,7 @@ export const setUserRole = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => updateRoleSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdminUser(context, "setUserRole");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -158,26 +153,10 @@ export const setUserRole = createServerFn({ method: "POST" })
 export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabase, userId } = context;
+    const { userId } = context;
     
     console.log(`[listUsersWithRoles] Start for user: ${userId}`);
-    
-    const { data: profile, error: profileErr } = await supabase
-      .from("profiles")
-      .select("role, is_admin, id")
-      .eq("id", userId)
-      .maybeSingle();
-      
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    
-    // Debug logging to identify why it might be failing
-    console.log(`[listUsersWithRoles] Auth check:`, { userId, isAdmin, hasProfile: !!profile, profileRole: profile?.role });
-    
-    if (!isAdmin) {
-      console.error("[listUsersWithRoles] Forbidden: User is not admin", { userId, profile });
-      throw new Error("Forbidden: Acesso restrito a administradores.");
-    }
+    await assertAdminUser(context, "listUsersWithRoles");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -206,15 +185,19 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     console.log(`[listUsersWithRoles] Found ${profiles?.length || 0} profiles`);
 
     const ids = (profiles ?? []).map((p) => p.id);
-    console.log("[listUsersWithRoles] Querying user_roles table...");
-    const { data: roles, error: rolesErr } = await admin
-      .from("user_roles")
-      .select("user_id, role")
-      .in("user_id", ids);
-      
-    if (rolesErr) {
-      console.error("[listUsersWithRoles] Roles query failed:", rolesErr);
-      // Don't throw here, roles are secondary
+    let roles: Array<{ user_id: string; role: string }> = [];
+    if (ids.length > 0) {
+      console.log("[listUsersWithRoles] Querying user_roles table...");
+      const { data: roleRows, error: rolesErr } = await admin
+        .from("user_roles")
+        .select("user_id, role")
+        .in("user_id", ids);
+        
+      if (rolesErr) {
+        console.error("[listUsersWithRoles] Roles query failed:", rolesErr);
+      } else {
+        roles = (roleRows ?? []) as Array<{ user_id: string; role: string }>;
+      }
     }
 
     const rolesByUser = new Map<string, string[]>();
