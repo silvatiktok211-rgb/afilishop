@@ -30,7 +30,7 @@ function AdminDashboard() {
   const { isAdmin, signOut, user } = useAuth();
 
   const loadSlots = async () => {
-    const { data } = await supabase.from('home_slots').select('*').order('sort_order', { ascending: true });
+    const { data } = await supabase.from('home_slots').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: false });
     setSlots(data || []);
   };
 
@@ -191,11 +191,21 @@ function AdminDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Mídia (URL ou Upload)</Label>
-              <Input value={slotForm.media_url} onChange={e => setSlotForm({...slotForm, media_url: e.target.value})} placeholder="URL..." />
-              <input type="file" ref={slotFileRef} className="hidden" onChange={e => e.target.files?.[0] && handleSlotUpload(e.target.files[0])} />
-              <Button type="button" variant="outline" className="w-full" onClick={() => slotFileRef.current?.click()} disabled={uploadingSlot}>
+              <Input value={slotForm.media_url} onChange={e => setSlotForm({...slotForm, media_url: e.target.value})} placeholder="URL da imagem ou vídeo..." />
+              <input type="file" ref={slotFileRef} className="hidden" accept="image/*,video/*" onChange={e => e.target.files?.[0] && handleSlotUpload(e.target.files[0])} />
+              <Button type="button" variant="outline" className="w-full rounded-xl" onClick={() => slotFileRef.current?.click()} disabled={uploadingSlot}>
                 {uploadingSlot ? "Enviando..." : "Fazer Upload"}
               </Button>
+            </div>
+            <div className="space-y-2">
+              <Label>Link de Destino (Opcional)</Label>
+              <Input value={slotForm.link_url} onChange={e => setSlotForm({...slotForm, link_url: e.target.value})} placeholder="https://..." />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Título / Alt Text</Label>
+              <Input value={slotForm.title} onChange={e => setSlotForm({...slotForm, title: e.target.value})} placeholder="Título do slot..." />
             </div>
             <div className="space-y-2">
               <Label>Tipo</Label>
@@ -205,7 +215,7 @@ function AdminDashboard() {
               </select>
             </div>
           </div>
-          <Button type="submit" disabled={savingSlot || uploadingSlot} className="w-full rounded-full">Adicionar Slot Fixo</Button>
+          <Button type="submit" disabled={savingSlot || uploadingSlot || !slotForm.media_url} className="w-full rounded-full">Adicionar Slot Fixo</Button>
         </form>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

@@ -58,7 +58,8 @@ export function ProductForm({
   const onExtract = useCallback(async (urlOverride?: string, force = false) => {
     const urlToExtract = (urlOverride || form.affiliate_url).trim();
     if (!urlToExtract || !urlToExtract.startsWith("http")) {
-      if (!urlOverride) toast.error("Cole um link válido primeiro"); 
+      if (!urlOverride && !force) return; 
+      if (force && !urlToExtract) toast.error("Cole um link válido primeiro");
       return; 
     }
     

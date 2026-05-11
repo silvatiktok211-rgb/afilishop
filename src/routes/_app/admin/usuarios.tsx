@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, Suspense } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
-import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award, ArrowLeft } from "lucide-react";
+import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award, ArrowLeft, AlertCircle } from "lucide-react";
 import { listUsersWithRoles, setUserRole, setUserStatus, setUserVerification } from "@/server/notifications.functions";
 import { Button } from "@/components/ui/button";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
@@ -102,13 +102,18 @@ function AdminUsersPage() {
           <p className="text-sm text-muted-foreground font-medium animate-pulse">Carregando lista real de usuários...</p>
         </div>
       ) : error ? (
-        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center">
-          <p className="text-sm font-medium text-destructive mb-3">Erro ao carregar usuários</p>
-          <p className="text-xs text-muted-foreground mb-4">{error}</p>
-          <Button onClick={load} variant="outline" size="sm" className="rounded-full">Tentar novamente</Button>
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8 text-center">
+          <AlertCircle className="h-10 w-10 text-destructive/50 mx-auto mb-4" />
+          <p className="text-sm font-bold text-destructive mb-2">Erro na Sincronização</p>
+          <p className="text-xs text-muted-foreground mb-6 max-w-xs mx-auto">{error}</p>
+          <Button onClick={load} variant="default" size="sm" className="rounded-full px-8">Tentar Novamente</Button>
         </div>
       ) : !rows || rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground text-center py-8">Nenhum usuário encontrado</p>
+        <div className="text-center py-20 bg-secondary/20 rounded-3xl border-2 border-dashed border-border">
+          <UserIcon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+          <p className="text-sm font-bold text-muted-foreground">Nenhum usuário encontrado</p>
+          <p className="text-xs text-muted-foreground mt-1">A lista está vazia no momento.</p>
+        </div>
       ) : (
         <div className="space-y-2">
           {rows.map((u) => {

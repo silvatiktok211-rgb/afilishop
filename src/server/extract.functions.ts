@@ -137,6 +137,7 @@ function detectStore(url: string): string | null {
   if (/aliexpress\.|aliexpr/.test(u)) return "AliExpress";
   if (/americanas\./.test(u)) return "Americanas";
   if (/casasbahia/.test(u)) return "Casas Bahia";
+  if (/kabum\./.test(u)) return "Kabum";
   if (/netshoes/.test(u)) return "Netshoes";
   return null;
 }
