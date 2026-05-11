@@ -14,19 +14,44 @@ const sendSchema = z.object({
   link: z.string().url().optional().or(z.string().length(0)),
 });
 
+async function assertAdminUser(context: any, source: string) {
+  const { supabase, userId } = context;
+  console.log(`[${source}] checking admin permission`, { userId });
+
+  const { data: roleRow, error: roleError } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+
+  if (roleError) {
+    console.error(`[${source}] user_roles admin check failed:`, roleError);
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("role, is_admin")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (profileError) {
+    console.error(`[${source}] profile admin check failed:`, profileError);
+  }
+
+  const isAdmin = roleRow?.role === "admin" || profile?.role === "admin" || profile?.is_admin === true;
+  console.log(`[${source}] admin permission result`, { isAdmin, role: roleRow?.role, profileRole: profile?.role });
+
+  if (!isAdmin) {
+    throw new Error("Forbidden: Acesso restrito a administradores.");
+  }
+}
+
 export const sendAdminNotification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => sendSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    if (!isAdmin) {
-      console.error("[sendAdminNotification] Forbidden for user:", userId);
-      throw new Error("Forbidden: Acesso restrito a administradores.");
-    }
+    await assertAdminUser(context, "sendAdminNotification");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
