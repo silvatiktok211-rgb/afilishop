@@ -166,21 +166,31 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Source of truth: profiles (created via handle_new_user trigger)
+    // Source of truth: profiles
+    console.log("[listUsersWithRoles] Querying profiles table...");
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
       .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
       .order("created_at", { ascending: false });
+    
     if (profErr) {
-      console.error("[listUsersWithRoles] profiles error", profErr);
-      throw new Error(profErr.message);
+      console.error("[listUsersWithRoles] Profiles query failed:", profErr);
+      throw new Error(`Erro ao buscar perfis: ${profErr.message}`);
     }
+    
+    console.log(`[listUsersWithRoles] Found ${profiles?.length || 0} profiles`);
 
     const ids = (profiles ?? []).map((p) => p.id);
-    const { data: roles } = await admin
+    console.log("[listUsersWithRoles] Querying user_roles table...");
+    const { data: roles, error: rolesErr } = await admin
       .from("user_roles")
       .select("user_id, role")
       .in("user_id", ids);
+      
+    if (rolesErr) {
+      console.error("[listUsersWithRoles] Roles query failed:", rolesErr);
+      // Don't throw here, roles are secondary
+    }
 
     const rolesByUser = new Map<string, string[]>();
     (roles ?? []).forEach((r) => {
