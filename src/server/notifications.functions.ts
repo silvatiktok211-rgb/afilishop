@@ -20,11 +20,8 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
 
-    // Verify admin
     const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     if (!isAdmin) {
       console.error("[sendAdminNotification] Forbidden for user:", userId);
@@ -107,8 +104,6 @@ export const setUserRole = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
     if (!isAdmin) throw new Error("Forbidden");
@@ -139,39 +134,63 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    
+    console.log(`[listUsersWithRoles] Start for user: ${userId}`);
+    
+    const { data: profile, error: profileErr } = await supabase
+      .from("profiles")
+      .select("role, is_admin, id")
+      .eq("id", userId)
+      .maybeSingle();
+      
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
-    if (!isAdmin) throw new Error("Forbidden");
+    // Debug logging to identify why it might be failing
+    console.log(`[listUsersWithRoles] Auth check:`, { userId, isAdmin, hasProfile: !!profile, profileRole: profile?.role });
+    
+    if (!isAdmin) {
+      console.error("[listUsersWithRoles] Forbidden: User is not admin", { userId, profile });
+      throw new Error("Forbidden: Acesso restrito a administradores.");
+    }
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    
     if (!SUPABASE_URL || !SERVICE_KEY) {
-      console.error("[listUsersWithRoles] missing service env");
-      throw new Error("Server misconfigured");
+      console.error("[listUsersWithRoles] Server misconfigured: Missing env vars");
+      throw new Error("Erro interno: Servidor não configurado corretamente.");
     }
+
     const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Source of truth: profiles (created via handle_new_user trigger)
+    // Source of truth: profiles
+    console.log("[listUsersWithRoles] Querying profiles table...");
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
       .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
       .order("created_at", { ascending: false });
+    
     if (profErr) {
-      console.error("[listUsersWithRoles] profiles error", profErr);
-      throw new Error(profErr.message);
+      console.error("[listUsersWithRoles] Profiles query failed:", profErr);
+      throw new Error(`Erro ao buscar perfis: ${profErr.message}`);
     }
+    
+    console.log(`[listUsersWithRoles] Found ${profiles?.length || 0} profiles`);
 
     const ids = (profiles ?? []).map((p) => p.id);
-    const { data: roles } = await admin
+    console.log("[listUsersWithRoles] Querying user_roles table...");
+    const { data: roles, error: rolesErr } = await admin
       .from("user_roles")
       .select("user_id, role")
       .in("user_id", ids);
+      
+    if (rolesErr) {
+      console.error("[listUsersWithRoles] Roles query failed:", rolesErr);
+      // Don't throw here, roles are secondary
+    }
 
     const rolesByUser = new Map<string, string[]>();
     (roles ?? []).forEach((r) => {
@@ -228,8 +247,6 @@ export const setUserVerification = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
     if (!isAdmin) throw new Error("Forbidden");
@@ -260,8 +277,6 @@ export const setUserStatus = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
     if (!isAdmin) throw new Error("Forbidden");
@@ -313,8 +328,6 @@ export const deleteGlobalNotification = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
     if (!isAdmin) throw new Error("Forbidden");
