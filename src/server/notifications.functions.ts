@@ -139,16 +139,15 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     
     const { data: profile, error: profileErr } = await supabase
       .from("profiles")
-      .select("role, is_admin")
+      .select("role, is_admin, id")
       .eq("id", userId)
       .maybeSingle();
       
-    if (profileErr) {
-      console.error("[listUsersWithRoles] Profile check failed:", profileErr);
-    }
-
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
+    
+    // Debug logging to identify why it might be failing
+    console.log(`[listUsersWithRoles] Auth check:`, { userId, isAdmin, hasProfile: !!profile, profileRole: profile?.role });
     
     if (!isAdmin) {
       console.error("[listUsersWithRoles] Forbidden: User is not admin", { userId, profile });
