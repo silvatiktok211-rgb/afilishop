@@ -68,7 +68,7 @@ function AdminUsersPage() {
       if (!mountedRef.current) return;
       setLoading(false);
     }
-  }, [list]);
+  }, []);
 
   useEffect(() => { 
     mountedRef.current = true;
