@@ -257,18 +257,26 @@ function HomePage() {
         </Link>
       </div>
 
-      <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
-          {data.slots?.map((s: any) => (
-            <div key={s.id} className="aspect-video rounded-xl overflow-hidden bg-black/10 border border-white/20">
-              {s.slot_type === 'video' ? (
-                <video src={s.media_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
-              ) : (
-                <img src={s.media_url} alt="" className="w-full h-full object-cover" />
-              )}
-            </div>
-          ))}
-        </div>
+      <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden shadow-inner">
+        {data.slots && data.slots.length > 0 && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+            {data.slots.map((s: any) => (
+              <a 
+                key={s.id} 
+                href={s.link_url || "#"} 
+                target={s.link_url ? "_blank" : "_self"}
+                rel="noopener noreferrer"
+                className="aspect-video rounded-2xl overflow-hidden bg-black/10 border-2 border-white/30 shadow-sm hover:scale-[1.02] transition-transform active:scale-95"
+              >
+                {s.slot_type === 'video' ? (
+                  <video src={s.media_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
+                ) : (
+                  <img src={s.media_url} alt={s.title || ""} className="w-full h-full object-cover" />
+                )}
+              </a>
+            ))}
+          </div>
+        )}
         <HomeCarousel initialBanners={data.banners} />
       </div>
 
