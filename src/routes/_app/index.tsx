@@ -249,10 +249,10 @@ function HomePage() {
           )}
         </AnimatePresence>
 
-        <Link to="/busca" className="relative block group">
+        <Link to="/busca" className="relative block group" aria-label="Explorar produtos">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-          <div className="w-full h-12 bg-white dark:bg-zinc-900 border border-border rounded-2xl flex items-center pl-11 text-sm text-muted-foreground shadow-sm transition-all hover:border-primary/50">
-            O que você está procurando?
+          <div className="w-full h-12 bg-white dark:bg-zinc-900 border border-border rounded-2xl flex items-center pl-11 text-sm text-muted-foreground shadow-sm transition-all hover:border-primary/50 group-active:scale-[0.98]">
+            Explorar ofertas e produtos...
           </div>
         </Link>
       </div>
@@ -316,7 +316,7 @@ function HomePage() {
                 Termina em {timeLeft}
               </span>
             </div>
-            <Link to="/busca" className="text-sm font-semibold text-primary shrink-0">Ver todas</Link>
+            <Link to="/busca" className="text-sm font-bold text-primary shrink-0 hover:underline">Explorar todos</Link>
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {flashDeals.map((p) => (
@@ -332,8 +332,7 @@ function HomePage() {
       {recommended.length > 0 && (
         <section>
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-display font-bold text-zinc-800">Selecionados para você</h2>
-            <Link to="/busca" className="text-sm font-semibold text-primary">Ver mais</Link>
+            <Link to="/busca" className="text-sm font-bold text-primary hover:underline">Explorar mais</Link>
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {recommended.map((p) => (
