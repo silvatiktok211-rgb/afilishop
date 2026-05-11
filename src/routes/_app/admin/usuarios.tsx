@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, Suspense } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { ShieldCheck, Edit3, User as UserIcon, Ban, CheckCircle2, PauseCircle, Award, ArrowLeft, AlertCircle } from "lucide-react";
@@ -32,21 +32,24 @@ function AdminUsersPage() {
   const updateStatus = useServerFn(setUserStatus);
   const updateVerification = useServerFn(setUserVerification);
   
-  // Use a ref to track if initial load is happening
-  const [hasLoaded, setHasLoaded] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       console.log("[AdminUsersPage] Iniciando busca de usuários...");
-      const res = await list();
+      const timeout = new Promise<never>((_, reject) => {
+        window.setTimeout(() => reject(new Error("Tempo limite excedido ao buscar usuários. Verifique a sessão admin e as permissões.")), 12000);
+      });
+      const res = await Promise.race([list(), timeout]);
       
       if (res && 'users' in res) {
         console.log("[AdminUsersPage] Usuários recebidos:", res.users?.length);
+        if (!mountedRef.current) return;
         setRows(res.users || []);
         if (!res.users || res.users.length === 0) {
           toast.info("Nenhum usuário cadastrado.");
@@ -58,19 +61,20 @@ function AdminUsersPage() {
     } catch (e) {
       console.error("[AdminUsersPage] Erro ao carregar:", e);
       const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
+      if (!mountedRef.current) return;
       setError(msg);
       // toast.error(msg); // Removed to avoid multiple toasts
     } finally {
+      if (!mountedRef.current) return;
       setLoading(false);
-      setHasLoaded(true);
     }
-  };
+  }, [list]);
 
   useEffect(() => { 
-    if (!hasLoaded) {
-      load(); 
-    }
-  }, [hasLoaded]);
+    mountedRef.current = true;
+    load();
+    return () => { mountedRef.current = false; };
+  }, [load]);
 
   const changeRole = async (userId: string, role: "admin" | "editor" | "user") => {
     try {
