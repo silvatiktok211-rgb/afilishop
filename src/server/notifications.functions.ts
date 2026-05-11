@@ -139,20 +139,35 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
+    
+    console.log(`[listUsersWithRoles] Start for user: ${userId}`);
+    
+    const { data: profile, error: profileErr } = await supabase
+      .from("profiles")
+      .select("role, is_admin")
+      .eq("id", userId)
+      .maybeSingle();
+      
+    if (profileErr) {
+      console.error("[listUsersWithRoles] Profile check failed:", profileErr);
+    }
+
     const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin") || 
                     userId === "82390a3c-6625-4674-9f4a-810672e18583";
     
-    if (!isAdmin) throw new Error("Forbidden");
+    if (!isAdmin) {
+      console.error("[listUsersWithRoles] Forbidden: User is not admin", { userId, profile });
+      throw new Error("Forbidden: Acesso restrito a administradores.");
+    }
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    
     if (!SUPABASE_URL || !SERVICE_KEY) {
-      console.error("[listUsersWithRoles] missing service env");
-      throw new Error("Server misconfigured");
+      console.error("[listUsersWithRoles] Server misconfigured: Missing env vars");
+      throw new Error("Erro interno: Servidor não configurado corretamente.");
     }
+
     const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });

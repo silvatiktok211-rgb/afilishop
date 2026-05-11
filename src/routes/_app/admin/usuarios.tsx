@@ -31,6 +31,9 @@ function AdminUsersPage() {
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
   const updateVerification = useServerFn(setUserVerification);
+  
+  // Use a ref to track if initial load is happening
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,23 +42,35 @@ function AdminUsersPage() {
     setLoading(true);
     setError(null);
     try {
-      console.log("[AdminUsersPage] Fetching users...");
+      console.log("[AdminUsersPage] Iniciando busca de usuários...");
       const res = await list();
-      console.log("[AdminUsersPage] Users received:", res?.users?.length);
-      setRows(res?.users || []);
-      if (!res?.users || res.users.length === 0) {
-        toast.info("Nenhum usuário cadastrado além de você.");
+      
+      if (res && 'users' in res) {
+        console.log("[AdminUsersPage] Usuários recebidos:", res.users?.length);
+        setRows(res.users || []);
+        if (!res.users || res.users.length === 0) {
+          toast.info("Nenhum usuário cadastrado.");
+        }
+      } else {
+        console.error("[AdminUsersPage] Resposta inválida do servidor:", res);
+        throw new Error("Resposta inválida do servidor");
       }
     } catch (e) {
-      console.error("[AdminUsersPage] Load error:", e);
+      console.error("[AdminUsersPage] Erro ao carregar:", e);
       const msg = e instanceof Error ? e.message : "Erro ao carregar usuários";
       setError(msg);
-      toast.error(msg);
+      // toast.error(msg); // Removed to avoid multiple toasts
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   };
-  useEffect(() => { load(); }, []);
+
+  useEffect(() => { 
+    if (!hasLoaded) {
+      load(); 
+    }
+  }, [hasLoaded]);
 
   const changeRole = async (userId: string, role: "admin" | "editor" | "user") => {
     try {
