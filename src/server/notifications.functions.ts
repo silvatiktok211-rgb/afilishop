@@ -252,12 +252,7 @@ export const setUserVerification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => setVerificationSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdminUser(context, "setUserVerification");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -282,12 +277,7 @@ export const setUserStatus = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => setStatusSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdminUser(context, "setUserStatus");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -333,12 +323,7 @@ export const deleteGlobalNotification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    userId === "82390a3c-6625-4674-9f4a-810672e18583";
-    
-    if (!isAdmin) throw new Error("Forbidden");
+    await assertAdminUser(context, "deleteGlobalNotification");
 
     const SUPABASE_URL = process.env.SUPABASE_URL!;
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
