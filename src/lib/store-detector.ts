@@ -41,7 +41,8 @@ const STORES: Array<{ match: RegExp; info: StoreInfo }> = [
   { match: /magazineluiza|magalu/i, info: { key: "magalu", name: "Magalu", color: "#0086FF" } },
   { match: /americanas\./i, info: { key: "americanas", name: "Americanas", color: "#E60014" } },
   { match: /casasbahia/i, info: { key: "casasbahia", name: "Casas Bahia", color: "#003DA5" } },
-  { match: /netshoes/i, info: { key: "netshoes", name: "Netshoes", color: "#FFE500" } },
+  { match: /kabum\./i, info: { key: "kabum", name: "Kabum", color: "#0060B1" } },
+  { match: /netshoes/i, info: { key: "netshoes", name: "Netshoes", color: "#542193" } },
 ];
 
 export function detectStore(url: string): StoreInfo {
