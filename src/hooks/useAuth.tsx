@@ -17,6 +17,8 @@ export type Profile = {
   verification_type: VerificationType;
 } | null;
 
+type RoleRow = { role: AppRole };
+
 type AuthCtx = {
   user: User | null;
   session: Session | null;
@@ -45,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile>(null);
+  const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
 
   const signOut = useCallback(async () => {
@@ -53,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null);
       setUser(null);
       setProfile(null);
+      setRoles([]);
       
       // Clear all storage for absolute logout
       window.localStorage.clear();
@@ -80,7 +84,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) throw error;
 
       const p = data as Profile;
+
+      const { data: roleRows, error: rolesError } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", uid);
+
+      if (rolesError) {
+        console.error("Auth: Error loading roles:", rolesError);
+      }
+
+      const nextRoles = Array.from(new Set([
+        ...((roleRows ?? []) as RoleRow[]).map((row) => row.role),
+        ...(p?.role ? [p.role] : []),
+        ...(p?.is_admin ? ["admin" as AppRole] : []),
+      ]));
+
       setProfile(p);
+      setRoles(nextRoles);
 
       // Ban/Suspension check
       if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
@@ -92,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return p;
     } catch (err) {
       console.error("Auth: Error loading profile:", err);
+      setRoles([]);
       return null;
     }
   }, [signOut]);
@@ -108,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await loadProfile(s.user.id);
     } else {
       setProfile(null);
+      setRoles([]);
     }
     setLoading(false);
   }, [loadProfile]);
@@ -156,8 +179,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [handleAuthChange, user?.id, signOut]);
 
-  const isAdmin = !!(profile?.role === "admin" || profile?.is_admin === true || user?.email === "silvatiktok211@gmail.com" || user?.email?.includes("admin") || user?.id === "82390a3c-6625-4674-9f4a-810672e18583");
-  const isEditor = !!(profile?.role === "editor" || isAdmin);
+  const isAdmin = !!(roles.includes("admin") || profile?.role === "admin" || profile?.is_admin === true);
+  const isEditor = !!(roles.includes("editor") || profile?.role === "editor" || isAdmin);
   const canManageProducts = !!(isAdmin || isEditor);
 
   // New Routing Logic for specific requirements
