@@ -72,7 +72,7 @@ export const Route = createFileRoute("/_app/admin/categorias")({
 });
 
 function CategoriesAdmin() {
-  const { user, isAdmin, isEditor } = useAuth();
+  const { user, isAdmin, isEditor, loading: authLoading } = useAuth();
   const [cats, setCats] = useState<Cat[]>([]);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("");
@@ -199,6 +199,18 @@ function CategoriesAdmin() {
     }
     load();
   };
+
+  if (authLoading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
+
+  if (!canManageCategories) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] p-4 text-center">
+        <h2 className="text-xl font-bold mb-2">Acesso Restrito</h2>
+        <p className="text-muted-foreground mb-4">Você não tem permissão para acessar esta página.</p>
+        <Button asChild><Link to="/">Voltar ao Início</Link></Button>
+      </div>
+    );
+  }
 
   return (
     <div className="px-4 py-6 max-w-2xl mx-auto">
