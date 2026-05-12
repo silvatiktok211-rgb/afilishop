@@ -39,10 +39,18 @@ export const Route = createFileRoute("/_app/admin/categorias")({
 });
 
 function CategoriesAdmin() {
+  const { user, isAdmin, isEditor } = useAuth();
   const [cats, setCats] = useState<Cat[]>([]);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("");
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editIcon, setEditIcon] = useState("");
+  const addFileRef = useRef<HTMLInputElement>(null);
+  const editFileRef = useRef<HTMLInputElement>(null);
+  const canManageCategories = isAdmin || isEditor;
 
   const load = async () => {
     try {
@@ -70,6 +78,57 @@ function CategoriesAdmin() {
     setName("");
     setIcon("");
     toast.success("Categoria criada");
+    load();
+  };
+
+  const uploadImage = async (file: File, onDone: (url: string) => void) => {
+    if (!file.type.startsWith("image/")) { toast.error("Envie uma imagem válida"); return; }
+    if (file.size > 5 * 1024 * 1024) { toast.error("Imagem muito grande (máx. 5MB)"); return; }
+    setUploading(true);
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `categories/${user?.id ?? "staff"}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { error } = await supabase.storage.from("banners").upload(path, file, { contentType: file.type, cacheControl: "31536000" });
+      if (error) throw error;
+      const { data } = supabase.storage.from("banners").getPublicUrl(path);
+      onDone(data.publicUrl);
+      toast.success("Imagem da categoria enviada");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Falha ao enviar imagem");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const startEdit = (cat: Cat) => {
+    setEditingId(cat.id);
+    setEditName(cat.name);
+    setEditIcon(cat.icon || "");
+  };
+
+  const onSaveEdit = async () => {
+    if (!editingId || !editName.trim()) return;
+    const { error } = await supabase.from("categories").update({
+      name: editName.trim(),
+      slug: slugify(editName),
+      icon: editIcon.trim() || null,
+    }).eq("id", editingId);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Categoria atualizada");
+    setEditingId(null);
+    setEditName("");
+    setEditIcon("");
+    load();
+  };
+
+  const clearEditVisual = async (cat: Cat) => {
+    if (editingId === cat.id) {
+      setEditIcon("");
+      return;
+    }
+    const { error } = await supabase.from("categories").update({ icon: null }).eq("id", cat.id);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Visual removido");
     load();
   };
 
