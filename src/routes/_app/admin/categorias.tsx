@@ -200,14 +200,19 @@ function CategoriesAdmin() {
     load();
   };
 
-  if (authLoading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
+  if (authLoading)
+    return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
 
   if (!canManageCategories) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] p-4 text-center">
         <h2 className="text-xl font-bold mb-2">Acesso Restrito</h2>
-        <p className="text-muted-foreground mb-4">Você não tem permissão para acessar esta página.</p>
-        <Button asChild><Link to="/">Voltar ao Início</Link></Button>
+        <p className="text-muted-foreground mb-4">
+          Você não tem permissão para acessar esta página.
+        </p>
+        <Button asChild>
+          <Link to="/">Voltar ao Início</Link>
+        </Button>
       </div>
     );
   }
