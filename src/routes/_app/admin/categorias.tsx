@@ -1,13 +1,38 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
-import { Trash2, ArrowLeft, Tag, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Trash2, ArrowLeft, Tag, Plus, Edit, Save, X, Upload, Loader2, ShoppingBag, Shirt, Gamepad2, Home, Dumbbell, Briefcase, Sparkles, Smartphone, Footprints, Palette, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { slugify } from "@/lib/format";
+import { useAuth } from "@/hooks/useAuth";
 
 type Cat = { id: string; name: string; slug: string; icon: string | null };
+
+const ICON_OPTIONS = [
+  { value: "icon:shopping-bag", label: "Compras", Icon: ShoppingBag },
+  { value: "icon:shirt", label: "Moda", Icon: Shirt },
+  { value: "icon:gamepad", label: "Games", Icon: Gamepad2 },
+  { value: "icon:home", label: "Casa", Icon: Home },
+  { value: "icon:dumbbell", label: "Esportes", Icon: Dumbbell },
+  { value: "icon:briefcase", label: "Bolsas", Icon: Briefcase },
+  { value: "icon:sparkles", label: "Beleza", Icon: Sparkles },
+  { value: "icon:smartphone", label: "Eletrônicos", Icon: Smartphone },
+  { value: "icon:footprints", label: "Calçados", Icon: Footprints },
+  { value: "icon:palette", label: "Decoração", Icon: Palette },
+  { value: "icon:book", label: "Papelaria", Icon: BookOpen },
+];
+
+const isImageValue = (value?: string | null) => !!value && /^https?:\/\//i.test(value);
+
+function CategoryVisual({ value, fallback, className = "h-5 w-5" }: { value?: string | null; fallback: string; className?: string }) {
+  if (isImageValue(value)) return <img src={value!} alt="" className="h-full w-full object-cover" />;
+  const option = ICON_OPTIONS.find((item) => item.value === value);
+  if (option) return <option.Icon className={className} />;
+  if (value) return <span className="text-lg leading-none">{value}</span>;
+  return <span className="text-lg font-bold leading-none text-muted-foreground">{fallback.slice(0, 1)}</span>;
+}
 
 export const Route = createFileRoute("/_app/admin/categorias")({
   component: CategoriesAdmin,
