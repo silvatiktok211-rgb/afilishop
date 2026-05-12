@@ -5,7 +5,7 @@ import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
-import { MapPin, Search, Zap, AlertCircle, Info } from "lucide-react";
+import { MapPin, Search, Zap, AlertCircle, Info, ShoppingBag, Shirt, Gamepad2, Home, Dumbbell, Briefcase, Sparkles, Smartphone, Footprints, Palette, BookOpen } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,6 +13,31 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 type Category = { id: string; name: string; slug: string; icon: string | null };
+
+const CATEGORY_ICONS = [
+  { value: "icon:shopping-bag", Icon: ShoppingBag },
+  { value: "icon:shirt", Icon: Shirt },
+  { value: "icon:gamepad", Icon: Gamepad2 },
+  { value: "icon:home", Icon: Home },
+  { value: "icon:dumbbell", Icon: Dumbbell },
+  { value: "icon:briefcase", Icon: Briefcase },
+  { value: "icon:sparkles", Icon: Sparkles },
+  { value: "icon:smartphone", Icon: Smartphone },
+  { value: "icon:footprints", Icon: Footprints },
+  { value: "icon:palette", Icon: Palette },
+  { value: "icon:book", Icon: BookOpen },
+];
+
+const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.test(value);
+
+function CategoryVisual({ category }: { category: Category }) {
+  if (isCategoryImage(category.icon)) {
+    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
+  }
+  const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
+  if (option) return <option.Icon className="h-7 w-7 text-primary" />;
+  return <span className="text-2xl">{category.icon || category.name.slice(0, 1)}</span>;
+}
 
 export const Route = createFileRoute("/_app/")({
   head: () => ({
