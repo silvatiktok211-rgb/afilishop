@@ -129,73 +129,85 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) await loadProfile(user.id);
   };
 
-  const handleAuthChange = useCallback(
-    async (s: Session | null) => {
+  // Auth subscription — runs ONCE. Avoid awaiting inside the callback to
+  // prevent deadlocks per Supabase guidance; defer profile loading.
+  useEffect(() => {
+    let isMounted = true;
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (!isMounted) return;
       setSession(s);
       setUser(s?.user ?? null);
 
       if (s?.user) {
-        await loadProfile(s.user.id);
+        // Defer Supabase calls out of the auth callback
+        setTimeout(() => {
+          if (!isMounted) return;
+          loadProfile(s.user.id).finally(() => {
+            if (isMounted) setLoading(false);
+          });
+        }, 0);
       } else {
         setProfile(null);
         setRoles([]);
+        setLoading(false);
       }
-      setLoading(false);
-    },
-    [loadProfile],
-  );
-
-  useEffect(() => {
-    let isMounted = true;
-
-    // Initial session check
-    const init = async () => {
-      const {
-        data: { session: initialSession },
-      } = await supabase.auth.getSession();
-      if (isMounted) await handleAuthChange(initialSession);
-    };
-
-    init();
-
-    // Listen for auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, s) => {
-      console.log("Auth: State change event:", _event);
-      if (isMounted) await handleAuthChange(s);
     });
 
-    // Realtime ban check
-    let profileSubscription: any = null;
-    if (user?.id) {
-      profileSubscription = supabase
-        .channel(`profile-${user.id}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "UPDATE",
-            schema: "public",
-            table: "profiles",
-            filter: `id=eq.${user.id}`,
-          },
-          (payload) => {
-            const p = payload.new as any;
-            if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
-              console.warn("Auth: User restricted via realtime.");
-              signOut();
-            }
-          },
-        )
-        .subscribe();
-    }
+    // Initial session restore
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+      if (!isMounted) return;
+      setSession(initialSession);
+      setUser(initialSession?.user ?? null);
+      if (initialSession?.user) {
+        loadProfile(initialSession.user.id).finally(() => {
+          if (isMounted) setLoading(false);
+        });
+      } else {
+        setLoading(false);
+      }
+    }).catch((err) => {
+      console.error("Auth: getSession error:", err);
+      if (isMounted) setLoading(false);
+    });
 
     return () => {
       isMounted = false;
       subscription.unsubscribe();
-      if (profileSubscription) supabase.removeChannel(profileSubscription);
     };
-  }, [handleAuthChange, user?.id, signOut]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Realtime ban check — separate effect so re-subscription only happens
+  // when the user id actually changes.
+  useEffect(() => {
+    if (!user?.id) return;
+    const channel = supabase
+      .channel(`profile-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${user.id}`,
+        },
+        (payload) => {
+          const p = payload.new as any;
+          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+            console.warn("Auth: User restricted via realtime.");
+            signOut();
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, signOut]);
 
   const isAdmin = !!(
     roles.includes("admin") ||
