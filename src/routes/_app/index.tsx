@@ -5,7 +5,24 @@ import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
-import { MapPin, Search, Zap, AlertCircle, Info, ShoppingBag, Shirt, Gamepad2, Home, Dumbbell, Briefcase, Sparkles, Smartphone, Footprints, Palette, BookOpen } from "lucide-react";
+import {
+  MapPin,
+  Search,
+  Zap,
+  AlertCircle,
+  Info,
+  ShoppingBag,
+  Shirt,
+  Gamepad2,
+  Home,
+  Dumbbell,
+  Briefcase,
+  Sparkles,
+  Smartphone,
+  Footprints,
+  Palette,
+  BookOpen,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,7 +49,14 @@ const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.te
 
 function CategoryVisual({ category }: { category: Category }) {
   if (isCategoryImage(category.icon)) {
-    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
+    return (
+      <img
+        src={category.icon!}
+        alt={category.name}
+        className="h-full w-full object-cover"
+        loading="lazy"
+      />
+    );
   }
   const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
   if (option) return <option.Icon className="h-7 w-7 text-primary" />;
@@ -43,7 +67,10 @@ export const Route = createFileRoute("/_app/")({
   head: () => ({
     meta: [
       { title: "AfiliShop — Ofertas e produtos selecionados" },
-      { name: "description", content: "Encontre produtos com as melhores ofertas de marketplaces parceiros." },
+      {
+        name: "description",
+        content: "Encontre produtos com as melhores ofertas de marketplaces parceiros.",
+      },
     ],
   }),
   loader: async () => {
@@ -51,16 +78,13 @@ export const Route = createFileRoute("/_app/")({
       const [pRes, cRes, contentRes, bRes, sRes] = await Promise.all([
         supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
+          .select(
+            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url",
+          )
           .order("created_at", { ascending: false })
           .limit(60),
-        supabase
-          .from("categories")
-          .select("id,name,slug,icon")
-          .order("name"),
-        supabase
-          .from("content_settings")
-          .select("*"),
+        supabase.from("categories").select("id,name,slug,icon").order("name"),
+        supabase.from("content_settings").select("*"),
         supabase
           .from("banners")
           .select("id,type,media_url,title,subtitle,link_url")
@@ -69,19 +93,21 @@ export const Route = createFileRoute("/_app/")({
           .from("home_slots")
           .select("*")
           .eq("is_active", true)
-          .order("sort_order", { ascending: true })
+          .order("sort_order", { ascending: true }),
       ]);
 
       const content: Record<string, any> = {};
       if (contentRes.data) {
-        contentRes.data.forEach(item => { content[item.key] = item.value; });
+        contentRes.data.forEach((item) => {
+          content[item.key] = item.value;
+        });
       }
 
       const products = (pRes.data ?? []).map((item: any) => ({
         ...item,
         free_shipping: !!item.free_shipping,
         price: item.price ? Number(item.price) : 0,
-        old_price: item.old_price ? Number(item.old_price) : null
+        old_price: item.old_price ? Number(item.old_price) : null,
       })) as ProductCardData[];
 
       return {
@@ -89,7 +115,7 @@ export const Route = createFileRoute("/_app/")({
         categories: cRes.data ?? [],
         content,
         banners: bRes.data ?? [],
-        slots: sRes.data ?? []
+        slots: sRes.data ?? [],
       };
     } catch (err) {
       console.error("HomePage loader error:", err);
@@ -116,16 +142,18 @@ function HomePage() {
       try {
         const { data: freshProducts } = await supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
+          .select(
+            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url",
+          )
           .order("created_at", { ascending: false })
           .limit(60);
-        
+
         if (freshProducts) {
           const mapped = freshProducts.map((item: any) => ({
             ...item,
             free_shipping: !!item.free_shipping,
             price: item.price ? Number(item.price) : 0,
-            old_price: item.old_price ? Number(item.old_price) : null
+            old_price: item.old_price ? Number(item.old_price) : null,
           })) as ProductCardData[];
           setProducts(mapped);
         }
@@ -134,7 +162,9 @@ function HomePage() {
       }
     };
     const sessionCheck = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       if (!session) {
         // Se não há sessão, garante que o estado local esteja limpo
         // mas não forçamos logout para não entrar em loop se for um erro de rede temporário
@@ -143,10 +173,10 @@ function HomePage() {
     sessionCheck();
     fetchFresh();
   }, []);
-  
+
   const flashDeals = useMemo(() => products?.slice(0, 6) || [], [products]);
   const recommended = useMemo(() => products?.slice(10, 20) || [], [products]);
-  
+
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
   const [cep, setCep] = useState("");
   const [isEditingCep, setIsEditingCep] = useState(false);
@@ -159,12 +189,14 @@ function HomePage() {
       const end = new Date();
       end.setHours(23, 59, 59, 999);
       const diff = end.getTime() - now.getTime();
-      
+
       const h = Math.floor(diff / (1000 * 60 * 60));
       const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
       const s = Math.floor((diff % (1000 * 60)) / 1000);
-      
-      setTimeLeft(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`);
+
+      setTimeLeft(
+        `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`,
+      );
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -178,15 +210,17 @@ function HomePage() {
         if (ids.length === 0) return;
         const { data: recentData } = await supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
+          .select(
+            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url",
+          )
           .in("id", ids.slice(0, 10));
-        
+
         if (recentData) {
           const mapped = recentData.map((item: any) => ({
             ...item,
             free_shipping: !!item.free_shipping,
             price: Number(item.price),
-            old_price: item.old_price ? Number(item.old_price) : null
+            old_price: item.old_price ? Number(item.old_price) : null,
           })) as ProductCardData[];
           setRecentProducts(mapped);
         }
@@ -195,7 +229,7 @@ function HomePage() {
       }
     };
     loadRecent();
-    
+
     const savedCep = localStorage.getItem("user_cep");
     if (savedCep) setCep(savedCep);
   }, []);
@@ -215,22 +249,36 @@ function HomePage() {
     <div className="px-4 py-4 space-y-6 max-w-7xl mx-auto pb-10">
       {/* System Alert */}
       {content.system_alert?.enabled && (
-        <Alert variant={content.system_alert.type === 'destructive' ? 'destructive' : 'default'} className="rounded-2xl border-primary/20 bg-primary/5">
-          {content.system_alert.type === 'destructive' ? <AlertCircle className="h-4 w-4" /> : <Info className="h-4 w-4 text-primary" />}
+        <Alert
+          variant={content.system_alert.type === "destructive" ? "destructive" : "default"}
+          className="rounded-2xl border-primary/20 bg-primary/5"
+        >
+          {content.system_alert.type === "destructive" ? (
+            <AlertCircle className="h-4 w-4" />
+          ) : (
+            <Info className="h-4 w-4 text-primary" />
+          )}
           <AlertTitle className="font-bold">Aviso do Sistema</AlertTitle>
           <AlertDescription>{content.system_alert.message}</AlertDescription>
         </Alert>
       )}
 
       {/* Brand Animation */}
-      <motion.div 
+      <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.8, ease: "easeOut" }}
         className="text-center pt-2"
       >
         <h1 className="text-3xl font-display font-black tracking-tighter">
-          {content.home_branding?.title?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{content.home_branding?.title?.includes('SHOP') ? 'SHOP' : (content.home_branding?.title ? '' : 'SHOP')}</span>
+          {content.home_branding?.title?.split("SHOP")[0] || "AFILE"}
+          <span className="text-primary">
+            {content.home_branding?.title?.includes("SHOP")
+              ? "SHOP"
+              : content.home_branding?.title
+                ? ""
+                : "SHOP"}
+          </span>
         </h1>
         <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold mt-1">
           {content.home_branding?.subtitle || "Conexão Segura • Ofertas Reais"}
@@ -239,13 +287,15 @@ function HomePage() {
 
       {/* Search & Location Bar */}
       <div className="flex flex-col gap-3">
-        <motion.div 
-          initial={{ opacity: 0, y: -10 }} 
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           className="flex items-center gap-2 px-1"
         >
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-secondary/50 px-3 py-1.5 rounded-full cursor-pointer hover:bg-secondary transition-colors"
-               onClick={() => setIsEditingCep(true)}>
+          <div
+            className="flex items-center gap-1.5 text-xs text-muted-foreground bg-secondary/50 px-3 py-1.5 rounded-full cursor-pointer hover:bg-secondary transition-colors"
+            onClick={() => setIsEditingCep(true)}
+          >
             <MapPin className="h-3.5 w-3.5 text-primary" />
             <span>{cep ? `Enviar para ${cep}` : "Informe seu CEP"}</span>
           </div>
@@ -253,7 +303,7 @@ function HomePage() {
 
         <AnimatePresence>
           {isEditingCep && (
-            <motion.form 
+            <motion.form
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
@@ -261,14 +311,16 @@ function HomePage() {
               className="overflow-hidden"
             >
               <div className="flex gap-2 p-1">
-                <Input 
-                  placeholder="00000-000" 
-                  value={cep} 
+                <Input
+                  placeholder="00000-000"
+                  value={cep}
                   onChange={(e) => setCep(e.target.value)}
                   className="rounded-full h-10 text-sm"
                   autoFocus
                 />
-                <Button type="submit" size="sm" className="rounded-full px-5">Ok</Button>
+                <Button type="submit" size="sm" className="rounded-full px-5">
+                  Ok
+                </Button>
               </div>
             </motion.form>
           )}
@@ -286,17 +338,28 @@ function HomePage() {
         {data.slots && data.slots.length > 0 && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
             {data.slots.map((s: any) => (
-              <a 
-                key={s.id} 
-                href={s.link_url || "#"} 
+              <a
+                key={s.id}
+                href={s.link_url || "#"}
                 target={s.link_url ? "_blank" : "_self"}
                 rel="noopener noreferrer"
                 className="aspect-video rounded-2xl overflow-hidden bg-black/10 border-2 border-white/30 shadow-sm hover:scale-[1.02] transition-transform active:scale-95"
               >
-                {s.slot_type === 'video' ? (
-                  <video src={s.media_url} autoPlay muted loop playsInline className="w-full h-full object-cover" />
+                {s.slot_type === "video" ? (
+                  <video
+                    src={s.media_url}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
-                  <img src={s.media_url} alt={s.title || ""} className="w-full h-full object-cover" />
+                  <img
+                    src={s.media_url}
+                    alt={s.title || ""}
+                    className="w-full h-full object-cover"
+                  />
                 )}
               </a>
             ))}
@@ -306,7 +369,7 @@ function HomePage() {
       </div>
 
       {!authLoading && !user && (
-        <motion.div 
+        <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           className="relative overflow-hidden rounded-[32px] bg-zinc-950 p-6 text-white"
@@ -316,7 +379,8 @@ function HomePage() {
               {content.welcome_message?.title || "Bem-vindo à Afile Shop!"}
             </h3>
             <p className="mt-2 text-sm text-zinc-400 max-w-[200px]">
-              {content.welcome_message?.subtitle || "Crie sua conta agora para salvar favoritos e ganhar pontos."}
+              {content.welcome_message?.subtitle ||
+                "Crie sua conta agora para salvar favoritos e ganhar pontos."}
             </p>
             <Link to="/cadastro">
               <Button className="mt-4 rounded-full bg-primary hover:bg-orange-600 text-white border-none px-6">
@@ -334,14 +398,14 @@ function HomePage() {
         <section className="bg-white dark:bg-zinc-900 rounded-2xl p-4 shadow-sm border border-border">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <h2 className="text-xl font-display font-bold text-zinc-800">
-                Ofertas Relâmpago
-              </h2>
+              <h2 className="text-xl font-display font-bold text-zinc-800">Ofertas Relâmpago</h2>
               <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full whitespace-nowrap">
                 Termina em {timeLeft}
               </span>
             </div>
-            <Link to="/busca" className="text-sm font-bold text-primary shrink-0 hover:underline">Explorar todos</Link>
+            <Link to="/busca" className="text-sm font-bold text-primary shrink-0 hover:underline">
+              Explorar todos
+            </Link>
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {flashDeals.map((p) => (
@@ -357,7 +421,9 @@ function HomePage() {
       {recommended.length > 0 && (
         <section>
           <div className="mb-4 flex items-center justify-between">
-            <Link to="/busca" className="text-sm font-bold text-primary hover:underline">Explorar mais</Link>
+            <Link to="/busca" className="text-sm font-bold text-primary hover:underline">
+              Explorar mais
+            </Link>
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {recommended.map((p) => (
@@ -377,7 +443,10 @@ function HomePage() {
           </div>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-4 px-4 pb-2">
             {recentProducts.map((p) => (
-              <div key={p.id} className="w-[140px] shrink-0 grayscale-[0.5] opacity-80 hover:grayscale-0 hover:opacity-100 transition-all">
+              <div
+                key={p.id}
+                className="w-[140px] shrink-0 grayscale-[0.5] opacity-80 hover:grayscale-0 hover:opacity-100 transition-all"
+              >
                 <ProductCard product={p} />
               </div>
             ))}
@@ -399,10 +468,12 @@ function HomePage() {
                 params={{ slug: c.slug }}
                 className="shrink-0 flex flex-col items-center gap-2 group"
               >
-                 <div className="h-16 w-16 overflow-hidden rounded-full bg-white border border-border flex items-center justify-center group-hover:border-primary transition-colors shadow-sm">
-                    <CategoryVisual category={c} />
+                <div className="h-16 w-16 overflow-hidden rounded-full bg-white border border-border flex items-center justify-center group-hover:border-primary transition-colors shadow-sm">
+                  <CategoryVisual category={c} />
                 </div>
-                <span className="text-[11px] font-medium text-zinc-600 text-center max-w-[80px] line-clamp-1">{c.name}</span>
+                <span className="text-[11px] font-medium text-zinc-600 text-center max-w-[80px] line-clamp-1">
+                  {c.name}
+                </span>
               </Link>
             ))}
           </div>
@@ -440,7 +511,8 @@ function EmptyState() {
   return (
     <div className="rounded-2xl border border-dashed border-border bg-card/50 p-8 text-center">
       <p className="text-sm text-muted-foreground">
-        Nenhum produto cadastrado ainda. Faça login como administrador para adicionar o primeiro link de afiliado.
+        Nenhum produto cadastrado ainda. Faça login como administrador para adicionar o primeiro
+        link de afiliado.
       </p>
     </div>
   );
