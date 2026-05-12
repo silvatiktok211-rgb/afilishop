@@ -166,11 +166,24 @@ function AdminSettings() {
               <div className="space-y-3">
                 <Label>{logo?.type === "image" ? "Imagem da Logo" : "Vídeo da Logo"}</Label>
                 <div className="flex flex-col gap-3">
-                  <Input 
-                    placeholder="URL da mídia..."
-                    value={logo?.content || ""}
-                    onChange={e => setLogo(prev => prev ? { ...prev, content: e.target.value } : null)}
-                  />
+                  <div className="flex gap-2">
+                    <Input 
+                      placeholder="URL da mídia..."
+                      value={logo?.content || ""}
+                      onChange={e => setLogo(prev => prev ? { ...prev, content: e.target.value } : null)}
+                      className="flex-1"
+                    />
+                    {logo?.content && (
+                      <Button 
+                        variant="destructive" 
+                        size="icon"
+                        className="shrink-0"
+                        onClick={() => setLogo(prev => prev ? { ...prev, content: "" } : null)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
                   <div className="relative">
                     <input 
                       type="file" 
@@ -179,15 +192,27 @@ function AdminSettings() {
                       accept={logo?.type === "image" ? "image/*" : "video/*"}
                       onChange={e => e.target.files?.[0] && handleUpload(e.target.files[0])}
                     />
-                    <Button 
-                      variant="secondary" 
-                      className="w-full rounded-xl border-2 border-dashed h-24"
-                      onClick={() => fileRef.current?.click()}
-                      disabled={uploading}
-                    >
-                      {uploading ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
-                      {uploading ? "Enviando..." : `Upload de ${logo?.type === "image" ? "Imagem" : "Vídeo"}`}
-                    </Button>
+                    {logo?.content ? (
+                      <Button 
+                        variant="outline" 
+                        className="w-full rounded-xl border-dashed"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={uploading}
+                      >
+                        {uploading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                        {uploading ? "Substituindo..." : "Substituir Mídia"}
+                      </Button>
+                    ) : (
+                      <Button 
+                        variant="secondary" 
+                        className="w-full rounded-xl border-2 border-dashed h-24"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={uploading}
+                      >
+                        {uploading ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                        {uploading ? "Enviando..." : `Upload de ${logo?.type === "image" ? "Imagem" : "Vídeo"}`}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
