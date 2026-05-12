@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Trash2, ArrowLeft, Tag, Plus, Edit, Save, X, Upload, Loader2, ShoppingBag, Shirt, Gamepad2, Home, Dumbbell, Briefcase, Sparkles, Smartphone, Footprints, Palette, BookOpen } from "lucide-react";
+import { Trash2, ArrowLeft, Plus, Edit, Save, X, Upload, Loader2, ShoppingBag, Shirt, Gamepad2, Home, Dumbbell, Briefcase, Sparkles, Smartphone, Footprints, Palette, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
