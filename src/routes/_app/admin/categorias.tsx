@@ -196,21 +196,50 @@ function CategoriesAdmin() {
 
       <div className="space-y-2">
         <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3 px-1">Existentes</h2>
+        <input ref={editFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadImage(file, setEditIcon); }} />
         {cats.length === 0 ? (
           <p className="text-center py-8 text-sm text-muted-foreground">Nenhuma categoria cadastrada.</p>
         ) : (
           cats.map((c) => (
             <div key={c.id} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3 group hover:border-primary/50 transition-colors">
-              <div className="h-10 w-10 rounded-xl bg-secondary flex items-center justify-center text-lg">
-                {c.icon || <Tag className="h-5 w-5 text-muted-foreground" />}
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-primary">
+                <CategoryVisual value={editingId === c.id ? editIcon : c.icon} fallback={editingId === c.id ? editName : c.name} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-sm">{c.name}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-tight">{c.slug}</p>
+                {editingId === c.id ? (
+                  <div className="space-y-2">
+                    <Input value={editName} onChange={(e) => setEditName(e.target.value)} className="h-9 rounded-xl" />
+                    <div className="flex gap-2">
+                      <Input value={editIcon} onChange={(e) => setEditIcon(e.target.value)} placeholder="Emoji, ícone ou URL" className="h-9 rounded-xl" />
+                      <Button type="button" variant="outline" size="icon" onClick={() => editFileRef.current?.click()} disabled={uploading}><Upload className="h-4 w-4" /></Button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ICON_OPTIONS.map(({ value, Icon, label }) => (
+                        <button key={value} type="button" title={label} onClick={() => setEditIcon(value)} className="h-8 w-8 rounded-lg border bg-background flex items-center justify-center text-muted-foreground hover:border-primary hover:text-primary">
+                          <Icon className="h-3.5 w-3.5" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="font-bold text-sm">{c.name}</p>
+                    <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-tight">{c.slug}</p>
+                  </>
+                )}
               </div>
-              <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => onDelete(c.id)}>
-                <Trash2 className="h-4 w-4 text-destructive" />
-              </Button>
+              {editingId === c.id ? (
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="icon" onClick={() => clearEditVisual(c)}><X className="h-4 w-4" /></Button>
+                  <Button variant="ghost" size="icon" onClick={onSaveEdit}><Save className="h-4 w-4 text-primary" /></Button>
+                </div>
+              ) : (
+                <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                  <Button variant="ghost" size="icon" onClick={() => startEdit(c)}><Edit className="h-4 w-4" /></Button>
+                  {c.icon && <Button variant="ghost" size="icon" onClick={() => clearEditVisual(c)}><X className="h-4 w-4" /></Button>}
+                  {canManageCategories && <Button variant="ghost" size="icon" onClick={() => onDelete(c.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
+                </div>
+              )}
             </div>
           ))
         )}
