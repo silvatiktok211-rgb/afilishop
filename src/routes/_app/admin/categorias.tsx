@@ -161,13 +161,32 @@ function CategoriesAdmin() {
             />
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium">Emoji ou Ícone (Opcional)</label>
+            <label className="text-sm font-medium">Emoji, ícone ou imagem</label>
             <Input 
-              placeholder="Ex: 📱" 
+              placeholder="Ex: 📱 ou URL da imagem" 
               value={icon} 
               onChange={(e) => setIcon(e.target.value)} 
               className="rounded-xl"
             />
+          </div>
+        </div>
+        <div className="space-y-3">
+          <input ref={addFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadImage(file, setIcon); }} />
+          <div className="grid grid-cols-6 gap-2">
+            {ICON_OPTIONS.slice(0, 6).map(({ value, Icon, label }) => (
+              <button key={value} type="button" title={label} onClick={() => setIcon(value)} className="h-10 rounded-xl border bg-background flex items-center justify-center text-muted-foreground transition-colors hover:border-primary hover:text-primary">
+                <Icon className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-primary">
+              <CategoryVisual value={icon} fallback={name || "C"} />
+            </div>
+            <Button type="button" variant="outline" className="rounded-full" onClick={() => addFileRef.current?.click()} disabled={uploading}>
+              {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />} Upload de imagem
+            </Button>
+            {icon && <Button type="button" variant="ghost" size="icon" onClick={() => setIcon("")}><X className="h-4 w-4" /></Button>}
           </div>
         </div>
         <Button type="submit" disabled={loading} className="w-full rounded-full font-bold h-11">
