@@ -399,8 +399,8 @@ function HomePage() {
                 params={{ slug: c.slug }}
                 className="shrink-0 flex flex-col items-center gap-2 group"
               >
-                <div className="h-16 w-16 rounded-full bg-white border border-border flex items-center justify-center group-hover:border-primary transition-colors shadow-sm">
-                   <span className="text-2xl">{c.icon || c.name.slice(0, 1)}</span>
+                 <div className="h-16 w-16 overflow-hidden rounded-full bg-white border border-border flex items-center justify-center group-hover:border-primary transition-colors shadow-sm">
+                    <CategoryVisual category={c} />
                 </div>
                 <span className="text-[11px] font-medium text-zinc-600 text-center max-w-[80px] line-clamp-1">{c.name}</span>
               </Link>
