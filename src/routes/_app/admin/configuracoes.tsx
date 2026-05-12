@@ -148,7 +148,7 @@ function AdminSettings() {
                     variant={logo?.type === type ? "default" : "outline"}
                     size="sm"
                     className="rounded-full capitalize"
-                    onClick={() => setLogo(prev => prev ? { ...prev, type: type as any } : null)}
+                    onClick={() => setLogo(prev => ({ ...prev, type: type as any, content: prev?.content || "" }))}
                   >
                     {type === "text" ? "Texto" : type === "image" ? "Imagem" : "Vídeo"}
                   </Button>
