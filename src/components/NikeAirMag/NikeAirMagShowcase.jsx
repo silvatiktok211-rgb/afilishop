@@ -206,7 +206,8 @@ export default function NikeAirMagShowcase() {
       >
         {!videoFailed && (
           <video
-            src={VIDEO_SRC}
+            key={videoSrc}
+            src={videoSrc}
             autoPlay
             loop
             muted
