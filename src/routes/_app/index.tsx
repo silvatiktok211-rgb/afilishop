@@ -28,6 +28,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import NikeAirMagShowcase from "@/components/NikeAirMag";
 
 type Category = { id: string; name: string; slug: string; icon: string | null };
 
@@ -333,6 +334,8 @@ function HomePage() {
           </div>
         </Link>
       </div>
+
+      <NikeAirMagShowcase />
 
       <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden shadow-inner">
         {data.slots && data.slots.length > 0 && (
