@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
-const VIDEO_SRC = "/videos/Nike_Air_Mag_deconstructed_floating.mp4";
+const DEFAULT_VIDEO_SRC = "/videos/Nike_Air_Mag_deconstructed_floating.mp4";
 
 const HOTSPOTS = [
   {
