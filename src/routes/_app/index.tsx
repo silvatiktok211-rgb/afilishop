@@ -335,7 +335,9 @@ function HomePage() {
         </Link>
       </div>
 
-      <NikeAirMagShowcase />
+      <section className="-mx-4 md:-mx-6 mb-6">
+        <NikeAirMagShowcase />
+      </section>
 
       <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden shadow-inner">
         {data.slots && data.slots.length > 0 && (
