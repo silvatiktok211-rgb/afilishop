@@ -1,7 +1,7 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 
-// ─── DADOS DOS HOTSPOTS ───────────────────────────────────────────────────────
-// Ajuste x/y (%) para alinhar com as partes do seu vídeo
+const VIDEO_SRC = "/videos/Nike_Air_Mag_deconstructed_floating.mp4";
+
 const HOTSPOTS = [
   {
     id: 0,
@@ -57,16 +57,29 @@ const HOTSPOTS = [
   },
 ];
 
-// ─── COMPONENTE PRINCIPAL ─────────────────────────────────────────────────────
+function useIsMobile() {
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobile(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+  return isMobile;
+}
+
 export default function NikeAirMagShowcase() {
   const [activeHotspot, setActiveHotspot] = useState(null);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
   const [cursorPos, setCursorPos] = useState({ x: -100, y: -100 });
   const [onHotspot, setOnHotspot] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const stageRef = useRef(null);
+  const isMobile = useIsMobile();
 
-  // Parallax + cursor customizado
   const handleMouseMove = useCallback((e) => {
+    if (isMobile) return;
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = e.clientX - rect.left;
@@ -76,7 +89,7 @@ export default function NikeAirMagShowcase() {
       x: ((mx - rect.width / 2) / rect.width) * 20,
       y: ((my - rect.height / 2) / rect.height) * 14,
     });
-  }, []);
+  }, [isMobile]);
 
   const handleMouseLeave = useCallback(() => {
     setParallax({ x: 0, y: 0 });
@@ -84,6 +97,7 @@ export default function NikeAirMagShowcase() {
   }, []);
 
   const active = HOTSPOTS.find((h) => h.id === activeHotspot) ?? null;
+  const hotspotSize = isMobile ? 48 : 32;
 
   return (
     <div
@@ -93,43 +107,37 @@ export default function NikeAirMagShowcase() {
       style={{
         position: "relative",
         width: "100%",
-        height: "560px",
+        height: isMobile ? 420 : 560,
         background: "#080808",
         overflow: "hidden",
-        borderRadius: "16px",
-        cursor: "none",
+        borderRadius: 16,
+        cursor: isMobile ? "auto" : "none",
         fontFamily: "'SF Pro Display', system-ui, sans-serif",
       }}
     >
-      {/* ── Cursor customizado ── */}
-      <div
-        style={{
-          position: "absolute",
-          left: cursorPos.x,
-          top: cursorPos.y,
-          width: onHotspot ? 44 : 26,
-          height: onHotspot ? 44 : 26,
-          border: "1.5px solid rgba(255,255,255,0.7)",
-          borderRadius: "50%",
-          transform: "translate(-50%,-50%)",
-          pointerEvents: "none",
-          transition: "width 0.2s, height 0.2s",
-          zIndex: 50,
-        }}
-      />
+      {!isMobile && (
+        <div
+          style={{
+            position: "absolute",
+            left: cursorPos.x,
+            top: cursorPos.y,
+            width: onHotspot ? 44 : 26,
+            height: onHotspot ? 44 : 26,
+            border: "1.5px solid rgba(255,255,255,0.7)",
+            borderRadius: "50%",
+            transform: "translate(-50%,-50%)",
+            pointerEvents: "none",
+            transition: "width 0.2s, height 0.2s",
+            zIndex: 50,
+          }}
+        />
+      )}
 
-      {/* ── Top bar ── */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0, left: 0, right: 0,
-          padding: "20px 24px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          zIndex: 20,
-        }}
-      >
+      <div style={{
+        position: "absolute", top: 0, left: 0, right: 0,
+        padding: "20px 24px", display: "flex",
+        alignItems: "center", justifyContent: "space-between", zIndex: 20,
+      }}>
         <span style={{ fontSize: 11, letterSpacing: "0.25em", color: "rgba(255,255,255,0.35)", textTransform: "uppercase" }}>
           Nike Air Mag
         </span>
@@ -144,7 +152,6 @@ export default function NikeAirMagShowcase() {
         </span>
       </div>
 
-      {/* ── Camada do vídeo com parallax ── */}
       <div
         style={{
           position: "absolute",
@@ -152,32 +159,35 @@ export default function NikeAirMagShowcase() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transform: `translate(${parallax.x}px, ${parallax.y}px)`,
+          transform: isMobile ? "none" : `translate(${parallax.x}px, ${parallax.y}px)`,
           transition: "transform 0.08s linear",
           willChange: "transform",
+          background: videoFailed
+            ? "radial-gradient(circle at 50% 50%, #1a1a1f 0%, #050507 70%)"
+            : "transparent",
         }}
       >
-        {/*
-          ╔══════════════════════════════════════════════════════════╗
-          ║  SUBSTITUA src="" pela URL do seu vídeo no Lovable/CDN  ║
-          ╚══════════════════════════════════════════════════════════╝
-        */}
-        <video
-          src=""
-          autoPlay
-          loop
-          muted
-          playsInline
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            position: "absolute",
-            inset: 0,
-          }}
-        />
+        {!videoFailed && (
+          <video
+            src={VIDEO_SRC}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            // @ts-expect-error - lazy is valid on video in modern browsers
+            loading="lazy"
+            onError={() => setVideoFailed(true)}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              position: "absolute",
+              inset: 0,
+            }}
+          />
+        )}
 
-        {/* Glow embaixo do tênis */}
         <div style={{
           position: "absolute",
           bottom: 60,
@@ -190,12 +200,13 @@ export default function NikeAirMagShowcase() {
           animation: "pulseGlow 2.5s ease-in-out infinite",
         }} />
 
-        {/* ── Hotspots ── */}
         {HOTSPOTS.map((h) => (
           <HotspotMarker
             key={h.id}
             hotspot={h}
             isActive={activeHotspot === h.id}
+            size={hotspotSize}
+            isMobile={isMobile}
             onClick={() => setActiveHotspot(h.id === activeHotspot ? null : h.id)}
             onEnter={() => setOnHotspot(true)}
             onLeave={() => setOnHotspot(false)}
@@ -203,10 +214,8 @@ export default function NikeAirMagShowcase() {
         ))}
       </div>
 
-      {/* ── Painel lateral de detalhes ── */}
-      <DetailPanel hotspot={active} onClose={() => setActiveHotspot(null)} />
+      <DetailPanel hotspot={active} onClose={() => setActiveHotspot(null)} isMobile={isMobile} />
 
-      {/* ── Hint ── */}
       <p style={{
         position: "absolute",
         bottom: 20, left: 24,
@@ -215,7 +224,7 @@ export default function NikeAirMagShowcase() {
         color: "rgba(255,255,255,0.2)",
         margin: 0,
       }}>
-        passe o mouse • clique nos pontos
+        {isMobile ? "toque nos pontos" : "passe o mouse • clique nos pontos"}
       </p>
 
       <style>{`
@@ -232,8 +241,7 @@ export default function NikeAirMagShowcase() {
   );
 }
 
-// ─── HOTSPOT MARKER ───────────────────────────────────────────────────────────
-function HotspotMarker({ hotspot, isActive, onClick, onEnter, onLeave }) {
+function HotspotMarker({ hotspot, isActive, size, isMobile, onClick, onEnter, onLeave }) {
   const [hovered, setHovered] = useState(false);
 
   return (
@@ -246,15 +254,14 @@ function HotspotMarker({ hotspot, isActive, onClick, onEnter, onLeave }) {
         left: `${hotspot.x}%`,
         top: `${hotspot.y}%`,
         transform: "translate(-50%,-50%)",
-        cursor: "none",
+        cursor: isMobile ? "pointer" : "none",
         zIndex: 30,
         display: "flex",
         alignItems: "center",
         gap: 10,
       }}
     >
-      {/* Anel pulsante */}
-      <div style={{ position: "relative", width: 32, height: 32, flexShrink: 0 }}>
+      <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
         <div style={{
           position: "absolute",
           inset: -6,
@@ -274,13 +281,12 @@ function HotspotMarker({ hotspot, isActive, onClick, onEnter, onLeave }) {
           transition: "all 0.2s",
           transform: hovered ? "scale(1.15)" : "scale(1)",
         }}>
-          <div style={{ width: 8, height: 8, background: "#fff", borderRadius: "50%" }} />
+          <div style={{ width: size * 0.25, height: size * 0.25, background: "#fff", borderRadius: "50%" }} />
         </div>
       </div>
 
-      {/* Label flutuante */}
       <span style={{
-        fontSize: 11,
+        fontSize: isMobile ? 12 : 11,
         letterSpacing: "0.07em",
         color: hovered || isActive ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.45)",
         whiteSpace: "nowrap",
@@ -293,15 +299,15 @@ function HotspotMarker({ hotspot, isActive, onClick, onEnter, onLeave }) {
   );
 }
 
-// ─── PAINEL DE DETALHES ───────────────────────────────────────────────────────
-function DetailPanel({ hotspot, onClose }) {
+function DetailPanel({ hotspot, onClose, isMobile }) {
   const isOpen = hotspot !== null;
 
   return (
     <div style={{
       position: "absolute",
       right: 0, top: 0, bottom: 0,
-      width: 268,
+      width: isMobile ? "100%" : 268,
+      maxWidth: "100%",
       background: "rgba(6,6,8,0.97)",
       borderLeft: "0.5px solid rgba(255,255,255,0.07)",
       padding: "28px 24px",
@@ -312,7 +318,6 @@ function DetailPanel({ hotspot, onClose }) {
       transition: "transform 0.35s cubic-bezier(0.25,0.46,0.45,0.94)",
       zIndex: 40,
     }}>
-      {/* Fechar */}
       <button
         onClick={onClose}
         style={{
