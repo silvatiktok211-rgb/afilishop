@@ -25,6 +25,7 @@ import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
+import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
 import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
@@ -114,6 +115,11 @@ const AppCategoriaSlugRoute = AppCategoriaSlugRouteImport.update({
   path: '/categoria/$slug',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
+  id: '/video',
+  path: '/video',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminUsuariosRoute = AppAdminUsuariosRouteImport.update({
   id: '/usuarios',
   path: '/usuarios',
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/produto/$id': typeof AppProdutoIdRoute
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/produto/$id': typeof AppProdutoIdRoute
@@ -233,6 +241,7 @@ export interface FileRoutesById {
   '/_app/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/_app/admin/novo': typeof AppAdminNovoRoute
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/_app/produto/$id': typeof AppProdutoIdRoute
@@ -261,6 +270,7 @@ export interface FileRouteTypes {
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
+    | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
     | '/produto/$id'
@@ -286,6 +296,7 @@ export interface FileRouteTypes {
     | '/admin/notificacoes'
     | '/admin/novo'
     | '/admin/usuarios'
+    | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
     | '/produto/$id'
@@ -313,6 +324,7 @@ export interface FileRouteTypes {
     | '/_app/admin/notificacoes'
     | '/_app/admin/novo'
     | '/_app/admin/usuarios'
+    | '/_app/admin/video'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
     | '/_app/produto/$id'
@@ -443,6 +455,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriaSlugRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/video': {
+      id: '/_app/admin/video'
+      path: '/video'
+      fullPath: '/admin/video'
+      preLoaderRoute: typeof AppAdminVideoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/usuarios': {
       id: '/_app/admin/usuarios'
       path: '/usuarios'
@@ -518,6 +537,7 @@ interface AppAdminRouteChildren {
   AppAdminNotificacoesRoute: typeof AppAdminNotificacoesRoute
   AppAdminNovoRoute: typeof AppAdminNovoRoute
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
+  AppAdminVideoRoute: typeof AppAdminVideoRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
   AppAdminProdutoIdRoute: typeof AppAdminProdutoIdRoute
 }
@@ -531,6 +551,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminNotificacoesRoute: AppAdminNotificacoesRoute,
   AppAdminNovoRoute: AppAdminNovoRoute,
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
+  AppAdminVideoRoute: AppAdminVideoRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppAdminProdutoIdRoute: AppAdminProdutoIdRoute,
 }
