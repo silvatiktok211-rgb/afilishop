@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
-const VIDEO_SRC = "/videos/Nike_Air_Mag_deconstructed_floating.mp4";
+const DEFAULT_VIDEO_SRC = "/videos/Nike_Air_Mag_deconstructed_floating.mp4";
 
 const HOTSPOTS = [
   {
@@ -75,8 +76,44 @@ export default function NikeAirMagShowcase() {
   const [cursorPos, setCursorPos] = useState({ x: -100, y: -100 });
   const [onHotspot, setOnHotspot] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [videoSrc, setVideoSrc] = useState(DEFAULT_VIDEO_SRC);
   const stageRef = useRef(null);
   const isMobile = useIsMobile();
+
+  useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      const { data } = await supabase
+        .from("site_settings")
+        .select("value")
+        .eq("key", "nike_air_mag_video")
+        .maybeSingle();
+      const url = data?.value?.url;
+      if (mounted && url) {
+        setVideoSrc(url);
+        setVideoFailed(false);
+      }
+    };
+    load();
+    const channel = supabase
+      .channel("nike-air-mag-video")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "site_settings", filter: "key=eq.nike_air_mag_video" },
+        (payload) => {
+          const url = payload.new?.value?.url;
+          if (url) {
+            setVideoSrc(url);
+            setVideoFailed(false);
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      mounted = false;
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const handleMouseMove = useCallback((e) => {
     if (isMobile) return;
@@ -169,7 +206,8 @@ export default function NikeAirMagShowcase() {
       >
         {!videoFailed && (
           <video
-            src={VIDEO_SRC}
+            key={videoSrc}
+            src={videoSrc}
             autoPlay
             loop
             muted
