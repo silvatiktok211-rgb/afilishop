@@ -180,6 +180,13 @@ function AdminDashboard() {
           <p className="font-bold">Conteúdo</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Textos e Alertas</p>
         </Link>
+        <Link to="/admin/anatomy" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-pink-500/10 text-pink-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Sparkles className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Anatomy</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Vitrine Interativa</p>
+        </Link>
       </div>
       
       {/* Home Slots Management */}
