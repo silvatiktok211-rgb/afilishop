@@ -62,6 +62,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     trackClick(product.id, "Affiliate");
   };
 
+  const tier = product.priority_tier ?? 0;
+  const badge = TIER_BADGE[tier];
+
   const CardContent = (
     <>
       <div className="relative aspect-square overflow-hidden bg-white">
@@ -75,6 +78,12 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
             <ImageIcon className="h-10 w-10" />
+          </div>
+        )}
+        {badge && (
+          <div className={`absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badge.className}`}>
+            <badge.Icon className="h-2.5 w-2.5" />
+            {badge.label}
           </div>
         )}
         <button
