@@ -229,6 +229,47 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_purchase_requests: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          plan_id: string
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          plan_id: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          plan_id?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_purchase_requests_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       point_transactions: {
         Row: {
           created_at: string
@@ -433,6 +474,7 @@ export type Database = {
           images: string[] | null
           old_price: number | null
           price: number | null
+          priority_tier: number
           source_url: string | null
           title: string
           updated_at: string
@@ -451,6 +493,7 @@ export type Database = {
           images?: string[] | null
           old_price?: number | null
           price?: number | null
+          priority_tier?: number
           source_url?: string | null
           title: string
           updated_at?: string
@@ -469,6 +512,7 @@ export type Database = {
           images?: string[] | null
           old_price?: number | null
           price?: number | null
+          priority_tier?: number
           source_url?: string | null
           title?: string
           updated_at?: string
@@ -558,6 +602,48 @@ export type Database = {
         }
         Relationships: []
       }
+      subscription_plans: {
+        Row: {
+          benefits: Json
+          code: string
+          created_at: string
+          duration_days: number | null
+          id: string
+          is_active: boolean
+          name: string
+          price_brl: number
+          slots: number
+          sort_order: number
+          tier: number
+        }
+        Insert: {
+          benefits?: Json
+          code: string
+          created_at?: string
+          duration_days?: number | null
+          id?: string
+          is_active?: boolean
+          name: string
+          price_brl?: number
+          slots?: number
+          sort_order?: number
+          tier: number
+        }
+        Update: {
+          benefits?: Json
+          code?: string
+          created_at?: string
+          duration_days?: number | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          price_brl?: number
+          slots?: number
+          sort_order?: number
+          tier?: number
+        }
+        Relationships: []
+      }
       user_points: {
         Row: {
           balance: number
@@ -596,6 +682,59 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      user_subscriptions: {
+        Row: {
+          activated_at: string
+          activated_by: string | null
+          created_at: string
+          expires_at: string | null
+          id: string
+          plan_id: string
+          slots_total: number
+          slots_used: number
+          status: string
+          tier: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          activated_at?: string
+          activated_by?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          plan_id: string
+          slots_total?: number
+          slots_used?: number
+          status?: string
+          tier?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          activated_at?: string
+          activated_by?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          plan_id?: string
+          slots_total?: number
+          slots_used?: number
+          status?: string
+          tier?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_subscriptions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {

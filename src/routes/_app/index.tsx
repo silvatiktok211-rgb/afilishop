@@ -80,8 +80,9 @@ export const Route = createFileRoute("/_app/")({
         supabase
           .from("products")
           .select(
-            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url",
+            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url,priority_tier",
           )
+          .order("priority_tier", { ascending: false })
           .order("created_at", { ascending: false })
           .limit(60),
         supabase.from("categories").select("id,name,slug,icon").order("name"),
@@ -144,8 +145,9 @@ function HomePage() {
         const { data: freshProducts } = await supabase
           .from("products")
           .select(
-            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url",
+            "id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url,priority_tier",
           )
+          .order("priority_tier", { ascending: false })
           .order("created_at", { ascending: false })
           .limit(60);
 

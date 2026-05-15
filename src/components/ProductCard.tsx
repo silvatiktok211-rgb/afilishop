@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, ImageIcon, Zap } from "lucide-react";
+import { Heart, ImageIcon, Zap, Crown, Sparkles, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,6 +18,19 @@ export type ProductCardData = {
   free_shipping?: boolean;
   old_price?: number | null;
   discount_percentage?: number;
+  priority_tier?: number;
+};
+
+const TIER_BADGE: Record<number, { label: string; className: string; Icon: any }> = {
+  1: { label: "Verificado", className: "bg-blue-500 text-white", Icon: BadgeCheck },
+  2: { label: "PRO", className: "bg-gradient-to-r from-orange-500 to-pink-500 text-white", Icon: Sparkles },
+  3: { label: "VIP", className: "bg-gradient-to-r from-yellow-400 to-amber-500 text-zinc-900", Icon: Crown },
+};
+
+const TIER_BORDER: Record<number, string> = {
+  1: "border-blue-300/60",
+  2: "border-orange-400/70 shadow-orange-200/40 shadow-md",
+  3: "border-yellow-400 shadow-yellow-300/50 shadow-lg ring-1 ring-yellow-300/40",
 };
 
 export function ProductCard({ product }: { product: ProductCardData }) {
@@ -49,6 +62,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     trackClick(product.id, "Affiliate");
   };
 
+  const tier = product.priority_tier ?? 0;
+  const badge = TIER_BADGE[tier];
+
   const CardContent = (
     <>
       <div className="relative aspect-square overflow-hidden bg-white">
@@ -62,6 +78,12 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
             <ImageIcon className="h-10 w-10" />
+          </div>
+        )}
+        {badge && (
+          <div className={`absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badge.className}`}>
+            <badge.Icon className="h-2.5 w-2.5" />
+            {badge.label}
           </div>
         )}
         <button
@@ -109,6 +131,8 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     </>
   );
 
+  const wrapperClass = `group flex flex-col overflow-hidden rounded-xl bg-card border-2 transition-all hover:shadow-lg h-full ${TIER_BORDER[tier] || "border-border"}`;
+
   return (
     <div className="flex flex-col h-full">
       {(product.affiliate_url || settings.global_affiliate_link) ? (
@@ -116,7 +140,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           href={product.affiliate_url || settings.global_affiliate_link}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+          className={wrapperClass}
           onClick={onAffiliateClick}
         >
           {CardContent}
@@ -126,7 +150,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           to="/produto/$id"
           params={{ id: product.id }}
           onClick={onClick}
-          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+          className={wrapperClass}
         >
           {CardContent}
         </Link>

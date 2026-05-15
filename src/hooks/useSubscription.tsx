@@ -1,0 +1,71 @@
+import { useEffect, useState, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+
+export type Plan = {
+  id: string;
+  code: string;
+  name: string;
+  tier: number;
+  price_brl: number;
+  slots: number;
+  benefits: string[];
+  duration_days: number | null;
+  sort_order: number;
+};
+
+export type Subscription = {
+  id: string;
+  plan_id: string;
+  tier: number;
+  slots_total: number;
+  slots_used: number;
+  status: string;
+  expires_at: string | null;
+};
+
+export function useSubscription() {
+  const { user } = useAuth();
+  const [sub, setSub] = useState<Subscription | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!user) {
+      setSub(null);
+      setPlan(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const { data: s } = await supabase
+      .from("user_subscriptions")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (s) {
+      setSub(s as any);
+      const { data: p } = await supabase
+        .from("subscription_plans")
+        .select("*")
+        .eq("id", s.plan_id)
+        .maybeSingle();
+      if (p) setPlan({ ...(p as any), benefits: (p as any).benefits || [] });
+    }
+    setLoading(false);
+  }, [user]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const slotsLeft = sub ? Math.max(sub.slots_total - sub.slots_used, 0) : 0;
+  return { sub, plan, slotsLeft, loading, reload: load };
+}
+
+export const TIER_LABELS: Record<number, { label: string; color: string; ring: string }> = {
+  0: { label: "Free", color: "bg-zinc-200 text-zinc-700", ring: "" },
+  1: { label: "Verificado", color: "bg-blue-500 text-white", ring: "ring-1 ring-blue-300" },
+  2: { label: "PRO", color: "bg-gradient-to-r from-orange-500 to-pink-500 text-white", ring: "ring-2 ring-orange-300 shadow-orange-200/40 shadow-lg" },
+  3: { label: "VIP", color: "bg-gradient-to-r from-yellow-400 via-amber-500 to-yellow-600 text-zinc-900", ring: "ring-2 ring-yellow-400 shadow-yellow-300/50 shadow-xl" },
+};
