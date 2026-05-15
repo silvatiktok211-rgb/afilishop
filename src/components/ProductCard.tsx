@@ -131,6 +131,8 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     </>
   );
 
+  const wrapperClass = `group flex flex-col overflow-hidden rounded-xl bg-card border-2 transition-all hover:shadow-lg h-full ${TIER_BORDER[tier] || "border-border"}`;
+
   return (
     <div className="flex flex-col h-full">
       {(product.affiliate_url || settings.global_affiliate_link) ? (
@@ -138,7 +140,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           href={product.affiliate_url || settings.global_affiliate_link}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+          className={wrapperClass}
           onClick={onAffiliateClick}
         >
           {CardContent}
@@ -148,7 +150,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           to="/produto/$id"
           params={{ id: product.id }}
           onClick={onClick}
-          className="group flex flex-col overflow-hidden rounded-xl bg-card border border-border transition-all hover:shadow-lg h-full"
+          className={wrapperClass}
         >
           {CardContent}
         </Link>
