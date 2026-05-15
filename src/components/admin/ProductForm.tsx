@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Sparkles, Check, Image as ImageIcon, Trash2, Plus, Loader2 } from "lucide-react";
+import { Sparkles, Check, Image as ImageIcon, Trash2, Plus, Loader2, Crown } from "lucide-react";
 import { ProductCard } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/useAuth";
+import { useSubscription } from "@/hooks/useSubscription";
 
 type Cat = { id: string; name: string };
 
@@ -41,7 +42,9 @@ export function ProductForm({
   productId,
 }: { initial?: Partial<ProductFormValues>; productId?: string }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, canManageProducts } = useAuth();
+  const { sub, plan, slotsLeft } = useSubscription();
+  const [showPaywall, setShowPaywall] = useState(false);
   const extract = useServerFn(extractProductFromUrl);
   const [form, setForm] = useState<ProductFormValues>({ ...emptyForm, ...initial });
   const [cats, setCats] = useState<Cat[]>([]);
@@ -118,6 +121,11 @@ export function ProductForm({
   const onSave = async () => {
     if (!form.title.trim()) { toast.error("Título obrigatório"); return; }
     if (!form.affiliate_url.trim()) { toast.error("Link de afiliado obrigatório"); return; }
+    if (!form.category_id) { toast.error("Categoria é obrigatória"); return; }
+    if (!productId && !canManageProducts && slotsLeft <= 0) {
+      setShowPaywall(true);
+      return;
+    }
     setSaving(true);
     const payload = {
       title: form.title.trim(),
@@ -217,11 +225,12 @@ export function ProductForm({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Categoria</Label>
-              <Select value={form.category_id ?? "none"} onValueChange={(v) => setForm({ ...form, category_id: v === "none" ? null : v })}>
-                <SelectTrigger className="rounded-xl mt-1"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <Label>
+                Categoria <span className="text-destructive">*</span>
+              </Label>
+              <Select value={form.category_id ?? ""} onValueChange={(v) => setForm({ ...form, category_id: v || null })}>
+                <SelectTrigger className="rounded-xl mt-1"><SelectValue placeholder="Selecionar categoria" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Sem categoria</SelectItem>
                   {cats.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                 </SelectContent>
               </Select>
