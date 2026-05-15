@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
@@ -27,6 +28,7 @@ import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/c
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
+import { Route as AppAdminPlanosRouteImport } from './routes/_app/admin/planos'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
 import { Route as AppAdminNotificacoesRouteImport } from './routes/_app/admin/notificacoes'
 import { Route as AppAdminMensagensRouteImport } from './routes/_app/admin/mensagens'
@@ -69,6 +71,11 @@ const AppRoute = AppRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlanosRoute = AppPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
   getParentRoute: () => AppRoute,
 } as any)
 const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
@@ -124,6 +131,11 @@ const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
 const AppAdminUsuariosRoute = AppAdminUsuariosRouteImport.update({
   id: '/usuarios',
   path: '/usuarios',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminPlanosRoute = AppAdminPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminNovoRoute = AppAdminNovoRouteImport.update({
@@ -184,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
   '/notificacoes': typeof AppNotificacoesRoute
+  '/planos': typeof AppPlanosRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
   '/admin/banners': typeof AppAdminBannersRoute
   '/admin/categorias': typeof AppAdminCategoriasRoute
@@ -192,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/admin/mensagens': typeof AppAdminMensagensRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
+  '/admin/planos': typeof AppAdminPlanosRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
@@ -210,6 +224,7 @@ export interface FileRoutesByTo {
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
   '/notificacoes': typeof AppNotificacoesRoute
+  '/planos': typeof AppPlanosRoute
   '/': typeof AppIndexRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
   '/admin/banners': typeof AppAdminBannersRoute
@@ -219,6 +234,7 @@ export interface FileRoutesByTo {
   '/admin/mensagens': typeof AppAdminMensagensRoute
   '/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/admin/novo': typeof AppAdminNovoRoute
+  '/admin/planos': typeof AppAdminPlanosRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
@@ -240,6 +256,7 @@ export interface FileRoutesById {
   '/_app/conta': typeof AppContaRouteWithChildren
   '/_app/favoritos': typeof AppFavoritosRoute
   '/_app/notificacoes': typeof AppNotificacoesRoute
+  '/_app/planos': typeof AppPlanosRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/anatomy': typeof AppAdminAnatomyRoute
   '/_app/admin/banners': typeof AppAdminBannersRoute
@@ -249,6 +266,7 @@ export interface FileRoutesById {
   '/_app/admin/mensagens': typeof AppAdminMensagensRoute
   '/_app/admin/notificacoes': typeof AppAdminNotificacoesRoute
   '/_app/admin/novo': typeof AppAdminNovoRoute
+  '/_app/admin/planos': typeof AppAdminPlanosRoute
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
   '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
@@ -271,6 +289,7 @@ export interface FileRouteTypes {
     | '/conta'
     | '/favoritos'
     | '/notificacoes'
+    | '/planos'
     | '/admin/anatomy'
     | '/admin/banners'
     | '/admin/categorias'
@@ -279,6 +298,7 @@ export interface FileRouteTypes {
     | '/admin/mensagens'
     | '/admin/notificacoes'
     | '/admin/novo'
+    | '/admin/planos'
     | '/admin/usuarios'
     | '/admin/video'
     | '/categoria/$slug'
@@ -297,6 +317,7 @@ export interface FileRouteTypes {
     | '/conta'
     | '/favoritos'
     | '/notificacoes'
+    | '/planos'
     | '/'
     | '/admin/anatomy'
     | '/admin/banners'
@@ -306,6 +327,7 @@ export interface FileRouteTypes {
     | '/admin/mensagens'
     | '/admin/notificacoes'
     | '/admin/novo'
+    | '/admin/planos'
     | '/admin/usuarios'
     | '/admin/video'
     | '/categoria/$slug'
@@ -326,6 +348,7 @@ export interface FileRouteTypes {
     | '/_app/conta'
     | '/_app/favoritos'
     | '/_app/notificacoes'
+    | '/_app/planos'
     | '/_app/'
     | '/_app/admin/anatomy'
     | '/_app/admin/banners'
@@ -335,6 +358,7 @@ export interface FileRouteTypes {
     | '/_app/admin/mensagens'
     | '/_app/admin/notificacoes'
     | '/_app/admin/novo'
+    | '/_app/admin/planos'
     | '/_app/admin/usuarios'
     | '/_app/admin/video'
     | '/_app/categoria/$slug'
@@ -402,6 +426,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/planos': {
+      id: '/_app/planos'
+      path: '/planos'
+      fullPath: '/planos'
+      preLoaderRoute: typeof AppPlanosRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/notificacoes': {
@@ -481,6 +512,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsuariosRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/planos': {
+      id: '/_app/admin/planos'
+      path: '/planos'
+      fullPath: '/admin/planos'
+      preLoaderRoute: typeof AppAdminPlanosRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/novo': {
       id: '/_app/admin/novo'
       path: '/novo'
@@ -556,6 +594,7 @@ interface AppAdminRouteChildren {
   AppAdminMensagensRoute: typeof AppAdminMensagensRoute
   AppAdminNotificacoesRoute: typeof AppAdminNotificacoesRoute
   AppAdminNovoRoute: typeof AppAdminNovoRoute
+  AppAdminPlanosRoute: typeof AppAdminPlanosRoute
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
   AppAdminVideoRoute: typeof AppAdminVideoRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
@@ -571,6 +610,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminMensagensRoute: AppAdminMensagensRoute,
   AppAdminNotificacoesRoute: AppAdminNotificacoesRoute,
   AppAdminNovoRoute: AppAdminNovoRoute,
+  AppAdminPlanosRoute: AppAdminPlanosRoute,
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
   AppAdminVideoRoute: AppAdminVideoRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
@@ -599,6 +639,7 @@ interface AppRouteChildren {
   AppContaRoute: typeof AppContaRouteWithChildren
   AppFavoritosRoute: typeof AppFavoritosRoute
   AppNotificacoesRoute: typeof AppNotificacoesRoute
+  AppPlanosRoute: typeof AppPlanosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
   AppProdutoIdRoute: typeof AppProdutoIdRoute
@@ -610,6 +651,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppContaRoute: AppContaRouteWithChildren,
   AppFavoritosRoute: AppFavoritosRoute,
   AppNotificacoesRoute: AppNotificacoesRoute,
+  AppPlanosRoute: AppPlanosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
   AppProdutoIdRoute: AppProdutoIdRoute,

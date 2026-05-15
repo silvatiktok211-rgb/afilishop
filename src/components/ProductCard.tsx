@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, ImageIcon, Zap } from "lucide-react";
+import { Heart, ImageIcon, Zap, Crown, Sparkles, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
@@ -18,6 +18,19 @@ export type ProductCardData = {
   free_shipping?: boolean;
   old_price?: number | null;
   discount_percentage?: number;
+  priority_tier?: number;
+};
+
+const TIER_BADGE: Record<number, { label: string; className: string; Icon: any }> = {
+  1: { label: "Verificado", className: "bg-blue-500 text-white", Icon: BadgeCheck },
+  2: { label: "PRO", className: "bg-gradient-to-r from-orange-500 to-pink-500 text-white", Icon: Sparkles },
+  3: { label: "VIP", className: "bg-gradient-to-r from-yellow-400 to-amber-500 text-zinc-900", Icon: Crown },
+};
+
+const TIER_BORDER: Record<number, string> = {
+  1: "border-blue-300/60",
+  2: "border-orange-400/70 shadow-orange-200/40 shadow-md",
+  3: "border-yellow-400 shadow-yellow-300/50 shadow-lg ring-1 ring-yellow-300/40",
 };
 
 export function ProductCard({ product }: { product: ProductCardData }) {
