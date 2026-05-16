@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense, useRef } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut, Crown } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -186,6 +186,13 @@ function AdminDashboard() {
           </div>
           <p className="font-bold">Anatomy</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Vitrine Interativa</p>
+        </Link>
+        <Link to="/admin/planos" className="group p-4 rounded-2xl border-2 border-yellow-300 bg-gradient-to-br from-yellow-50 to-orange-50 hover:border-yellow-500 transition-all shadow-md">
+          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <Crown className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Planos Premium</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Solicitações e Slots</p>
         </Link>
       </div>
       
