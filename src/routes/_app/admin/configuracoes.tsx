@@ -66,7 +66,13 @@ function AdminSettings() {
       if (waData?.value) {
         setWhatsapp(waData.value as any);
       }
-      
+
+      const { data: loginData } = await supabase.from("site_settings").select("*").eq("key", "login_config").maybeSingle();
+      if (loginData?.value) setLoginVisual(loginData.value as LoginVisual);
+
+      const { data: splashData } = await supabase.from("site_settings").select("*").eq("key", "splash_config").maybeSingle();
+      if (splashData?.value) setSplashVisual(splashData.value as SplashVisual);
+
       setLoading(false);
     }
     load();
