@@ -23,16 +23,25 @@ type AdsConfig = {
   disabled_regions: string[];
 };
 
+type LoginVisual = { mode: "logo" | "full"; background_url: string };
+type SplashVisual = { image_url: string };
+
 function AdminSettings() {
   const { user } = useAuth();
   const [logo, setLogo] = useState<LogoConfig | null>(null);
   const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
   const [affiliateLink, setAffiliateLink] = useState("");
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
+  const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
+  const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingBg, setUploadingBg] = useState(false);
+  const [uploadingSplash, setUploadingSplash] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const bgRef = useRef<HTMLInputElement>(null);
+  const splashRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function load() {
