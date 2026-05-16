@@ -417,6 +417,108 @@ function AdminSettings() {
           </div>
         </div>
 
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <Palette className="h-5 w-5 text-primary" /> Personalização Visual
+          </h2>
+
+          <div className="space-y-3 mb-6">
+            <Label className="flex items-center gap-2 text-base">
+              <Smartphone className="h-4 w-4" /> Splash Screen (Inicialização)
+            </Label>
+            <p className="text-xs text-muted-foreground">Imagem exibida durante o carregamento do app.</p>
+            <input
+              ref={splashRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleSplashUpload(e.target.files[0])}
+            />
+            {splashVisual.image_url ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed p-3 bg-secondary/30 flex justify-center">
+                  <img src={splashVisual.image_url} alt="Splash" className="h-32 object-contain rounded-lg" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => splashRef.current?.click()} disabled={uploadingSplash}>
+                    {uploadingSplash ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar
+                  </Button>
+                  <Button variant="destructive" onClick={() => setSplashVisual({ image_url: "" })}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Apagar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => splashRef.current?.click()} disabled={uploadingSplash}>
+                {uploadingSplash ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingSplash ? "Enviando..." : "Upload da Splash"}
+              </Button>
+            )}
+          </div>
+
+          <div className="space-y-3 pt-6 border-t">
+            <Label className="flex items-center gap-2 text-base">
+              <LogIn className="h-4 w-4" /> Fundo da Tela de Login
+            </Label>
+
+            <div>
+              <p className="text-xs text-muted-foreground mb-2">Modo de exibição</p>
+              <div className="flex gap-2 flex-wrap">
+                <Button
+                  variant={loginVisual.mode === "logo" ? "default" : "outline"}
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setLoginVisual(v => ({ ...v, mode: "logo" }))}
+                >
+                  Exibir logo centralizada
+                </Button>
+                <Button
+                  variant={loginVisual.mode === "full" ? "default" : "outline"}
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setLoginVisual(v => ({ ...v, mode: "full" }))}
+                >
+                  Preencher tela toda
+                </Button>
+              </div>
+            </div>
+
+            <input
+              ref={bgRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleLoginBgUpload(e.target.files[0])}
+            />
+
+            {loginVisual.background_url ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed overflow-hidden bg-secondary/30">
+                  <img src={loginVisual.background_url} alt="Login bg" className="w-full h-40 object-cover" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => bgRef.current?.click()} disabled={uploadingBg}>
+                    {uploadingBg ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar imagem
+                  </Button>
+                  <Button variant="destructive" onClick={() => setLoginVisual(v => ({ ...v, background_url: "" }))}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Resetar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => bgRef.current?.click()} disabled={uploadingBg}>
+                {uploadingBg ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingBg ? "Enviando..." : "Upload de imagem em alta resolução"}
+              </Button>
+            )}
+            {loginVisual.mode === "full" && !loginVisual.background_url && (
+              <p className="text-xs text-amber-600">⚠ Modo "Preencher tela toda" requer uma imagem de fundo.</p>
+            )}
+          </div>
+        </div>
+
         <Button onClick={onSave} disabled={saving} className="w-full rounded-full font-bold h-12 shadow-lg shadow-primary/20">
           {saving ? "Salvando..." : "Salvar Configurações"}
           <Save className="ml-2 h-4 w-4" />
