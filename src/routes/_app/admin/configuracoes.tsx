@@ -102,6 +102,16 @@ function AdminSettings() {
           key: "whatsapp_config",
           value: whatsapp,
           updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "login_config",
+          value: loginVisual,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "splash_config",
+          value: splashVisual,
+          updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
       ]);
       toast.success("Configurações salvas com sucesso!");
