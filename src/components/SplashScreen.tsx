@@ -1,8 +1,10 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
+import { useSplashConfig } from "@/hooks/useVisualConfig";
 
 export function SplashScreen({ onDone }: { onDone?: () => void }) {
   const [show, setShow] = useState(true);
+  const splash = useSplashConfig();
 
   useEffect(() => {
     const t = setTimeout(() => {
