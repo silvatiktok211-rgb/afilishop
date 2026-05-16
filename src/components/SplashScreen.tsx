@@ -23,6 +23,16 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
           transition={{ duration: 0.4 }}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-background"
         >
+          {splash.image_url ? (
+            <motion.img
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+              src={splash.image_url}
+              alt="Splash"
+              className="max-h-[70vh] max-w-[80vw] object-contain"
+            />
+          ) : (
           <div className="flex flex-col items-center">
             <div className="flex items-baseline overflow-hidden">
               <motion.span
