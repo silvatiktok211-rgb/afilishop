@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon } from "lucide-react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ function AdminSettings() {
   const [logo, setLogo] = useState<LogoConfig | null>(null);
   const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
   const [affiliateLink, setAffiliateLink] = useState("");
+  const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -50,6 +51,11 @@ function AdminSettings() {
       const { data: affData } = await supabase.from("site_settings").select("*").eq("key", "global_affiliate_link").maybeSingle();
       if (affData) {
         setAffiliateLink(affData.value as string);
+      }
+
+      const { data: waData } = await supabase.from("site_settings").select("*").eq("key", "whatsapp_config").maybeSingle();
+      if (waData?.value) {
+        setWhatsapp(waData.value as any);
       }
       
       setLoading(false);
@@ -75,6 +81,11 @@ function AdminSettings() {
         supabase.from("site_settings").upsert({
           key: "global_affiliate_link",
           value: affiliateLink,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "whatsapp_config",
+          value: whatsapp,
           updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
       ]);
@@ -313,6 +324,39 @@ function AdminSettings() {
                   placeholder="https://mercadolivre.com.br/..." 
                   value={affiliateLink}
                   onChange={e => setAffiliateLink(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <MessageCircle className="h-5 w-5 text-green-500" /> WhatsApp para Compra de Planos
+          </h2>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label className="text-base">Compra via WhatsApp Ativada</Label>
+                <p className="text-xs text-muted-foreground">Permite que usuários comprem planos premium pelo WhatsApp</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={whatsapp.enabled}
+                onChange={e => setWhatsapp({ ...whatsapp, enabled: e.target.checked })}
+                className="h-5 w-5 rounded border-gray-300 text-primary focus:ring-primary"
+              />
+            </div>
+            <div>
+              <Label>Número do Administrador (com DDI/DDD)</Label>
+              <p className="text-xs text-muted-foreground mb-2">Ex: 5511999999999. Apenas números.</p>
+              <div className="relative">
+                <MessageCircle className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Input
+                  className="pl-10"
+                  placeholder="5511999999999"
+                  value={whatsapp.number}
+                  onChange={e => setWhatsapp({ ...whatsapp, number: e.target.value.replace(/\D/g, "") })}
                 />
               </div>
             </div>
