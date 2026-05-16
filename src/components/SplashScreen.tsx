@@ -69,6 +69,7 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
               vitrine inteligente
             </motion.p>
           </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
