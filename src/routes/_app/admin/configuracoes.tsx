@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle } from "lucide-react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle, Palette, LogIn, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -23,16 +23,25 @@ type AdsConfig = {
   disabled_regions: string[];
 };
 
+type LoginVisual = { mode: "logo" | "full"; background_url: string };
+type SplashVisual = { image_url: string };
+
 function AdminSettings() {
   const { user } = useAuth();
   const [logo, setLogo] = useState<LogoConfig | null>(null);
   const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
   const [affiliateLink, setAffiliateLink] = useState("");
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
+  const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
+  const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingBg, setUploadingBg] = useState(false);
+  const [uploadingSplash, setUploadingSplash] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const bgRef = useRef<HTMLInputElement>(null);
+  const splashRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function load() {
@@ -57,7 +66,13 @@ function AdminSettings() {
       if (waData?.value) {
         setWhatsapp(waData.value as any);
       }
-      
+
+      const { data: loginData } = await supabase.from("site_settings").select("*").eq("key", "login_config").maybeSingle();
+      if (loginData?.value) setLoginVisual(loginData.value as LoginVisual);
+
+      const { data: splashData } = await supabase.from("site_settings").select("*").eq("key", "splash_config").maybeSingle();
+      if (splashData?.value) setSplashVisual(splashData.value as SplashVisual);
+
       setLoading(false);
     }
     load();
@@ -86,6 +101,16 @@ function AdminSettings() {
         supabase.from("site_settings").upsert({
           key: "whatsapp_config",
           value: whatsapp,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "login_config",
+          value: loginVisual,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "splash_config",
+          value: splashVisual,
           updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
       ]);
@@ -120,6 +145,35 @@ function AdminSettings() {
     } finally {
       setUploading(false);
     }
+  };
+
+  const uploadToFolder = async (file: File, folder: string): Promise<string> => {
+    if (file.size > 8 * 1024 * 1024) throw new Error("Arquivo muito grande (máx 8MB)");
+    const ext = file.name.split(".").pop();
+    const path = `${folder}/${Date.now()}.${ext}`;
+    const { error } = await supabase.storage.from("banners").upload(path, file);
+    if (error) throw error;
+    return supabase.storage.from("banners").getPublicUrl(path).data.publicUrl;
+  };
+
+  const handleLoginBgUpload = async (file: File) => {
+    setUploadingBg(true);
+    try {
+      const url = await uploadToFolder(file, "login-bg");
+      setLoginVisual(v => ({ ...v, background_url: url }));
+      toast.success("Fundo da tela de login enviado");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingBg(false); }
+  };
+
+  const handleSplashUpload = async (file: File) => {
+    setUploadingSplash(true);
+    try {
+      const url = await uploadToFolder(file, "splash");
+      setSplashVisual({ image_url: url });
+      toast.success("Splash screen enviada");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingSplash(false); }
   };
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
@@ -360,6 +414,108 @@ function AdminSettings() {
                 />
               </div>
             </div>
+          </div>
+        </div>
+
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+            <Palette className="h-5 w-5 text-primary" /> Personalização Visual
+          </h2>
+
+          <div className="space-y-3 mb-6">
+            <Label className="flex items-center gap-2 text-base">
+              <Smartphone className="h-4 w-4" /> Splash Screen (Inicialização)
+            </Label>
+            <p className="text-xs text-muted-foreground">Imagem exibida durante o carregamento do app.</p>
+            <input
+              ref={splashRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleSplashUpload(e.target.files[0])}
+            />
+            {splashVisual.image_url ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed p-3 bg-secondary/30 flex justify-center">
+                  <img src={splashVisual.image_url} alt="Splash" className="h-32 object-contain rounded-lg" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => splashRef.current?.click()} disabled={uploadingSplash}>
+                    {uploadingSplash ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar
+                  </Button>
+                  <Button variant="destructive" onClick={() => setSplashVisual({ image_url: "" })}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Apagar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => splashRef.current?.click()} disabled={uploadingSplash}>
+                {uploadingSplash ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingSplash ? "Enviando..." : "Upload da Splash"}
+              </Button>
+            )}
+          </div>
+
+          <div className="space-y-3 pt-6 border-t">
+            <Label className="flex items-center gap-2 text-base">
+              <LogIn className="h-4 w-4" /> Fundo da Tela de Login
+            </Label>
+
+            <div>
+              <p className="text-xs text-muted-foreground mb-2">Modo de exibição</p>
+              <div className="flex gap-2 flex-wrap">
+                <Button
+                  variant={loginVisual.mode === "logo" ? "default" : "outline"}
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setLoginVisual(v => ({ ...v, mode: "logo" }))}
+                >
+                  Exibir logo centralizada
+                </Button>
+                <Button
+                  variant={loginVisual.mode === "full" ? "default" : "outline"}
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setLoginVisual(v => ({ ...v, mode: "full" }))}
+                >
+                  Preencher tela toda
+                </Button>
+              </div>
+            </div>
+
+            <input
+              ref={bgRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleLoginBgUpload(e.target.files[0])}
+            />
+
+            {loginVisual.background_url ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed overflow-hidden bg-secondary/30">
+                  <img src={loginVisual.background_url} alt="Login bg" className="w-full h-40 object-cover" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => bgRef.current?.click()} disabled={uploadingBg}>
+                    {uploadingBg ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar imagem
+                  </Button>
+                  <Button variant="destructive" onClick={() => setLoginVisual(v => ({ ...v, background_url: "" }))}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Resetar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => bgRef.current?.click()} disabled={uploadingBg}>
+                {uploadingBg ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingBg ? "Enviando..." : "Upload de imagem em alta resolução"}
+              </Button>
+            )}
+            {loginVisual.mode === "full" && !loginVisual.background_url && (
+              <p className="text-xs text-amber-600">⚠ Modo "Preencher tela toda" requer uma imagem de fundo.</p>
+            )}
           </div>
         </div>
 
