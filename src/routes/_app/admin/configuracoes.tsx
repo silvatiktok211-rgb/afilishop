@@ -147,6 +147,35 @@ function AdminSettings() {
     }
   };
 
+  const uploadToFolder = async (file: File, folder: string): Promise<string> => {
+    if (file.size > 8 * 1024 * 1024) throw new Error("Arquivo muito grande (máx 8MB)");
+    const ext = file.name.split(".").pop();
+    const path = `${folder}/${Date.now()}.${ext}`;
+    const { error } = await supabase.storage.from("banners").upload(path, file);
+    if (error) throw error;
+    return supabase.storage.from("banners").getPublicUrl(path).data.publicUrl;
+  };
+
+  const handleLoginBgUpload = async (file: File) => {
+    setUploadingBg(true);
+    try {
+      const url = await uploadToFolder(file, "login-bg");
+      setLoginVisual(v => ({ ...v, background_url: url }));
+      toast.success("Fundo da tela de login enviado");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingBg(false); }
+  };
+
+  const handleSplashUpload = async (file: File) => {
+    setUploadingSplash(true);
+    try {
+      const url = await uploadToFolder(file, "splash");
+      setSplashVisual({ image_url: url });
+      toast.success("Splash screen enviada");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingSplash(false); }
+  };
+
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
 
   const isAdminOrEditor = user?.role === 'admin' || user?.role === 'editor';
