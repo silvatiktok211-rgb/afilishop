@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle } from "lucide-react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle, Palette, LogIn, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
