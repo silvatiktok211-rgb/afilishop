@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Heart, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut } from "lucide-react";
+import { Search, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut, Crown, MessageCircle } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -15,6 +15,7 @@ export function Layout() {
   const [settings, setSettings] = useState<Record<string, any>>({});
   const path = useRouterState({ select: (s) => s.location.pathname });
   const logo = settings.site_logo;
+  const whatsapp = settings.whatsapp_config as { number?: string; enabled?: boolean } | undefined;
 
   useEffect(() => {
     let isMounted = true;
@@ -35,16 +36,16 @@ export function Layout() {
       }
     };
     loadSettings();
-    
+
     const channel = supabase.channel('site_settings_changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, () => {
         loadSettings();
       })
       .subscribe();
-      
-    return () => { 
+
+    return () => {
       isMounted = false;
-      supabase.removeChannel(channel); 
+      supabase.removeChannel(channel);
     };
   }, []);
 
@@ -64,18 +65,38 @@ export function Layout() {
     </Link>
   );
 
+  // WhatsApp flutuante: aparece se admin configurou número + habilitou
+  const waNumber = whatsapp?.number?.replace(/\D/g, "");
+  const waEnabled = whatsapp?.enabled !== false && !!waNumber;
+  const waHref = waEnabled
+    ? `https://wa.me/${waNumber}?text=${encodeURIComponent("Olá! Vim pelo AfiliShop.")}`
+    : null;
+
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0">
       {canManageProducts && (
         <div className="fixed bottom-24 right-6 z-50 md:bottom-10 md:right-10">
-          <Link 
-            to="/admin" 
+          <Link
+            to="/admin"
             className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-xl shadow-primary/30 transition-all hover:scale-110 active:scale-95"
           >
             <Settings className="h-7 w-7" />
           </Link>
         </div>
       )}
+
+      {waHref && (
+        <a
+          href={waHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Falar no WhatsApp"
+          className={`fixed z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-xl shadow-green-500/30 transition-all hover:scale-110 active:scale-95 ${canManageProducts ? "bottom-44 right-6 md:bottom-28 md:right-10" : "bottom-24 right-6 md:bottom-10 md:right-10"}`}
+        >
+          <MessageCircle className="h-7 w-7" fill="currentColor" />
+        </a>
+      )}
+
       <OfflineBanner />
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
@@ -111,23 +132,25 @@ export function Layout() {
             <ThemeToggle />
             <NotificationBell />
             {user && (
-              <button 
-                onClick={() => signOut()} 
+              <button
+                onClick={() => signOut()}
                 className="flex items-center justify-center rounded-full p-2 text-red-500 hover:bg-red-50 md:hidden"
                 aria-label="Sair"
               >
                 <LogOut className="h-5 w-5" />
               </button>
             )}
-            <Link to="/favoritos" className="hidden rounded-full p-2 hover:bg-secondary md:inline-flex"><Heart className="h-5 w-5" /></Link>
+            <Link to="/planos" className="hidden rounded-full p-2 hover:bg-secondary text-yellow-500 md:inline-flex" aria-label="VIP">
+              <Crown className="h-5 w-5" />
+            </Link>
             {canManageProducts && (
               <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
             )}
             {user ? (
               <div className="flex items-center gap-2">
                 <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
-                <button 
-                  onClick={() => signOut()} 
+                <button
+                  onClick={() => signOut()}
                   className="hidden items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-100 md:inline-flex transition-colors"
                 >
                   <LogOut className="h-4 w-4" /> Sair
@@ -147,7 +170,7 @@ export function Layout() {
       <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
         {navItem("/", Home, "Início", path === "/")}
         {navItem("/busca", LayoutGrid, "Explorar", path.startsWith("/busca") || path.startsWith("/categoria"))}
-        {navItem("/favoritos", Heart, "Favoritos", path === "/favoritos")}
+        {navItem("/planos", Crown, "VIP", path.startsWith("/planos"))}
         {canManageProducts && navItem("/admin", ShieldCheck, "Admin", path.startsWith("/admin"))}
         {navItem(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", path === "/conta" || path === "/login")}
       </nav>
