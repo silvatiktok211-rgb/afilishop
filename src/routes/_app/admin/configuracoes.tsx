@@ -173,7 +173,7 @@ function AdminSettings() {
     setUploadingSplash(true);
     try {
       const url = await uploadToFolder(file, "splash");
-      setSplashVisual({ image_url: url });
+      setSplashVisual(v => ({ ...v, image_url: url }));
       toast.success("Splash screen enviada");
     } catch (e: any) { toast.error(e.message); }
     finally { setUploadingSplash(false); }
