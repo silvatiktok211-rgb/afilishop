@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect, useRef } from "react";
-import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2, User } from "lucide-react";
+import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2, User, Crown, Heart } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
+import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
+import { useSubscription } from "@/hooks/useSubscription";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -30,6 +32,8 @@ export const Route = createFileRoute("/_app/conta")({
 function AccountPage() {
   const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading, refreshProfile } = useAuth();
   const { balance, award } = usePoints();
+  const { sub } = useSubscription();
+  const isVip = (sub?.tier ?? 0) >= 3;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [newName, setNewName] = useState("");
@@ -183,6 +187,11 @@ function AccountPage() {
               <div className="flex items-center justify-center gap-2">
                 <p className="font-bold text-xl">{profile?.display_name || "Usuário"}</p>
                 <VerificationBadge type={profile?.verification_type || "none"} />
+                {isVip && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-yellow-400 to-orange-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-md">
+                    <Crown className="h-3 w-3" /> VIP
+                  </span>
+                )}
               </div>
               <p className="text-sm text-muted-foreground">{user.email}</p>
             </div>
@@ -289,7 +298,18 @@ function AccountPage() {
             <p className="text-sm text-muted-foreground">Alertas e novidades</p>
           </div>
         </Link>
+        <Link to="/favoritos" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary transition-colors">
+          <div className="h-10 w-10 rounded-xl bg-red-500/10 flex items-center justify-center">
+            <Heart className="h-5 w-5 text-red-500" />
+          </div>
+          <div className="flex-1">
+            <p className="font-semibold">Meus favoritos</p>
+            <p className="text-sm text-muted-foreground">Produtos que você salvou</p>
+          </div>
+        </Link>
       </div>
+
+      <VipAffiliateLinks />
 
       <div className="mt-10 space-y-4">
         <Button 
