@@ -9,6 +9,16 @@ import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { useAuth } from "@/hooks/useAuth";
 import { motion } from "framer-motion";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type Row = { id: string; title: string; price: number | null; currency: string; image_url: string | null; clicks_count?: number };
 
@@ -26,6 +36,7 @@ function AdminDashboard() {
   const [slotForm, setSlotForm] = useState({ slot_type: 'image' as 'image' | 'video', media_url: '', title: '', link_url: '', sort_order: 0 });
   const [savingSlot, setSavingSlot] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState(false);
+  const [slotToDelete, setSlotToDelete] = useState<string | null>(null);
   const slotFileRef = useRef<HTMLInputElement>(null);
   const { isAdmin, signOut, user } = useAuth();
 
@@ -46,11 +57,12 @@ function AdminDashboard() {
     loadSlots();
   };
 
-  const onDeleteSlot = async (id: string) => {
-    if (!confirm("Remover slot?")) return;
-    const { error } = await supabase.from('home_slots').delete().eq('id', id);
+  const confirmDeleteSlot = async () => {
+    if (!slotToDelete) return;
+    const { error } = await supabase.from('home_slots').delete().eq('id', slotToDelete);
     if (error) toast.error(error.message);
-    else loadSlots();
+    else { toast.success("Slot removido"); loadSlots(); }
+    setSlotToDelete(null);
   };
 
   const handleSlotUpload = async (file: File) => {
@@ -180,13 +192,6 @@ function AdminDashboard() {
           <p className="font-bold">Conteúdo</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Textos e Alertas</p>
         </Link>
-        <Link to="/admin/anatomy" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
-          <div className="h-10 w-10 rounded-xl bg-pink-500/10 text-pink-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-            <Sparkles className="h-6 w-6" />
-          </div>
-          <p className="font-bold">Anatomy</p>
-          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Vitrine Interativa</p>
-        </Link>
         <Link to="/admin/planos" className="group p-4 rounded-2xl border-2 border-yellow-300 bg-gradient-to-br from-yellow-50 to-orange-50 hover:border-yellow-500 transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Crown className="h-6 w-6" />
@@ -236,12 +241,33 @@ function AdminDashboard() {
           {slots?.map(s => (
             <div key={s.id} className="relative group rounded-xl overflow-hidden aspect-video bg-muted border">
               {s.slot_type === 'video' ? <video src={s.media_url} className="w-full h-full object-cover" /> : <img src={s.media_url} className="w-full h-full object-cover" />}
-              <button onClick={() => onDeleteSlot(s.id)} className="absolute top-1 right-1 h-6 w-6 bg-destructive text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <Trash2 className="h-3 w-3" />
+              <button
+                onClick={() => setSlotToDelete(s.id)}
+                aria-label="Remover slot"
+                className="absolute top-2 right-2 h-8 w-8 bg-destructive text-white rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform"
+              >
+                <Trash2 className="h-4 w-4" />
               </button>
             </div>
           ))}
         </div>
+
+        <AlertDialog open={!!slotToDelete} onOpenChange={(o) => !o && setSlotToDelete(null)}>
+          <AlertDialogContent className="rounded-2xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Deseja remover este conteúdo?</AlertDialogTitle>
+              <AlertDialogDescription>
+                O slot ficará vazio e disponível novamente. Esta ação não afeta os outros slots.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmDeleteSlot} className="bg-destructive text-white hover:bg-destructive/90">
+                Confirmar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
       
       {/* Analytics Summary */}

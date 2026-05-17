@@ -24,16 +24,16 @@ type AdsConfig = {
 };
 
 type LoginVisual = { mode: "logo" | "full"; background_url: string };
-type SplashVisual = { image_url: string };
+type SplashVisual = { image_url: string; enabled: boolean };
 
 function AdminSettings() {
-  const { user } = useAuth();
+  // O acesso já é controlado pelo guard de /admin (AdminGate). Sem verificação redundante aqui.
   const [logo, setLogo] = useState<LogoConfig | null>(null);
   const [ads, setAds] = useState<AdsConfig>({ ads_enabled: true, disabled_regions: [] });
   const [affiliateLink, setAffiliateLink] = useState("");
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
   const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
-  const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "" });
+  const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "", enabled: true });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -71,7 +71,10 @@ function AdminSettings() {
       if (loginData?.value) setLoginVisual(loginData.value as LoginVisual);
 
       const { data: splashData } = await supabase.from("site_settings").select("*").eq("key", "splash_config").maybeSingle();
-      if (splashData?.value) setSplashVisual(splashData.value as SplashVisual);
+      if (splashData?.value) {
+        const v = splashData.value as Partial<SplashVisual>;
+        setSplashVisual({ image_url: v.image_url || "", enabled: v.enabled !== false });
+      }
 
       setLoading(false);
     }
@@ -170,25 +173,13 @@ function AdminSettings() {
     setUploadingSplash(true);
     try {
       const url = await uploadToFolder(file, "splash");
-      setSplashVisual({ image_url: url });
+      setSplashVisual(v => ({ ...v, image_url: url }));
       toast.success("Splash screen enviada");
     } catch (e: any) { toast.error(e.message); }
     finally { setUploadingSplash(false); }
   };
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
-
-  const isAdminOrEditor = user?.role === 'admin' || user?.role === 'editor';
-
-  if (!isAdminOrEditor) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-4 text-center">
-        <h2 className="text-xl font-bold mb-2">Acesso Restrito</h2>
-        <p className="text-muted-foreground mb-4">Você não tem permissão para acessar esta página.</p>
-        <Button asChild><Link to="/">Voltar ao Início</Link></Button>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6">
@@ -426,11 +417,25 @@ function AdminSettings() {
             <Label className="flex items-center gap-2 text-base">
               <Smartphone className="h-4 w-4" /> Splash Screen (Inicialização)
             </Label>
-            <p className="text-xs text-muted-foreground">Imagem exibida durante o carregamento do app.</p>
+            <p className="text-xs text-muted-foreground">Imagem em tela cheia exibida ao abrir o app (2-3s ou até tocar).</p>
+
+            <div className="flex items-center justify-between rounded-xl border bg-secondary/30 p-3">
+              <div>
+                <Label className="text-sm">Splash ativada</Label>
+                <p className="text-[11px] text-muted-foreground">Se desativada, o app pula direto para a Home.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={splashVisual.enabled}
+                onChange={e => setSplashVisual(v => ({ ...v, enabled: e.target.checked }))}
+                className="h-5 w-5 rounded border-gray-300 text-primary focus:ring-primary"
+              />
+            </div>
+
             <input
               ref={splashRef}
               type="file"
-              accept="image/*"
+              accept="image/*,image/gif,image/webp"
               className="hidden"
               onChange={e => e.target.files?.[0] && handleSplashUpload(e.target.files[0])}
             />
@@ -444,8 +449,8 @@ function AdminSettings() {
                     {uploadingSplash ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
                     Trocar
                   </Button>
-                  <Button variant="destructive" onClick={() => setSplashVisual({ image_url: "" })}>
-                    <Trash2 className="h-4 w-4 mr-2" /> Apagar
+                  <Button variant="destructive" onClick={() => setSplashVisual(v => ({ ...v, image_url: "" }))}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Remover splash
                   </Button>
                 </div>
               </div>

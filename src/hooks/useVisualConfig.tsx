@@ -8,6 +8,7 @@ export type LoginConfig = {
 
 export type SplashConfig = {
   image_url: string;
+  enabled: boolean;
 };
 
 export function useLoginConfig() {
@@ -32,7 +33,8 @@ export function useLoginConfig() {
 }
 
 export function useSplashConfig() {
-  const [config, setConfig] = useState<SplashConfig>({ image_url: "" });
+  const [config, setConfig] = useState<SplashConfig>({ image_url: "", enabled: true });
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -42,10 +44,14 @@ export function useSplashConfig() {
         .select("value")
         .eq("key", "splash_config")
         .maybeSingle();
-      if (mounted && data?.value) setConfig(data.value as SplashConfig);
+      if (mounted && data?.value) {
+        const v = data.value as Partial<SplashConfig>;
+        setConfig({ image_url: v.image_url || "", enabled: v.enabled !== false });
+      }
+      if (mounted) setLoading(false);
     })();
     return () => { mounted = false; };
   }, []);
 
-  return config;
+  return { ...config, loading };
 }

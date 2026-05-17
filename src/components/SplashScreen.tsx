@@ -7,12 +7,23 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
   const splash = useSplashConfig();
 
   useEffect(() => {
+    if (splash.loading) return;
+    // Se o admin desativou a splash OU não há imagem customizada, exibimos a versão padrão por 1.6s
+    // Se há imagem e habilitada, exibimos por 2.5s
+    const duration = splash.enabled && splash.image_url ? 2500 : 1600;
     const t = setTimeout(() => {
       setShow(false);
-      setTimeout(() => onDone?.(), 400);
-    }, 2200);
+      setTimeout(() => onDone?.(), 350);
+    }, duration);
     return () => clearTimeout(t);
-  }, [onDone]);
+  }, [onDone, splash.loading, splash.enabled, splash.image_url]);
+
+  const handleTap = () => {
+    setShow(false);
+    setTimeout(() => onDone?.(), 200);
+  };
+
+  const showCustomImage = splash.enabled && splash.image_url;
 
   return (
     <AnimatePresence>
@@ -21,54 +32,47 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.4 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-background"
+          onClick={handleTap}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background cursor-pointer"
         >
-          {splash.image_url ? (
+          {showCustomImage ? (
             <motion.img
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 1.02, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               src={splash.image_url}
               alt="Splash"
-              className="max-h-[70vh] max-w-[80vw] object-contain"
+              className="h-full w-full object-cover"
             />
           ) : (
-          <div className="flex flex-col items-center">
-            <div className="flex items-baseline overflow-hidden">
-              <motion.span
-                initial={{ scale: 0.4, opacity: 0, rotate: -8 }}
-                animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                className="font-display font-extrabold text-7xl text-primary"
-                style={{ letterSpacing: "-0.04em" }}
-              >
-                A
-              </motion.span>
-              <motion.span
-                initial={{ x: -20, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                transition={{ delay: 0.7, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                className="font-display font-extrabold text-5xl text-foreground"
-                style={{ letterSpacing: "-0.03em" }}
-              >
-                filishop
-              </motion.span>
+            <div className="flex flex-col items-center">
+              <div className="flex items-baseline overflow-hidden">
+                <motion.span
+                  initial={{ scale: 0.4, opacity: 0, rotate: -8 }}
+                  animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                  transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+                  className="font-display font-extrabold text-7xl text-primary"
+                  style={{ letterSpacing: "-0.04em" }}
+                >
+                  A
+                </motion.span>
+                <motion.span
+                  initial={{ x: -20, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  transition={{ delay: 0.5, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                  className="font-display font-extrabold text-5xl text-foreground"
+                  style={{ letterSpacing: "-0.03em" }}
+                >
+                  filishop
+                </motion.span>
+              </div>
+              <motion.div
+                initial={{ scaleX: 0, opacity: 0 }}
+                animate={{ scaleX: 1, opacity: 1 }}
+                transition={{ delay: 0.9, duration: 0.5, ease: "easeOut" }}
+                className="mt-4 h-1 w-32 origin-left rounded-full bg-gradient-to-r from-primary to-primary/40"
+              />
             </div>
-            <motion.div
-              initial={{ scaleX: 0, opacity: 0 }}
-              animate={{ scaleX: 1, opacity: 1 }}
-              transition={{ delay: 1.3, duration: 0.6, ease: "easeOut" }}
-              className="mt-4 h-1 w-32 origin-left rounded-full bg-gradient-to-r from-primary to-primary/40"
-            />
-            <motion.p
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 1.6, duration: 0.4 }}
-              className="mt-3 text-xs uppercase tracking-[0.3em] text-muted-foreground"
-            >
-              vitrine inteligente
-            </motion.p>
-          </div>
           )}
         </motion.div>
       )}

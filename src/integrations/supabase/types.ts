@@ -736,6 +736,36 @@ export type Database = {
           },
         ]
       }
+      vip_affiliate_links: {
+        Row: {
+          created_at: string
+          id: string
+          label: string | null
+          slot_index: number
+          updated_at: string
+          url: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          label?: string | null
+          slot_index: number
+          updated_at?: string
+          url?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          label?: string | null
+          slot_index?: number
+          updated_at?: string
+          url?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
