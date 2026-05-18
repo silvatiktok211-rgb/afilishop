@@ -374,6 +374,9 @@ function HomePage() {
         <HomeCarousel initialBanners={data.banners} />
       </div>
 
+      <MLProductsSection />
+
+
       {!authLoading && !user && (
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
