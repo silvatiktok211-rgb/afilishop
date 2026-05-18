@@ -1,65 +1,93 @@
-## Sistema de Slots Premium AfiliShop
+# Integração Mercado Livre — Plano de Implementação
 
-Sistema completo de monetização via planos pagos com ativação manual por WhatsApp.
+Implementação completa da integração oficial do Mercado Livre, com painel admin, importação por VIPs e exibição na Home.
 
-### 1. Banco de dados (migration)
+## Decisão de arquitetura importante
 
-**Novas tabelas:**
-- `subscription_plans` — catálogo dos 4 planos (free, empreendedor, professional, dominante) com preço, slots, benefícios JSON
-- `user_subscriptions` — plano ativo de cada usuário (user_id, plan_id, slots_total, slots_used, status, activated_at, expires_at, activated_by_admin)
-- `plan_purchase_requests` — solicitações de compra abertas via WhatsApp (user_id, plan_id, status: pending/approved/rejected, requested_at)
+O projeto está em **TanStack Start** — a knowledge base é explícita: **não usar Supabase Edge Functions** para lógica interna do app. Vou usar **`createServerFn`** em vez de Edge Functions. Toda a lógica que você descreveu como "edge function" será implementada como server function (`src/lib/ml.functions.ts`), com o mesmo comportamento e a mesma segurança (tokens nunca chegam ao frontend).
 
-**Alterações em `products`:**
-- `priority_tier` int (0-3) — copiado do plano do criador no momento da publicação
-- `category_id` torna-se obrigatório (validação client + trigger)
-- index para ordenação por priority_tier DESC, created_at DESC
+## 1. Banco de dados (migration)
 
-**Site settings:**
-- chave `whatsapp_config` → `{ number: "", enabled: true }`
+**Tabela `ml_config`** (singleton, só admin acessa):
+- client_id, client_secret, access_token, refresh_token
+- is_active, auto_sync
+- last_tested_at, last_sync_at, token_expires_at, ml_user_name
 
-**Seed:**
-- 4 planos
-- 20 categorias da lista
-- Plano FREE atribuído automaticamente a novos usuários (trigger em handle_new_user)
+**Tabela `ml_products`**:
+- user_id, slot_number (único por usuário)
+- ml_item_id, affiliate_link (link original do VIP preservado)
+- title, description, current_price, original_price, discount_percentage
+- images (jsonb), thumbnail, availability, quantity
+- last_updated
 
-**RLS:** plans públicos read; subscriptions o próprio user lê + admin tudo; purchase_requests user cria/lê próprio + admin tudo.
+**RLS**:
+- `ml_config`: apenas admin (via `has_role`)
+- `ml_products`: dono gerencia os seus / público vê disponíveis / admin vê tudo
 
-### 2. Backend (server functions)
+## 2. Server Functions (`src/lib/ml.functions.ts`)
 
-- `getMyPlan` — plano + slots disponíveis do user atual
-- `requestPlanPurchase` — registra purchase_request e devolve URL do WhatsApp pré-preenchida
-- `adminActivatePlan` — admin ativa plano para um user (libera slots, marca request como approved)
-- `adminListPurchaseRequests` — lista pendentes
-- `adminSearchUser` — busca por email/ID
-- Trigger/check em insert de `products`: valida slots disponíveis, incrementa slots_used, copia priority_tier
+Todas leem tokens do banco via `supabaseAdmin`, nunca do cliente.
 
-### 3. Frontend — usuário
+- **`testMLConnection`** (admin-only): GET `/users/me`, atualiza `last_tested_at` e `ml_user_name`.
+- **`refreshMLToken`** (interno): POST `/oauth/token` com `grant_type=refresh_token`, persiste novos tokens.
+- **`fetchMLProduct`** (auth + VIP check): extrai MLB ID do link (suporta `MLB123`, `/p/MLB123`, links encurtados via redirect HEAD), chama `/items/{id}` + `/items/{id}/description` em paralelo, substitui `-I.jpg`→`-O.jpg`. Em 401: chama `refreshMLToken` e tenta de novo.
+- **`saveMLProduct`** (auth + VIP): grava em `ml_products` (upsert por `user_id+slot_number`).
+- **`syncAllMLPrices`** (admin): itera produtos, 300ms entre chamadas, atualiza preços/estoque.
+- **`getMLStats`** (admin): totais para o painel.
 
-- **`/planos`** — página pública com os 4 cards de planos, botão "Comprar Plano" abre WhatsApp com mensagem montada
-- **Publicação de produto** — categoria obrigatória (dropdown), valida slots antes; se 0 slots → modal premium → CTA `/planos`
-- **Cards de produto** — badge VIP/Premium/Verified conforme `priority_tier`, glow e borda diferenciados
-- **Home/categoria/busca** — order by priority_tier DESC, created_at DESC
+Helper compartilhado `callML(url)` faz retry automático em 401.
 
-### 4. Painel admin
+## 3. Painel Admin — `/admin/integracoes/ml`
 
-- **`/admin/planos`** — lista de purchase_requests pendentes; busca user por email/ID; ativar plano (escolhe nível, slots, duração); editar/suspender/renovar; mover produto entre categorias
-- **`/admin/configuracoes`** — adicionar campo "WhatsApp do Admin" (number + toggle ativo)
-- **Tile** "Planos Premium" no `/admin`
+Nova rota com:
+- Card de credenciais (4 campos, secrets ocultos com toggle de visibilidade)
+- Botão "Salvar credenciais"
+- Botão "Testar conexão" + badge de status (🟢/🔴/🟡 conforme `token_expires_at`)
+- Toggle "Ativar integração" e "Auto-sync 24h"
+- Botão "Sincronizar agora"
+- Card de estatísticas (total / disponíveis / esgotados / última sync)
+- Instruções fixas de como obter credenciais
 
-### 5. Visual
+Link adicionado no dashboard admin.
 
-- Selos: `Verified` (nv1), `Pro` (nv2), `VIP` (nv3) com cores e glow distintos
-- Cards premium ganham borda gradiente e sombra colorida
+## 4. Fluxo VIP — atualização em `VipAffiliateLinks.tsx`
 
-### O que NÃO muda
-- Lógica de cliques, redirecionamento para afiliado, navegação de produto, favoritos, busca permanecem idênticas
-- Produtos free continuam aparecendo na home, só com prioridade menor
+Cada slot ganha:
+- Input do link
+- Botão "🔍 Buscar produto" → chama `fetchMLProduct`
+- Preview card: foto, título, preço atual (laranja), preço original riscado, badge de desconto, status estoque
+- Botões "✅ Salvar no slot" / "Cancelar"
+- Estado loading com mensagem clara
 
-### Ordem de execução
-1. Migration (planos + categorias + slots + whatsapp settings)
-2. Server functions
-3. Página `/planos` + integração WhatsApp
-4. Validação de slots na publicação + categoria obrigatória
-5. Ordenação por prioridade nos feeds
-6. Painel admin de planos + config WhatsApp
-7. Selos visuais nos ProductCards
+Mantém os links de afiliado simples já existentes — só adiciona a opção ML.
+
+## 5. Home — exibição
+
+Componente `MLProductsSection` na Home busca `ml_products` com `availability=true`, renderiza cards no padrão visual (laranja #FF6B00, radius 16, sombra suave). Botão "Comprar" abre `affiliate_link` em nova aba. Slots vazios não aparecem.
+
+## 6. Auto-sync 24h
+
+Cron via `pg_cron` + `pg_net` chamando rota pública `/api/public/hooks/ml-sync` (que invoca `syncAllMLPrices` com header secret). Será criado mas o agendamento fica como SQL que o usuário pode ativar quando quiser (precisa habilitar `pg_cron`).
+
+## Segurança
+
+- Tokens só lidos no servidor via `supabaseAdmin`
+- Server functions com `requireSupabaseAuth` + checagem explícita de admin/VIP
+- Validação Zod em todos os inputs
+- Link de afiliado original do VIP **preservado** (campo separado de `ml_item_id`)
+
+## Arquivos a criar/editar
+
+**Criar:**
+- `supabase/migrations/<ts>_ml_integration.sql`
+- `src/lib/ml.functions.ts`
+- `src/routes/_app/admin/integracoes.ml.tsx`
+- `src/components/home/MLProductsSection.tsx`
+- `src/routes/api/public/hooks/ml-sync.ts`
+
+**Editar:**
+- `src/components/VipAffiliateLinks.tsx` — adicionar busca ML por slot
+- `src/routes/_app/index.tsx` — incluir `<MLProductsSection />`
+- `src/routes/_app/admin/index.tsx` — adicionar card "Integração ML"
+
+Sem mexer em nada que já funciona. Posso prosseguir?
