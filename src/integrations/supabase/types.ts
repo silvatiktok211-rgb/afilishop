@@ -169,6 +169,111 @@ export type Database = {
         }
         Relationships: []
       }
+      ml_config: {
+        Row: {
+          access_token: string | null
+          auto_sync: boolean
+          client_id: string | null
+          client_secret: string | null
+          created_at: string
+          id: string
+          is_active: boolean
+          last_sync_at: string | null
+          last_tested_at: string | null
+          ml_user_name: string | null
+          refresh_token: string | null
+          token_expires_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          access_token?: string | null
+          auto_sync?: boolean
+          client_id?: string | null
+          client_secret?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          last_sync_at?: string | null
+          last_tested_at?: string | null
+          ml_user_name?: string | null
+          refresh_token?: string | null
+          token_expires_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          access_token?: string | null
+          auto_sync?: boolean
+          client_id?: string | null
+          client_secret?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          last_sync_at?: string | null
+          last_tested_at?: string | null
+          ml_user_name?: string | null
+          refresh_token?: string | null
+          token_expires_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ml_products: {
+        Row: {
+          affiliate_link: string
+          availability: boolean
+          created_at: string
+          current_price: number
+          description: string | null
+          discount_percentage: number | null
+          id: string
+          images: Json
+          last_updated: string
+          ml_item_id: string
+          original_price: number | null
+          quantity: number
+          slot_number: number
+          thumbnail: string | null
+          title: string
+          user_id: string
+        }
+        Insert: {
+          affiliate_link: string
+          availability?: boolean
+          created_at?: string
+          current_price: number
+          description?: string | null
+          discount_percentage?: number | null
+          id?: string
+          images?: Json
+          last_updated?: string
+          ml_item_id: string
+          original_price?: number | null
+          quantity?: number
+          slot_number: number
+          thumbnail?: string | null
+          title: string
+          user_id: string
+        }
+        Update: {
+          affiliate_link?: string
+          availability?: boolean
+          created_at?: string
+          current_price?: number
+          description?: string | null
+          discount_percentage?: number | null
+          id?: string
+          images?: Json
+          last_updated?: string
+          ml_item_id?: string
+          original_price?: number | null
+          quantity?: number
+          slot_number?: number
+          thumbnail?: string | null
+          title?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notification_preferences: {
         Row: {
           allow_price_alerts: boolean

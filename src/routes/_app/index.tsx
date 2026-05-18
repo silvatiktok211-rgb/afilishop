@@ -5,6 +5,7 @@ import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HomeCarousel } from "@/components/HomeCarousel";
+import { MLProductsSection } from "@/components/MLProductsSection";
 import {
   MapPin,
   Search,
@@ -372,6 +373,9 @@ function HomePage() {
         )}
         <HomeCarousel initialBanners={data.banners} />
       </div>
+
+      <MLProductsSection />
+
 
       {!authLoading && !user && (
         <motion.div

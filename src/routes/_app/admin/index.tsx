@@ -199,6 +199,13 @@ function AdminDashboard() {
           <p className="font-bold">Planos Premium</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Solicitações e Slots</p>
         </Link>
+        <Link to="/admin/integracoes/ml" className="group p-4 rounded-2xl border-2 border-yellow-400 bg-gradient-to-br from-yellow-100 to-amber-50 hover:border-yellow-600 transition-all shadow-md">
+          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-yellow-500 to-amber-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <LinkIcon className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Mercado Livre</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Integração API</p>
+        </Link>
       </div>
       
       {/* Home Slots Management */}

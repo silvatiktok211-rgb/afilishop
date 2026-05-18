@@ -1,0 +1,356 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
+import type { Database } from "@/integrations/supabase/types";
+
+const ML_BASE = "https://api.mercadolibre.com";
+
+// ---- helpers (server-only; this file only runs on server inside .handler) ----
+
+function getAdmin() {
+  const url = process.env.SUPABASE_URL!;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function loadConfig() {
+  const admin = getAdmin();
+  const { data, error } = await admin.from("ml_config").select("*").limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Configuração do Mercado Livre não inicializada");
+  return { admin, cfg: data as any };
+}
+
+async function requireAdmin(userId: string) {
+  const admin = getAdmin();
+  const { data } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (!data) throw new Error("Acesso restrito a administradores");
+}
+
+async function requireVip(userId: string) {
+  const admin = getAdmin();
+  const { data } = await admin
+    .from("user_subscriptions")
+    .select("tier,status")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!data || (data as any).tier < 1 || (data as any).status !== "active") {
+    throw new Error("Recurso exclusivo para usuários VIP");
+  }
+}
+
+async function refreshTokenInternal() {
+  const { admin, cfg } = await loadConfig();
+  if (!cfg.client_id || !cfg.client_secret || !cfg.refresh_token) {
+    throw new Error("Credenciais incompletas (falta client_id/secret/refresh_token)");
+  }
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: cfg.client_id,
+    client_secret: cfg.client_secret,
+    refresh_token: cfg.refresh_token,
+  });
+  const res = await fetch(`${ML_BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body,
+  });
+  const json: any = await res.json();
+  if (!res.ok) throw new Error(`Falha ao renovar token: ${json.message || res.statusText}`);
+  const expiresAt = new Date(Date.now() + (json.expires_in ?? 21600) * 1000).toISOString();
+  await admin
+    .from("ml_config")
+    .update({
+      access_token: json.access_token,
+      refresh_token: json.refresh_token ?? cfg.refresh_token,
+      token_expires_at: expiresAt,
+    })
+    .eq("id", cfg.id);
+  return json.access_token as string;
+}
+
+async function callML(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const { cfg } = await loadConfig();
+  if (!cfg.access_token) throw new Error("Access Token não configurado");
+  const res = await fetch(`${ML_BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${cfg.access_token}`,
+      Accept: "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  if (res.status === 401 && !retried) {
+    await refreshTokenInternal();
+    return callML(path, init, true);
+  }
+  return res;
+}
+
+function upgradeImg(url: string | null | undefined): string {
+  if (!url) return "";
+  return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
+}
+
+async function resolveMLB(url: string): Promise<string | null> {
+  // direct patterns first
+  const direct = url.match(/MLB-?(\d{6,})/i);
+  if (direct) return `MLB${direct[1]}`;
+  // follow short links
+  try {
+    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const finalUrl = res.url;
+    const m = finalUrl.match(/MLB-?(\d{6,})/i);
+    if (m) return `MLB${m[1]}`;
+    // sometimes id is in html body for /p/ pages
+    const html = await res.text();
+    const inHtml = html.match(/MLB-?(\d{6,})/i);
+    return inHtml ? `MLB${inHtml[1]}` : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- server functions ----
+
+export const saveMLConfig = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        client_id: z.string().trim().max(200).optional().nullable(),
+        client_secret: z.string().trim().max(500).optional().nullable(),
+        access_token: z.string().trim().max(2000).optional().nullable(),
+        refresh_token: z.string().trim().max(2000).optional().nullable(),
+        is_active: z.boolean().optional(),
+        auto_sync: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context.userId);
+    const admin = getAdmin();
+    const { data: existing } = await admin.from("ml_config").select("id").limit(1).maybeSingle();
+    const patch: any = {};
+    for (const k of Object.keys(data)) {
+      const v = (data as any)[k];
+      if (v === undefined) continue;
+      if ((k === "client_secret" || k === "access_token" || k === "refresh_token" || k === "client_id") && v === "") continue;
+      patch[k] = v;
+    }
+    if (existing) {
+      const { error } = await admin.from("ml_config").update(patch).eq("id", (existing as any).id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await admin.from("ml_config").insert(patch);
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true };
+  });
+
+export const getMLAdminInfo = createServerFn({ method: "GET" })
+  .middleware([withSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context.userId);
+    const admin = getAdmin();
+    const { data: cfg } = await admin.from("ml_config").select("*").limit(1).maybeSingle();
+    const c: any = cfg || {};
+    const [{ count: total }, { count: avail }, { count: out }] = await Promise.all([
+      admin.from("ml_products").select("id", { count: "exact", head: true }),
+      admin.from("ml_products").select("id", { count: "exact", head: true }).eq("availability", true),
+      admin.from("ml_products").select("id", { count: "exact", head: true }).eq("availability", false),
+    ]);
+    return {
+      has_client_id: !!c.client_id,
+      has_client_secret: !!c.client_secret,
+      has_access_token: !!c.access_token,
+      has_refresh_token: !!c.refresh_token,
+      is_active: !!c.is_active,
+      auto_sync: c.auto_sync ?? true,
+      ml_user_name: c.ml_user_name ?? null,
+      last_tested_at: c.last_tested_at ?? null,
+      last_sync_at: c.last_sync_at ?? null,
+      token_expires_at: c.token_expires_at ?? null,
+      stats: { total: total ?? 0, available: avail ?? 0, out_of_stock: out ?? 0 },
+    };
+  });
+
+export const testMLConnection = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context.userId);
+    try {
+      const res = await callML("/users/me");
+      const json: any = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: json.message || `Erro ${res.status}` };
+      }
+      const admin = getAdmin();
+      const { data: cfg } = await admin.from("ml_config").select("id").limit(1).maybeSingle();
+      const name = json.nickname || json.first_name || `ID ${json.id}`;
+      if (cfg)
+        await admin
+          .from("ml_config")
+          .update({ last_tested_at: new Date().toISOString(), ml_user_name: name })
+          .eq("id", (cfg as any).id);
+      return { ok: true, name };
+    } catch (e: any) {
+      return { ok: false, error: e.message };
+    }
+  });
+
+export const fetchMLProduct = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ url: z.string().trim().url().max(2048) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireVip(context.userId);
+    const { cfg } = await loadConfig();
+    if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
+
+    const mlbId = await resolveMLB(data.url);
+    if (!mlbId) throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado");
+
+    const [itemRes, descRes] = await Promise.all([
+      callML(`/items/${mlbId}`),
+      callML(`/items/${mlbId}/description`),
+    ]);
+    if (!itemRes.ok) {
+      const j: any = await itemRes.json().catch(() => ({}));
+      throw new Error(`Erro ao buscar produto: ${j.message || itemRes.statusText}`);
+    }
+    const item: any = await itemRes.json();
+    const desc: any = descRes.ok ? await descRes.json() : null;
+
+    const images: string[] = Array.isArray(item.pictures)
+      ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
+      : [];
+    const thumbnail = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || "";
+    const current = Number(item.price ?? 0);
+    const original = item.original_price ? Number(item.original_price) : null;
+    const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+
+    return {
+      ml_item_id: item.id as string,
+      title: item.title as string,
+      description: (desc?.plain_text || desc?.text || "").slice(0, 2000),
+      current_price: current,
+      original_price: original,
+      discount_percentage: discount,
+      images,
+      thumbnail,
+      availability: (item.status === "active") && (item.available_quantity ?? 0) > 0,
+      quantity: item.available_quantity ?? 0,
+      affiliate_link: data.url,
+    };
+  });
+
+export const saveMLProduct = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        slot_number: z.number().int().min(1).max(100),
+        ml_item_id: z.string().min(1).max(50),
+        affiliate_link: z.string().url().max(2048),
+        title: z.string().min(1).max(500),
+        description: z.string().max(5000).optional().default(""),
+        current_price: z.number().nonnegative(),
+        original_price: z.number().nonnegative().nullable().optional(),
+        discount_percentage: z.number().int().min(0).max(100).optional().default(0),
+        images: z.array(z.string().url()).default([]),
+        thumbnail: z.string().default(""),
+        availability: z.boolean().default(true),
+        quantity: z.number().int().min(0).default(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireVip(context.userId);
+    const admin = getAdmin();
+    const payload = {
+      user_id: context.userId,
+      ...data,
+      images: data.images as any,
+      last_updated: new Date().toISOString(),
+    };
+    const { error } = await admin
+      .from("ml_products")
+      .upsert(payload, { onConflict: "user_id,slot_number" });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteMLProduct = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ slot_number: z.number().int().min(1).max(100) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = getAdmin();
+    const { error } = await admin
+      .from("ml_products")
+      .delete()
+      .eq("user_id", context.userId)
+      .eq("slot_number", data.slot_number);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const listMyMLProducts = createServerFn({ method: "GET" })
+  .middleware([withSupabaseAuth])
+  .handler(async ({ context }) => {
+    const admin = getAdmin();
+    const { data, error } = await admin
+      .from("ml_products")
+      .select("*")
+      .eq("user_id", context.userId)
+      .order("slot_number");
+    if (error) throw new Error(error.message);
+    return { products: data ?? [] };
+  });
+
+export const syncAllMLPrices = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context.userId);
+    const admin = getAdmin();
+    const { data: list } = await admin.from("ml_products").select("id,ml_item_id");
+    let updated = 0;
+    let failed = 0;
+    for (const p of (list as any[]) || []) {
+      try {
+        const res = await callML(`/items/${p.ml_item_id}`);
+        if (!res.ok) { failed++; continue; }
+        const item: any = await res.json();
+        const current = Number(item.price ?? 0);
+        const original = item.original_price ? Number(item.original_price) : null;
+        const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+        await admin
+          .from("ml_products")
+          .update({
+            current_price: current,
+            original_price: original,
+            discount_percentage: discount,
+            availability: item.status === "active" && (item.available_quantity ?? 0) > 0,
+            quantity: item.available_quantity ?? 0,
+            last_updated: new Date().toISOString(),
+          })
+          .eq("id", p.id);
+        updated++;
+      } catch {
+        failed++;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const { data: cfg } = await admin.from("ml_config").select("id").limit(1).maybeSingle();
+    if (cfg) await admin.from("ml_config").update({ last_sync_at: new Date().toISOString() }).eq("id", (cfg as any).id);
+    return { ok: true, updated, failed };
+  });
