@@ -38,6 +38,7 @@ import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/cate
 import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
 import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
 import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
+import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
 
 const TermosRoute = TermosRouteImport.update({
   id: '/termos',
@@ -183,6 +184,11 @@ const AppAdminProdutoIdRoute = AppAdminProdutoIdRouteImport.update({
   path: '/produto/$id',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminIntegracoesMlRoute = AppAdminIntegracoesMlRouteImport.update({
+  id: '/integracoes/ml',
+  path: '/integracoes/ml',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -212,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin/': typeof AppAdminIndexRoute
+  '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
 }
 export interface FileRoutesByTo {
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin': typeof AppAdminIndexRoute
+  '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
 }
 export interface FileRoutesById {
@@ -273,6 +281,7 @@ export interface FileRoutesById {
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/_app/admin/': typeof AppAdminIndexRoute
+  '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
 }
 export interface FileRouteTypes {
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/conta/configuracoes'
     | '/produto/$id'
     | '/admin/'
+    | '/admin/integracoes/ml'
     | '/admin/produto/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -334,6 +344,7 @@ export interface FileRouteTypes {
     | '/conta/configuracoes'
     | '/produto/$id'
     | '/admin'
+    | '/admin/integracoes/ml'
     | '/admin/produto/$id'
   id:
     | '__root__'
@@ -365,6 +376,7 @@ export interface FileRouteTypes {
     | '/_app/conta/configuracoes'
     | '/_app/produto/$id'
     | '/_app/admin/'
+    | '/_app/admin/integracoes/ml'
     | '/_app/admin/produto/$id'
   fileRoutesById: FileRoutesById
 }
@@ -582,6 +594,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminProdutoIdRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/integracoes/ml': {
+      id: '/_app/admin/integracoes/ml'
+      path: '/integracoes/ml'
+      fullPath: '/admin/integracoes/ml'
+      preLoaderRoute: typeof AppAdminIntegracoesMlRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
   }
 }
 
@@ -598,6 +617,7 @@ interface AppAdminRouteChildren {
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
   AppAdminVideoRoute: typeof AppAdminVideoRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
+  AppAdminIntegracoesMlRoute: typeof AppAdminIntegracoesMlRoute
   AppAdminProdutoIdRoute: typeof AppAdminProdutoIdRoute
 }
 
@@ -614,6 +634,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
   AppAdminVideoRoute: AppAdminVideoRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
+  AppAdminIntegracoesMlRoute: AppAdminIntegracoesMlRoute,
   AppAdminProdutoIdRoute: AppAdminProdutoIdRoute,
 }
 
