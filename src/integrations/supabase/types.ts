@@ -217,6 +217,48 @@ export type Database = {
         }
         Relationships: []
       }
+      ml_integration: {
+        Row: {
+          access_token: string | null
+          connected_at: string | null
+          created_at: string
+          expires_at: string | null
+          id: string
+          last_error: string | null
+          ml_nickname: string | null
+          ml_user_id: string | null
+          refresh_token: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          access_token?: string | null
+          connected_at?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          last_error?: string | null
+          ml_nickname?: string | null
+          ml_user_id?: string | null
+          refresh_token?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          access_token?: string | null
+          connected_at?: string | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          last_error?: string | null
+          ml_nickname?: string | null
+          ml_user_id?: string | null
+          refresh_token?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       ml_products: {
         Row: {
           affiliate_link: string
