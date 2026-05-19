@@ -87,14 +87,28 @@ async function refreshTokenInternal() {
   const json: any = await res.json();
   if (!res.ok) throw new Error(`Falha ao renovar token: ${json.message || res.statusText}`);
   const expiresAt = new Date(Date.now() + (json.expires_in ?? 21600) * 1000).toISOString();
-  await admin
-    .from("ml_config")
-    .update({
-      access_token: json.access_token,
-      refresh_token: json.refresh_token ?? cfg.refresh_token,
-      token_expires_at: expiresAt,
-    })
-    .eq("id", cfg.id);
+  // Write to new ml_integration table when available
+  if (cfg._integration_id) {
+    await admin
+      .from("ml_integration")
+      .update({
+        access_token: json.access_token,
+        refresh_token: json.refresh_token ?? cfg.refresh_token,
+        expires_at: expiresAt,
+        status: "connected",
+        last_error: null,
+      })
+      .eq("id", cfg._integration_id);
+  } else if (cfg.id) {
+    await admin
+      .from("ml_config")
+      .update({
+        access_token: json.access_token,
+        refresh_token: json.refresh_token ?? cfg.refresh_token,
+        token_expires_at: expiresAt,
+      })
+      .eq("id", cfg.id);
+  }
   return json.access_token as string;
 }
 
