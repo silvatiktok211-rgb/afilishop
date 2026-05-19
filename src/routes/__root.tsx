@@ -95,6 +95,16 @@ function RootComponent() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    // Mercado Livre OAuth callback handler: redirect ?code=TG- on root to admin page
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get("code");
+    const onRoot = url.pathname === "/" || url.pathname === "";
+    if (code && code.startsWith("TG-") && onRoot && localStorage.getItem("ml_pkce_verifier")) {
+      window.location.replace(`/admin/integracoes/ml?code=${encodeURIComponent(code)}`);
+      return;
+    }
+
     if (!sessionStorage.getItem("afilishop_splash_seen")) {
       setShowSplash(true);
       sessionStorage.setItem("afilishop_splash_seen", "1");
