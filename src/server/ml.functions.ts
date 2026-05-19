@@ -18,10 +18,31 @@ function getAdmin() {
 
 async function loadConfig() {
   const admin = getAdmin();
-  const { data, error } = await admin.from("ml_config").select("*").limit(1).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Configuração do Mercado Livre não inicializada");
-  return { admin, cfg: data as any };
+  // Prefer new ml_integration table (OAuth/PKCE flow). Fall back to legacy ml_config.
+  const { data: integ } = await admin.from("ml_integration").select("*").limit(1).maybeSingle();
+  const { data: legacy } = await admin.from("ml_config").select("*").limit(1).maybeSingle();
+  const envClientId = process.env.ML_CLIENT_ID;
+  const envClientSecret = process.env.ML_CLIENT_SECRET;
+
+  // Merge: env creds + OAuth tokens (if connected) + legacy fallback
+  const cfg: any = {
+    id: (legacy as any)?.id ?? null,
+    client_id: envClientId ?? (legacy as any)?.client_id ?? null,
+    client_secret: envClientSecret ?? (legacy as any)?.client_secret ?? null,
+    access_token: (integ as any)?.access_token ?? (legacy as any)?.access_token ?? null,
+    refresh_token: (integ as any)?.refresh_token ?? (legacy as any)?.refresh_token ?? null,
+    token_expires_at: (integ as any)?.expires_at ?? (legacy as any)?.token_expires_at ?? null,
+    ml_user_name: (integ as any)?.ml_nickname ?? (legacy as any)?.ml_user_name ?? null,
+    is_active: ((integ as any)?.status === "connected") || (legacy as any)?.is_active || false,
+    auto_sync: (legacy as any)?.auto_sync ?? true,
+    last_tested_at: (legacy as any)?.last_tested_at ?? null,
+    last_sync_at: (legacy as any)?.last_sync_at ?? null,
+    _integration_id: (integ as any)?.id ?? null,
+  };
+  if (!cfg.access_token && !cfg.client_id) {
+    throw new Error("Mercado Livre não configurado. Conecte em Admin → Integrações → Mercado Livre.");
+  }
+  return { admin, cfg };
 }
 
 async function requireAdmin(userId: string) {
@@ -66,14 +87,28 @@ async function refreshTokenInternal() {
   const json: any = await res.json();
   if (!res.ok) throw new Error(`Falha ao renovar token: ${json.message || res.statusText}`);
   const expiresAt = new Date(Date.now() + (json.expires_in ?? 21600) * 1000).toISOString();
-  await admin
-    .from("ml_config")
-    .update({
-      access_token: json.access_token,
-      refresh_token: json.refresh_token ?? cfg.refresh_token,
-      token_expires_at: expiresAt,
-    })
-    .eq("id", cfg.id);
+  // Write to new ml_integration table when available
+  if (cfg._integration_id) {
+    await admin
+      .from("ml_integration")
+      .update({
+        access_token: json.access_token,
+        refresh_token: json.refresh_token ?? cfg.refresh_token,
+        expires_at: expiresAt,
+        status: "connected",
+        last_error: null,
+      })
+      .eq("id", cfg._integration_id);
+  } else if (cfg.id) {
+    await admin
+      .from("ml_config")
+      .update({
+        access_token: json.access_token,
+        refresh_token: json.refresh_token ?? cfg.refresh_token,
+        token_expires_at: expiresAt,
+      })
+      .eq("id", cfg.id);
+  }
   return json.access_token as string;
 }
 

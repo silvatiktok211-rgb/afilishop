@@ -37,6 +37,7 @@ import { Route as AppAdminConfiguracoesRouteImport } from './routes/_app/admin/c
 import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/categorias'
 import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
 import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
+import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
 
@@ -179,6 +180,11 @@ const AppAdminAnatomyRoute = AppAdminAnatomyRouteImport.update({
   path: '/anatomy',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
+  id: '/api/public/hooks/ml-refresh',
+  path: '/api/public/hooks/ml-refresh',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAdminProdutoIdRoute = AppAdminProdutoIdRouteImport.update({
   id: '/produto/$id',
   path: '/produto/$id',
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
@@ -250,6 +257,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -283,6 +291,7 @@ export interface FileRoutesById {
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -316,6 +325,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/api/public/hooks/ml-refresh'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/cadastro'
@@ -346,6 +356,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/api/public/hooks/ml-refresh'
   id:
     | '__root__'
     | '/_app'
@@ -378,6 +389,7 @@ export interface FileRouteTypes {
     | '/_app/admin/'
     | '/_app/admin/integracoes/ml'
     | '/_app/admin/produto/$id'
+    | '/api/public/hooks/ml-refresh'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -387,6 +399,7 @@ export interface RootRouteChildren {
   RecuperarSenhaRoute: typeof RecuperarSenhaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermosRoute: typeof TermosRoute
+  ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -587,6 +600,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminAnatomyRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/api/public/hooks/ml-refresh': {
+      id: '/api/public/hooks/ml-refresh'
+      path: '/api/public/hooks/ml-refresh'
+      fullPath: '/api/public/hooks/ml-refresh'
+      preLoaderRoute: typeof ApiPublicHooksMlRefreshRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/admin/produto/$id': {
       id: '/_app/admin/produto/$id'
       path: '/produto/$id'
@@ -687,16 +707,8 @@ const rootRouteChildren: RootRouteChildren = {
   RecuperarSenhaRoute: RecuperarSenhaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermosRoute: TermosRoute,
+  ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}
