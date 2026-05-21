@@ -6,6 +6,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractProductFromUrl } from "@/server/extract.functions";
+import { fetchMLProduct } from "@/server/ml.functions";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
