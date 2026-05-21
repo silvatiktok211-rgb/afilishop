@@ -18,10 +18,10 @@ export const Route = createFileRoute("/_app/planos")({
 });
 
 const TIER_VISUAL: Record<number, { icon: any; gradient: string; border: string }> = {
-  0: { icon: Star, gradient: "from-zinc-100 to-zinc-50", border: "border-zinc-200" },
-  1: { icon: Sparkles, gradient: "from-blue-50 to-cyan-50", border: "border-blue-300" },
-  2: { icon: Zap, gradient: "from-orange-50 to-pink-50", border: "border-orange-400" },
-  3: { icon: Crown, gradient: "from-yellow-50 via-amber-50 to-orange-50", border: "border-yellow-500" },
+  0: { icon: Star, gradient: "from-muted to-card", border: "border-border" },
+  1: { icon: Sparkles, gradient: "from-blue-500/10 to-cyan-500/10 dark:from-blue-500/20 dark:to-cyan-500/15", border: "border-blue-400/60" },
+  2: { icon: Zap, gradient: "from-orange-500/10 to-pink-500/10 dark:from-orange-500/20 dark:to-pink-500/15", border: "border-orange-500/70" },
+  3: { icon: Crown, gradient: "from-yellow-500/15 via-amber-500/10 to-orange-500/10 dark:from-yellow-500/25 dark:via-amber-500/15 dark:to-orange-500/15", border: "border-yellow-500/80" },
 };
 
 function PlanosPage() {
