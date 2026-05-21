@@ -1,93 +1,99 @@
-# Integração Mercado Livre — Plano de Implementação
+# Plano — Padronização do fluxo ML + correções
 
-Implementação completa da integração oficial do Mercado Livre, com painel admin, importação por VIPs e exibição na Home.
+## 1. Entrada universal de produto (admin + VIP)
 
-## Decisão de arquitetura importante
+Criar uma função utilitária no servidor `resolveMLInput(input)` que aceita 3 formatos e retorna sempre `{ mlbId, originalUrl }`:
 
-O projeto está em **TanStack Start** — a knowledge base é explícita: **não usar Supabase Edge Functions** para lógica interna do app. Vou usar **`createServerFn`** em vez de Edge Functions. Toda a lógica que você descreveu como "edge function" será implementada como server function (`src/lib/ml.functions.ts`), com o mesmo comportamento e a mesma segurança (tokens nunca chegam ao frontend).
+- **Link curto** `https://meli.la/XXXX` → `fetch(url, { redirect: 'follow' })` para obter URL final, extrair `MLB\d+`.
+- **Link direto** `https://produto.mercadolivre.com.br/MLB-XXXXXX` → regex.
+- **ID puro** `MLB123456789` → usa direto.
 
-## 1. Banco de dados (migration)
+O `originalUrl` (incluindo o `meli.la` curto) é **preservado** em `affiliate_url` para manter a comissão. A API ML é chamada **somente** com o MLB já resolvido.
 
-**Tabela `ml_config`** (singleton, só admin acessa):
-- client_id, client_secret, access_token, refresh_token
-- is_active, auto_sync
-- last_tested_at, last_sync_at, token_expires_at, ml_user_name
+## 2. Categoria automática via API ML
 
-**Tabela `ml_products`**:
-- user_id, slot_number (único por usuário)
-- ml_item_id, affiliate_link (link original do VIP preservado)
-- title, description, current_price, original_price, discount_percentage
-- images (jsonb), thumbnail, availability, quantity
-- last_updated
+Estender o retorno da extração ML com:
+- `ml_category_id` (vindo de `item.category_id`)
+- `ml_category_path` (via `/categories/{id}` → array `path_from_root`)
 
-**RLS**:
-- `ml_config`: apenas admin (via `has_role`)
-- `ml_products`: dono gerencia os seus / público vê disponíveis / admin vê tudo
+Mapear para uma categoria local em `public.categories`:
+- Match por nome (case-insensitive) usando o último nome do path; se não existir, tentar nomes superiores.
+- Se nenhum match → deixar `category_id = null` e marcar campo como obrigatório no formulário.
+- Usuário pode sempre sobrescrever manualmente antes de publicar.
 
-## 2. Server Functions (`src/lib/ml.functions.ts`)
+## 3. Refatorar ProductForm para usar a nova extração
 
-Todas leem tokens do banco via `supabaseAdmin`, nunca do cliente.
+- O campo "Colar Link" passa a aceitar também `MLB...` puro (validador atualizado: aceita URL **ou** `^MLB\d+$`).
+- Quando a extração retorna ML, preencher `category_id` automaticamente se o mapeamento encontrar.
+- Mensagem clara quando categoria não foi detectada.
+- Frete grátis continua opcional (checkbox manual + auto-preenchido se a API disser).
 
-- **`testMLConnection`** (admin-only): GET `/users/me`, atualiza `last_tested_at` e `ml_user_name`.
-- **`refreshMLToken`** (interno): POST `/oauth/token` com `grant_type=refresh_token`, persiste novos tokens.
-- **`fetchMLProduct`** (auth + VIP check): extrai MLB ID do link (suporta `MLB123`, `/p/MLB123`, links encurtados via redirect HEAD), chama `/items/{id}` + `/items/{id}/description` em paralelo, substitui `-I.jpg`→`-O.jpg`. Em 401: chama `refreshMLToken` e tenta de novo.
-- **`saveMLProduct`** (auth + VIP): grava em `ml_products` (upsert por `user_id+slot_number`).
-- **`syncAllMLPrices`** (admin): itera produtos, 300ms entre chamadas, atualiza preços/estoque.
-- **`getMLStats`** (admin): totais para o painel.
+## 4. VipAffiliateLinks alinhado ao mesmo fluxo
 
-Helper compartilhado `callML(url)` faz retry automático em 401.
+- Mesmo input universal (link curto / direto / MLB ID).
+- Preserva `meli.la` original no `affiliate_link` salvo em `ml_products`.
+- Mostra categoria detectada no preview.
 
-## 3. Painel Admin — `/admin/integracoes/ml`
+## 5. Backfill de produtos existentes
 
-Nova rota com:
-- Card de credenciais (4 campos, secrets ocultos com toggle de visibilidade)
-- Botão "Salvar credenciais"
-- Botão "Testar conexão" + badge de status (🟢/🔴/🟡 conforme `token_expires_at`)
-- Toggle "Ativar integração" e "Auto-sync 24h"
-- Botão "Sincronizar agora"
-- Card de estatísticas (total / disponíveis / esgotados / última sync)
-- Instruções fixas de como obter credenciais
+Server function `backfillMLProducts` (admin-only) que:
+1. Lista `products` cujo `affiliate_url` contém `meli.la`, `mercadolivre`, `mercadolibre`, ou `source_url` tem `MLB`.
+2. Para cada um, resolve MLB → chama ML API → atualiza `title`, `price`, `old_price`, `discount_percentage`, `image_url`, `images`, `description`, `free_shipping`, `category_id` (via mapeamento).
+3. **Preserva** o `affiliate_url` original.
+4. Botão "Sincronizar com Mercado Livre" na página admin (Integrações ML) para disparar.
 
-Link adicionado no dashboard admin.
+## 6. Validação do link global de afiliado (admin)
 
-## 4. Fluxo VIP — atualização em `VipAffiliateLinks.tsx`
+Em `MLIntegrationCard` (ou onde está o campo), validar:
+- Aceita apenas `https://meli.la/<código>` com código de 4+ chars.
+- Rejeita URL base sem código (ex.: `https://meli.la/` ou `https://www.mercadolivre.com.br/` sem parâmetro de afiliado).
+- Mostra erro inline.
 
-Cada slot ganha:
-- Input do link
-- Botão "🔍 Buscar produto" → chama `fetchMLProduct`
-- Preview card: foto, título, preço atual (laranja), preço original riscado, badge de desconto, status estoque
-- Botões "✅ Salvar no slot" / "Cancelar"
-- Estado loading com mensagem clara
+## 7. Página de detalhes do produto enriquecida
 
-Mantém os links de afiliado simples já existentes — só adiciona a opção ML.
+Nova server function `getMLEnrichment(mlbId)` que retorna dados extras quando o produto for ML:
+- `installments` (`item.installments`)
+- `sold_quantity` / `available_quantity`
+- `attributes` (cor, tamanho, especificações)
+- `reviews` via `/reviews/item/{id}` (rating + comentários top)
+- `visits` via `/visits/items?ids=...`
+- `health` / `pictures` HD
 
-## 5. Home — exibição
+Na rota `/_app/produto/$id`:
+- Detectar se produto tem MLB (via regex em `affiliate_url`/`source_url`).
+- Se sim, chamar `getMLEnrichment` e renderizar:
+  - **Galeria swipe** (carousel touch já existente em `src/components/ui/carousel.tsx`).
+  - **Preço + parcelas**.
+  - **Tag de frete grátis** (já tem).
+  - **Descrição completa** (já tem, mas usar HTML/plain do ML).
+  - **Vendas**, **visualizações**, **curtidas** (curtidas locais = count de favoritos do produto).
+  - **Atributos** (cor, tamanho, specs) em grid.
+  - **Reviews ML** (estrelas + texto) numa seção acima/abaixo dos comentários locais.
+  - **Botão "Comprar" fixo no rodapé** em mobile usando o `affiliate_url` preservado (mantém comissão).
+- Aumentar tamanho/peso dos títulos de seção "Descrição", "Comentários", botão "Ver detalhes".
+- **Não alterar** o design geral nem quebrar funcionalidades já existentes (favoritos, BuyButton, comentários locais).
 
-Componente `MLProductsSection` na Home busca `ml_products` com `availability=true`, renderiza cards no padrão visual (laranja #FF6B00, radius 16, sombra suave). Botão "Comprar" abre `affiliate_link` em nova aba. Slots vazios não aparecem.
+## 8. Correção de contraste em /planos
 
-## 6. Auto-sync 24h
+Os cards usam `bg-gradient-to-br from-zinc-100 ...` com texto preto implícito — no tema escuro fica ilegível. Trocar para tokens semânticos:
+- Gradientes condicionados por tema (`dark:from-...`).
+- Textos: `text-foreground`, `text-muted-foreground`, `text-primary`.
+- Caixa "Slots" em `bg-card/70 dark:bg-card/40` em vez de `bg-white/70`.
+- Manter mesma estrutura visual; só ajustar cores para responder ao tema.
 
-Cron via `pg_cron` + `pg_net` chamando rota pública `/api/public/hooks/ml-sync` (que invoca `syncAllMLPrices` com header secret). Será criado mas o agendamento fica como SQL que o usuário pode ativar quando quiser (precisa habilitar `pg_cron`).
+## Detalhes técnicos
 
-## Segurança
+**Arquivos editados/criados:**
+- `src/server/ml.functions.ts` — novo helper `resolveMLInput`, estender `fetchMLProduct` com categoria, nova `getMLEnrichment`, nova `backfillMLProducts`, atualizar validador para aceitar MLB ID.
+- `src/server/ml-category.ts` (novo) — mapeamento categoria ML → categoria local.
+- `src/components/admin/ProductForm.tsx` — aceitar MLB puro, auto-preencher categoria, mensagens.
+- `src/components/VipAffiliateLinks.tsx` — usar mesmo input universal, mostrar categoria.
+- `src/components/admin/MLIntegrationCard.tsx` — validar link mali global, botão de backfill.
+- `src/routes/_app/produto.$id.tsx` — seção de enriquecimento ML, botão fixo, textos maiores.
+- `src/routes/_app/planos.tsx` — tokens de tema.
 
-- Tokens só lidos no servidor via `supabaseAdmin`
-- Server functions com `requireSupabaseAuth` + checagem explícita de admin/VIP
-- Validação Zod em todos os inputs
-- Link de afiliado original do VIP **preservado** (campo separado de `ml_item_id`)
+**Sem mudanças de schema** — `affiliate_url`, `source_url`, `category_id`, `images`, `description` já existem.
 
-## Arquivos a criar/editar
+**Não quebra:** o caminho de extração genérica (`extractProductFromUrl`) continua sendo usado para lojas não-ML. ML é detectado primeiro e roteado para `fetchMLProduct`.
 
-**Criar:**
-- `supabase/migrations/<ts>_ml_integration.sql`
-- `src/lib/ml.functions.ts`
-- `src/routes/_app/admin/integracoes.ml.tsx`
-- `src/components/home/MLProductsSection.tsx`
-- `src/routes/api/public/hooks/ml-sync.ts`
-
-**Editar:**
-- `src/components/VipAffiliateLinks.tsx` — adicionar busca ML por slot
-- `src/routes/_app/index.tsx` — incluir `<MLProductsSection />`
-- `src/routes/_app/admin/index.tsx` — adicionar card "Integração ML"
-
-Sem mexer em nada que já funciona. Posso prosseguir?
+Próximo passo após aprovação: implementar nessa ordem (1-2-3-4 juntos, depois 5-6, depois 7, depois 8).

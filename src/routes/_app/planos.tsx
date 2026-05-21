@@ -18,10 +18,10 @@ export const Route = createFileRoute("/_app/planos")({
 });
 
 const TIER_VISUAL: Record<number, { icon: any; gradient: string; border: string }> = {
-  0: { icon: Star, gradient: "from-zinc-100 to-zinc-50", border: "border-zinc-200" },
-  1: { icon: Sparkles, gradient: "from-blue-50 to-cyan-50", border: "border-blue-300" },
-  2: { icon: Zap, gradient: "from-orange-50 to-pink-50", border: "border-orange-400" },
-  3: { icon: Crown, gradient: "from-yellow-50 via-amber-50 to-orange-50", border: "border-yellow-500" },
+  0: { icon: Star, gradient: "from-muted to-card", border: "border-border" },
+  1: { icon: Sparkles, gradient: "from-blue-500/10 to-cyan-500/10 dark:from-blue-500/20 dark:to-cyan-500/15", border: "border-blue-400/60" },
+  2: { icon: Zap, gradient: "from-orange-500/10 to-pink-500/10 dark:from-orange-500/20 dark:to-pink-500/15", border: "border-orange-500/70" },
+  3: { icon: Crown, gradient: "from-yellow-500/15 via-amber-500/10 to-orange-500/10 dark:from-yellow-500/25 dark:via-amber-500/15 dark:to-orange-500/15", border: "border-yellow-500/80" },
 };
 
 function PlanosPage() {
@@ -139,27 +139,27 @@ function PlanosPage() {
               )}
 
               <div className="flex items-center gap-2 mb-3">
-                <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${p.tier >= 2 ? "bg-primary text-white" : "bg-white"}`}>
+                <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${p.tier >= 2 ? "bg-primary text-primary-foreground" : "bg-card border border-border"}`}>
                   <Icon className={`h-5 w-5 ${p.tier >= 2 ? "" : "text-primary"}`} />
                 </div>
-                <h3 className="font-display font-bold text-xl">{p.name}</h3>
+                <h3 className="font-display font-bold text-xl text-foreground">{p.name}</h3>
               </div>
 
               <div className="mb-4">
-                <span className="text-3xl font-display font-black">
+                <span className="text-3xl font-display font-black text-foreground">
                   {p.price_brl > 0 ? `R$ ${p.price_brl.toFixed(2).replace(".", ",")}` : "Grátis"}
                 </span>
               </div>
 
-              <div className="mb-4 p-3 rounded-xl bg-white/70 backdrop-blur">
+              <div className="mb-4 p-3 rounded-xl bg-card/80 dark:bg-card/40 border border-border/60 backdrop-blur">
                 <p className="text-xs uppercase tracking-wider font-bold text-muted-foreground">Slots</p>
                 <p className="text-2xl font-bold text-primary">{p.slots}</p>
               </div>
 
               <ul className="space-y-2 mb-6 flex-1">
                 {p.benefits.map((b, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm">
-                    <Check className="h-4 w-4 shrink-0 text-green-600 mt-0.5" />
+                  <li key={i} className="flex items-start gap-2 text-sm text-foreground/90">
+                    <Check className="h-4 w-4 shrink-0 text-success mt-0.5" />
                     <span>{b}</span>
                   </li>
                 ))}

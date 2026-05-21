@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { mapMLCategoryToLocal } from "./ml-category";
 
 const ML_BASE = "https://api.mercadolibre.com";
 
@@ -66,6 +67,18 @@ async function requireVip(userId: string) {
   if (!data || (data as any).tier < 1 || (data as any).status !== "active") {
     throw new Error("Recurso exclusivo para usuários VIP");
   }
+}
+
+async function requireAdminOrVip(userId: string) {
+  const admin = getAdmin();
+  const { data: role } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .in("role", ["admin", "editor"])
+    .maybeSingle();
+  if (role) return;
+  await requireVip(userId);
 }
 
 async function refreshTokenInternal() {
@@ -135,22 +148,41 @@ function upgradeImg(url: string | null | undefined): string {
   return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
 }
 
-async function resolveMLB(url: string): Promise<string | null> {
-  // direct patterns first
-  const direct = url.match(/MLB-?(\d{6,})/i);
+async function resolveMLB(input: string): Promise<string | null> {
+  const raw = (input || "").trim();
+  if (!raw) return null;
+  // Pure MLB id (e.g. "MLB123456789" or "MLB-123456789")
+  const pure = raw.match(/^MLB-?(\d{6,})$/i);
+  if (pure) return `MLB${pure[1]}`;
+  // Direct patterns inside the string
+  const direct = raw.match(/MLB-?(\d{6,})/i);
   if (direct) return `MLB${direct[1]}`;
-  // follow short links
+  // Follow short links (meli.la and similar)
   try {
-    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const res = await fetch(raw, { method: "GET", redirect: "follow" });
     const finalUrl = res.url;
     const m = finalUrl.match(/MLB-?(\d{6,})/i);
     if (m) return `MLB${m[1]}`;
-    // sometimes id is in html body for /p/ pages
     const html = await res.text();
     const inHtml = html.match(/MLB-?(\d{6,})/i);
     return inHtml ? `MLB${inHtml[1]}` : null;
   } catch {
     return null;
+  }
+}
+
+async function fetchCategoryPath(categoryId: string | null | undefined): Promise<string[]> {
+  if (!categoryId) return [];
+  try {
+    const res = await callML(`/categories/${categoryId}`);
+    if (!res.ok) return [];
+    const data: any = await res.json();
+    const path = Array.isArray(data.path_from_root)
+      ? data.path_from_root.map((p: any) => p.name).filter(Boolean)
+      : [];
+    return path;
+  } catch {
+    return [];
   }
 }
 
@@ -245,11 +277,24 @@ export const testMLConnection = createServerFn({ method: "POST" })
 export const fetchMLProduct = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ url: z.string().trim().url().max(2048) }).parse(d),
+    z
+      .object({
+        // Accept full URL OR raw MLB id
+        url: z
+          .string()
+          .trim()
+          .min(3)
+          .max(2048)
+          .refine(
+            (v) => /^MLB-?\d{6,}$/i.test(v) || /^https?:\/\//i.test(v),
+            { message: "Informe uma URL do Mercado Livre, link meli.la, ou um ID MLB" },
+          ),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireVip(context.userId);
-    const { cfg } = await loadConfig();
+    await requireAdminOrVip(context.userId);
+    const { admin, cfg } = await loadConfig();
     if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
 
     const mlbId = await resolveMLB(data.url);
@@ -273,11 +318,16 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const current = Number(item.price ?? 0);
     const original = item.original_price ? Number(item.original_price) : null;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+    const freeShipping = Boolean(item.shipping?.free_shipping);
+
+    // Category resolution
+    const path = await fetchCategoryPath(item.category_id);
+    const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
     return {
       ml_item_id: item.id as string,
       title: item.title as string,
-      description: (desc?.plain_text || desc?.text || "").slice(0, 2000),
+      description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
       current_price: current,
       original_price: original,
       discount_percentage: discount,
@@ -285,7 +335,11 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       thumbnail,
       availability: (item.status === "active") && (item.available_quantity ?? 0) > 0,
       quantity: item.available_quantity ?? 0,
-      affiliate_link: data.url,
+      affiliate_link: data.url, // preserve original (meli.la or full)
+      free_shipping: freeShipping,
+      ml_category_id: item.category_id ?? null,
+      ml_category_path: path,
+      local_category_id: localCategoryId,
     };
   });
 
@@ -296,7 +350,7 @@ export const saveMLProduct = createServerFn({ method: "POST" })
       .object({
         slot_number: z.number().int().min(1).max(100),
         ml_item_id: z.string().min(1).max(50),
-        affiliate_link: z.string().url().max(2048),
+        affiliate_link: z.string().min(1).max(2048),
         title: z.string().min(1).max(500),
         description: z.string().max(5000).optional().default(""),
         current_price: z.number().nonnegative(),
@@ -307,15 +361,23 @@ export const saveMLProduct = createServerFn({ method: "POST" })
         availability: z.boolean().default(true),
         quantity: z.number().int().min(0).default(0),
       })
+      .passthrough()
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireVip(context.userId);
+    await requireAdminOrVip(context.userId);
     const admin = getAdmin();
+    // Only keep columns that exist in ml_products
+    const {
+      slot_number, ml_item_id, affiliate_link, title, description,
+      current_price, original_price, discount_percentage, images, thumbnail,
+      availability, quantity,
+    } = data as any;
     const payload = {
       user_id: context.userId,
-      ...data,
-      images: data.images as any,
+      slot_number, ml_item_id, affiliate_link, title, description,
+      current_price, original_price: original_price ?? null, discount_percentage,
+      images: images as any, thumbnail, availability, quantity,
       last_updated: new Date().toISOString(),
     };
     const { error } = await admin
@@ -389,3 +451,131 @@ export const syncAllMLPrices = createServerFn({ method: "POST" })
     if (cfg) await admin.from("ml_config").update({ last_sync_at: new Date().toISOString() }).eq("id", (cfg as any).id);
     return { ok: true, updated, failed };
   });
+
+// Resolve an MLB id from any of the supported inputs (URL/short/MLB id).
+// Public-ish: any authenticated user may request enrichment for a product they
+// can already see in the storefront.
+export const getMLEnrichment = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ input: z.string().trim().min(3).max(2048) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const mlbId = await resolveMLB(data.input);
+    if (!mlbId) return { ok: false as const, error: "MLB id não encontrado" };
+    try {
+      const [itemRes, descRes] = await Promise.all([
+        callML(`/items/${mlbId}`),
+        callML(`/items/${mlbId}/description`),
+      ]);
+      if (!itemRes.ok) return { ok: false as const, error: `HTTP ${itemRes.status}` };
+      const item: any = await itemRes.json();
+      const desc: any = descRes.ok ? await descRes.json() : null;
+
+      const pictures: string[] = Array.isArray(item.pictures)
+        ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
+        : [];
+      const attributes = Array.isArray(item.attributes)
+        ? item.attributes
+            .filter((a: any) => a.value_name && a.name)
+            .slice(0, 20)
+            .map((a: any) => ({ name: a.name as string, value: a.value_name as string }))
+        : [];
+      const installments = item.installments
+        ? {
+            quantity: item.installments.quantity,
+            amount: item.installments.amount,
+            rate: item.installments.rate,
+          }
+        : null;
+      return {
+        ok: true as const,
+        ml_item_id: item.id as string,
+        title: item.title as string,
+        price: Number(item.price ?? 0),
+        original_price: item.original_price ? Number(item.original_price) : null,
+        currency: item.currency_id ?? "BRL",
+        pictures,
+        thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
+        free_shipping: Boolean(item.shipping?.free_shipping),
+        sold_quantity: Number(item.sold_quantity ?? 0),
+        available_quantity: Number(item.available_quantity ?? 0),
+        condition: item.condition ?? null,
+        installments,
+        attributes,
+        description: (desc?.plain_text || desc?.text || "").slice(0, 8000),
+        permalink: item.permalink ?? null,
+      };
+    } catch (e: any) {
+      return { ok: false as const, error: e?.message || "Falha ao enriquecer" };
+    }
+  });
+
+// Admin-only: re-sync products in `public.products` that come from ML.
+// Resolves MLB from existing affiliate_url / source_url, calls API, and
+// updates title/price/images/description/category. Preserves affiliate_url.
+export const backfillMLProducts = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context.userId);
+    const { admin } = await loadConfig();
+    const { data: list } = await admin
+      .from("products")
+      .select("id, title, affiliate_url, source_url, image_url");
+
+    let updated = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const p of (list as any[]) || []) {
+      const candidate = p.affiliate_url || p.source_url || "";
+      if (!/meli\.la|mercadoliv|mercadolibre|MLB-?\d+/i.test(candidate)) {
+        skipped++;
+        continue;
+      }
+      try {
+        const mlbId = await resolveMLB(candidate);
+        if (!mlbId) { failed++; continue; }
+        const [itemRes, descRes] = await Promise.all([
+          callML(`/items/${mlbId}`),
+          callML(`/items/${mlbId}/description`),
+        ]);
+        if (!itemRes.ok) { failed++; continue; }
+        const item: any = await itemRes.json();
+        const desc: any = descRes.ok ? await descRes.json() : null;
+
+        const images: string[] = Array.isArray(item.pictures)
+          ? item.pictures.map((pic: any) => upgradeImg(pic.secure_url || pic.url)).filter(Boolean)
+          : [];
+        const thumb = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || p.image_url;
+        const current = Number(item.price ?? 0);
+        const original = item.original_price ? Number(item.original_price) : null;
+        const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+        const path = await fetchCategoryPath(item.category_id);
+        const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
+
+        const patch: any = {
+          title: item.title,
+          description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
+          price: current,
+          old_price: original,
+          discount_percentage: discount || null,
+          currency: item.currency_id ?? "BRL",
+          image_url: thumb,
+          images,
+          free_shipping: Boolean(item.shipping?.free_shipping),
+          source_url: item.permalink ?? p.source_url,
+          // Preserve affiliate_url (commission link) — never overwrite.
+        };
+        if (localCategoryId) patch.category_id = localCategoryId;
+
+        const { error } = await admin.from("products").update(patch).eq("id", p.id);
+        if (error) { failed++; continue; }
+        updated++;
+      } catch {
+        failed++;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return { ok: true, updated, failed, skipped };
+  });
+

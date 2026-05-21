@@ -6,6 +6,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractProductFromUrl } from "@/server/extract.functions";
+import { fetchMLProduct } from "@/server/ml.functions";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -46,6 +47,7 @@ export function ProductForm({
   const { sub, plan, slotsLeft } = useSubscription();
   const [showPaywall, setShowPaywall] = useState(false);
   const extract = useServerFn(extractProductFromUrl);
+  const fetchML = useServerFn(fetchMLProduct);
   const [form, setForm] = useState<ProductFormValues>({ ...emptyForm, ...initial });
   const [cats, setCats] = useState<Cat[]>([]);
   const [extracting, setExtracting] = useState(false);
@@ -58,63 +60,96 @@ export function ProductForm({
   const lastExtractedUrl = useRef("");
   const extractTimeout = useRef<NodeJS.Timeout | null>(null);
 
+  // Detect ML inputs: meli.la short link, mercadolivre URL, or raw MLB id.
+  const isMLInput = (s: string) =>
+    /meli\.la|mercadoliv|mercadolibre/i.test(s) || /^MLB-?\d{6,}$/i.test(s.trim());
+
   const onExtract = useCallback(async (urlOverride?: string, force = false) => {
-    const urlToExtract = (urlOverride || form.affiliate_url).trim();
-    if (!urlToExtract || !urlToExtract.startsWith("http")) {
-      if (!urlOverride && !force) return; 
-      if (force && !urlToExtract) toast.error("Cole um link válido primeiro");
-      return; 
+    const input = (urlOverride || form.affiliate_url).trim();
+    if (!input) {
+      if (force) toast.error("Cole um link ou ID MLB primeiro");
+      return;
     }
-    
-    if (!force && urlToExtract === lastExtractedUrl.current) return;
+    const ml = isMLInput(input);
+    if (!ml && !input.startsWith("http")) {
+      if (force) toast.error("Cole um link válido ou ID MLB");
+      return;
+    }
+
+    if (!force && input === lastExtractedUrl.current) return;
     if (extracting) return;
 
     setExtracting(true);
-    lastExtractedUrl.current = urlToExtract;
-    
+    lastExtractedUrl.current = input;
+
     try {
-      console.log("[ProductForm] Starting extraction for:", urlToExtract);
-      const result = await extract({ data: { url: urlToExtract } });
-      
-      if (!result.ok) { 
-        console.error("[ProductForm] Extraction failed:", result.error);
-        toast.error(result.error || "Não foi possível extrair os dados automaticamente."); 
-        lastExtractedUrl.current = ""; // Allow retry
-        return; 
+      console.log("[ProductForm] Extracting (ML=" + ml + ") for:", input);
+      if (ml) {
+        const p: any = await fetchML({ data: { url: input } });
+        setForm((f) => ({
+          ...f,
+          title: p.title || f.title,
+          description: p.description || f.description,
+          image_url: p.thumbnail || (p.images?.[0] ?? f.image_url),
+          images: p.images?.length ? p.images : f.images,
+          price: p.current_price != null ? String(p.current_price) : f.price,
+          old_price: p.original_price != null ? String(p.original_price) : f.old_price,
+          discount_percentage: p.discount_percentage || f.discount_percentage,
+          free_shipping: p.free_shipping ?? f.free_shipping,
+          currency: "BRL",
+          source_url: f.source_url, // preserved
+          // Preserve original input as affiliate (keeps commission)
+          affiliate_url: input,
+          category_id: p.local_category_id || f.category_id,
+        }));
+        if (p.local_category_id) {
+          toast.success("Produto e categoria preenchidos automaticamente!");
+        } else {
+          toast.success("Produto preenchido. Selecione a categoria manualmente.");
+        }
+      } else {
+        const result = await extract({ data: { url: input } });
+        if (!result.ok) {
+          toast.error(result.error || "Não foi possível extrair os dados automaticamente.");
+          lastExtractedUrl.current = "";
+          return;
+        }
+        const p = result.product;
+        setForm((f) => ({
+          ...f,
+          title: p.title || f.title,
+          description: p.description || f.description,
+          image_url: p.image_url || f.image_url,
+          images: p.images.length > 0 ? p.images : f.images,
+          price: p.price != null ? String(p.price) : f.price,
+          currency: p.currency || f.currency,
+          source_url: p.final_url || f.source_url,
+          old_price: p.old_price != null ? String(p.old_price) : f.old_price,
+          discount_percentage: p.discount_percentage || f.discount_percentage,
+          free_shipping: p.free_shipping ?? f.free_shipping,
+        }));
+        toast.success("Dados extraídos com sucesso!");
       }
-      
-      const p = result.product;
-      setForm((f) => ({
-        ...f,
-        title: p.title || f.title,
-        description: p.description || f.description,
-        image_url: p.image_url || f.image_url,
-        images: p.images.length > 0 ? p.images : f.images,
-        price: p.price != null ? String(p.price) : f.price,
-        currency: p.currency || f.currency,
-        source_url: p.final_url || f.source_url,
-        old_price: p.old_price != null ? String(p.old_price) : f.old_price,
-        discount_percentage: p.discount_percentage || f.discount_percentage,
-        free_shipping: p.free_shipping ?? f.free_shipping,
-      }));
-      toast.success("Dados extraídos com sucesso!");
-    } catch (e) {
+    } catch (e: any) {
       console.error("[onExtract] Error:", e);
-      toast.error("Ocorreu um erro na extração. Verifique o link e tente novamente.");
+      toast.error(e?.message || "Ocorreu um erro na extração. Verifique o link e tente novamente.");
+      lastExtractedUrl.current = "";
     } finally {
       setExtracting(false);
     }
-  }, [form.affiliate_url, extracting, extract]);
+  }, [form.affiliate_url, extracting, extract, fetchML]);
 
   const handleUrlChange = (val: string) => {
     setForm(f => ({ ...f, affiliate_url: val }));
-    
+
     if (extractTimeout.current) clearTimeout(extractTimeout.current);
-    
-    if (val.startsWith('http') && val.length > 20) {
+
+    const trimmed = val.trim();
+    const ml = isMLInput(trimmed);
+    if ((ml && trimmed.length >= 6) || (trimmed.startsWith("http") && trimmed.length > 20)) {
       extractTimeout.current = setTimeout(() => {
-        onExtract(val);
-      }, 1000);
+        onExtract(trimmed);
+      }, 800);
     }
   };
 
@@ -157,13 +192,13 @@ export function ProductForm({
         {/* URL Input Area */}
         <div className="rounded-3xl border-2 border-primary/20 bg-primary/5 p-6 shadow-sm">
           <Label htmlFor="affiliate_url" className="text-base font-bold text-primary mb-2 block">
-            Colar Link de Afiliado
+            Colar link ou ID do produto
           </Label>
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Input
                 id="affiliate_url"
-                placeholder="Ex: https://produto.mercadolivre.com.br/..."
+                placeholder="meli.la/XXXX, mercadolivre.com.br/... ou MLB123456789"
                 value={form.affiliate_url}
                 onChange={(e) => handleUrlChange(e.target.value)}
                 className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
