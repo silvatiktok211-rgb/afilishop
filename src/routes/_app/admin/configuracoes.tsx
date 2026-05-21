@@ -83,6 +83,16 @@ function AdminSettings() {
 
   const onSave = async () => {
     if (!logo) return;
+    // Validate global affiliate link if set
+    const affTrim = (affiliateLink || "").trim();
+    if (affTrim) {
+      const validMali = /^https:\/\/meli\.la\/[A-Za-z0-9_-]{3,}/i.test(affTrim);
+      const validMLAffiliate = /mercadoliv|mercadolibre/i.test(affTrim) && /(matt_tool|matt_word|aff|cust|src_ref)/i.test(affTrim);
+      if (!validMali && !validMLAffiliate) {
+        toast.error("Link de afiliado inválido. Use https://meli.la/<código> ou um link com parâmetros de afiliado.");
+        return;
+      }
+    }
     setSaving(true);
     try {
       await Promise.all([
