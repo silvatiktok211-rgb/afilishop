@@ -139,19 +139,19 @@ function PlanosPage() {
               )}
 
               <div className="flex items-center gap-2 mb-3">
-                <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${p.tier >= 2 ? "bg-primary text-white" : "bg-white"}`}>
+                <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${p.tier >= 2 ? "bg-primary text-primary-foreground" : "bg-card border border-border"}`}>
                   <Icon className={`h-5 w-5 ${p.tier >= 2 ? "" : "text-primary"}`} />
                 </div>
-                <h3 className="font-display font-bold text-xl">{p.name}</h3>
+                <h3 className="font-display font-bold text-xl text-foreground">{p.name}</h3>
               </div>
 
               <div className="mb-4">
-                <span className="text-3xl font-display font-black">
+                <span className="text-3xl font-display font-black text-foreground">
                   {p.price_brl > 0 ? `R$ ${p.price_brl.toFixed(2).replace(".", ",")}` : "Grátis"}
                 </span>
               </div>
 
-              <div className="mb-4 p-3 rounded-xl bg-white/70 backdrop-blur">
+              <div className="mb-4 p-3 rounded-xl bg-card/80 dark:bg-card/40 border border-border/60 backdrop-blur">
                 <p className="text-xs uppercase tracking-wider font-bold text-muted-foreground">Slots</p>
                 <p className="text-2xl font-bold text-primary">{p.slots}</p>
               </div>
