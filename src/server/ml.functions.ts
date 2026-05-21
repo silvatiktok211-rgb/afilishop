@@ -350,7 +350,7 @@ export const saveMLProduct = createServerFn({ method: "POST" })
       .object({
         slot_number: z.number().int().min(1).max(100),
         ml_item_id: z.string().min(1).max(50),
-        affiliate_link: z.string().url().max(2048),
+        affiliate_link: z.string().min(1).max(2048),
         title: z.string().min(1).max(500),
         description: z.string().max(5000).optional().default(""),
         current_price: z.number().nonnegative(),
@@ -361,10 +361,11 @@ export const saveMLProduct = createServerFn({ method: "POST" })
         availability: z.boolean().default(true),
         quantity: z.number().int().min(0).default(0),
       })
+      .passthrough()
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireVip(context.userId);
+    await requireAdminOrVip(context.userId);
     const admin = getAdmin();
     const payload = {
       user_id: context.userId,
