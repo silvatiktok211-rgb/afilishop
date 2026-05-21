@@ -158,8 +158,8 @@ function PlanosPage() {
 
               <ul className="space-y-2 mb-6 flex-1">
                 {p.benefits.map((b, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm">
-                    <Check className="h-4 w-4 shrink-0 text-green-600 mt-0.5" />
+                  <li key={i} className="flex items-start gap-2 text-sm text-foreground/90">
+                    <Check className="h-4 w-4 shrink-0 text-success mt-0.5" />
                     <span>{b}</span>
                   </li>
                 ))}
