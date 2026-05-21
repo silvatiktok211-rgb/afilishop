@@ -148,22 +148,41 @@ function upgradeImg(url: string | null | undefined): string {
   return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
 }
 
-async function resolveMLB(url: string): Promise<string | null> {
-  // direct patterns first
-  const direct = url.match(/MLB-?(\d{6,})/i);
+async function resolveMLB(input: string): Promise<string | null> {
+  const raw = (input || "").trim();
+  if (!raw) return null;
+  // Pure MLB id (e.g. "MLB123456789" or "MLB-123456789")
+  const pure = raw.match(/^MLB-?(\d{6,})$/i);
+  if (pure) return `MLB${pure[1]}`;
+  // Direct patterns inside the string
+  const direct = raw.match(/MLB-?(\d{6,})/i);
   if (direct) return `MLB${direct[1]}`;
-  // follow short links
+  // Follow short links (meli.la and similar)
   try {
-    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const res = await fetch(raw, { method: "GET", redirect: "follow" });
     const finalUrl = res.url;
     const m = finalUrl.match(/MLB-?(\d{6,})/i);
     if (m) return `MLB${m[1]}`;
-    // sometimes id is in html body for /p/ pages
     const html = await res.text();
     const inHtml = html.match(/MLB-?(\d{6,})/i);
     return inHtml ? `MLB${inHtml[1]}` : null;
   } catch {
     return null;
+  }
+}
+
+async function fetchCategoryPath(categoryId: string | null | undefined): Promise<string[]> {
+  if (!categoryId) return [];
+  try {
+    const res = await callML(`/categories/${categoryId}`);
+    if (!res.ok) return [];
+    const data: any = await res.json();
+    const path = Array.isArray(data.path_from_root)
+      ? data.path_from_root.map((p: any) => p.name).filter(Boolean)
+      : [];
+    return path;
+  } catch {
+    return [];
   }
 }
 
