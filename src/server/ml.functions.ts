@@ -69,6 +69,18 @@ async function requireVip(userId: string) {
   }
 }
 
+async function requireAdminOrVip(userId: string) {
+  const admin = getAdmin();
+  const { data: role } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .in("role", ["admin", "editor"])
+    .maybeSingle();
+  if (role) return;
+  await requireVip(userId);
+}
+
 async function refreshTokenInternal() {
   const { admin, cfg } = await loadConfig();
   if (!cfg.client_id || !cfg.client_secret || !cfg.refresh_token) {
