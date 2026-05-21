@@ -277,11 +277,24 @@ export const testMLConnection = createServerFn({ method: "POST" })
 export const fetchMLProduct = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ url: z.string().trim().url().max(2048) }).parse(d),
+    z
+      .object({
+        // Accept full URL OR raw MLB id
+        url: z
+          .string()
+          .trim()
+          .min(3)
+          .max(2048)
+          .refine(
+            (v) => /^MLB-?\d{6,}$/i.test(v) || /^https?:\/\//i.test(v),
+            { message: "Informe uma URL do Mercado Livre, link meli.la, ou um ID MLB" },
+          ),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireVip(context.userId);
-    const { cfg } = await loadConfig();
+    await requireAdminOrVip(context.userId);
+    const { admin, cfg } = await loadConfig();
     if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
 
     const mlbId = await resolveMLB(data.url);
@@ -305,11 +318,16 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const current = Number(item.price ?? 0);
     const original = item.original_price ? Number(item.original_price) : null;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+    const freeShipping = Boolean(item.shipping?.free_shipping);
+
+    // Category resolution
+    const path = await fetchCategoryPath(item.category_id);
+    const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
     return {
       ml_item_id: item.id as string,
       title: item.title as string,
-      description: (desc?.plain_text || desc?.text || "").slice(0, 2000),
+      description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
       current_price: current,
       original_price: original,
       discount_percentage: discount,
@@ -317,7 +335,11 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       thumbnail,
       availability: (item.status === "active") && (item.available_quantity ?? 0) > 0,
       quantity: item.available_quantity ?? 0,
-      affiliate_link: data.url,
+      affiliate_link: data.url, // preserve original (meli.la or full)
+      free_shipping: freeShipping,
+      ml_category_id: item.category_id ?? null,
+      ml_category_path: path,
+      local_category_id: localCategoryId,
     };
   });
 
