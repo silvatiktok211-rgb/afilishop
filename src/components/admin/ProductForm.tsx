@@ -192,13 +192,13 @@ export function ProductForm({
         {/* URL Input Area */}
         <div className="rounded-3xl border-2 border-primary/20 bg-primary/5 p-6 shadow-sm">
           <Label htmlFor="affiliate_url" className="text-base font-bold text-primary mb-2 block">
-            Colar Link de Afiliado
+            Colar link ou ID do produto
           </Label>
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Input
                 id="affiliate_url"
-                placeholder="Ex: https://produto.mercadolivre.com.br/..."
+                placeholder="meli.la/XXXX, mercadolivre.com.br/... ou MLB123456789"
                 value={form.affiliate_url}
                 onChange={(e) => handleUrlChange(e.target.value)}
                 className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
