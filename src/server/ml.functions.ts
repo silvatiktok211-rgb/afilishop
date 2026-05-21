@@ -367,10 +367,17 @@ export const saveMLProduct = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireAdminOrVip(context.userId);
     const admin = getAdmin();
+    // Only keep columns that exist in ml_products
+    const {
+      slot_number, ml_item_id, affiliate_link, title, description,
+      current_price, original_price, discount_percentage, images, thumbnail,
+      availability, quantity,
+    } = data as any;
     const payload = {
       user_id: context.userId,
-      ...data,
-      images: data.images as any,
+      slot_number, ml_item_id, affiliate_link, title, description,
+      current_price, original_price: original_price ?? null, discount_percentage,
+      images: images as any, thumbnail, availability, quantity,
       last_updated: new Date().toISOString(),
     };
     const { error } = await admin
