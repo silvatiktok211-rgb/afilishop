@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { mapMLCategoryToLocal } from "./ml-category";
 
 const ML_BASE = "https://api.mercadolibre.com";
 
