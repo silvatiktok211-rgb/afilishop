@@ -157,15 +157,21 @@ async function resolveMLB(input: string): Promise<string | null> {
   // Direct patterns inside the string
   const direct = raw.match(/MLB-?(\d{6,})/i);
   if (direct) return `MLB${direct[1]}`;
-  // Follow short links (meli.la and similar)
+  // Follow short links (meli.la and similar) — requires a browser UA, else ML serves an error page
+  const BROWSER_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
   try {
-    const res = await fetch(raw, { method: "GET", redirect: "follow" });
-    const finalUrl = res.url;
-    const m = finalUrl.match(/MLB-?(\d{6,})/i);
-    if (m) return `MLB${m[1]}`;
+    const res = await fetch(raw, {
+      method: "GET",
+      redirect: "follow",
+      headers: { "User-Agent": BROWSER_UA, Accept: "text/html,*/*" },
+    });
+    const finalUrl = res.url || "";
+    const mUrl = finalUrl.match(/MLB-?(\d{6,})/i);
+    if (mUrl) return `MLB${mUrl[1]}`;
     const html = await res.text();
-    const inHtml = html.match(/MLB-?(\d{6,})/i);
-    return inHtml ? `MLB${inHtml[1]}` : null;
+    const mHtml = html.match(/MLB-?(\d{6,})/i);
+    return mHtml ? `MLB${mHtml[1]}` : null;
   } catch {
     return null;
   }
