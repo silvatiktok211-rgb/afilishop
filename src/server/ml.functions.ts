@@ -148,6 +148,11 @@ function upgradeImg(url: string | null | undefined): string {
   return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
 }
 
+function normalizeMLB(value: string | null | undefined): string | null {
+  const match = (value || "").match(/MLB-?(\d{6,})/i);
+  return match ? `MLB${match[1]}` : null;
+}
+
 async function resolveMLB(input: string): Promise<string | null> {
   const raw = (input || "").trim();
   if (!raw) return null;
@@ -155,8 +160,8 @@ async function resolveMLB(input: string): Promise<string | null> {
   const pure = raw.match(/^MLB-?(\d{6,})$/i);
   if (pure) return `MLB${pure[1]}`;
   // Direct patterns inside the string
-  const direct = raw.match(/MLB-?(\d{6,})/i);
-  if (direct) return `MLB${direct[1]}`;
+  const direct = normalizeMLB(raw);
+  if (direct) return direct;
   // Follow short links (meli.la and similar) — requires a browser UA, else ML serves an error page
   const BROWSER_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -166,12 +171,29 @@ async function resolveMLB(input: string): Promise<string | null> {
       redirect: "follow",
       headers: { "User-Agent": BROWSER_UA, Accept: "text/html,*/*" },
     });
-    const finalUrl = res.url || "";
-    const mUrl = finalUrl.match(/MLB-?(\d{6,})/i);
-    if (mUrl) return `MLB${mUrl[1]}`;
+    const candidates: string[] = [];
+    const addCandidate = (value: string | null | undefined) => {
+      const id = normalizeMLB(value);
+      if (id && !candidates.includes(id)) candidates.push(id);
+    };
+
+    addCandidate(res.url || "");
     const html = await res.text();
-    const mHtml = html.match(/MLB-?(\d{6,})/i);
-    return mHtml ? `MLB${mHtml[1]}` : null;
+    const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
+
+    // meli.la affiliate links can land on a social/recommendations page where
+    // image asset ids look like MLB ids but are not item ids. Prefer explicit
+    // item/product URLs and event metadata before any generic MLB fallback.
+    for (const pattern of [
+      /"item_id"\s*:\s*"(MLB-?\d{6,})"/gi,
+      /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/gi,
+      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/gi,
+      /produto\.mercadolivre\.com\.br\/(MLB-?\d{6,})/gi,
+    ]) {
+      for (const match of decodedHtml.matchAll(pattern)) addCandidate(match[1]);
+    }
+
+    return candidates[0] ?? null;
   } catch {
     return null;
   }
