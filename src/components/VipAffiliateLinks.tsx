@@ -11,12 +11,13 @@ import { toast } from "sonner";
 import { fetchMLProduct, saveMLProduct, deleteMLProduct, listMyMLProducts } from "@/server/ml.functions";
 import { formatPrice } from "@/lib/format";
 
-type LinkRow = { slot_index: number; url: string };
+type LinkRow = { slot_index: number; url: string; affiliate_url: string | null };
 
 export function VipAffiliateLinks() {
   const { user } = useAuth();
   const { sub, plan, loading: subLoading } = useSubscription();
   const [links, setLinks] = useState<Record<number, string>>({});
+  const [affiliateLinks, setAffiliateLinks] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -37,11 +38,16 @@ export function VipAffiliateLinks() {
       setLoading(true);
       const { data } = await supabase
         .from("vip_affiliate_links")
-        .select("slot_index, url")
+        .select("slot_index, url, affiliate_url")
         .eq("user_id", user.id);
       const map: Record<number, string> = {};
-      (data as LinkRow[] | null)?.forEach((r) => { map[r.slot_index] = r.url || ""; });
+      const affMap: Record<number, string> = {};
+      (data as LinkRow[] | null)?.forEach((r) => { 
+        map[r.slot_index] = r.url || ""; 
+        affMap[r.slot_index] = r.affiliate_url || "";
+      });
       setLinks(map);
+      setAffiliateLinks(affMap);
       try {
         const { products } = await listML();
         const m: Record<number, any> = {};
@@ -66,6 +72,7 @@ export function VipAffiliateLinks() {
         user_id: user.id,
         slot_index: i + 1,
         url: (links[i + 1] || "").trim(),
+        affiliate_url: (affiliateLinks[i + 1] || "").trim(),
       }));
       const { error } = await supabase
         .from("vip_affiliate_links")
@@ -83,10 +90,12 @@ export function VipAffiliateLinks() {
     const url = (links[idx] || "").trim();
     if (!url) { toast.error("Cole um link primeiro"); return; }
     setMlBusy((b) => ({ ...b, [idx]: true }));
-    try {
-      const preview = await fetchML({ data: { url } });
-      setMlPreview((p) => ({ ...p, [idx]: preview }));
-    } catch (e: any) {
+	    try {
+	      const preview = await fetchML({ data: { url } });
+	      // Merge the affiliate link into the preview so it's saved correctly
+	      const affUrl = (affiliateLinks[idx] || "").trim();
+	      setMlPreview((p) => ({ ...p, [idx]: { ...preview, affiliate_link: affUrl || preview.affiliate_link } }));
+	    } catch (e: any) {
       toast.error("❌ " + e.message);
     } finally {
       setMlBusy((b) => ({ ...b, [idx]: false }));
@@ -154,20 +163,31 @@ export function VipAffiliateLinks() {
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9 rounded-xl"
-                    placeholder="Cole aqui seu link de afiliado do Mercado Livre..."
-                    value={links[idx] || ""}
-                    onChange={(e) => setLinks((p) => ({ ...p, [idx]: e.target.value }))}
-                  />
-                </div>
-                <Button type="button" variant="outline" size="icon" className="shrink-0 rounded-xl"
-                  onClick={() => handleCopy(links[idx] || "")} disabled={!links[idx]} aria-label={`Copiar link ${idx}`}>
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <Button type="button" size="sm" variant="outline" className="w-full rounded-full border-yellow-400 text-yellow-700 hover:bg-yellow-50"
-                onClick={() => onFetchML(idx)} disabled={busy}>
+	                    <Input
+	                    className="pl-9 rounded-xl"
+	                    placeholder="Link do Produto (para pegar foto/preço)..."
+	                    value={links[idx] || ""}
+	                    onChange={(e) => setLinks((p) => ({ ...p, [idx]: e.target.value }))}
+	                  />
+	                </div>
+	              </div>
+	              <div className="flex gap-2">
+	                <div className="relative flex-1">
+	                  <ShoppingBag className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+	                  <Input
+	                    className="pl-9 rounded-xl border-orange-200 focus:border-orange-400"
+	                    placeholder="Seu Link de Afiliado (meli.la)..."
+	                    value={affiliateLinks[idx] || ""}
+	                    onChange={(e) => setAffiliateLinks((p) => ({ ...p, [idx]: e.target.value }))}
+	                  />
+	                </div>
+	                <Button type="button" variant="outline" size="icon" className="shrink-0 rounded-xl"
+	                  onClick={() => handleCopy(affiliateLinks[idx] || "")} disabled={!affiliateLinks[idx]} aria-label={`Copiar link ${idx}`}>
+	                  <Copy className="h-4 w-4" />
+	                </Button>
+	              </div>
+	              <Button type="button" size="sm" variant="outline" className="w-full rounded-full border-yellow-400 text-yellow-700 hover:bg-yellow-50"
+	                onClick={() => onFetchML(idx)} disabled={busy}>
                 {busy ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <Search className="h-3.5 w-3.5 mr-2" />}
                 {busy ? "Buscando no Mercado Livre..." : "🔍 Buscar produto"}
               </Button>

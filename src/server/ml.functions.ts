@@ -382,8 +382,8 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       thumbnail,
       availability: (item.status === "active") && (item.available_quantity ?? 0) > 0,
       quantity: item.available_quantity ?? 0,
-      affiliate_link: data.url, // preserve original (meli.la or full)
-      free_shipping: freeShipping,
+	      affiliate_link: data.url, // default, can be overridden by user
+	      free_shipping: freeShipping,
       ml_category_id: item.category_id ?? null,
       ml_category_path: path,
       local_category_id: localCategoryId,

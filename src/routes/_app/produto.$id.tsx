@@ -111,15 +111,19 @@ function ProductPage() {
     }
   };
 
-  useEffect(() => {
-    (async () => {
-      const [{ data: p }, { data: o }, { data: h }] = await Promise.all([
-        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,old_price,discount_percentage,free_shipping,category:categories(name,slug)").eq("id", id).maybeSingle(),
-        supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
-        supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
-      ]);
-      const prod = p as Product | null;
-      setProduct(prod ?? null);
+	  useEffect(() => {
+	    (async () => {
+	      const [{ data: p }, { data: o }, { data: h }, { data: ml }] = await Promise.all([
+	        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,old_price,discount_percentage,free_shipping,category:categories(name,slug)").eq("id", id).maybeSingle(),
+	        supabase.from("product_offers").select("id,store,url,price,currency").eq("product_id", id),
+	        supabase.from("price_history").select("price").eq("product_id", id).order("recorded_at", { ascending: false }).limit(10),
+	        supabase.from("ml_products").select("affiliate_link").eq("id", id).maybeSingle(),
+	      ]);
+	      const prod = p as Product | null;
+	      if (prod && ml?.affiliate_link) {
+	        prod.affiliate_url = ml.affiliate_link;
+	      }
+	      setProduct(prod ?? null);
       if (prod?.image_url) setSelectedImage(prod.image_url);
       setOffers((o as Offer[]) ?? []);
       setHistory(((h as { price: number }[]) ?? []).map((r) => Number(r.price)));
