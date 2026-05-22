@@ -193,18 +193,20 @@ async function resolveMLB(input: string): Promise<string | null> {
     const html = await res.text();
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
+    // Prioritize specific patterns to avoid catching image IDs (which often start with MLB1...)
     const patterns = [
-      /MLB-?\d{9,12}/i, // Generic MLB pattern
+      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i,
+      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/i,
       /"item_id"\s*:\s*"(MLB-?\d{6,})"/i,
       /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/i,
-      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/i,
-      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i,
+      /MLB-?\d{9,12}/i, // Generic fallback
     ];
 
     for (const pattern of patterns) {
       const match = decodedHtml.match(pattern);
       if (match) {
-        const id = normalizeMLB(match[0] || match[1]);
+        // match[1] is the captured group if exists, otherwise match[0]
+        const id = normalizeMLB(match[1] || match[0]);
         if (id) return id;
       }
     }
