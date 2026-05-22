@@ -49,10 +49,12 @@ function ProductPage() {
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
   const track = useServerFn(trackProductView);
+  const enrichFn = useServerFn(getMLEnrichment);
   const submitComment = useServerFn(addComment);
   const fetchComments = useServerFn(listComments);
   const pinComment = useServerFn(promoteComment);
   const removeComment = useServerFn(deleteComment);
+  const [enrich, setEnrich] = useState<any | null>(null);
 
   const loadComments = async () => {
     try {
