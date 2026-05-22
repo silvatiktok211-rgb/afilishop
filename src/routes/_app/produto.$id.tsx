@@ -278,9 +278,62 @@ function ProductPage() {
             </div>
           )}
 
-          {product.description && (
-            <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{product.description}</p>
+          {enrich && (
+            <div className="mt-5 space-y-3">
+              {enrich.installments && (
+                <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3">
+                  <CreditCard className="h-5 w-5 text-primary shrink-0" />
+                  <div className="text-sm">
+                    <span className="font-bold">{enrich.installments.quantity}x de {formatPrice(enrich.installments.amount, enrich.currency)}</span>
+                    <span className="text-muted-foreground"> {enrich.installments.rate === 0 ? "sem juros" : `com juros`}</span>
+                  </div>
+                </div>
+              )}
+              {(enrich.sold_quantity > 0 || enrich.available_quantity > 0) && (
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {enrich.sold_quantity > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 font-semibold text-secondary-foreground">
+                      <CheckCircle2 className="h-3 w-3" /> +{enrich.sold_quantity} vendidos
+                    </span>
+                  )}
+                  {enrich.available_quantity > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-3 py-1 font-semibold text-success">
+                      <Package className="h-3 w-3" /> {enrich.available_quantity} em estoque
+                    </span>
+                  )}
+                  {enrich.condition && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 font-semibold text-muted-foreground capitalize">
+                      {enrich.condition === "new" ? "Novo" : enrich.condition === "used" ? "Usado" : enrich.condition}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           )}
+
+          {(enrich?.description || product.description) && (
+            <div className="mt-5">
+              <h2 className="text-lg font-display font-bold mb-2">Descrição do produto</h2>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                {enrich?.description || product.description}
+              </p>
+            </div>
+          )}
+
+          {enrich?.attributes?.length > 0 && (
+            <div className="mt-5">
+              <h2 className="text-lg font-display font-bold mb-2">Características</h2>
+              <dl className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
+                {enrich.attributes.map((a: any, i: number) => (
+                  <div key={i} className="flex justify-between gap-4 px-3 py-2 text-sm">
+                    <dt className="text-muted-foreground">{a.name}</dt>
+                    <dd className="font-medium text-right">{a.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+
 
           <div className="mt-6 flex gap-2 items-stretch">
             <BuyButton href={product.affiliate_url} productId={product.id} />
