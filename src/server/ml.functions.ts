@@ -127,20 +127,52 @@ async function refreshTokenInternal() {
 
 async function callML(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
   const { cfg } = await loadConfig();
-  if (!cfg.access_token) throw new Error("Access Token não configurado");
-  const res = await fetch(`${ML_BASE}${path}`, {
+  
+  // Try with authentication if available
+  if (cfg.access_token) {
+    const res = await fetch(`${ML_BASE}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${cfg.access_token}`,
+        Accept: "application/json",
+        ...(init.headers || {}),
+      },
+    });
+
+    // If 401, try to refresh token once
+    if (res.status === 401 && !retried) {
+      try {
+        const newToken = await refreshTokenInternal();
+        return callML(path, init, true);
+      } catch (e) {
+        console.error("[callML] Refresh token failed, falling back to public call:", e);
+      }
+    }
+
+    // If 403 (Forbidden) or 401 after retry, try a PUBLIC call (no auth)
+    // Some endpoints or tokens might have restricted scopes, but items are often public.
+    if ((res.status === 403 || res.status === 401) && path.startsWith("/items/")) {
+      console.log(`[callML] Received ${res.status} for ${path}, attempting public call...`);
+      return fetch(`${ML_BASE}${path}`, {
+        ...init,
+        headers: {
+          Accept: "application/json",
+          ...(init.headers || {}),
+        },
+      });
+    }
+
+    return res;
+  }
+
+  // Fallback: public call if no token configured
+  return fetch(`${ML_BASE}${path}`, {
     ...init,
     headers: {
-      Authorization: `Bearer ${cfg.access_token}`,
       Accept: "application/json",
       ...(init.headers || {}),
     },
   });
-  if (res.status === 401 && !retried) {
-    await refreshTokenInternal();
-    return callML(path, init, true);
-  }
-  return res;
 }
 
 function upgradeImg(url: string | null | undefined): string {
@@ -382,17 +414,30 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const { admin, cfg } = await loadConfig();
     if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
 
+    console.log(`[fetchMLProduct] Starting resolution for URL: ${data.url}`);
     const mlbId = await resolveMLB(data.url);
-    if (!mlbId) throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado");
+    if (!mlbId) {
+      console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${data.url}`);
+      throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
+    }
 
-    console.log(`[fetchMLProduct] Fetching MLB ID: ${mlbId}`);
+    console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data...`);
     const [itemRes, descRes] = await Promise.all([
       callML(`/items/${mlbId}`),
       callML(`/items/${mlbId}/description`),
     ]);
+    
     if (!itemRes.ok) {
       const j: any = await itemRes.json().catch(() => ({}));
-      throw new Error(`Erro ao buscar produto: ${j.message || itemRes.statusText}`);
+      console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
+      
+      // If the API call fails with 403 or 404, we might still have some info from the resolveMLB phase
+      // or we can tell the user more specifically what happened.
+      const errorMsg = j.message || itemRes.statusText;
+      if (itemRes.status === 403) {
+        throw new Error("Acesso negado pela API do Mercado Livre. Tente usar o link direto do produto em vez do link de afiliado para a busca.");
+      }
+      throw new Error(`Erro ao buscar produto (${mlbId}): ${errorMsg}`);
     }
     const item: any = await itemRes.json();
     const desc: any = descRes.ok ? await descRes.json() : null;

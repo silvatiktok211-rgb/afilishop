@@ -85,7 +85,10 @@ export function ProductForm({
     try {
       console.log("[ProductForm] Extracting (ML=" + ml + ") for:", input);
       if (ml) {
+        // First, let the server resolve the real MLB ID (Host Rover logic)
+        // The fetchML function already calls resolveMLB internally, which follows redirects.
         const p: any = await fetchML({ data: { url: input } });
+        
         setForm((f) => ({
           ...f,
           title: p.title || f.title,
@@ -98,7 +101,8 @@ export function ProductForm({
           free_shipping: p.free_shipping ?? f.free_shipping,
           currency: "BRL",
           source_url: p.permalink || f.source_url,
-          // Preserve original input as affiliate (keeps commission)
+          // Use the clean official link as source_url if available
+          // but KEEP the original input as affiliate_url to preserve commission
           affiliate_url: input,
           category_id: p.local_category_id || f.category_id,
         }));
