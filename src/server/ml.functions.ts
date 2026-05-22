@@ -150,7 +150,9 @@ function upgradeImg(url: string | null | undefined): string {
 
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
-  const match = value.match(/MLB-?(\d{6,})/i);
+  // Look for MLB followed by exactly 9 to 12 digits. 
+  // Product IDs are usually longer (10+ digits) while some internal IDs might be shorter.
+  const match = value.match(/MLB-?(\d{9,12})/i);
   return match ? `MLB${match[1]}` : null;
 }
 
@@ -194,20 +196,24 @@ async function resolveMLB(input: string): Promise<string | null> {
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
     // Prioritize specific patterns to avoid catching image IDs (which often start with MLB1...)
+    // We also look for JSON-LD and other structured data first.
     const patterns = [
       /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i,
-      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/i,
-      /"item_id"\s*:\s*"(MLB-?\d{6,})"/i,
-      /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/i,
-      /MLB-?\d{9,12}/i, // Generic fallback
+      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?(\d{10,12}))/i,
+      /"item_id"\s*:\s*"(MLB-?(\d{10,12}))"/i,
+      /"id"\s*:\s*"(MLB-?(\d{10,12}))"/i,
+      /item_id=([^&"'\s<>]+)/i,
+      /MLB-?(\d{10,12})/i, // Generic fallback for 10+ digits
     ];
 
     for (const pattern of patterns) {
       const match = decodedHtml.match(pattern);
       if (match) {
-        // match[1] is the captured group if exists, otherwise match[0]
         const id = normalizeMLB(match[1] || match[0]);
-        if (id) return id;
+        if (id) {
+           console.log(`[resolveMLB] Found candidate ${id} with pattern ${pattern}`);
+           return id;
+        }
       }
     }
 
@@ -347,6 +353,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const mlbId = await resolveMLB(data.url);
     if (!mlbId) throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado");
 
+    console.log(`[fetchMLProduct] Fetching MLB ID: ${mlbId}`);
     const [itemRes, descRes] = await Promise.all([
       callML(`/items/${mlbId}`),
       callML(`/items/${mlbId}/description`),
