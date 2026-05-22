@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { fetchMLProduct, saveMLProduct, deleteMLProduct, listMyMLProducts } from "@/server/ml.functions";
+import { fetchMLProduct, saveMLProduct, deleteMLProduct, listMyMLProducts } from "@/lib/server-functions";
 import { formatPrice } from "@/lib/format";
 
 type LinkRow = { slot_index: number; url: string; affiliate_url: string | null };

@@ -8,7 +8,7 @@ import {
   mlExchangeCode,
   mlRefreshNow,
   mlDisconnect,
-} from "@/server/ml-oauth.functions";
+} from "@/lib/server-functions";
 import { buildMLAuthUrl, takeVerifier } from "@/lib/ml-pkce";
 
 type Status = "loading" | "disconnected" | "authenticating" | "connected" | "expiring" | "expired" | "error";

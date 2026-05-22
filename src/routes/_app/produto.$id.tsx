@@ -11,9 +11,14 @@ import { TrustBadges } from "@/components/TrustBadges";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
-import { trackProductView } from "@/server/tracking.functions";
-import { getMLEnrichment } from "@/server/ml.functions";
-import { addComment, listComments, promoteComment, deleteComment } from "@/server/comments.functions";
+import {
+  trackProductView,
+  getMLEnrichment,
+  addComment,
+  listComments,
+  promoteComment,
+  deleteComment,
+} from "@/lib/server-functions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
