@@ -170,6 +170,12 @@ function ProductPage() {
   if (!product) throw notFound();
 
   const fav = isFavorite(product.id);
+  const gallery = useMemo(() => {
+    const fromML = enrich?.pictures || [];
+    const fromDB = product.images || [];
+    const all = [...(product.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
+    return Array.from(new Set(all.filter(Boolean)));
+  }, [enrich, product]);
 
   return (
     <>
