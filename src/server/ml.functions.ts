@@ -188,17 +188,34 @@ function normalizeMLB(value: string | null | undefined): string | null {
   return match ? `MLB${match[1]}` : null;
 }
 
+// Validate that an ID is a REAL MLB product ID (not an affiliate code like W3AK93)
+// Real MLB IDs are: MLB followed by exactly 10-12 digits
+function isRealMLBId(id: string): boolean {
+  return /^MLB\d{10,12}$/.test((id || "").toUpperCase());
+}
+
 async function resolveMLB(input: string): Promise<string | null> {
   const raw = (input || "").trim();
   if (!raw) return null;
 
   console.log(`[resolveMLB] Starting resolution for: ${raw}`);
 
-  // 1. Direct patterns in input string (if it's already a full URL or pure ID)
-  const directId = normalizeMLB(raw);
-  if (directId) {
-    console.log(`[resolveMLB] Direct ID found in input: ${directId}`);
-    return directId;
+  // IMPORTANT: For meli.la links, we MUST follow the redirect first before doing anything else
+  // This ensures we get the real destination URL with the actual MLB ID
+  const isMeliLa = /meli\.la/i.test(raw);
+  
+  if (isMeliLa) {
+    console.log(`[resolveMLB] Detected meli.la short link. MUST de-shorten first.`);
+  }
+
+  // 1. Direct patterns in input string (ONLY if it's NOT a meli.la link)
+  // We skip this for meli.la because the ID in the short URL is not the real product ID
+  if (!isMeliLa) {
+    const directId = normalizeMLB(raw);
+    if (directId) {
+      console.log(`[resolveMLB] Direct ID found in input: ${directId}`);
+      return directId;
+    }
   }
 
   // 2. Follow redirects with a real Browser User-Agent
@@ -230,23 +247,38 @@ async function resolveMLB(input: string): Promise<string | null> {
     const matchParam = decodedFinalUrl.match(regexParam) || finalUrl.match(/(?:wid=|item_id(?:%3A|%3a|%3D|%3d|=))(MLB\d+)/i);
     
     if (matchParam && matchParam[1]) {
-      console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${matchParam[1]}`);
-      return matchParam[1].toUpperCase();
+      const foundId = matchParam[1].toUpperCase();
+      console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${foundId}`);
+      // Validate that this is a real MLB ID (not an affiliate code like W3AK93)
+      if (isRealMLBId(foundId)) {
+        return foundId;
+      } else {
+        console.warn(`[resolveMLB] Found ID ${foundId} does not match real MLB format, continuing search...`);
+      }
     }
 
     // 2. Catalog products (/p/MLB...)
     const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
-    if (catalogMatch) return catalogMatch[1].toUpperCase();
+    if (catalogMatch) {
+      const catalogId = catalogMatch[1].toUpperCase();
+      if (isRealMLBId(catalogId)) return catalogId;
+    }
 
     // 3. Standard product URL (MLB-1234567890)
     const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
-    if (standardMatch) return `MLB${standardMatch[1]}`;
+    if (standardMatch) {
+      const standardId = `MLB${standardMatch[1]}`;
+      if (isRealMLBId(standardId)) return standardId;
+    }
 
     // 4. URLSearchParams fallback
     try {
       const urlObj = new URL(finalUrl);
       const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId") || urlObj.searchParams.get("wid");
-      if (itemIdParam && itemIdParam.toUpperCase().startsWith("MLB")) return itemIdParam.toUpperCase();
+      if (itemIdParam) {
+        const paramId = itemIdParam.toUpperCase();
+        if (isRealMLBId(paramId)) return paramId;
+      }
     } catch (e) {
       // ignore URL parsing errors for malformed finalUrls
     }
