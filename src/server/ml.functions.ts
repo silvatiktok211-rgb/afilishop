@@ -162,46 +162,49 @@ async function resolveMLB(input: string): Promise<string | null> {
   const pure = raw.match(/^MLB-?(\d{6,})$/i);
   if (pure) return `MLB${pure[1]}`;
 
-  // 2. Direct patterns in full URL
+  // 2. Direct patterns in full URL (before following redirects)
   if (raw.includes("mercadolivre.com.br") || raw.includes("mercadolibre.com")) {
     const id = normalizeMLB(raw);
     if (id) return id;
   }
 
   // 3. Follow short links (meli.la and similar)
-  const BROWSER_UA =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
   
   try {
+    // If it's a meli.la link, we MUST follow it to get the real product URL
     const res = await fetch(raw, {
       method: "GET",
       redirect: "follow",
       headers: { 
-        "User-Agent": BROWSER_UA, 
+        "User-Agent": BROWSER_UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
       },
     });
 
     const finalUrl = res.url || "";
+    console.log(`[resolveMLB] Resolved ${raw} to ${finalUrl}`);
+
+    // Check final URL for MLB ID
     const idFromUrl = normalizeMLB(finalUrl);
     if (idFromUrl) return idFromUrl;
 
+    // If not in URL, check HTML content for common patterns
     const html = await res.text();
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
-    // Try specific metadata patterns
     const patterns = [
+      /MLB-?\d{9,12}/i, // Generic MLB pattern
       /"item_id"\s*:\s*"(MLB-?\d{6,})"/i,
       /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/i,
       /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/i,
-      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i, // Catalog product
+      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i,
     ];
 
     for (const pattern of patterns) {
       const match = decodedHtml.match(pattern);
       if (match) {
-        const id = normalizeMLB(match[1]);
+        const id = normalizeMLB(match[0] || match[1]);
         if (id) return id;
       }
     }
