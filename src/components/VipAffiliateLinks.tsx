@@ -194,6 +194,12 @@ export function VipAffiliateLinks() {
                       <p className={`text-xs mt-1 font-bold ${preview.availability ? "text-green-600" : "text-red-600"}`}>
                         {preview.availability ? "✅ Em estoque" : "❌ Esgotado"}
                       </p>
+                      {preview.ml_category_path?.length > 0 && (
+                        <p className="text-[10px] text-muted-foreground mt-1 truncate">
+                          📂 {preview.ml_category_path.join(" › ")}
+                          {preview.local_category_id ? " ✓" : " (sem correspondência local)"}
+                        </p>
+                      )}
                     </div>
                   </div>
                   {preview.description && (
