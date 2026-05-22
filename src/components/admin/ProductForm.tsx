@@ -97,7 +97,7 @@ export function ProductForm({
           discount_percentage: p.discount_percentage || f.discount_percentage,
           free_shipping: p.free_shipping ?? f.free_shipping,
           currency: "BRL",
-          source_url: f.source_url, // preserved
+          source_url: p.permalink || f.source_url,
           // Preserve original input as affiliate (keeps commission)
           affiliate_url: input,
           category_id: p.local_category_id || f.category_id,

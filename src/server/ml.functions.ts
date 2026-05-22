@@ -149,52 +149,66 @@ function upgradeImg(url: string | null | undefined): string {
 }
 
 function normalizeMLB(value: string | null | undefined): string | null {
-  const match = (value || "").match(/MLB-?(\d{6,})/i);
+  if (!value) return null;
+  const match = value.match(/MLB-?(\d{6,})/i);
   return match ? `MLB${match[1]}` : null;
 }
 
 async function resolveMLB(input: string): Promise<string | null> {
   const raw = (input || "").trim();
   if (!raw) return null;
-  // Pure MLB id (e.g. "MLB123456789" or "MLB-123456789")
+
+  // 1. Pure MLB id (e.g. "MLB123456789" or "MLB-123456789")
   const pure = raw.match(/^MLB-?(\d{6,})$/i);
   if (pure) return `MLB${pure[1]}`;
-  // Direct patterns inside the string
-  const direct = normalizeMLB(raw);
-  if (direct) return direct;
-  // Follow short links (meli.la and similar) — requires a browser UA, else ML serves an error page
+
+  // 2. Direct patterns in full URL
+  if (raw.includes("mercadolivre.com.br") || raw.includes("mercadolibre.com")) {
+    const id = normalizeMLB(raw);
+    if (id) return id;
+  }
+
+  // 3. Follow short links (meli.la and similar)
   const BROWSER_UA =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  
   try {
     const res = await fetch(raw, {
       method: "GET",
       redirect: "follow",
-      headers: { "User-Agent": BROWSER_UA, Accept: "text/html,*/*" },
+      headers: { 
+        "User-Agent": BROWSER_UA, 
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+      },
     });
-    const candidates: string[] = [];
-    const addCandidate = (value: string | null | undefined) => {
-      const id = normalizeMLB(value);
-      if (id && !candidates.includes(id)) candidates.push(id);
-    };
 
-    addCandidate(res.url || "");
+    const finalUrl = res.url || "";
+    const idFromUrl = normalizeMLB(finalUrl);
+    if (idFromUrl) return idFromUrl;
+
     const html = await res.text();
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
-    // meli.la affiliate links can land on a social/recommendations page where
-    // image asset ids look like MLB ids but are not item ids. Prefer explicit
-    // item/product URLs and event metadata before any generic MLB fallback.
-    for (const pattern of [
-      /"item_id"\s*:\s*"(MLB-?\d{6,})"/gi,
-      /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/gi,
-      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/gi,
-      /produto\.mercadolivre\.com\.br\/(MLB-?\d{6,})/gi,
-    ]) {
-      for (const match of decodedHtml.matchAll(pattern)) addCandidate(match[1]);
+    // Try specific metadata patterns
+    const patterns = [
+      /"item_id"\s*:\s*"(MLB-?\d{6,})"/i,
+      /"metadata"\s*:\s*\{[^{}]*"id"\s*:\s*"(MLB-?\d{6,})"/i,
+      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?\d{6,})/i,
+      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i, // Catalog product
+    ];
+
+    for (const pattern of patterns) {
+      const match = decodedHtml.match(pattern);
+      if (match) {
+        const id = normalizeMLB(match[1]);
+        if (id) return id;
+      }
     }
 
-    return candidates[0] ?? null;
-  } catch {
+    return null;
+  } catch (error) {
+    console.error("[resolveMLB] Error resolving URL:", error);
     return null;
   }
 }
@@ -368,6 +382,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       ml_category_id: item.category_id ?? null,
       ml_category_path: path,
       local_category_id: localCategoryId,
+      permalink: item.permalink ?? null,
     };
   });
 
