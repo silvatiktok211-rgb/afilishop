@@ -126,6 +126,17 @@ function ProductPage() {
     })();
   }, [id]);
 
+  // ML enrichment: detect MLB id from affiliate/source URL and fetch extras
+  useEffect(() => {
+    if (!product) return;
+    const candidate = `${product.affiliate_url || ""} ${product.id}`;
+    const hasML = /meli\.la|mercadoliv|mercadolibre|MLB-?\d+/i.test(candidate);
+    if (!hasML) return;
+    enrichFn({ data: { input: product.affiliate_url } })
+      .then((r: any) => { if (r?.ok) setEnrich(r); })
+      .catch(() => {});
+  }, [product, enrichFn]);
+
   // Track view (debounced once per mount, only if logged in)
   useEffect(() => {
     if (!user || !product) return;
