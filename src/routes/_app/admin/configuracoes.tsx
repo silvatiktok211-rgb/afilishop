@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle, Palette, LogIn, Smartphone } from "lucide-react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { ArrowLeft, Save, Upload, Loader2, Image as ImageIcon, Video, Trash2, Sparkles, Globe, X, ShoppingCart, Link as LinkIcon, MessageCircle, Palette, LogIn, Smartphone, Bot, Eye, EyeOff, KeyRound, CheckCircle2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
+import { saveAiKeys, getAiKeys } from "@/lib/server-functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +45,17 @@ function AdminSettings() {
   const bgRef = useRef<HTMLInputElement>(null);
   const splashRef = useRef<HTMLInputElement>(null);
 
+  // AI Keys state
+  const [geminiKey, setGeminiKey] = useState("");
+  const [groqKey, setGroqKey] = useState("");
+  const [geminiKeySet, setGeminiKeySet] = useState(false);
+  const [groqKeySet, setGroqKeySet] = useState(false);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showGroqKey, setShowGroqKey] = useState(false);
+  const [savingAiKeys, setSavingAiKeys] = useState(false);
+  const saveAiKeysFn = useServerFn(saveAiKeys);
+  const getAiKeysFn = useServerFn(getAiKeys);
+
   useEffect(() => {
     async function load() {
       const { data: logoData } = await supabase.from("site_settings").select("*").eq("key", "site_logo").maybeSingle();
@@ -74,6 +87,17 @@ function AdminSettings() {
       if (splashData?.value) {
         const v = splashData.value as Partial<SplashVisual>;
         setSplashVisual({ image_url: v.image_url || "", enabled: v.enabled !== false });
+      }
+
+      // Load AI keys status (masked)
+      try {
+        const aiStatus = await getAiKeysFn({});
+        if (aiStatus.ok) {
+          setGeminiKeySet(aiStatus.gemini_key_set);
+          setGroqKeySet(aiStatus.groq_key_set);
+        }
+      } catch {
+        // AI keys not critical for page load
       }
 
       setLoading(false);
@@ -132,6 +156,33 @@ function AdminSettings() {
       toast.error("Erro ao salvar: " + error.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onSaveAiKeys = async () => {
+    if (!geminiKey && !groqKey) {
+      toast.error("Insira pelo menos uma chave de API para salvar.");
+      return;
+    }
+    setSavingAiKeys(true);
+    try {
+      const result = await saveAiKeysFn({
+        data: {
+          gemini_api_key: geminiKey,
+          groq_api_key: groqKey,
+        },
+      });
+      if (result.ok) {
+        toast.success(result.message || "Chaves AI salvas com sucesso!");
+        if (geminiKey) setGeminiKeySet(true);
+        if (groqKey) setGroqKeySet(true);
+        setGeminiKey("");
+        setGroqKey("");
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "Erro ao salvar chaves AI.");
+    } finally {
+      setSavingAiKeys(false);
     }
   };
 
@@ -530,6 +581,130 @@ function AdminSettings() {
             )}
             {loginVisual.mode === "full" && !loginVisual.background_url && (
               <p className="text-xs text-amber-600">⚠ Modo "Preencher tela toda" requer uma imagem de fundo.</p>
+            )}
+          </div>
+        </div>
+
+        {/* AI API Keys Section */}
+        <div className="pt-6 border-t">
+          <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
+            <Bot className="h-5 w-5 text-primary" /> Chaves de API — Inteligência Artificial
+          </h2>
+          <p className="text-xs text-muted-foreground mb-4">
+            Configure as chaves para ativar o processamento dual-AI (Groq + Gemini) na extração de links e o AI Strategy Chamber.
+            As chaves são armazenadas de forma segura e nunca expostas ao frontend.
+          </p>
+
+          <div className="space-y-4">
+            {/* Gemini Key */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-2">
+                <KeyRound className="h-3.5 w-3.5" />
+                Gemini API Key
+                {geminiKeySet && (
+                  <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
+                    <CheckCircle2 className="h-3 w-3" /> Configurada
+                  </span>
+                )}
+                {!geminiKeySet && (
+                  <span className="inline-flex items-center gap-1 text-xs text-amber-600 font-medium">
+                    <AlertCircle className="h-3 w-3" /> Não configurada
+                  </span>
+                )}
+              </Label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Input
+                    type={showGeminiKey ? "text" : "password"}
+                    placeholder={geminiKeySet ? "••••••••••••••••••••••• (clique para substituir)" : "Cole sua Gemini API Key aqui..."}
+                    value={geminiKey}
+                    onChange={e => setGeminiKey(e.target.value)}
+                    className="pr-10 font-mono text-sm"
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {showGeminiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Obtenha em{" "}
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                  aistudio.google.com
+                </a>
+              </p>
+            </div>
+
+            {/* Groq Key */}
+            <div className="space-y-2">
+              <Label className="flex items-center gap-2">
+                <KeyRound className="h-3.5 w-3.5" />
+                Groq API Key
+                {groqKeySet && (
+                  <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
+                    <CheckCircle2 className="h-3 w-3" /> Configurada
+                  </span>
+                )}
+                {!groqKeySet && (
+                  <span className="inline-flex items-center gap-1 text-xs text-amber-600 font-medium">
+                    <AlertCircle className="h-3 w-3" /> Não configurada
+                  </span>
+                )}
+              </Label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Input
+                    type={showGroqKey ? "text" : "password"}
+                    placeholder={groqKeySet ? "••••••••••••••••••••••• (clique para substituir)" : "Cole sua Groq API Key aqui..."}
+                    value={groqKey}
+                    onChange={e => setGroqKey(e.target.value)}
+                    className="pr-10 font-mono text-sm"
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGroqKey(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {showGroqKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Obtenha em{" "}
+                <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                  console.groq.com
+                </a>
+              </p>
+            </div>
+
+            <Button
+              onClick={onSaveAiKeys}
+              disabled={savingAiKeys || (!geminiKey && !groqKey)}
+              className="w-full rounded-xl font-bold"
+              variant="secondary"
+            >
+              {savingAiKeys ? (
+                <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Salvando chaves...</>
+              ) : (
+                <><KeyRound className="h-4 w-4 mr-2" /> Salvar Chaves AI</>
+              )}
+            </Button>
+
+            {(geminiKeySet || groqKeySet) && (
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 p-3">
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Sistema dual-AI ativo: {[geminiKeySet && "Gemini", groqKeySet && "Groq"].filter(Boolean).join(" + ")}
+                </p>
+                <p className="text-xs text-emerald-600 dark:text-emerald-500 mt-1">
+                  A extração de links do Mercado Livre agora usa IA para resolver URLs encurtadas e extrair IDs de produto com precisão.
+                </p>
+              </div>
             )}
           </div>
         </div>

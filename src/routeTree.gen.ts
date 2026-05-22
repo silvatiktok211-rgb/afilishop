@@ -40,6 +40,7 @@ import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
+import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
 
 const TermosRoute = TermosRouteImport.update({
   id: '/termos',
@@ -195,6 +196,11 @@ const AppAdminIntegracoesMlRoute = AppAdminIntegracoesMlRouteImport.update({
   path: '/integracoes/ml',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminAiStrategyRoute = AppAdminAiStrategyRouteImport.update({
+  id: '/ai-strategy',
+  path: '/ai-strategy',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesByTo {
@@ -257,6 +264,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesById {
@@ -291,6 +299,7 @@ export interface FileRoutesById {
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/_app/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRouteTypes {
@@ -325,6 +334,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/admin/ai-strategy'
     | '/api/public/hooks/ml-refresh'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -356,6 +366,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/admin/ai-strategy'
     | '/api/public/hooks/ml-refresh'
   id:
     | '__root__'
@@ -389,6 +400,7 @@ export interface FileRouteTypes {
     | '/_app/admin/'
     | '/_app/admin/integracoes/ml'
     | '/_app/admin/produto/$id'
+    | '/_app/admin/ai-strategy'
     | '/api/public/hooks/ml-refresh'
   fileRoutesById: FileRoutesById
 }
@@ -621,6 +633,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminIntegracoesMlRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/ai-strategy': {
+      id: '/_app/admin/ai-strategy'
+      path: '/ai-strategy'
+      fullPath: '/admin/ai-strategy'
+      preLoaderRoute: typeof AppAdminAiStrategyRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
   }
 }
 
@@ -639,6 +658,7 @@ interface AppAdminRouteChildren {
   AppAdminIndexRoute: typeof AppAdminIndexRoute
   AppAdminIntegracoesMlRoute: typeof AppAdminIntegracoesMlRoute
   AppAdminProdutoIdRoute: typeof AppAdminProdutoIdRoute
+  AppAdminAiStrategyRoute: typeof AppAdminAiStrategyRoute
 }
 
 const AppAdminRouteChildren: AppAdminRouteChildren = {
@@ -656,6 +676,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppAdminIntegracoesMlRoute: AppAdminIntegracoesMlRoute,
   AppAdminProdutoIdRoute: AppAdminProdutoIdRoute,
+  AppAdminAiStrategyRoute: AppAdminAiStrategyRoute,
 }
 
 const AppAdminRouteWithChildren = AppAdminRoute._addFileChildren(

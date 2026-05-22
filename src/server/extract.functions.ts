@@ -594,7 +594,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       console.log(`[Extract] Mercado Livre detected. Using official API logic for: ${data.url}`);
       try {
         // Reuse the logic from ml.functions.ts which is already robust
-        const p: any = await fetchMLProduct({ data: { url: data.url } }, context);
+        const p: any = await fetchMLProduct({ data: { url: data.url } });
         return {
           ok: true,
           product: {

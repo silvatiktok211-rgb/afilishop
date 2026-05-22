@@ -885,6 +885,7 @@ export type Database = {
       }
       vip_affiliate_links: {
         Row: {
+          affiliate_url: string | null
           created_at: string
           id: string
           label: string | null
@@ -894,6 +895,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          affiliate_url?: string | null
           created_at?: string
           id?: string
           label?: string | null
@@ -903,6 +905,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          affiliate_url?: string | null
           created_at?: string
           id?: string
           label?: string | null

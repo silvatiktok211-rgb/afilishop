@@ -21,3 +21,4 @@ export { awardPoints } from "@/server/points.functions";
 export { trackProductView } from "@/server/tracking.functions";
 export { getMLEnrichment } from "@/server/ml.functions";
 export { addComment, listComments, promoteComment, deleteComment } from "@/server/comments.functions";
+export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/server/ai.functions";

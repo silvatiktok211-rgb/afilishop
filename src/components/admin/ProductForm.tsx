@@ -5,7 +5,7 @@ import { Sparkles, Check, Image as ImageIcon, Trash2, Plus, Loader2, Crown } fro
 import { ProductCard } from "@/components/ProductCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { extractProductFromUrl, fetchMLProduct } from "@/lib/server-functions";
+import { extractProductFromUrl, fetchMLProduct, extractWithAI } from "@/lib/server-functions";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -47,7 +47,9 @@ export function ProductForm({
   const [showPaywall, setShowPaywall] = useState(false);
   const extract = useServerFn(extractProductFromUrl);
   const fetchML = useServerFn(fetchMLProduct);
+  const extractAI = useServerFn(extractWithAI);
   const [form, setForm] = useState<ProductFormValues>({ ...emptyForm, ...initial });
+  const [aiPipelineActive, setAiPipelineActive] = useState(false);
   const [cats, setCats] = useState<Cat[]>([]);
   const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -83,32 +85,67 @@ export function ProductForm({
 
     try {
       console.log("[ProductForm] Extracting (ML=" + ml + ") for:", input);
+
       if (ml) {
-        // First, let the server resolve the real MLB ID (Host Rover logic)
-        // The fetchML function already calls resolveMLB internally, which follows redirects.
-        const p: any = await fetchML({ data: { url: input } });
-        
-        setForm((f) => ({
-          ...f,
-          title: p.title || f.title,
-          description: p.description || f.description,
-          image_url: p.thumbnail || (p.images?.[0] ?? f.image_url),
-          images: p.images?.length ? p.images : f.images,
-          price: p.current_price != null ? String(p.current_price) : f.price,
-          old_price: p.original_price != null ? String(p.original_price) : f.old_price,
-          discount_percentage: p.discount_percentage || f.discount_percentage,
-          free_shipping: p.free_shipping ?? f.free_shipping,
-          currency: "BRL",
-          source_url: p.permalink || f.source_url,
-          // Use the clean official link as source_url if available
-          // but KEEP the original input as affiliate_url to preserve commission
-          affiliate_url: input,
-          category_id: p.local_category_id || f.category_id,
-        }));
-        if (p.local_category_id) {
-          toast.success("Produto e categoria preenchidos automaticamente!");
-        } else {
-          toast.success("Produto preenchido. Selecione a categoria manualmente.");
+        // ✨ DUAL-AI PIPELINE: Try Groq → Gemini → ML API first (background, invisible to user)
+        let aiSuccess = false;
+        try {
+          console.log("[ProductForm] Attempting AI pipeline for ML input:", input);
+          setAiPipelineActive(true);
+          const aiResult = await extractAI({ data: { raw_input: input } });
+          setAiPipelineActive(false);
+
+          if (aiResult.ok) {
+            const p = aiResult.product;
+            console.log("[ProductForm] AI pipeline succeeded, MLB ID:", p.mlb_id);
+            setForm((f) => ({
+              ...f,
+              title: p.title || f.title,
+              description: p.description || f.description,
+              image_url: p.image_url || f.image_url,
+              images: p.images.length > 0 ? p.images : f.images,
+              price: p.price != null ? String(p.price) : f.price,
+              old_price: p.old_price != null ? String(p.old_price) : f.old_price,
+              discount_percentage: p.discount_percentage || f.discount_percentage,
+              free_shipping: p.free_shipping ?? f.free_shipping,
+              currency: p.currency || "BRL",
+              source_url: p.source_url || f.source_url,
+              affiliate_url: input, // preserve original affiliate link
+            }));
+            toast.success("✨ Produto extraído com precisão via IA!");
+            aiSuccess = true;
+          } else {
+            // AI pipeline failed (e.g., keys not configured) — fall through to legacy
+            console.warn("[ProductForm] AI pipeline returned error:", aiResult.error);
+          }
+        } catch (aiErr: any) {
+          setAiPipelineActive(false);
+          console.warn("[ProductForm] AI pipeline threw, falling back to legacy:", aiErr?.message);
+        }
+
+        // Fallback: use legacy fetchML if AI pipeline didn't succeed
+        if (!aiSuccess) {
+          const p: any = await fetchML({ data: { url: input } });
+          setForm((f) => ({
+            ...f,
+            title: p.title || f.title,
+            description: p.description || f.description,
+            image_url: p.thumbnail || (p.images?.[0] ?? f.image_url),
+            images: p.images?.length ? p.images : f.images,
+            price: p.current_price != null ? String(p.current_price) : f.price,
+            old_price: p.original_price != null ? String(p.original_price) : f.old_price,
+            discount_percentage: p.discount_percentage || f.discount_percentage,
+            free_shipping: p.free_shipping ?? f.free_shipping,
+            currency: "BRL",
+            source_url: p.permalink || f.source_url,
+            affiliate_url: input,
+            category_id: p.local_category_id || f.category_id,
+          }));
+          if (p.local_category_id) {
+            toast.success("Produto e categoria preenchidos automaticamente!");
+          } else {
+            toast.success("Produto preenchido. Selecione a categoria manualmente.");
+          }
         }
       } else {
         const result = await extract({ data: { url: input } });
@@ -139,8 +176,9 @@ export function ProductForm({
       lastExtractedUrl.current = "";
     } finally {
       setExtracting(false);
+      setAiPipelineActive(false);
     }
-  }, [form.affiliate_url, extracting, extract, fetchML]);
+  }, [form.affiliate_url, extracting, extract, fetchML, extractAI]);
 
   const handleUrlChange = (val: string) => {
     setForm(f => ({ ...f, affiliate_url: val }));
@@ -221,10 +259,18 @@ export function ProductForm({
               {extracting ? "Extraindo..." : "Extrair"}
             </Button>
           </div>
-          <p className="mt-3 text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
-            <Sparkles className="h-3 w-3 text-primary" /> 
-            O sistema preencherá automaticamente título, fotos, preços e descrição.
-          </p>
+          {aiPipelineActive && (
+            <div className="mt-2 flex items-center gap-2 text-[11px] text-primary font-medium animate-pulse">
+              <div className="h-3 w-3 border-2 border-primary border-t-transparent animate-spin rounded-full" />
+              Pipeline dual-AI ativo: Groq → Gemini → Mercado Livre API...
+            </div>
+          )}
+          {!aiPipelineActive && (
+            <p className="mt-3 text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
+              <Sparkles className="h-3 w-3 text-primary" /> 
+              O sistema preencherá automaticamente título, fotos, preços e descrição.
+            </p>
+          )}
         </div>
 
         {/* Manual Editing Area */}
