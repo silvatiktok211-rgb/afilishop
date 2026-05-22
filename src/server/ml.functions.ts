@@ -221,18 +221,35 @@ async function resolveMLB(input: string): Promise<string | null> {
     console.log(`[resolveMLB] Final URL after redirects: ${finalUrl}`);
 
     // Check final URL for MLB ID patterns (highest priority)
-    // Priority 1: /p/MLB... (Catalog products)
+    
+    // 1. Check for wid= or item_id= (even if encoded as %3A or %3D)
+    // This is the logic you suggested, which is very effective for affiliate links!
+    // We also decode the URL to handle double encoding.
+    const decodedFinalUrl = decodeURIComponent(finalUrl);
+    const regexParam = /(?:wid=|item_id(?:[:=]))(MLB\d+)/i;
+    const matchParam = decodedFinalUrl.match(regexParam) || finalUrl.match(/(?:wid=|item_id(?:%3A|%3a|%3D|%3d|=))(MLB\d+)/i);
+    
+    if (matchParam && matchParam[1]) {
+      console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${matchParam[1]}`);
+      return matchParam[1].toUpperCase();
+    }
+
+    // 2. Catalog products (/p/MLB...)
     const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
     if (catalogMatch) return catalogMatch[1].toUpperCase();
 
-    // Priority 2: MLB-1234567890 (Standard product URL)
+    // 3. Standard product URL (MLB-1234567890)
     const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
     if (standardMatch) return `MLB${standardMatch[1]}`;
 
-    // Priority 3: item_id parameter in query string
-    const urlObj = new URL(finalUrl);
-    const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId");
-    if (itemIdParam && itemIdParam.startsWith("MLB")) return itemIdParam.toUpperCase();
+    // 4. URLSearchParams fallback
+    try {
+      const urlObj = new URL(finalUrl);
+      const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId") || urlObj.searchParams.get("wid");
+      if (itemIdParam && itemIdParam.toUpperCase().startsWith("MLB")) return itemIdParam.toUpperCase();
+    } catch (e) {
+      // ignore URL parsing errors for malformed finalUrls
+    }
 
     // 3. If URL doesn't have it, we MUST parse the HTML
     const html = await res.text();
