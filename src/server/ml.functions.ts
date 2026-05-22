@@ -212,7 +212,7 @@ async function resolveMLB(input: string): Promise<string | null> {
   // We skip this for meli.la because the ID in the short URL is not the real product ID
   if (!isMeliLa) {
     const directId = normalizeMLB(raw);
-    if (directId) {
+    if (directId && isRealMLBId(directId)) {
       console.log(`[resolveMLB] Direct ID found in input: ${directId}`);
       return directId;
     }
@@ -251,6 +251,7 @@ async function resolveMLB(input: string): Promise<string | null> {
       console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${foundId}`);
       // Validate that this is a real MLB ID (not an affiliate code like W3AK93)
       if (isRealMLBId(foundId)) {
+        console.log(`[resolveMLB] ✓ Validated as real MLB ID: ${foundId}`);
         return foundId;
       } else {
         console.warn(`[resolveMLB] Found ID ${foundId} does not match real MLB format, continuing search...`);
@@ -261,14 +262,20 @@ async function resolveMLB(input: string): Promise<string | null> {
     const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
     if (catalogMatch) {
       const catalogId = catalogMatch[1].toUpperCase();
-      if (isRealMLBId(catalogId)) return catalogId;
+      if (isRealMLBId(catalogId)) {
+        console.log(`[resolveMLB] ✓ ID found in catalog URL: ${catalogId}`);
+        return catalogId;
+      }
     }
 
     // 3. Standard product URL (MLB-1234567890)
     const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
     if (standardMatch) {
       const standardId = `MLB${standardMatch[1]}`;
-      if (isRealMLBId(standardId)) return standardId;
+      if (isRealMLBId(standardId)) {
+        console.log(`[resolveMLB] ✓ ID found in standard URL format: ${standardId}`);
+        return standardId;
+      }
     }
 
     // 4. URLSearchParams fallback
@@ -277,7 +284,10 @@ async function resolveMLB(input: string): Promise<string | null> {
       const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId") || urlObj.searchParams.get("wid");
       if (itemIdParam) {
         const paramId = itemIdParam.toUpperCase();
-        if (isRealMLBId(paramId)) return paramId;
+        if (isRealMLBId(paramId)) {
+          console.log(`[resolveMLB] ✓ ID found via URLSearchParams: ${paramId}`);
+          return paramId;
+        }
       }
     } catch (e) {
       // ignore URL parsing errors for malformed finalUrls
@@ -291,33 +301,45 @@ async function resolveMLB(input: string): Promise<string | null> {
     const canonical = decodedHtml.match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i);
     if (canonical) {
       const cid = normalizeMLB(canonical[1]);
-      if (cid) {
-        console.log(`[resolveMLB] ID found in canonical: ${cid}`);
+      if (cid && isRealMLBId(cid)) {
+        console.log(`[resolveMLB] ✓ ID found in canonical: ${cid}`);
         return cid;
       }
     }
 
     // Look for JSON-LD Product ID
     const jsonLd = decodedHtml.match(/"sku"\s*:\s*"(MLB\d+)"/i) || decodedHtml.match(/"productId"\s*:\s*"(MLB\d+)"/i);
-    if (jsonLd) return jsonLd[1].toUpperCase();
+    if (jsonLd && isRealMLBId(jsonLd[1])) {
+      console.log(`[resolveMLB] ✓ ID found in JSON-LD: ${jsonLd[1]}`);
+      return jsonLd[1].toUpperCase();
+    }
 
     // Look for pdp_filters (common in social/meli.la redirects)
     const pdpFilters = decodedHtml.match(/item_id%3D(MLB\d+)/i) || decodedHtml.match(/item_id=(MLB\d+)/i);
-    if (pdpFilters) return pdpFilters[1].toUpperCase();
+    if (pdpFilters && isRealMLBId(pdpFilters[1])) {
+      console.log(`[resolveMLB] ✓ ID found in pdp_filters: ${pdpFilters[1]}`);
+      return pdpFilters[1].toUpperCase();
+    }
 
     // Look for social profile links (e.g., in profile featured products)
     const socialLink = decodedHtml.match(/produto\.mercadolivre\.com\.br\/(MLB-?\d{10,12})/i);
-    if (socialLink) return normalizeMLB(socialLink[1]);
+    if (socialLink) {
+      const socialId = normalizeMLB(socialLink[1]);
+      if (socialId && isRealMLBId(socialId)) {
+        console.log(`[resolveMLB] ✓ ID found in social link: ${socialId}`);
+        return socialId;
+      }
+    }
 
     // Last resort: find the first MLB ID with 10+ digits that isn't a picture
     // Picture IDs usually contain the MLB ID but have extra suffixes, we want the base one.
     const allMlbIds = decodedHtml.match(/MLB-?\d{10,12}/gi) || [];
     for (const id of allMlbIds) {
       const normalized = normalizeMLB(id);
-      if (normalized) {
+      if (normalized && isRealMLBId(normalized)) {
         // Simple heuristic: product IDs in HTML usually appear near "produto.mercadolivre"
         if (decodedHtml.includes(`produto.mercadolivre.com.br/${id}`) || decodedHtml.includes(`item_id":"${id}`)) {
-          console.log(`[resolveMLB] ID found via heuristic: ${normalized}`);
+          console.log(`[resolveMLB] ✓ ID found via heuristic: ${normalized}`);
           return normalized;
         }
       }
@@ -326,10 +348,13 @@ async function resolveMLB(input: string): Promise<string | null> {
     // If we still don't have it, try any 10+ digit MLB ID found
     if (allMlbIds.length > 0) {
       const firstId = normalizeMLB(allMlbIds[0]);
-      console.log(`[resolveMLB] Falling back to first found MLB ID: ${firstId}`);
-      return firstId;
+      if (firstId && isRealMLBId(firstId)) {
+        console.log(`[resolveMLB] ✓ Falling back to first found MLB ID: ${firstId}`);
+        return firstId;
+      }
     }
 
+    console.warn(`[resolveMLB] ✗ No valid MLB ID found after all attempts`);
     return null;
   } catch (error) {
     console.error("[resolveMLB] Critical error resolving URL:", error);
@@ -463,14 +488,17 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const { admin, cfg } = await loadConfig();
     if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
 
-    console.log(`[fetchMLProduct] Starting resolution for URL: ${data.url}`);
-    const mlbId = await resolveMLB(data.url);
+    // Preserve the original input URL (could be Mali link or direct link)
+    const originalInput = data.url.trim();
+    console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
+    
+    const mlbId = await resolveMLB(originalInput);
     if (!mlbId) {
-      console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${data.url}`);
+      console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${originalInput}`);
       throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
     }
 
-    console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data...`);
+    console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data from Mercado Livre API...`);
     const [itemRes, descRes] = await Promise.all([
       callML(`/items/${mlbId}`),
       callML(`/items/${mlbId}/description`),
@@ -491,6 +519,15 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const item: any = await itemRes.json();
     const desc: any = descRes.ok ? await descRes.json() : null;
 
+    // Extract clean description without affiliate data
+    let cleanDescription = (desc?.plain_text || desc?.text || "").slice(0, 5000);
+    // Remove common affiliate markers that might appear in descriptions
+    cleanDescription = cleanDescription
+      .replace(/\[?Anúncio\]?/gi, "")
+      .replace(/Publicado por:.*?(?=\n|$)/gi, "")
+      .replace(/Loja:.*?(?=\n|$)/gi, "")
+      .trim();
+
     const images: string[] = Array.isArray(item.pictures)
       ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
       : [];
@@ -504,10 +541,12 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const path = await fetchCategoryPath(item.category_id);
     const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
+    console.log(`[fetchMLProduct] Successfully fetched product ${mlbId}: ${item.title}`);
+
     return {
       ml_item_id: item.id as string,
       title: item.title as string,
-      description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
+      description: cleanDescription,
       current_price: current,
       original_price: original,
       discount_percentage: discount,
@@ -515,8 +554,9 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       thumbnail,
       availability: (item.status === "active") && (item.available_quantity ?? 0) > 0,
       quantity: item.available_quantity ?? 0,
-	      affiliate_link: data.url, // default, can be overridden by user
-	      free_shipping: freeShipping,
+      // Preserve the original input URL (Mali link or direct link) for affiliate tracking
+      affiliate_link: originalInput,
+      free_shipping: freeShipping,
       ml_category_id: item.category_id ?? null,
       ml_category_path: path,
       local_category_id: localCategoryId,
