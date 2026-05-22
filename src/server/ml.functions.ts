@@ -160,21 +160,20 @@ async function resolveMLB(input: string): Promise<string | null> {
   const raw = (input || "").trim();
   if (!raw) return null;
 
-  // 1. Pure MLB id (e.g. "MLB123456789" or "MLB-123456789")
-  const pure = raw.match(/^MLB-?(\d{6,})$/i);
-  if (pure) return `MLB${pure[1]}`;
+  console.log(`[resolveMLB] Starting resolution for: ${raw}`);
 
-  // 2. Direct patterns in full URL (before following redirects)
-  if (raw.includes("mercadolivre.com.br") || raw.includes("mercadolibre.com")) {
-    const id = normalizeMLB(raw);
-    if (id) return id;
+  // 1. Direct patterns in input string (if it's already a full URL or pure ID)
+  const directId = normalizeMLB(raw);
+  if (directId) {
+    console.log(`[resolveMLB] Direct ID found in input: ${directId}`);
+    return directId;
   }
 
-  // 3. Follow short links (meli.la and similar)
+  // 2. Follow redirects with a real Browser User-Agent
   const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
   
   try {
-    // If it's a meli.la link, we MUST follow it to get the real product URL
+    console.log(`[resolveMLB] Fetching ${raw}...`);
     const res = await fetch(raw, {
       method: "GET",
       redirect: "follow",
@@ -182,44 +181,77 @@ async function resolveMLB(input: string): Promise<string | null> {
         "User-Agent": BROWSER_UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
       },
+      // Increase timeout for slow redirects
+      signal: AbortSignal.timeout(15000),
     });
 
     const finalUrl = res.url || "";
-    console.log(`[resolveMLB] Resolved ${raw} to ${finalUrl}`);
+    console.log(`[resolveMLB] Final URL after redirects: ${finalUrl}`);
 
-    // Check final URL for MLB ID
-    const idFromUrl = normalizeMLB(finalUrl);
-    if (idFromUrl) return idFromUrl;
+    // Check final URL for MLB ID patterns (highest priority)
+    // Priority 1: /p/MLB... (Catalog products)
+    const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
+    if (catalogMatch) return catalogMatch[1].toUpperCase();
 
-    // If not in URL, check HTML content for common patterns
+    // Priority 2: MLB-1234567890 (Standard product URL)
+    const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
+    if (standardMatch) return `MLB${standardMatch[1]}`;
+
+    // Priority 3: item_id parameter in query string
+    const urlObj = new URL(finalUrl);
+    const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId");
+    if (itemIdParam && itemIdParam.startsWith("MLB")) return itemIdParam.toUpperCase();
+
+    // 3. If URL doesn't have it, we MUST parse the HTML
     const html = await res.text();
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
-    // Prioritize specific patterns to avoid catching image IDs (which often start with MLB1...)
-    // We also look for JSON-LD and other structured data first.
-    const patterns = [
-      /https:\/\/www\.mercadolivre\.com\.br\/p\/(MLB\d+)/i,
-      /produto\.mercadolivre\.com\.br\/[^"'\s<>]*(MLB-?(\d{10,12}))/i,
-      /"item_id"\s*:\s*"(MLB-?(\d{10,12}))"/i,
-      /"id"\s*:\s*"(MLB-?(\d{10,12}))"/i,
-      /item_id=([^&"'\s<>]+)/i,
-      /MLB-?(\d{10,12})/i, // Generic fallback for 10+ digits
-    ];
+    // Look for canonical URL first
+    const canonical = decodedHtml.match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i);
+    if (canonical) {
+      const cid = normalizeMLB(canonical[1]);
+      if (cid) {
+        console.log(`[resolveMLB] ID found in canonical: ${cid}`);
+        return cid;
+      }
+    }
 
-    for (const pattern of patterns) {
-      const match = decodedHtml.match(pattern);
-      if (match) {
-        const id = normalizeMLB(match[1] || match[0]);
-        if (id) {
-           console.log(`[resolveMLB] Found candidate ${id} with pattern ${pattern}`);
-           return id;
+    // Look for JSON-LD Product ID
+    const jsonLd = decodedHtml.match(/"sku"\s*:\s*"(MLB\d+)"/i) || decodedHtml.match(/"productId"\s*:\s*"(MLB\d+)"/i);
+    if (jsonLd) return jsonLd[1].toUpperCase();
+
+    // Look for pdp_filters (common in social/meli.la redirects)
+    const pdpFilters = decodedHtml.match(/item_id%3D(MLB\d+)/i) || decodedHtml.match(/item_id=(MLB\d+)/i);
+    if (pdpFilters) return pdpFilters[1].toUpperCase();
+
+    // Look for social profile links (e.g., in profile featured products)
+    const socialLink = decodedHtml.match(/produto\.mercadolivre\.com\.br\/(MLB-?\d{10,12})/i);
+    if (socialLink) return normalizeMLB(socialLink[1]);
+
+    // Last resort: find the first MLB ID with 10+ digits that isn't a picture
+    // Picture IDs usually contain the MLB ID but have extra suffixes, we want the base one.
+    const allMlbIds = decodedHtml.match(/MLB-?\d{10,12}/gi) || [];
+    for (const id of allMlbIds) {
+      const normalized = normalizeMLB(id);
+      if (normalized) {
+        // Simple heuristic: product IDs in HTML usually appear near "produto.mercadolivre"
+        if (decodedHtml.includes(`produto.mercadolivre.com.br/${id}`) || decodedHtml.includes(`item_id":"${id}`)) {
+          console.log(`[resolveMLB] ID found via heuristic: ${normalized}`);
+          return normalized;
         }
       }
     }
 
+    // If we still don't have it, try any 10+ digit MLB ID found
+    if (allMlbIds.length > 0) {
+      const firstId = normalizeMLB(allMlbIds[0]);
+      console.log(`[resolveMLB] Falling back to first found MLB ID: ${firstId}`);
+      return firstId;
+    }
+
     return null;
   } catch (error) {
-    console.error("[resolveMLB] Error resolving URL:", error);
+    console.error("[resolveMLB] Critical error resolving URL:", error);
     return null;
   }
 }
