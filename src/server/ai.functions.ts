@@ -60,12 +60,13 @@ function maskKey(key: string): string {
 // ─── MLB resolution helpers ───────────────────────────────────────────────────
 
 function isRealMLBId(id: string): boolean {
-  return /^MLB\d{8,12}$/.test((id || "").toUpperCase());
+  return /^MLB\d{6,15}$/.test((id || "").toUpperCase());
 }
 
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
-  const match = value.match(/MLB-?(\d{8,12})/i);
+  // Capture only the numeric digits after MLB, ignoring hyphens
+  const match = value.match(/MLB-?(\d+)/i);
   return match ? `MLB${match[1]}` : null;
 }
 
@@ -198,9 +199,9 @@ URL: ${resolvedUrl}`;
 function regexExtractMLBId(url: string): string | null {
   // Try various patterns
   const patterns = [
-    /(?:wid=|item_id(?:[:=]))(MLB\d{8,12})/i,
-    /\/p\/(MLB\d{8,12})/i,
-    /MLB-?(\d{8,12})/i,
+    /(?:wid=|item_id(?:[:=]))(MLB\d+)/i,
+    /\/p\/(MLB\d+)/i,
+    /MLB-?(\d+)/i,
   ];
 
   for (const pattern of patterns) {
@@ -400,6 +401,7 @@ export const extractWithAI = createServerFn({ method: "POST" })
           currency: item.currency_id ?? "BRL",
           free_shipping: item.shipping?.free_shipping ?? false,
           source_url: item.permalink ?? `https://produto.mercadolivre.com.br/${mlbId}`,
+          original_affiliate_url: rawInput,
           store: "Mercado Livre",
           mlb_id: mlbId,
         },

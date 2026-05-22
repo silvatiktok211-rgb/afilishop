@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_app/categoria/$slug")({
 
       const { data: products } = await supabase
         .from("products")
-        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
+        .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url,original_affiliate_url")
         .eq("category_id", cat.id)
         .order("created_at", { ascending: false });
 
@@ -49,7 +49,7 @@ function CategoryPage() {
         
         const { data } = await supabase
           .from("products")
-          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url")
+          .select("id,title,price,currency,image_url,free_shipping,old_price,discount_percentage,affiliate_url,original_affiliate_url")
           .eq("category_id", cat.id)
           .order("created_at", { ascending: false });
         

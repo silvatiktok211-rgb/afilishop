@@ -24,6 +24,7 @@ export type ProductFormValues = {
   image_url: string;
   images: string[];
   affiliate_url: string;
+  original_affiliate_url?: string;
   source_url: string;
   category_id: string | null;
   old_price?: string;
@@ -33,7 +34,7 @@ export type ProductFormValues = {
 
 export const emptyForm: ProductFormValues = {
   title: "", description: "", price: "", currency: "BRL",
-  image_url: "", images: [], affiliate_url: "", source_url: "", category_id: null,
+  image_url: "", images: [], affiliate_url: "", original_affiliate_url: "", source_url: "", category_id: null,
   old_price: "", discount_percentage: 0, free_shipping: false,
 };
 
@@ -110,7 +111,8 @@ export function ProductForm({
               free_shipping: p.free_shipping ?? f.free_shipping,
               currency: p.currency || "BRL",
               source_url: p.source_url || f.source_url,
-              affiliate_url: input, // preserve original affiliate link
+              affiliate_url: input,
+              original_affiliate_url: input,
             }));
             toast.success("✨ Produto extraído com precisão via IA!");
             aiSuccess = true;
@@ -139,6 +141,7 @@ export function ProductForm({
             currency: "BRL",
             source_url: p.permalink || f.source_url,
             affiliate_url: input,
+            original_affiliate_url: input,
             category_id: p.local_category_id || f.category_id,
           }));
           if (p.local_category_id) {
@@ -211,6 +214,7 @@ export function ProductForm({
       image_url: form.image_url.trim() || null,
       images: form.images,
       affiliate_url: form.affiliate_url.trim(),
+      original_affiliate_url: form.original_affiliate_url?.trim() || form.affiliate_url.trim(),
       source_url: form.source_url.trim() || null,
       category_id: form.category_id || null,
       old_price: form.old_price ? Number(form.old_price) : null,

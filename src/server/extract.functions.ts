@@ -17,6 +17,7 @@ export type ExtractedProduct = {
   store: string | null;
   source_url: string;
   final_url: string;
+  original_affiliate_url?: string;
   free_shipping?: boolean;
   old_price?: number | null;
   discount_percentage?: number | null;
@@ -597,20 +598,21 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         const p: any = await fetchMLProduct({ data: { url: data.url } });
         return {
           ok: true,
-          product: {
-            title: p.title || null,
-            description: p.description || null,
-            image_url: p.thumbnail || (p.images?.[0] ?? null),
-            images: p.images || [],
-            price: p.current_price != null ? Number(p.current_price) : null,
-            currency: "BRL",
-            store: "Mercado Livre",
-            source_url: data.url,
-            final_url: p.permalink || data.url,
-            free_shipping: p.free_shipping ?? false,
-            old_price: p.original_price != null ? Number(p.original_price) : null,
-            discount_percentage: p.discount_percentage || null,
-          },
+        product: {
+          title: p.title || null,
+          description: p.description || null,
+          image_url: p.thumbnail || (p.images?.[0] ?? null),
+          images: p.images || [],
+          price: p.current_price != null ? Number(p.current_price) : null,
+          currency: "BRL",
+          store: "Mercado Livre",
+          source_url: data.url,
+          final_url: p.permalink || data.url,
+          original_affiliate_url: data.url,
+          free_shipping: p.free_shipping ?? false,
+          old_price: p.original_price != null ? Number(p.original_price) : null,
+          discount_percentage: p.discount_percentage || null,
+        },
         };
       } catch (e: any) {
         console.error(`[Extract] Mercado Livre API fallback failed:`, e);
@@ -700,6 +702,7 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
         store,
         source_url: data.url,
         final_url: finalUrl,
+        original_affiliate_url: data.url,
         free_shipping: sp.free_shipping ?? ld.free_shipping ?? false,
         old_price: oldPrice,
         discount_percentage: discount,

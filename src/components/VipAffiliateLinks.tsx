@@ -90,12 +90,12 @@ export function VipAffiliateLinks() {
     const url = (links[idx] || "").trim();
     if (!url) { toast.error("Cole um link primeiro"); return; }
     setMlBusy((b) => ({ ...b, [idx]: true }));
-	    try {
-	      const preview = await fetchML({ data: { url } });
-	      // Merge the affiliate link into the preview so it's saved correctly
-	      const affUrl = (affiliateLinks[idx] || "").trim();
-	      setMlPreview((p) => ({ ...p, [idx]: { ...preview, affiliate_link: affUrl || preview.affiliate_link } }));
-	    } catch (e: any) {
+      try {
+        const preview = await fetchML({ data: { url } });
+        // Merge the affiliate link into the preview so it's saved correctly
+        const affUrl = (affiliateLinks[idx] || "").trim();
+        setMlPreview((p) => ({ ...p, [idx]: { ...preview, affiliate_link: affUrl || preview.affiliate_link, original_affiliate_url: affUrl || url } }));
+      } catch (e: any) {
       toast.error("❌ " + e.message);
     } finally {
       setMlBusy((b) => ({ ...b, [idx]: false }));

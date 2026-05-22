@@ -15,6 +15,7 @@ export type ProductCardData = {
   currency: string;
   image_url: string | null;
   affiliate_url?: string;
+  original_affiliate_url?: string;
   free_shipping?: boolean;
   old_price?: number | null;
   discount_percentage?: number;
@@ -135,9 +136,9 @@ export function ProductCard({ product }: { product: ProductCardData }) {
 
   return (
     <div className="flex flex-col h-full">
-      {(product.affiliate_url || settings.global_affiliate_link) ? (
+      {(product.original_affiliate_url || product.affiliate_url || settings.global_affiliate_link) ? (
         <a
-          href={product.affiliate_url || settings.global_affiliate_link}
+          href={product.original_affiliate_url || product.affiliate_url || settings.global_affiliate_link}
           target="_blank"
           rel="noopener noreferrer"
           className={wrapperClass}

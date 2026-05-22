@@ -269,15 +269,15 @@ export const mlFetchProductOAuth = createServerFn({ method: "POST" })
         const r2 = await fetch(`${ML_API}/items/${id}`, { headers: { Authorization: `Bearer ${t2}` } });
         if (!r2.ok) throw new Error(`Erro ML (${r2.status})`);
         const j2: any = await r2.json();
-        return mapItem(j2);
+        return mapItem(j2, data.link_or_id);
       }
       throw new Error(`Erro ML (${r.status})`);
     }
     const j: any = await r.json();
-    return mapItem(j);
+    return mapItem(j, data.link_or_id);
   });
 
-function mapItem(j: any) {
+function mapItem(j: any, originalInput?: string) {
   const thumb = (j.thumbnail || j.pictures?.[0]?.url || "").replace("-I.jpg", "-O.jpg");
   return {
     id: j.id,
@@ -288,5 +288,6 @@ function mapItem(j: any) {
     permalink: j.permalink as string,
     condition: j.condition as string,
     available_quantity: j.available_quantity as number,
+    original_affiliate_url: originalInput || j.permalink,
   };
 }

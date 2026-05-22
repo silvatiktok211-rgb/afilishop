@@ -182,16 +182,15 @@ function upgradeImg(url: string | null | undefined): string {
 
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
-  // Look for MLB followed by exactly 9 to 12 digits. 
-  // Product IDs are usually longer (10+ digits) while some internal IDs might be shorter.
-  const match = value.match(/MLB-?(\d{9,12})/i);
+  // Look for MLB followed by 6 to 15 digits.
+  const match = value.match(/MLB-?(\d{6,15})/i);
   return match ? `MLB${match[1]}` : null;
 }
 
 // Validate that an ID is a REAL MLB product ID (not an affiliate code like W3AK93)
-// Real MLB IDs are: MLB followed by exactly 10-12 digits
+// Real MLB IDs are: MLB followed by 6 to 15 digits
 function isRealMLBId(id: string): boolean {
-  return /^MLB\d{10,12}$/.test((id || "").toUpperCase());
+  return /^MLB\d{6,15}$/.test((id || "").toUpperCase());
 }
 
 async function resolveMLB(input: string): Promise<string | null> {
@@ -556,6 +555,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       quantity: item.available_quantity ?? 0,
       // Preserve the original input URL (Mali link or direct link) for affiliate tracking
       affiliate_link: originalInput,
+      original_affiliate_url: originalInput,
       free_shipping: freeShipping,
       ml_category_id: item.category_id ?? null,
       ml_category_path: path,
@@ -572,6 +572,7 @@ export const saveMLProduct = createServerFn({ method: "POST" })
         slot_number: z.number().int().min(1).max(100),
         ml_item_id: z.string().min(1).max(50),
         affiliate_link: z.string().min(1).max(2048),
+        original_affiliate_url: z.string().max(2048).optional(),
         title: z.string().min(1).max(500),
         description: z.string().max(5000).optional().default(""),
         current_price: z.number().nonnegative(),
@@ -590,13 +591,15 @@ export const saveMLProduct = createServerFn({ method: "POST" })
     const admin = getAdmin();
     // Only keep columns that exist in ml_products
     const {
-      slot_number, ml_item_id, affiliate_link, title, description,
+      slot_number, ml_item_id, affiliate_link, original_affiliate_url, title, description,
       current_price, original_price, discount_percentage, images, thumbnail,
       availability, quantity,
     } = data as any;
     const payload = {
       user_id: context.userId,
-      slot_number, ml_item_id, affiliate_link, title, description,
+      slot_number, ml_item_id, affiliate_link,
+      original_affiliate_url: original_affiliate_url || affiliate_link,
+      title, description,
       current_price, original_price: original_price ?? null, discount_percentage,
       images: images as any, thumbnail, availability, quantity,
       last_updated: new Date().toISOString(),

@@ -7,6 +7,7 @@ type MLProd = {
   id: string;
   ml_item_id: string;
   affiliate_link: string;
+  original_affiliate_url?: string;
   title: string;
   current_price: number;
   original_price: number | null;
@@ -23,7 +24,7 @@ export function MLProductsSection() {
     (async () => {
       const { data } = await supabase
         .from("ml_products" as any)
-        .select("id, ml_item_id, affiliate_link, title, current_price, original_price, discount_percentage, thumbnail, images, availability")
+        .select("id, ml_item_id, affiliate_link, original_affiliate_url, title, current_price, original_price, discount_percentage, thumbnail, images, availability")
         .eq("availability", true)
         .order("last_updated", { ascending: false })
         .limit(24);
@@ -45,7 +46,7 @@ export function MLProductsSection() {
           return (
             <a
               key={p.id}
-              href={p.affiliate_link}
+              href={p.original_affiliate_url || p.affiliate_link}
               target="_blank"
               rel="noopener noreferrer sponsored"
               className="group rounded-2xl bg-card border shadow-sm hover:shadow-md transition overflow-hidden flex flex-col"

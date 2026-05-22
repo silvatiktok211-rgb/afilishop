@@ -271,6 +271,7 @@ export type Database = {
           images: Json
           last_updated: string
           ml_item_id: string
+          original_affiliate_url: string | null
           original_price: number | null
           quantity: number
           slot_number: number
@@ -289,6 +290,7 @@ export type Database = {
           images?: Json
           last_updated?: string
           ml_item_id: string
+          original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
           slot_number: number
@@ -307,6 +309,7 @@ export type Database = {
           images?: Json
           last_updated?: string
           ml_item_id?: string
+          original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
           slot_number?: number
@@ -620,6 +623,7 @@ export type Database = {
           image_url: string | null
           images: string[] | null
           old_price: number | null
+          original_affiliate_url: string | null
           price: number | null
           priority_tier: number
           source_url: string | null
@@ -639,6 +643,7 @@ export type Database = {
           image_url?: string | null
           images?: string[] | null
           old_price?: number | null
+          original_affiliate_url?: string | null
           price?: number | null
           priority_tier?: number
           source_url?: string | null
@@ -658,6 +663,7 @@ export type Database = {
           image_url?: string | null
           images?: string[] | null
           old_price?: number | null
+          original_affiliate_url?: string | null
           price?: number | null
           priority_tier?: number
           source_url?: string | null
