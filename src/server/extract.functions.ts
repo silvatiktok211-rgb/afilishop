@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
+import { fetchMLProduct } from "./ml.functions";
 
 const inputSchema = z.object({
   url: z.string().trim().url().max(2048),
@@ -584,11 +585,45 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
       return { ok: false, error: "Acesso negado: Apenas administradores podem extrair links." };
     }
 
+    let finalUrl = data.url;
+    let html = "";
+    let store = detectStore(data.url);
+
+    // Special handling for Mercado Livre to avoid 403 Forbidden
+    if (store === "Mercado Livre") {
+      console.log(`[Extract] Mercado Livre detected. Using official API logic for: ${data.url}`);
+      try {
+        // Reuse the logic from ml.functions.ts which is already robust
+        const p: any = await fetchMLProduct({ data: { url: data.url } }, context);
+        return {
+          ok: true,
+          product: {
+            title: p.title || null,
+            description: p.description || null,
+            image_url: p.thumbnail || (p.images?.[0] ?? null),
+            images: p.images || [],
+            price: p.current_price != null ? Number(p.current_price) : null,
+            currency: "BRL",
+            store: "Mercado Livre",
+            source_url: data.url,
+            final_url: p.permalink || data.url,
+            free_shipping: p.free_shipping ?? false,
+            old_price: p.original_price != null ? Number(p.original_price) : null,
+            discount_percentage: p.discount_percentage || null,
+          },
+        };
+      } catch (e: any) {
+        console.error(`[Extract] Mercado Livre API fallback failed:`, e);
+        // If API fails, we still try the HTML fetch as last resort
+      }
+    }
+
     const r = await fetchHtml(data.url);
     if ("error" in r) return { ok: false, error: r.error };
-    const { html, finalUrl } = r;
-
-    const store = detectStore(finalUrl) || detectStore(data.url);
+    html = r.html;
+    finalUrl = r.finalUrl;
+    store = detectStore(finalUrl) || detectStore(data.url);
+    
     console.log(`[Extract] Store detected: ${store}`);
     
     const ld = extractFromJsonLd(html);
