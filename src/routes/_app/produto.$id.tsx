@@ -189,9 +189,9 @@ function ProductPage() {
             )}
           </div>
           
-          {product.images && product.images.length > 1 && (
+          {gallery.length > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-              {product.images.map((img, i) => (
+              {gallery.map((img, i) => (
                 <button
                   key={i}
                   onClick={() => setSelectedImage(img)}
