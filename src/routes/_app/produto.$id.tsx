@@ -481,6 +481,22 @@ function ProductPage() {
           )}
         </div>
       </section>
+
+      {/* Spacer so content isn't hidden behind fixed buy bar */}
+      <div className="h-24" />
+
+      {/* Fixed bottom buy bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Preço final</p>
+            <p className="text-lg font-display font-black text-primary truncate">{formatPrice(product.price, product.currency)}</p>
+          </div>
+          <div className="flex-1">
+            <BuyButton href={product.affiliate_url} productId={product.id} label="Comprar agora" />
+          </div>
+        </div>
+      </div>
     </>
   );
 }
