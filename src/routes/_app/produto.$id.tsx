@@ -345,7 +345,7 @@ function ProductPage() {
 
 
           <div className="mt-6 flex gap-2 items-stretch">
-            <BuyButton href={product.original_affiliate_url || product.affiliate_url} productId={product.id} />
+            <BuyButton href={product.affiliate_url} productId={product.id} />
             <Button
               variant="outline"
               size="lg"
@@ -502,7 +502,7 @@ function ProductPage() {
             <p className="text-lg font-display font-black text-primary truncate">{formatPrice(product.price, product.currency)}</p>
           </div>
           <div className="flex-1">
-            <BuyButton href={product.original_affiliate_url || product.affiliate_url} productId={product.id} label="Comprar agora" />
+            <BuyButton href={product.affiliate_url} productId={product.id} label="Comprar agora" />
           </div>
         </div>
       </div>

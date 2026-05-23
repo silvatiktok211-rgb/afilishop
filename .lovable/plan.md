@@ -1,99 +1,71 @@
-# Plano — Padronização do fluxo ML + correções
+# Plano: Extração confiável do Mercado Livre + Chave de API no admin
 
-## 1. Entrada universal de produto (admin + VIP)
+## 1. Corrigir erros de build (bloqueando deploy)
 
-Criar uma função utilitária no servidor `resolveMLInput(input)` que aceita 3 formatos e retorna sempre `{ mlbId, originalUrl }`:
+Há referências a colunas que não existem no schema:
 
-- **Link curto** `https://meli.la/XXXX` → `fetch(url, { redirect: 'follow' })` para obter URL final, extrair `MLB\d+`.
-- **Link direto** `https://produto.mercadolivre.com.br/MLB-XXXXXX` → regex.
-- **ID puro** `MLB123456789` → usa direto.
+- `vip_affiliate_links.affiliate_url` → a coluna correta é `url`. Remover `affiliate_url` em `src/components/VipAffiliateLinks.tsx` (linha ~79).
+- `products.original_affiliate_url` → coluna não existe. Em `src/components/admin/ProductForm.tsx` (linhas 226–227), `src/routes/_app/produto.$id.tsx` (linhas 348, 505) e `src/server/ml.functions.ts` (linha 609 — insert em `ml_products`), remover o campo.
+- Manter apenas `affiliate_url` (em `products`) e `affiliate_link` (em `ml_products`) como já existem.
 
-O `originalUrl` (incluindo o `meli.la` curto) é **preservado** em `affiliate_url` para manter a comissão. A API ML é chamada **somente** com o MLB já resolvido.
+Alternativa: adicionar coluna `original_affiliate_url` via migração se quisermos preservar a URL original do afiliado separada da URL "limpa". Recomendo NÃO criar agora — usar só `affiliate_url` que já guarda o link de afiliado original.
 
-## 2. Categoria automática via API ML
+## 2. Normalização robusta de URLs ML
 
-Estender o retorno da extração ML com:
-- `ml_category_id` (vindo de `item.category_id`)
-- `ml_category_path` (via `/categories/{id}` → array `path_from_root`)
+Reescrever `resolveMLB` em `src/server/ml.functions.ts` para tratar todos os formatos:
 
-Mapear para uma categoria local em `public.categories`:
-- Match por nome (case-insensitive) usando o último nome do path; se não existir, tentar nomes superiores.
-- Se nenhum match → deixar `category_id = null` e marcar campo como obrigatório no formulário.
-- Usuário pode sempre sobrescrever manualmente antes de publicar.
+1. **ID puro**: `MLB-?(\d+)` → normalizar para `MLB\d+`.
+2. **Anúncio direto**: `produto.mercadolivre.com.br/MLB-XXXX`.
+3. **Catálogo `/p/MLBxxxx`**: chamar `https://api.mercadolivre.com/products/{catalog_id}` e pegar `buy_box_winner.item_id`, ou usar `?pdp_filters=item_id:MLBxxxx` quando presente na URL final.
+4. **Shortlink `meli.la/xxx`**: seguir redirect com `User-Agent` de browser; extrair MLB da URL final OU do HTML (priorizar `item_id:` e URLs `produto.mercadolivre.com.br`, ignorar IDs em imagens `D_NQ_NP`).
+5. **URLs com tracking** (`_trkparms`, `tracking_id`, `c_id`, etc.): descartar query string antes de extrair.
 
-## 3. Refatorar ProductForm para usar a nova extração
+Retornar `{ mlb: string, cleanUrl: string }`.
 
-- O campo "Colar Link" passa a aceitar também `MLB...` puro (validador atualizado: aceita URL **ou** `^MLB\d+$`).
-- Quando a extração retorna ML, preencher `category_id` automaticamente se o mapeamento encontrar.
-- Mensagem clara quando categoria não foi detectada.
-- Frete grátis continua opcional (checkbox manual + auto-preenchido se a API disser).
+## 3. Usar API oficial autenticada
 
-## 4. VipAffiliateLinks alinhado ao mesmo fluxo
+Hoje algumas chamadas vão sem token. Padronizar:
 
-- Mesmo input universal (link curto / direto / MLB ID).
-- Preserva `meli.la` original no `affiliate_link` salvo em `ml_products`.
-- Mostra categoria detectada no preview.
+- `GET https://api.mercadolivre.com/items/{MLB}` sempre com `Authorization: Bearer <access_token>` da tabela `ml_integration` (já temos OAuth).
+- Em 401 → tentar refresh automático (já existe em `ml-oauth.functions.ts`) e repetir 1x.
+- Em 403/404 → mensagem clara: "Anúncio não encontrado ou bloqueado. Verifique o link ou a conexão com o Mercado Livre."
+- Buscar também `/items/{MLB}/description` para descrição completa, e `/categories/{cat}` para path da categoria.
 
-## 5. Backfill de produtos existentes
+## 4. Painel admin — chave de API
 
-Server function `backfillMLProducts` (admin-only) que:
-1. Lista `products` cujo `affiliate_url` contém `meli.la`, `mercadolivre`, `mercadolibre`, ou `source_url` tem `MLB`.
-2. Para cada um, resolve MLB → chama ML API → atualiza `title`, `price`, `old_price`, `discount_percentage`, `image_url`, `images`, `description`, `free_shipping`, `category_id` (via mapeamento).
-3. **Preserva** o `affiliate_url` original.
-4. Botão "Sincronizar com Mercado Livre" na página admin (Integrações ML) para disparar.
+A tabela `ml_integration` já guarda OAuth tokens (recomendado pelo ML). Há também `ml_config` com `client_id`/`client_secret`.
 
-## 6. Validação do link global de afiliado (admin)
+Plano:
+- Em `src/routes/_app/admin/integracoes.ml.tsx`, garantir UI para:
+  - Conectar via OAuth (já existe) — caminho preferido.
+  - Campo opcional **"Access Token manual"** (tipo password, mascarado) salvo em `ml_config.access_token` para casos sem OAuth.
+- `resolveMLB`/`fetchMLProduct` usam token nessa ordem: `ml_integration` válido → refresh → `ml_config.access_token` manual → sem token (fallback público).
 
-Em `MLIntegrationCard` (ou onde está o campo), validar:
-- Aceita apenas `https://meli.la/<código>` com código de 4+ chars.
-- Rejeita URL base sem código (ex.: `https://meli.la/` ou `https://www.mercadolivre.com.br/` sem parâmetro de afiliado).
-- Mostra erro inline.
+## 5. Fluxo de extração no ProductForm
 
-## 7. Página de detalhes do produto enriquecida
+Em `src/components/admin/ProductForm.tsx`:
+1. Usuário cola URL/ID e clica "Extrair".
+2. Frontend chama `fetchMLProduct({ input })`.
+3. Server: normaliza → resolve MLB → API ML autenticada → retorna `{ title, price, original_price, images[], description, category_path, permalink, condition, attributes }`.
+4. Form preenche todos os campos; mostra preview da categoria mapeada localmente.
+5. Em erro: toast com motivo (link inválido / API negou / sem conexão ML).
 
-Nova server function `getMLEnrichment(mlbId)` que retorna dados extras quando o produto for ML:
-- `installments` (`item.installments`)
-- `sold_quantity` / `available_quantity`
-- `attributes` (cor, tamanho, especificações)
-- `reviews` via `/reviews/item/{id}` (rating + comentários top)
-- `visits` via `/visits/items?ids=...`
-- `health` / `pictures` HD
+## 6. Testes manuais
 
-Na rota `/_app/produto/$id`:
-- Detectar se produto tem MLB (via regex em `affiliate_url`/`source_url`).
-- Se sim, chamar `getMLEnrichment` e renderizar:
-  - **Galeria swipe** (carousel touch já existente em `src/components/ui/carousel.tsx`).
-  - **Preço + parcelas**.
-  - **Tag de frete grátis** (já tem).
-  - **Descrição completa** (já tem, mas usar HTML/plain do ML).
-  - **Vendas**, **visualizações**, **curtidas** (curtidas locais = count de favoritos do produto).
-  - **Atributos** (cor, tamanho, specs) em grid.
-  - **Reviews ML** (estrelas + texto) numa seção acima/abaixo dos comentários locais.
-  - **Botão "Comprar" fixo no rodapé** em mobile usando o `affiliate_url` preservado (mantém comissão).
-- Aumentar tamanho/peso dos títulos de seção "Descrição", "Comentários", botão "Ver detalhes".
-- **Não alterar** o design geral nem quebrar funcionalidades já existentes (favoritos, BuyButton, comentários locais).
+- `MLB-4279108359` (ID direto)
+- `https://produto.mercadolivre.com.br/MLB-4279108359-...`
+- `https://www.mercadolivre.com.br/.../p/MLB61862927` (catálogo)
+- `https://meli.la/2kNKWsb` (shortlink afiliado)
+- URL com `?_trkparms=...&tracking_id=...`
 
-## 8. Correção de contraste em /planos
+## Arquivos afetados
 
-Os cards usam `bg-gradient-to-br from-zinc-100 ...` com texto preto implícito — no tema escuro fica ilegível. Trocar para tokens semânticos:
-- Gradientes condicionados por tema (`dark:from-...`).
-- Textos: `text-foreground`, `text-muted-foreground`, `text-primary`.
-- Caixa "Slots" em `bg-card/70 dark:bg-card/40` em vez de `bg-white/70`.
-- Manter mesma estrutura visual; só ajustar cores para responder ao tema.
+- `src/server/ml.functions.ts` — `resolveMLB`, `fetchMLProduct`, remoção de `original_affiliate_url`, uso autenticado da API.
+- `src/components/admin/ProductForm.tsx` — remoção de `original_affiliate_url`.
+- `src/components/VipAffiliateLinks.tsx` — remoção de `affiliate_url` no insert.
+- `src/routes/_app/produto.$id.tsx` — remoção de `original_affiliate_url`.
+- `src/routes/_app/admin/integracoes.ml.tsx` — campo opcional de access token manual.
 
-## Detalhes técnicos
+## Pergunta antes de implementar
 
-**Arquivos editados/criados:**
-- `src/server/ml.functions.ts` — novo helper `resolveMLInput`, estender `fetchMLProduct` com categoria, nova `getMLEnrichment`, nova `backfillMLProducts`, atualizar validador para aceitar MLB ID.
-- `src/server/ml-category.ts` (novo) — mapeamento categoria ML → categoria local.
-- `src/components/admin/ProductForm.tsx` — aceitar MLB puro, auto-preencher categoria, mensagens.
-- `src/components/VipAffiliateLinks.tsx` — usar mesmo input universal, mostrar categoria.
-- `src/components/admin/MLIntegrationCard.tsx` — validar link mali global, botão de backfill.
-- `src/routes/_app/produto.$id.tsx` — seção de enriquecimento ML, botão fixo, textos maiores.
-- `src/routes/_app/planos.tsx` — tokens de tema.
-
-**Sem mudanças de schema** — `affiliate_url`, `source_url`, `category_id`, `images`, `description` já existem.
-
-**Não quebra:** o caminho de extração genérica (`extractProductFromUrl`) continua sendo usado para lojas não-ML. ML é detectado primeiro e roteado para `fetchMLProduct`.
-
-Próximo passo após aprovação: implementar nessa ordem (1-2-3-4 juntos, depois 5-6, depois 7, depois 8).
+Você quer que eu adicione o campo manual de "Access Token" no admin (item 4), ou prefere usar apenas a conexão OAuth já existente (mais segura, com refresh automático)?
