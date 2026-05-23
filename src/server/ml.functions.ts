@@ -498,29 +498,47 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     }
 
     console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data from Mercado Livre API...`);
-    const [itemRes, descRes] = await Promise.all([
-      callML(`/items/${mlbId}`),
-      callML(`/items/${mlbId}/description`),
-    ]);
-    
-    if (!itemRes.ok) {
+    let item: any | null = null;
+    let resolvedItemId = mlbId;
+
+    // First attempt: treat as item id
+    let itemRes = await callML(`/items/${mlbId}`);
+    if (itemRes.ok) {
+      item = await itemRes.json();
+    } else if (itemRes.status === 404) {
+      // May be a catalog product id (came from /p/MLB...). Resolve to buy_box_winner.item_id
+      console.log(`[fetchMLProduct] /items/${mlbId} returned 404. Trying /products/${mlbId} (catalog)...`);
+      const prodRes = await callML(`/products/${mlbId}`);
+      if (prodRes.ok) {
+        const prod: any = await prodRes.json();
+        const buyBoxItem = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
+        if (buyBoxItem && /^MLB\d+$/i.test(buyBoxItem)) {
+          resolvedItemId = buyBoxItem.toUpperCase();
+          console.log(`[fetchMLProduct] Catalog buy_box_winner = ${resolvedItemId}`);
+          itemRes = await callML(`/items/${resolvedItemId}`);
+          if (itemRes.ok) item = await itemRes.json();
+        }
+      }
+    }
+
+    if (!item) {
       const j: any = await itemRes.json().catch(() => ({}));
       console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
-      
-      // If the API call fails with 403 or 404, we might still have some info from the resolveMLB phase
-      // or we can tell the user more specifically what happened.
       const errorMsg = j.message || itemRes.statusText;
       if (itemRes.status === 403) {
-        throw new Error("Acesso negado pela API do Mercado Livre. Tente usar o link direto do produto em vez do link de afiliado para a busca.");
+        throw new Error("Acesso negado pela API do Mercado Livre. Conecte sua conta ML em Admin → Integrações → Mercado Livre e tente novamente.");
+      }
+      if (itemRes.status === 404) {
+        throw new Error(`Anúncio ${mlbId} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
       }
       throw new Error(`Erro ao buscar produto (${mlbId}): ${errorMsg}`);
     }
-    const item: any = await itemRes.json();
+
+    const descRes = await callML(`/items/${resolvedItemId}/description`);
     const desc: any = descRes.ok ? await descRes.json() : null;
 
     // Extract clean description without affiliate data
     let cleanDescription = (desc?.plain_text || desc?.text || "").slice(0, 5000);
-    // Remove common affiliate markers that might appear in descriptions
     cleanDescription = cleanDescription
       .replace(/\[?Anúncio\]?/gi, "")
       .replace(/Publicado por:.*?(?=\n|$)/gi, "")
@@ -536,11 +554,10 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const freeShipping = Boolean(item.shipping?.free_shipping);
 
-    // Category resolution
     const path = await fetchCategoryPath(item.category_id);
     const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
-    console.log(`[fetchMLProduct] Successfully fetched product ${mlbId}: ${item.title}`);
+    console.log(`[fetchMLProduct] Successfully fetched product ${resolvedItemId}: ${item.title}`);
 
     return {
       ml_item_id: item.id as string,
@@ -555,7 +572,6 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       quantity: item.available_quantity ?? 0,
       // Preserve the original input URL (Mali link or direct link) for affiliate tracking
       affiliate_link: originalInput,
-      original_affiliate_url: originalInput,
       free_shipping: freeShipping,
       ml_category_id: item.category_id ?? null,
       ml_category_path: path,
