@@ -214,7 +214,6 @@ export function ProductForm({
       image_url: form.image_url.trim() || null,
       images: form.images,
       affiliate_url: form.affiliate_url.trim(),
-      original_affiliate_url: form.original_affiliate_url?.trim() || form.affiliate_url.trim(),
       source_url: form.source_url.trim() || null,
       category_id: form.category_id || null,
       old_price: form.old_price ? Number(form.old_price) : null,

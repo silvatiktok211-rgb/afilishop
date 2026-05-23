@@ -71,8 +71,7 @@ export function VipAffiliateLinks() {
       const payload = Array.from({ length: slotsTotal }, (_, i) => ({
         user_id: user.id,
         slot_index: i + 1,
-        url: (links[i + 1] || "").trim(),
-        affiliate_url: (affiliateLinks[i + 1] || "").trim(),
+        url: (affiliateLinks[i + 1] || links[i + 1] || "").trim(),
       }));
       const { error } = await supabase
         .from("vip_affiliate_links")

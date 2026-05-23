@@ -591,14 +591,13 @@ export const saveMLProduct = createServerFn({ method: "POST" })
     const admin = getAdmin();
     // Only keep columns that exist in ml_products
     const {
-      slot_number, ml_item_id, affiliate_link, original_affiliate_url, title, description,
+      slot_number, ml_item_id, affiliate_link, title, description,
       current_price, original_price, discount_percentage, images, thumbnail,
       availability, quantity,
     } = data as any;
     const payload = {
       user_id: context.userId,
       slot_number, ml_item_id, affiliate_link,
-      original_affiliate_url: original_affiliate_url || affiliate_link,
       title, description,
       current_price, original_price: original_price ?? null, discount_percentage,
       images: images as any, thumbnail, availability, quantity,
