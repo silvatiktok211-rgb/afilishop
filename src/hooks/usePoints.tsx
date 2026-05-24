@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useServerFn } from "@tanstack/react-start";
-import { awardPoints } from "@/lib/server-functions";
+import { awardPoints } from "@/lib/points.functions";
 
 export const POINT_RULES = {
   purchase: 50,

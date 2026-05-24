@@ -12,13 +12,13 @@ import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
 import {
-  trackProductView,
-  getMLEnrichment,
-  addComment,
-  listComments,
-  promoteComment,
-  deleteComment,
-} from "@/lib/server-functions";
+  trackProductDetailView,
+  getProductMLEnrichment,
+  addProductComment,
+  listProductComments,
+  promoteProductComment,
+  deleteProductComment,
+} from "@/lib/product-detail.functions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -53,12 +53,12 @@ function ProductPage() {
   
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
-  const track = useServerFn(trackProductView);
-  const enrichFn = useServerFn(getMLEnrichment);
-  const submitComment = useServerFn(addComment);
-  const fetchComments = useServerFn(listComments);
-  const pinComment = useServerFn(promoteComment);
-  const removeComment = useServerFn(deleteComment);
+  const track = useServerFn(trackProductDetailView);
+  const enrichFn = useServerFn(getProductMLEnrichment);
+  const submitComment = useServerFn(addProductComment);
+  const fetchComments = useServerFn(listProductComments);
+  const pinComment = useServerFn(promoteProductComment);
+  const removeComment = useServerFn(deleteProductComment);
   const [enrich, setEnrich] = useState<any | null>(null);
 
   const loadComments = async () => {
@@ -166,6 +166,20 @@ function ProductPage() {
     localStorage.setItem("recent_views", JSON.stringify(ids));
   }, [product]);
 
+  const gallery = useMemo(() => {
+    const fromML = Array.isArray(enrich?.pictures) ? enrich.pictures : [];
+    const fromDB = Array.isArray(product?.images) ? product.images : [];
+    const all = [...(product?.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
+    return Array.from(new Set(all.filter((img): img is string => typeof img === "string" && img.length > 0)));
+  }, [enrich, product]);
+
+  useEffect(() => {
+    if (!product || gallery.length === 0) return;
+    if (!selectedImage || !gallery.includes(selectedImage)) {
+      setSelectedImage(gallery[0]);
+    }
+  }, [gallery, product, selectedImage]);
+
   if (product === undefined) {
     return (
       <div className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
@@ -181,12 +195,6 @@ function ProductPage() {
   if (!product) throw notFound();
 
   const fav = isFavorite(product.id);
-  const gallery = useMemo(() => {
-    const fromML = enrich?.pictures || [];
-    const fromDB = product.images || [];
-    const all = [...(product.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
-    return Array.from(new Set(all.filter(Boolean)));
-  }, [enrich, product]);
 
   return (
     <>
