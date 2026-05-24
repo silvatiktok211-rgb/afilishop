@@ -166,6 +166,20 @@ function ProductPage() {
     localStorage.setItem("recent_views", JSON.stringify(ids));
   }, [product]);
 
+  const gallery = useMemo(() => {
+    const fromML = Array.isArray(enrich?.pictures) ? enrich.pictures : [];
+    const fromDB = Array.isArray(product?.images) ? product.images : [];
+    const all = [...(product?.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
+    return Array.from(new Set(all.filter((img): img is string => typeof img === "string" && img.length > 0)));
+  }, [enrich, product]);
+
+  useEffect(() => {
+    if (!product || gallery.length === 0) return;
+    if (!selectedImage || !gallery.includes(selectedImage)) {
+      setSelectedImage(gallery[0]);
+    }
+  }, [gallery, product, selectedImage]);
+
   if (product === undefined) {
     return (
       <div className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
@@ -181,12 +195,6 @@ function ProductPage() {
   if (!product) throw notFound();
 
   const fav = isFavorite(product.id);
-  const gallery = useMemo(() => {
-    const fromML = enrich?.pictures || [];
-    const fromDB = product.images || [];
-    const all = [...(product.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
-    return Array.from(new Set(all.filter(Boolean)));
-  }, [enrich, product]);
 
   return (
     <>
