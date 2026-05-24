@@ -484,8 +484,9 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireAdminOrVip(context.userId);
-    const { admin, cfg } = await loadConfig();
-    if (!cfg.is_active) throw new Error("Integração com Mercado Livre está desativada");
+    // NOTE: /items/{MLB} is a PUBLIC endpoint — no need to gate on OAuth `is_active`.
+    // We use OAuth token if available (richer data), and silently fall back to public fetch.
+    const { admin } = await loadConfig();
 
     // Preserve the original input URL (could be Mali link or direct link)
     const originalInput = data.url.trim();
