@@ -12,13 +12,13 @@ import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
 import {
-  trackProductView,
-  getMLEnrichment,
-  addComment,
-  listComments,
-  promoteComment,
-  deleteComment,
-} from "@/lib/server-functions";
+  trackProductDetailView,
+  getProductMLEnrichment,
+  addProductComment,
+  listProductComments,
+  promoteProductComment,
+  deleteProductComment,
+} from "@/lib/product-detail.functions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -53,12 +53,12 @@ function ProductPage() {
   
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
-  const track = useServerFn(trackProductView);
-  const enrichFn = useServerFn(getMLEnrichment);
-  const submitComment = useServerFn(addComment);
-  const fetchComments = useServerFn(listComments);
-  const pinComment = useServerFn(promoteComment);
-  const removeComment = useServerFn(deleteComment);
+  const track = useServerFn(trackProductDetailView);
+  const enrichFn = useServerFn(getProductMLEnrichment);
+  const submitComment = useServerFn(addProductComment);
+  const fetchComments = useServerFn(listProductComments);
+  const pinComment = useServerFn(promoteProductComment);
+  const removeComment = useServerFn(deleteProductComment);
   const [enrich, setEnrich] = useState<any | null>(null);
 
   const loadComments = async () => {
