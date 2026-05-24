@@ -1,0 +1,1 @@
+export { awardPoints } from "@/server/points.functions";
