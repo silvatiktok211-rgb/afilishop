@@ -141,7 +141,9 @@ function ProductPage() {
     const candidate = `${product.affiliate_url || ""} ${product.id}`;
     const hasML = /meli\.la|mercadoliv|mercadolibre|MLB-?\d+/i.test(candidate);
     if (!hasML) return;
-    enrichFn({ data: { input: product.affiliate_url } })
+    const url = (product.affiliate_url || "").trim();
+    if (!url || url.length < 3) return;
+    enrichFn({ data: { input: url } })
       .then((r: any) => { if (r?.ok) setEnrich(r); })
       .catch(() => {});
   }, [product, enrichFn]);
