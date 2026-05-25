@@ -61,13 +61,30 @@ export function ProductForm({
 
   const lastExtractedUrl = useRef("");
   const extractTimeout = useRef<NodeJS.Timeout | null>(null);
+  // NEW: separate "source" field (ML link or MLB id used ONLY for data extraction).
+  // affiliate_url stays as the user's commission link (used by the Buy button).
+  const [mlSource, setMlSource] = useState<string>(initial?.source_url || "");
 
-  // Detect ML inputs: meli.la short link, mercadolivre URL, or raw MLB id.
+  // Detect ML inputs: meli.la short link, mercadolivre URL, or raw MLB id (with or without "MLB").
   const isMLInput = (s: string) =>
-    /meli\.la|mercadoliv|mercadolibre/i.test(s) || /^MLB-?\d{6,}$/i.test(s.trim());
+    /meli\.la|mercadoliv|mercadolibre/i.test(s) ||
+    /^MLB-?\d{6,}$/i.test(s.trim()) ||
+    /^\d{6,15}$/.test(s.trim());
+
+  // Local-first MLB id extractor — mirrors server logic.
+  // Returns a clean MLB id WITHOUT making any HTTP call, or null if input
+  // isn't a recognizable raw id / direct ML URL (short links must hit server).
+  const extractMLBLocally = (raw: string): string | null => {
+    const s = raw.trim();
+    if (!s) return null;
+    if (/^\d{6,15}$/.test(s)) return `MLB${s}`;
+    if (/meli\.la/i.test(s)) return null; // short link → server resolves
+    const m = s.match(/MLB-?(\d{6,15})/i);
+    return m ? `MLB${m[1]}` : null;
+  };
 
   const onExtract = useCallback(async (urlOverride?: string, force = false) => {
-    const input = (urlOverride || form.affiliate_url).trim();
+    const input = (urlOverride || mlSource).trim();
     if (!input) {
       if (force) toast.error("Cole um link ou ID MLB primeiro");
       return;
@@ -76,6 +93,16 @@ export function ProductForm({
     if (!ml && !input.startsWith("http")) {
       if (force) toast.error("Cole um link válido ou ID MLB");
       return;
+    }
+
+    // STRICT LOCAL VALIDATION before any network call:
+    // if input isn't a URL AND we couldn't find an MLB id locally → abort.
+    if (!input.startsWith("http")) {
+      const localId = extractMLBLocally(input);
+      if (!localId) {
+        if (force) toast.error("ID MLB inválido. Use o formato MLB123456789 ou apenas os números.");
+        return;
+      }
     }
 
     if (!force && input === lastExtractedUrl.current) return;
@@ -88,17 +115,15 @@ export function ProductForm({
       console.log("[ProductForm] Extracting (ML=" + ml + ") for:", input);
 
       if (ml) {
-        // ✨ DUAL-AI PIPELINE: Try Groq → Gemini → ML API first (background, invisible to user)
+        // ✨ DUAL-AI PIPELINE: Try Groq → Gemini → ML API first
         let aiSuccess = false;
         try {
-          console.log("[ProductForm] Attempting AI pipeline for ML input:", input);
           setAiPipelineActive(true);
           const aiResult = await extractAI({ data: { raw_input: input } });
           setAiPipelineActive(false);
 
           if (aiResult.ok) {
             const p = aiResult.product;
-            console.log("[ProductForm] AI pipeline succeeded, MLB ID:", p.mlb_id);
             setForm((f) => ({
               ...f,
               title: p.title || f.title,
@@ -110,14 +135,11 @@ export function ProductForm({
               discount_percentage: p.discount_percentage || f.discount_percentage,
               free_shipping: p.free_shipping ?? f.free_shipping,
               currency: p.currency || "BRL",
-              source_url: p.source_url || f.source_url,
-              affiliate_url: input,
-              original_affiliate_url: input,
+              source_url: p.source_url || input,
             }));
             toast.success("✨ Produto extraído com precisão via IA!");
             aiSuccess = true;
           } else {
-            // AI pipeline failed (e.g., keys not configured) — fall through to legacy
             console.warn("[ProductForm] AI pipeline returned error:", aiResult.error);
           }
         } catch (aiErr: any) {
@@ -125,7 +147,6 @@ export function ProductForm({
           console.warn("[ProductForm] AI pipeline threw, falling back to legacy:", aiErr?.message);
         }
 
-        // Fallback: use legacy fetchML if AI pipeline didn't succeed
         if (!aiSuccess) {
           const p: any = await fetchML({ data: { url: input } });
           setForm((f) => ({
@@ -139,9 +160,7 @@ export function ProductForm({
             discount_percentage: p.discount_percentage || f.discount_percentage,
             free_shipping: p.free_shipping ?? f.free_shipping,
             currency: "BRL",
-            source_url: p.permalink || f.source_url,
-            affiliate_url: input,
-            original_affiliate_url: input,
+            source_url: p.permalink || input,
             category_id: p.local_category_id || f.category_id,
           }));
           if (p.local_category_id) {
@@ -166,7 +185,7 @@ export function ProductForm({
           images: p.images.length > 0 ? p.images : f.images,
           price: p.price != null ? String(p.price) : f.price,
           currency: p.currency || f.currency,
-          source_url: p.final_url || f.source_url,
+          source_url: p.final_url || input,
           old_price: p.old_price != null ? String(p.old_price) : f.old_price,
           discount_percentage: p.discount_percentage || f.discount_percentage,
           free_shipping: p.free_shipping ?? f.free_shipping,
@@ -181,21 +200,18 @@ export function ProductForm({
       setExtracting(false);
       setAiPipelineActive(false);
     }
-  }, [form.affiliate_url, extracting, extract, fetchML, extractAI]);
+  }, [mlSource, extracting, extract, fetchML, extractAI]);
 
-  const handleUrlChange = (val: string) => {
-    setForm(f => ({ ...f, affiliate_url: val }));
-
+  const handleSourceChange = (val: string) => {
+    setMlSource(val);
     if (extractTimeout.current) clearTimeout(extractTimeout.current);
-
     const trimmed = val.trim();
     const ml = isMLInput(trimmed);
     if ((ml && trimmed.length >= 6) || (trimmed.startsWith("http") && trimmed.length > 20)) {
-      extractTimeout.current = setTimeout(() => {
-        onExtract(trimmed);
-      }, 800);
+      extractTimeout.current = setTimeout(() => onExtract(trimmed), 800);
     }
   };
+
 
   const onSave = async () => {
     if (!form.title.trim()) { toast.error("Título obrigatório"); return; }
