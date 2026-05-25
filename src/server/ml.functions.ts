@@ -503,7 +503,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
           .min(3)
           .max(2048)
           .refine(
-            (v) => /^MLB-?\d{6,}$/i.test(v) || /^https?:\/\//i.test(v),
+            (v) => /^MLB-?\d{6,}$/i.test(v) || /^\d{6,15}$/.test(v) || /^https?:\/\//i.test(v),
             { message: "Informe uma URL do Mercado Livre, link meli.la, ou um ID MLB" },
           ),
       })
