@@ -300,8 +300,21 @@ export function ProductForm({
             </p>
           </div>
 
+          {aiPipelineActive && (
+            <div className="flex items-center gap-2 text-[11px] text-primary font-medium animate-pulse">
+              <div className="h-3 w-3 border-2 border-primary border-t-transparent animate-spin rounded-full" />
+              Pipeline dual-AI ativo: Groq → Gemini → Mercado Livre API...
+            </div>
+          )}
+          {!aiPipelineActive && (
+            <p className="text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
+              <Sparkles className="h-3 w-3 text-primary" />
+              O sistema preencherá automaticamente título, fotos, preços e descrição.
+            </p>
+          )}
+        </div>
 
-        {/* Manual Editing Area */}
+
         <div className="space-y-5 rounded-3xl border border-border bg-card p-6">
           <h3 className="font-display font-bold text-lg mb-2">Detalhes do Produto</h3>
           
