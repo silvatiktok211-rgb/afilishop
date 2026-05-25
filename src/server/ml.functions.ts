@@ -182,40 +182,67 @@ function upgradeImg(url: string | null | undefined): string {
 
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
-  // Look for MLB followed by 6 to 15 digits.
   const match = value.match(/MLB-?(\d{6,15})/i);
   return match ? `MLB${match[1]}` : null;
 }
 
-// Validate that an ID is a REAL MLB product ID (not an affiliate code like W3AK93)
 // Real MLB IDs are: MLB followed by 6 to 15 digits
 function isRealMLBId(id: string): boolean {
   return /^MLB\d{6,15}$/.test((id || "").toUpperCase());
+}
+
+/**
+ * Extract MLB id from user input WITHOUT any network call.
+ * Handles: "MLB123456789", "mlb-123456789", pure numeric (prepends MLB),
+ * direct mercadolivre URLs, /p/MLB catalog URLs, ?wid=/?item_id= params.
+ * Returns null for short links (meli.la), app links, or unrecognized inputs.
+ */
+export function extractMLBIdLocally(input: string): string | null {
+  const raw = (input || "").trim();
+  if (!raw) return null;
+
+  // Pure numeric ID → prepend MLB
+  if (/^\d{6,15}$/.test(raw)) {
+    const id = `MLB${raw}`;
+    return isRealMLBId(id) ? id : null;
+  }
+
+  // Skip meli.la — its slug may look like MLB but isn't the product id
+  if (/meli\.la/i.test(raw)) return null;
+
+  // Direct MLB pattern anywhere in the string
+  const direct = normalizeMLB(raw);
+  if (direct && isRealMLBId(direct)) return direct;
+
+  // URL params (handles ?wid=MLB... / ?item_id=MLB..., even URL-encoded)
+  try {
+    const decoded = decodeURIComponent(raw);
+    const m = decoded.match(/(?:wid=|item_id[:=])(MLB\d+)/i);
+    if (m && isRealMLBId(m[1])) return m[1].toUpperCase();
+  } catch { /* ignore */ }
+
+  return null;
 }
 
 async function resolveMLB(input: string): Promise<string | null> {
   const raw = (input || "").trim();
   if (!raw) return null;
 
-  console.log(`[resolveMLB] Starting resolution for: ${raw}`);
+  // 1. Fast path: pure local extraction, no network
+  const localId = extractMLBIdLocally(raw);
+  if (localId) {
+    console.log(`[resolveMLB] ✓ Resolved locally: ${localId}`);
+    return localId;
+  }
 
-  // IMPORTANT: For meli.la links, we MUST follow the redirect first before doing anything else
-  // This ensures we get the real destination URL with the actual MLB ID
+  // 2. If it's not even an HTTP URL, abort — never burn an API call on garbage
+  if (!/^https?:\/\//i.test(raw)) {
+    console.warn(`[resolveMLB] ✗ Not a URL and no MLB id found locally: ${raw}`);
+    return null;
+  }
+
   const isMeliLa = /meli\.la/i.test(raw);
-  
-  if (isMeliLa) {
-    console.log(`[resolveMLB] Detected meli.la short link. MUST de-shorten first.`);
-  }
-
-  // 1. Direct patterns in input string (ONLY if it's NOT a meli.la link)
-  // We skip this for meli.la because the ID in the short URL is not the real product ID
-  if (!isMeliLa) {
-    const directId = normalizeMLB(raw);
-    if (directId && isRealMLBId(directId)) {
-      console.log(`[resolveMLB] Direct ID found in input: ${directId}`);
-      return directId;
-    }
-  }
+  if (isMeliLa) console.log(`[resolveMLB] meli.la short link, de-shortening...`);
 
   // 2. Follow redirects with a real Browser User-Agent
   const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -476,7 +503,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
           .min(3)
           .max(2048)
           .refine(
-            (v) => /^MLB-?\d{6,}$/i.test(v) || /^https?:\/\//i.test(v),
+            (v) => /^MLB-?\d{6,}$/i.test(v) || /^\d{6,15}$/.test(v) || /^https?:\/\//i.test(v),
             { message: "Informe uma URL do Mercado Livre, link meli.la, ou um ID MLB" },
           ),
       })
