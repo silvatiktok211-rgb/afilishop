@@ -249,48 +249,57 @@ export function ProductForm({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 pb-20">
       <div className="space-y-6">
-        {/* URL Input Area */}
-        <div className="rounded-3xl border-2 border-primary/20 bg-primary/5 p-6 shadow-sm">
-          <Label htmlFor="affiliate_url" className="text-base font-bold text-primary mb-2 block">
-            Colar link ou ID do produto
-          </Label>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Input
-                id="affiliate_url"
-                placeholder="meli.la/XXXX, mercadolivre.com.br/... ou MLB123456789"
-                value={form.affiliate_url}
-                onChange={(e) => handleUrlChange(e.target.value)}
-                className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
-              />
-              {extracting && (
-                <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                   <div className="h-5 w-5 border-2 border-primary border-t-transparent animate-spin rounded-full" />
-                </div>
-              )}
+        {/* URL Input Area — TWO fields: source (for extraction) + affiliate (commission) */}
+        <div className="rounded-3xl border-2 border-primary/20 bg-primary/5 p-6 shadow-sm space-y-4">
+          <div>
+            <Label htmlFor="ml_source" className="text-base font-bold text-primary mb-2 block">
+              1. Link ou ID do Mercado Livre
+            </Label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Input
+                  id="ml_source"
+                  placeholder="meli.la/XXXX, mercadolivre.com.br/... ou MLB123456789"
+                  value={mlSource}
+                  onChange={(e) => handleSourceChange(e.target.value)}
+                  className="rounded-2xl h-12 pl-4 pr-10 border-primary/10 focus:ring-primary shadow-inner"
+                />
+                {extracting && (
+                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                    <div className="h-5 w-5 border-2 border-primary border-t-transparent animate-spin rounded-full" />
+                  </div>
+                )}
+              </div>
+              <Button
+                type="button"
+                onClick={() => onExtract(undefined, true)}
+                disabled={extracting}
+                className="rounded-2xl h-12 px-6 font-bold shadow-lg shadow-primary/20"
+              >
+                {extracting ? "Extraindo..." : "Extrair"}
+              </Button>
             </div>
-            <Button 
-              type="button" 
-              onClick={() => onExtract(undefined, true)} 
-              disabled={extracting} 
-              className="rounded-2xl h-12 px-6 font-bold shadow-lg shadow-primary/20"
-            >
-              {extracting ? "Extraindo..." : "Extrair"}
-            </Button>
-          </div>
-          {aiPipelineActive && (
-            <div className="mt-2 flex items-center gap-2 text-[11px] text-primary font-medium animate-pulse">
-              <div className="h-3 w-3 border-2 border-primary border-t-transparent animate-spin rounded-full" />
-              Pipeline dual-AI ativo: Groq → Gemini → Mercado Livre API...
-            </div>
-          )}
-          {!aiPipelineActive && (
-            <p className="mt-3 text-[11px] text-muted-foreground font-medium flex items-center gap-1.5">
-              <Sparkles className="h-3 w-3 text-primary" /> 
-              O sistema preencherá automaticamente título, fotos, preços e descrição.
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              Usado apenas para buscar título, fotos, preço e descrição. Não é o link de comissão.
             </p>
-          )}
-        </div>
+          </div>
+
+          <div>
+            <Label htmlFor="affiliate_url" className="text-base font-bold text-primary mb-2 block">
+              2. Link de Afiliado (comissão)
+            </Label>
+            <Input
+              id="affiliate_url"
+              placeholder="Seu link de afiliado (meli.la/..., shope.ee/..., etc.)"
+              value={form.affiliate_url}
+              onChange={(e) => setForm({ ...form, affiliate_url: e.target.value })}
+              className="rounded-2xl h-12 pl-4 border-primary/10 focus:ring-primary shadow-inner"
+            />
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              Este é o link que será aberto quando o usuário clicar em "Comprar". Preservado sem alterações.
+            </p>
+          </div>
+
 
         {/* Manual Editing Area */}
         <div className="space-y-5 rounded-3xl border border-border bg-card p-6">
