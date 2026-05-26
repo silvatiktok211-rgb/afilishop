@@ -238,12 +238,12 @@ export const saveAiKeys = createServerFn({ method: "POST" })
 
     // Load existing keys to preserve ones not being updated
     const { data: existing } = await admin
-      .from("site_settings")
+      .from("app_secrets" as any)
       .select("value")
       .eq("key", "ai_keys")
       .maybeSingle();
 
-    const current = (existing?.value as any) ?? {};
+    const current = ((existing as any)?.value as any) ?? {};
 
     const newValue = {
       gemini_api_key: data.gemini_api_key !== undefined ? data.gemini_api_key : (current.gemini_api_key ?? ""),
@@ -251,7 +251,7 @@ export const saveAiKeys = createServerFn({ method: "POST" })
     };
 
     const { error } = await admin
-      .from("site_settings")
+      .from("app_secrets" as any)
       .upsert({ key: "ai_keys", value: newValue, updated_at: new Date().toISOString() }, { onConflict: "key" });
 
     if (error) throw new Error("Erro ao salvar chaves: " + error.message);
