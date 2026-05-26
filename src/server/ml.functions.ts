@@ -241,6 +241,18 @@ async function resolveMLB(input: string): Promise<string | null> {
     return null;
   }
 
+  // SSRF guard: only follow redirects on Mercado Livre / Mercado Libre hosts.
+  try {
+    const host = new URL(raw).hostname;
+    const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.ar|mercadolibre\.com\.mx|meli\.la|mlstatic\.com)$/i;
+    if (!ML_HOSTS.test(host)) {
+      console.warn(`[resolveMLB] ✗ Host not allowed: ${host}`);
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
   const isMeliLa = /meli\.la/i.test(raw);
   if (isMeliLa) console.log(`[resolveMLB] meli.la short link, de-shortening...`);
 

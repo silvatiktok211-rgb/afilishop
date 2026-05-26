@@ -21,10 +21,23 @@ function normalizeMLB(value: string | null | undefined): string | null {
   return match ? `MLB${match[1]}` : null;
 }
 
+const ML_HOST_ALLOWLIST = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.ar|mercadolibre\.com\.mx|meli\.la|mlstatic\.com)$/i;
+
+function isAllowedMLHost(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    return ML_HOST_ALLOWLIST.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 async function resolveMLB(input: string): Promise<string | null> {
   const direct = normalizeMLB(input);
   if (direct) return direct;
   if (!/^https?:\/\//i.test(input)) return null;
+  if (!isAllowedMLHost(input)) return null;
   try {
     const res = await fetch(input, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(12000) });
     const decoded = decodeURIComponent(res.url || input);
@@ -109,6 +122,7 @@ export const deleteProductComment = createServerFn({ method: "POST" })
   });
 
 export const getProductMLEnrichment = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ input: z.string().trim().min(3).max(2048) }).parse(input))
   .handler(async ({ data }) => {
     const mlbId = await resolveMLB(data.input);

@@ -252,11 +252,21 @@ export const mlFetchProductOAuth = createServerFn({ method: "POST" })
     const m = data.link_or_id.match(/MLB-?(\d{6,})/i);
     if (m) id = `MLB${m[1]}`;
     else {
+      // SSRF guard: only follow redirects on known Mercado Livre/Libre hosts.
+      const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.ar|mercadolibre\.com\.mx|meli\.la|mlstatic\.com)$/i;
+      let allowed = false;
       try {
-        const res = await fetch(data.link_or_id, { method: "GET", redirect: "follow" });
-        const m2 = res.url.match(/MLB-?(\d{6,})/i);
-        if (m2) id = `MLB${m2[1]}`;
+        if (/^https?:\/\//i.test(data.link_or_id)) {
+          allowed = ML_HOSTS.test(new URL(data.link_or_id).hostname);
+        }
       } catch {}
+      if (allowed) {
+        try {
+          const res = await fetch(data.link_or_id, { method: "GET", redirect: "follow" });
+          const m2 = res.url.match(/MLB-?(\d{6,})/i);
+          if (m2) id = `MLB${m2[1]}`;
+        } catch {}
+      }
     }
     if (!id) throw new Error("Link inválido — não foi possível identificar o ID MLB.");
 
