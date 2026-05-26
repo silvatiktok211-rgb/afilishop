@@ -40,12 +40,12 @@ async function requireAdmin(userId: string) {
 async function loadAiKeys(): Promise<{ geminiKey: string; groqKey: string }> {
   const admin = getAdmin();
   const { data } = await admin
-    .from("site_settings")
+    .from("app_secrets" as any)
     .select("value")
     .eq("key", "ai_keys")
     .maybeSingle();
 
-  const val = (data?.value as any) ?? {};
+  const val = ((data as any)?.value as any) ?? {};
   return {
     geminiKey: val.gemini_api_key ?? "",
     groqKey: val.groq_api_key ?? "",
