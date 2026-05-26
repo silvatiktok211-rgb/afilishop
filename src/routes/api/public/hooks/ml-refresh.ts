@@ -7,7 +7,14 @@ import type { Database } from "@/integrations/supabase/types";
 export const Route = createFileRoute("/api/public/hooks/ml-refresh")({
   server: {
     handlers: {
-      POST: async () => {
+      POST: async ({ request }) => {
+        // Shared-secret auth for cron caller
+        const expected = process.env.CRON_SECRET;
+        const provided = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "")
+          ?? request.headers.get("x-cron-secret");
+        if (!expected || !provided || provided !== expected) {
+          return new Response("Unauthorized", { status: 401 });
+        }
         try {
           const db = createClient<Database>(
             process.env.SUPABASE_URL!,

@@ -575,13 +575,14 @@ export const extractProductFromUrl = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ ok: true; product: ExtractedProduct } | { ok: false; error: string }> => {
     const { supabase, userId } = context;
     
-    // Quick bypass for specific admin emails or role
-    const { data: profile } = await supabase.from("profiles").select("role, is_admin").eq("id", userId).maybeSingle();
-    const isAdmin = profile?.role === "admin" || profile?.is_admin === true || 
-                    (await supabase.auth.getUser()).data.user?.email === "silvatiktok211@gmail.com" || 
-                    (await supabase.auth.getUser()).data.user?.email?.includes("admin");
-    
-    if (!isAdmin) {
+    // Authoritative admin check via user_roles (no email-based bypass)
+    const { data: roleRow } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (!roleRow) {
       console.warn(`[Extract] Unauthorized access attempt by ${userId}`);
       return { ok: false, error: "Acesso negado: Apenas administradores podem extrair links." };
     }
