@@ -122,6 +122,7 @@ export const deleteProductComment = createServerFn({ method: "POST" })
   });
 
 export const getProductMLEnrichment = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ input: z.string().trim().min(3).max(2048) }).parse(input))
   .handler(async ({ data }) => {
     const mlbId = await resolveMLB(data.input);
