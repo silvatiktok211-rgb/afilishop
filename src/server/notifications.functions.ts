@@ -27,6 +27,8 @@ async function assertAdminUser(context: any, source: string) {
   const { supabase, userId } = context;
   console.log(`[${source}] checking admin permission`, { userId });
 
+  // Admin status is authoritative ONLY via the user_roles table.
+  // Never trust profiles.role or profiles.is_admin for privileged decisions.
   const { data: roleRow, error: roleError } = await supabase
     .from("user_roles")
     .select("role")
@@ -36,27 +38,10 @@ async function assertAdminUser(context: any, source: string) {
 
   if (roleError) {
     console.error(`[${source}] user_roles admin check failed:`, roleError);
+    throw new Error("Forbidden: não foi possível validar permissões.");
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role, is_admin")
-    .eq("id", userId)
-    .maybeSingle();
-
-  if (profileError) {
-    console.error(`[${source}] profile admin check failed:`, profileError);
-  }
-
-  const isAdmin =
-    roleRow?.role === "admin" || profile?.role === "admin" || profile?.is_admin === true;
-  console.log(`[${source}] admin permission result`, {
-    isAdmin,
-    role: roleRow?.role,
-    profileRole: profile?.role,
-  });
-
-  if (!isAdmin) {
+  if (roleRow?.role !== "admin") {
     throw new Error("Forbidden: Acesso restrito a administradores.");
   }
 }
