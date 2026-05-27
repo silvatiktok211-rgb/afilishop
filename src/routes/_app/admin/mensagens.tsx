@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { sendAdminNotification, deleteGlobalNotification } from "@/server/notifications.functions";
+import { sendAdminNotification, deleteGlobalNotification } from "@/lib/server/notifications.functions";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_app/admin/mensagens")({
