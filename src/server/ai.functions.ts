@@ -115,10 +115,23 @@ Input: ${rawInput}`;
     console.log("[AI] Groq resolved:", content);
 
     if (content.startsWith("NEEDS_REDIRECT:")) {
-      // Follow the redirect server-side
+      // Follow the redirect server-side — strictly limited to ML hosts to prevent SSRF
+      // via prompt injection of the admin-supplied raw input.
       const urlToFollow = content.replace("NEEDS_REDIRECT:", "").trim();
+      const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.ar|mercadolibre\.com\.mx|meli\.la|mlstatic\.com)$/i;
+      let parsed: URL;
       try {
-        const redirectRes = await fetch(urlToFollow, {
+        parsed = new URL(urlToFollow);
+      } catch {
+        console.warn("[AI] Groq returned invalid URL, ignoring:", urlToFollow);
+        return rawInput;
+      }
+      if (!(parsed.protocol === "https:" || parsed.protocol === "http:") || !ML_HOSTS.test(parsed.hostname)) {
+        console.warn("[AI] Groq redirect target not on ML allowlist, blocking:", parsed.hostname);
+        return rawInput;
+      }
+      try {
+        const redirectRes = await fetch(parsed.toString(), {
           method: "GET",
           redirect: "follow",
           headers: {
@@ -126,7 +139,17 @@ Input: ${rawInput}`;
           },
           signal: AbortSignal.timeout(12000),
         });
-        const finalUrl = redirectRes.url || urlToFollow;
+        const finalUrl = redirectRes.url || parsed.toString();
+        // Validate final URL after redirects also stays on allowlist
+        try {
+          const finalParsed = new URL(finalUrl);
+          if (!ML_HOSTS.test(finalParsed.hostname)) {
+            console.warn("[AI] Groq redirect resolved off-allowlist, blocking:", finalParsed.hostname);
+            return rawInput;
+          }
+        } catch {
+          return rawInput;
+        }
         console.log("[AI] Groq redirect resolved to:", finalUrl);
         return finalUrl;
       } catch {
