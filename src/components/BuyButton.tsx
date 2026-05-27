@@ -25,14 +25,14 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
     setConnecting(true);
     
     // Track click
-    if (productId) {
+    if (productId && user?.id) {
       supabase.from("product_clicks").insert({
         product_id: productId,
-        user_id: user?.id,
+        user_id: user.id,
         store_name: store.name
-      }).then(({ error }) => { 
-        if (error) console.error(error); 
-        else if (user) award("purchase", productId);
+      }).then(({ error }) => {
+        if (error) console.error(error);
+        else award("purchase", productId);
       });
     }
 
