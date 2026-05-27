@@ -8,17 +8,17 @@
  * The actual functions are still createServerFn() instances, so they work via RPC.
  */
 
-export { extractProductFromUrl } from "@/server/extract.functions";
-export { fetchMLProduct } from "@/server/ml.functions";
+export { extractProductFromUrl } from "@/lib/server/extract.functions";
+export { fetchMLProduct } from "@/lib/server/ml.functions";
 export {
   mlGetStatus,
   mlExchangeCode,
   mlRefreshNow,
   mlDisconnect,
-} from "@/server/ml-oauth.functions";
-export { saveMLProduct, deleteMLProduct, listMyMLProducts } from "@/server/ml.functions";
-export { awardPoints } from "@/server/points.functions";
-export { trackProductView } from "@/server/tracking.functions";
-export { getMLEnrichment } from "@/server/ml.functions";
-export { addComment, listComments, promoteComment, deleteComment } from "@/server/comments.functions";
-export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/server/ai.functions";
+} from "@/lib/server/ml-oauth.functions";
+export { saveMLProduct, deleteMLProduct, listMyMLProducts } from "@/lib/server/ml.functions";
+export { awardPoints } from "@/lib/server/points.functions";
+export { trackProductView } from "@/lib/server/tracking.functions";
+export { getMLEnrichment } from "@/lib/server/ml.functions";
+export { addComment, listComments, promoteComment, deleteComment } from "@/lib/server/comments.functions";
+export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/lib/server/ai.functions";

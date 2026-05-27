@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Search, User, Users, CheckSquare, Trash2, ExternalLink } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { sendAdminNotification, listUsersWithRoles, deleteNotification } from "@/server/notifications.functions";
+import { sendAdminNotification, listUsersWithRoles, deleteNotification } from "@/lib/server/notifications.functions";
 
 export const Route = createFileRoute("/_app/admin/notificacoes")({
   component: () => (

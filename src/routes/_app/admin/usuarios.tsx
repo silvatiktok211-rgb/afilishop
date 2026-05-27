@@ -18,7 +18,7 @@ import {
   setUserRole,
   setUserStatus,
   setUserVerification,
-} from "@/server/notifications.functions";
+} from "@/lib/server/notifications.functions";
 import { Button } from "@/components/ui/button";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
 
