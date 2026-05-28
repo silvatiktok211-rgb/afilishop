@@ -22,3 +22,12 @@ export { trackProductView } from "@/lib/server/tracking.functions";
 export { getMLEnrichment } from "@/lib/server/ml.functions";
 export { addComment, listComments, promoteComment, deleteComment } from "@/lib/server/comments.functions";
 export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/lib/server/ai.functions";
+export {
+  sendAdminNotification,
+  setUserRole,
+  listUsersWithRoles,
+  setUserVerification,
+  setUserStatus,
+  deleteNotification,
+  deleteGlobalNotification,
+} from "@/lib/server/notifications.functions";
