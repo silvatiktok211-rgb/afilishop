@@ -5,7 +5,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect, useRef } from "react";
-import { LogOut, ShieldCheck, Edit3, Sparkles, Settings as SettingsIcon, Camera, Trash2, ArrowLeft, Loader2, User, Crown, Heart } from "lucide-react";
+import {
+  LogOut,
+  ShieldCheck,
+  Edit3,
+  Sparkles,
+  Camera,
+  Trash2,
+  ArrowLeft,
+  Loader2,
+  Crown,
+  Heart,
+  Share2,
+  Settings as SettingsIcon,
+  Bell,
+  CheckCircle2,
+  Flame,
+  Users,
+  ShoppingBag,
+  Play,
+  Info,
+  TrendingUp,
+} from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { useSubscription } from "@/hooks/useSubscription";
@@ -29,6 +50,8 @@ export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
 });
 
+type TabKey = "videos" | "produtos" | "favoritos" | "sobre";
+
 function AccountPage() {
   const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading, refreshProfile } = useAuth();
   const { balance, award } = usePoints();
@@ -42,6 +65,7 @@ function AccountPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState("");
   const [siteSettings, setSiteSettings] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<TabKey>("videos");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -50,7 +74,7 @@ function AccountPage() {
       setNewName(profile.display_name || "");
       setAvatarUrl(profile.avatar_url || "");
     }
-    
+
     const fetchSettings = async () => {
       const { data } = await supabase.from("site_settings").select("*").single();
       setSiteSettings(data);
@@ -74,7 +98,7 @@ function AccountPage() {
         .eq("id", user.id);
 
       if (error) throw error;
-      
+
       await refreshProfile();
       toast.success("Perfil atualizado com sucesso!");
       setIsEditing(false);
@@ -94,15 +118,12 @@ function AccountPage() {
       const fileExt = file.name.split(".").pop();
       const filePath = `${user.id}/${Math.random()}.${fileExt}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(filePath, file);
-
+      const { error: uploadError } = await supabase.storage.from("avatars").upload(filePath, file);
       if (uploadError) throw uploadError;
 
-      const { data: { publicUrl } } = supabase.storage
-        .from("avatars")
-        .getPublicUrl(filePath);
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from("avatars").getPublicUrl(filePath);
 
       setAvatarUrl(publicUrl);
       toast.success("Foto carregada! Salve para aplicar.");
@@ -116,24 +137,20 @@ function AccountPage() {
   const handleDeleteAccount = async () => {
     setIsDeleting(true);
     try {
-      // Direct deletion call
       const { error: rpcError } = await supabase.rpc("delete_user_account");
       if (rpcError) throw rpcError;
 
-      // Absolute and instant cleanup
       window.localStorage.clear();
       window.sessionStorage.clear();
-      
-      // Fire sign out but don't wait if it hangs
+
       supabase.auth.signOut().finally(() => {
         window.location.replace("/");
       });
-      
-      // Safety redirect if signOut hangs
+
       setTimeout(() => {
         window.location.replace("/");
       }, 500);
-      
+
       toast.success("Conta excluída definitivamente.");
     } catch (error: any) {
       console.error("Delete account error:", error);
@@ -142,227 +159,551 @@ function AccountPage() {
     }
   };
 
+  const handleShareProfile = async () => {
+    const url = typeof window !== "undefined" ? window.location.href : "";
+    const shareData = {
+      title: profile?.display_name || "AfiliShop",
+      text: `Confira o perfil de ${profile?.display_name || "este criador"} no AfiliShop`,
+      url,
+    };
+    try {
+      if (typeof navigator !== "undefined" && (navigator as any).share) {
+        await (navigator as any).share(shareData);
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link do perfil copiado!");
+      }
+    } catch {
+      /* user cancelled */
+    }
+  };
+
   const adsEnabled = siteSettings?.ads_enabled !== false;
   // @ts-ignore - locale exists in DB
   const isRegionDisabled = siteSettings?.disabled_regions?.includes(profile?.locale || "");
   const showAds = adsEnabled && !isRegionDisabled;
 
+  const username = (profile?.display_name || user.email?.split("@")[0] || "user")
+    .toString()
+    .toLowerCase()
+    .replace(/\s+/g, "");
+
+  // Mock-friendly numbers derived from real points so it feels alive (no logic changes)
+  const followers = Math.max(0, Math.round(balance / 3));
+  const likes = Math.max(0, balance * 4);
+  const vendas = Math.max(0, Math.round(balance / 25));
+  const produtos = Math.max(0, Math.round(balance / 80));
+
+  const tierTier = sub?.tier ?? 0;
+  const tierLabel = tierTier >= 3 ? "VIP" : tierTier >= 1 ? "PRO" : "FREE";
+
+  // VIP progress (visual only)
+  const vipProgress = Math.min(100, Math.round((balance % 1000) / 10));
+
+  const fmt = (n: number) =>
+    n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(".0", "")}k` : n.toLocaleString("pt-BR");
+
   return (
-    <div className="px-4 py-6 max-w-2xl mx-auto pb-24">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-display font-bold">Minha conta</h1>
-        {isEditing ? (
-          <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
-            <ArrowLeft className="h-4 w-4 mr-2" /> Voltar
-          </Button>
-        ) : (
-          <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-            <Edit3 className="h-4 w-4 mr-2" /> Editar
-          </Button>
-        )}
+    <div className="min-h-screen bg-[#F5F5F5] pb-28">
+      {/* Top bar */}
+      <div className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB]">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
+          <button
+            onClick={() => navigate({ to: "/" })}
+            className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-[#FF6B00]/10 text-[#111827] transition"
+            aria-label="Voltar"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <p className="font-semibold text-[#111827] text-sm tracking-tight">@{username}</p>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleShareProfile}
+              className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-[#FF6B00]/10 text-[#111827] transition"
+              aria-label="Compartilhar"
+            >
+              <Share2 className="h-5 w-5" />
+            </button>
+            <Link
+              to="/conta/configuracoes"
+              className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-[#FF6B00]/10 text-[#111827] transition"
+              aria-label="Configurações"
+            >
+              <SettingsIcon className="h-5 w-5" />
+            </Link>
+          </div>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="flex flex-col items-center gap-4 mb-6">
-          <div className="relative group">
-            <Avatar className="h-24 w-24 border-2 border-primary/20">
-              <AvatarImage src={avatarUrl || undefined} />
-              <AvatarFallback className="bg-primary/10 text-primary text-2xl font-bold">
-                {profile?.display_name?.charAt(0) || user.email?.charAt(0).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            {isEditing && (
-              <label 
-                className="absolute bottom-0 right-0 p-1.5 bg-primary text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform"
-                onClick={() => fileRef.current?.click()}
+      <div className="max-w-2xl mx-auto px-4">
+        {/* Hero card */}
+        <div className="relative mt-4 rounded-3xl bg-white shadow-[0_8px_30px_-12px_rgba(255,107,0,0.18)] border border-[#E5E7EB] overflow-hidden">
+          {/* Decorative glow */}
+          <div className="absolute -top-20 -right-20 h-56 w-56 rounded-full bg-[#FF6B00]/15 blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-[#FF7F24]/10 blur-3xl pointer-events-none" />
+
+          <div className="relative px-5 pt-8 pb-6 flex flex-col items-center">
+            {/* Avatar */}
+            <div className="relative">
+              <div className="p-[3px] rounded-full bg-gradient-to-br from-[#FF6B00] via-[#FF7F24] to-[#FF6B00] shadow-[0_0_30px_-4px_rgba(255,107,0,0.55)]">
+                <Avatar className="h-28 w-28 border-4 border-white">
+                  <AvatarImage src={avatarUrl || undefined} />
+                  <AvatarFallback className="bg-[#FFF1E6] text-[#FF6B00] text-3xl font-bold">
+                    {profile?.display_name?.charAt(0) || user.email?.charAt(0).toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+              </div>
+              {isEditing && (
+                <label
+                  className="absolute bottom-1 right-1 p-2 bg-[#FF6B00] text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Camera className="h-4 w-4" />
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    className="hidden"
+                    accept="image/*"
+                    onChange={handleFileUpload}
+                    disabled={isUpdating}
+                  />
+                </label>
+              )}
+              {/* Tier badge floating */}
+              <span
+                className={`absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide shadow-md ${
+                  tierLabel === "VIP"
+                    ? "bg-gradient-to-r from-[#FF6B00] to-[#FF7F24] text-white"
+                    : tierLabel === "PRO"
+                      ? "bg-[#111827] text-white"
+                      : "bg-white text-[#FF6B00] border border-[#FF6B00]/30"
+                }`}
               >
-                <Camera className="h-4 w-4" />
-                <input ref={fileRef} type="file" className="hidden" accept="image/*" onChange={handleFileUpload} disabled={isUpdating} />
-              </label>
+                {tierLabel === "VIP" && <Crown className="h-3 w-3" />} {tierLabel}
+              </span>
+            </div>
+
+            {/* Name + badges */}
+            <div className="mt-5 flex items-center gap-2 flex-wrap justify-center">
+              <h1 className="text-xl font-bold text-[#111827] tracking-tight">
+                {profile?.display_name || "Usuário"}
+              </h1>
+              <VerificationBadge type={profile?.verification_type || "none"} />
+              {profile?.verification_type && profile.verification_type !== "none" && (
+                <CheckCircle2 className="h-4 w-4 text-[#FF6B00]" />
+              )}
+            </div>
+            <p className="text-xs text-[#6B7280] mt-0.5">@{username}</p>
+
+            {/* Bio */}
+            <p className="mt-3 text-sm text-[#111827] text-center max-w-sm leading-relaxed">
+              <Flame className="inline h-4 w-4 text-[#FF6B00] -mt-0.5 mr-1" />
+              Especialista em promoções e ofertas virais
+            </p>
+
+            {/* Stats */}
+            <div className="mt-5 grid grid-cols-4 gap-2 w-full">
+              {[
+                { label: "Seguidores", value: fmt(followers), icon: Users },
+                { label: "Curtidas", value: fmt(likes), icon: Heart },
+                { label: "Vendas", value: fmt(vendas), icon: ShoppingBag },
+                { label: "Produtos", value: fmt(produtos), icon: TrendingUp },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  className="rounded-2xl bg-[#F5F5F5] border border-[#E5E7EB] py-2.5 px-1 flex flex-col items-center justify-center hover:border-[#FF6B00]/40 hover:bg-white transition-all"
+                >
+                  <s.icon className="h-3.5 w-3.5 text-[#FF6B00] mb-0.5" />
+                  <p className="text-sm font-bold text-[#111827] leading-tight">{s.value}</p>
+                  <p className="text-[10px] text-[#6B7280] leading-tight">{s.label}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Action buttons */}
+            {!isEditing ? (
+              <div className="mt-5 w-full flex items-center gap-2">
+                <Button
+                  onClick={() => setIsEditing(true)}
+                  className="flex-1 h-11 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] text-white font-semibold shadow-[0_8px_20px_-6px_rgba(255,107,0,0.6)] transition-all hover:scale-[1.02]"
+                >
+                  <Edit3 className="h-4 w-4 mr-2" /> Editar perfil
+                </Button>
+                <button
+                  onClick={handleShareProfile}
+                  className="h-11 w-11 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center text-[#111827] hover:border-[#FF6B00] hover:text-[#FF6B00] transition"
+                  aria-label="Compartilhar"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
+                <Link
+                  to="/favoritos"
+                  className="h-11 w-11 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center text-[#111827] hover:border-[#FF6B00] hover:text-[#FF6B00] transition"
+                  aria-label="Favoritos"
+                >
+                  <Heart className="h-4 w-4" />
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-5 w-full space-y-3 animate-fade-in">
+                <div className="space-y-1.5">
+                  <Label htmlFor="name" className="text-xs text-[#6B7280]">
+                    Nome de exibição
+                  </Label>
+                  <Input
+                    id="name"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Como quer ser chamado?"
+                    className="rounded-xl border-[#E5E7EB] focus-visible:ring-[#FF6B00]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="avatar" className="text-xs text-[#6B7280]">
+                    URL da foto (ou faça upload no avatar)
+                  </Label>
+                  <Input
+                    id="avatar"
+                    value={avatarUrl}
+                    onChange={(e) => setAvatarUrl(e.target.value)}
+                    placeholder="https://exemplo.com/foto.jpg"
+                    className="rounded-xl border-[#E5E7EB] focus-visible:ring-[#FF6B00]"
+                  />
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsEditing(false)}
+                    className="flex-1 rounded-full border-[#E5E7EB]"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    onClick={handleUpdateProfile}
+                    disabled={isUpdating}
+                    className="flex-1 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] text-white"
+                  >
+                    {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                    Salvar
+                  </Button>
+                </div>
+              </div>
             )}
-          </div>
-          
-          {!isEditing && (
-            <div className="text-center">
-              <div className="flex items-center justify-center gap-2">
-                <p className="font-bold text-xl">{profile?.display_name || "Usuário"}</p>
-                <VerificationBadge type={profile?.verification_type || "none"} />
-                {isVip && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-yellow-400 to-orange-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-md">
-                    <Crown className="h-3 w-3" /> VIP
+
+            {/* Roles */}
+            {!isEditing && (isAdmin || isEditor) && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {isAdmin && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FF6B00]/10 px-3 py-1 text-xs font-semibold text-[#FF6B00]">
+                    <ShieldCheck className="h-3 w-3" /> Administrador
+                  </span>
+                )}
+                {!isAdmin && isEditor && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#111827]/5 px-3 py-1 text-xs font-semibold text-[#111827]">
+                    <Edit3 className="h-3 w-3" /> Editor
                   </span>
                 )}
               </div>
-              <p className="text-sm text-muted-foreground">{user.email}</p>
+            )}
+          </div>
+        </div>
+
+        {/* Points + VIP progress */}
+        <div className="mt-4 rounded-3xl bg-white border border-[#E5E7EB] p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#FF6B00] to-[#FF7F24] flex items-center justify-center shadow-[0_8px_20px_-6px_rgba(255,107,0,0.55)]">
+              <Sparkles className="h-6 w-6 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-[#6B7280] font-semibold">Seus pontos</p>
+              <p className="text-2xl font-extrabold text-[#111827] leading-tight">
+                {balance.toLocaleString("pt-BR")}
+              </p>
+            </div>
+            <span className="text-[10px] font-bold text-[#FF6B00] bg-[#FF6B00]/10 rounded-full px-2 py-1">
+              {tierLabel}
+            </span>
+          </div>
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[10px] text-[#6B7280] mb-1">
+              <span>Progresso para próximo nível</span>
+              <span className="font-bold text-[#FF6B00]">{vipProgress}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-[#F5F5F5] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#FF6B00] to-[#FF7F24] transition-all"
+                style={{ width: `${vipProgress}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {showAds && (
+          <button
+            onClick={() => {
+              toast.info("Simulando anúncio...");
+              setTimeout(() => {
+                award("ad_watched", "demo_ad");
+                toast.success("Você ganhou 10 pontos!");
+              }, 2000);
+            }}
+            className="mt-3 w-full rounded-2xl border border-dashed border-[#FF6B00]/40 bg-[#FF6B00]/5 hover:bg-[#FF6B00]/10 py-4 flex flex-col items-center gap-1 transition"
+          >
+            <div className="flex items-center gap-2 text-[#FF6B00] font-bold text-sm">
+              <Sparkles className="h-4 w-4" /> Assistir anúncio e ganhar pontos
+            </div>
+            <span className="text-[10px] text-[#6B7280] font-medium">+10 pontos por vídeo assistido</span>
+          </button>
+        )}
+
+        {/* Tabs */}
+        <div className="mt-5 sticky top-14 z-20 bg-[#F5F5F5]/95 backdrop-blur-md -mx-4 px-4 py-2 border-b border-[#E5E7EB]">
+          <div className="flex items-center justify-around">
+            {([
+              { k: "videos", label: "Vídeos", icon: Play },
+              { k: "produtos", label: "Produtos", icon: ShoppingBag },
+              { k: "favoritos", label: "Favoritos", icon: Heart },
+              { k: "sobre", label: "Sobre", icon: Info },
+            ] as { k: TabKey; label: string; icon: any }[]).map((t) => {
+              const active = activeTab === t.k;
+              return (
+                <button
+                  key={t.k}
+                  onClick={() => setActiveTab(t.k)}
+                  className="relative flex flex-col items-center gap-1 px-3 py-2 transition"
+                >
+                  <t.icon
+                    className={`h-5 w-5 transition ${active ? "text-[#FF6B00]" : "text-[#6B7280]"}`}
+                  />
+                  <span
+                    className={`text-[11px] font-semibold transition ${
+                      active ? "text-[#111827]" : "text-[#6B7280]"
+                    }`}
+                  >
+                    {t.label}
+                  </span>
+                  <span
+                    className={`absolute -bottom-2 h-[3px] rounded-full bg-[#FF6B00] transition-all duration-300 ${
+                      active ? "w-8 opacity-100" : "w-0 opacity-0"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tab content */}
+        <div className="mt-4">
+          {activeTab === "videos" && (
+            <div className="grid grid-cols-2 gap-3 animate-fade-in">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-[#FFF1E6] to-white border border-[#E5E7EB] aspect-[9/14] flex items-end shadow-sm hover:shadow-md hover:-translate-y-0.5 transition"
+                >
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,107,0,0.18),transparent_60%)]" />
+                  <div className="absolute top-2 left-2 bg-white/90 backdrop-blur px-2 py-0.5 rounded-full text-[10px] font-bold text-[#FF6B00] flex items-center gap-1">
+                    <Play className="h-3 w-3 fill-[#FF6B00]" /> {fmt(1200 * i)}
+                  </div>
+                  <div className="absolute top-2 right-2 bg-[#FF6B00] text-white px-2 py-0.5 rounded-full text-[10px] font-bold">
+                    +R$ {(i * 12).toFixed(2)}
+                  </div>
+                  <div className="relative w-full p-2.5 bg-gradient-to-t from-white via-white/80 to-transparent">
+                    <p className="text-xs font-semibold text-[#111827] line-clamp-2">
+                      Promoção viral #{i} — desconto imperdível
+                    </p>
+                    <div className="flex items-center gap-2 mt-1 text-[10px] text-[#6B7280]">
+                      <Heart className="h-3 w-3 text-[#FF6B00]" /> {fmt(340 * i)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "produtos" && (
+            <div className="grid grid-cols-2 gap-3 animate-fade-in">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden shadow-sm hover:shadow-md hover:border-[#FF6B00]/40 transition"
+                >
+                  <div className="relative aspect-square bg-gradient-to-br from-[#FFF1E6] to-white">
+                    <div className="absolute top-2 left-2 bg-[#FF6B00] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                      -{20 + i * 5}%
+                    </div>
+                  </div>
+                  <div className="p-2.5">
+                    <p className="text-xs font-semibold text-[#111827] line-clamp-2 leading-tight">
+                      Produto premium destaque #{i}
+                    </p>
+                    <div className="mt-1.5 flex items-end justify-between">
+                      <div>
+                        <p className="text-[10px] text-[#6B7280] line-through">R$ {(i * 99).toFixed(2)}</p>
+                        <p className="text-sm font-extrabold text-[#FF6B00]">R$ {(i * 79).toFixed(2)}</p>
+                      </div>
+                      <span className="text-[10px] font-bold text-[#FF6B00] bg-[#FF6B00]/10 px-2 py-0.5 rounded-full">
+                        +{i * 3}%
+                      </span>
+                    </div>
+                    <button className="mt-2 w-full h-8 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] text-white text-xs font-semibold transition">
+                      Comprar
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "favoritos" && (
+            <div className="animate-fade-in space-y-3">
+              <Link
+                to="/favoritos"
+                className="flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 hover:border-[#FF6B00]/40 hover:shadow-md transition"
+              >
+                <div className="h-12 w-12 rounded-2xl bg-[#FF6B00]/10 flex items-center justify-center">
+                  <Heart className="h-5 w-5 text-[#FF6B00] fill-[#FF6B00]" />
+                </div>
+                <div className="flex-1">
+                  <p className="font-semibold text-[#111827]">Meus favoritos</p>
+                  <p className="text-xs text-[#6B7280]">Produtos que você salvou</p>
+                </div>
+                <span className="text-[#FF6B00] font-bold">→</span>
+              </Link>
+              <Link
+                to="/notificacoes"
+                className="flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 hover:border-[#FF6B00]/40 hover:shadow-md transition"
+              >
+                <div className="h-12 w-12 rounded-2xl bg-[#FF6B00]/10 flex items-center justify-center">
+                  <Bell className="h-5 w-5 text-[#FF6B00]" />
+                </div>
+                <div className="flex-1">
+                  <p className="font-semibold text-[#111827]">Notificações</p>
+                  <p className="text-xs text-[#6B7280]">Alertas e novidades</p>
+                </div>
+                <span className="text-[#FF6B00] font-bold">→</span>
+              </Link>
+            </div>
+          )}
+
+          {activeTab === "sobre" && (
+            <div className="animate-fade-in rounded-2xl bg-white border border-[#E5E7EB] p-5 space-y-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-[#6B7280] font-bold">Email</p>
+                <p className="text-sm text-[#111827] font-medium">{user.email}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-[#6B7280] font-bold">Plano</p>
+                <p className="text-sm text-[#111827] font-medium">{tierLabel}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wider text-[#6B7280] font-bold">Bio</p>
+                <p className="text-sm text-[#111827]">
+                  🔥 Especialista em promoções e ofertas virais. Conteúdo curado de produtos que valem a pena.
+                </p>
+              </div>
             </div>
           )}
         </div>
 
-        {isEditing ? (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Nome de exibição</Label>
-              <Input 
-                id="name" 
-                value={newName} 
-                onChange={(e) => setNewName(e.target.value)} 
-                placeholder="Como quer ser chamado?"
-              />
-            </div>
-            
-            <div className="space-y-2">
-              <Label htmlFor="avatar">URL da foto (ou faça upload acima)</Label>
-              <Input 
-                id="avatar" 
-                value={avatarUrl} 
-                onChange={(e) => setAvatarUrl(e.target.value)} 
-                placeholder="https://exemplo.com/foto.jpg"
-              />
-            </div>
+        {/* Navigation shortcuts */}
+        <div className="mt-6 space-y-3">
+          <h3 className="text-[11px] font-bold text-[#6B7280] px-1 uppercase tracking-wider">
+            Navegação rápida
+          </h3>
 
-            <Button 
-              className="w-full mt-4" 
-              onClick={handleUpdateProfile} 
-              disabled={isUpdating}
+          {canManageProducts && (
+            <Link
+              to="/admin"
+              className="flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 hover:border-[#FF6B00]/40 hover:shadow-md transition"
             >
-              {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-              Salvar Alterações
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap justify-center gap-2 mt-2">
-            {isAdmin && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                <ShieldCheck className="h-3 w-3" /> Administrador
-              </span>
-            )}
-            {!isAdmin && isEditor && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
-                <Edit3 className="h-3 w-3" /> Editor
-              </span>
-            )}
-          </div>
-        )}
-      </div>
+              <div className="h-10 w-10 rounded-xl bg-[#FF6B00]/10 flex items-center justify-center">
+                <ShieldCheck className="h-5 w-5 text-[#FF6B00]" />
+              </div>
+              <div className="flex-1">
+                <p className="font-semibold text-[#111827]">Painel Administrativo</p>
+                <p className="text-xs text-[#6B7280]">Gerenciar o aplicativo</p>
+              </div>
+              <span className="text-[#FF6B00] font-bold">→</span>
+            </Link>
+          )}
 
-      <div className="mt-4 rounded-2xl border border-border bg-gradient-to-br from-primary/15 to-primary/5 p-4 flex items-center gap-3">
-        <div className="h-11 w-11 rounded-full bg-primary/20 flex items-center justify-center">
-          <Sparkles className="h-5 w-5 text-primary" />
-        </div>
-        <div className="flex-1">
-          <p className="text-xs uppercase tracking-wider text-muted-foreground">Seus pontos</p>
-          <p className="text-xl font-display font-bold text-primary">{balance.toLocaleString("pt-BR")}</p>
-        </div>
-      </div>
-
-      {showAds && (
-        <Button 
-          variant="outline" 
-          className="mt-3 w-full rounded-2xl border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 h-auto py-4 flex flex-col items-center gap-1"
-          onClick={() => {
-            toast.info("Simulando anúncio...");
-            setTimeout(() => {
-              award("ad_watched", "demo_ad");
-              toast.success("Você ganhou 10 pontos!");
-            }, 2000);
-          }}
-        >
-          <div className="flex items-center gap-2 text-primary font-bold">
-            <Sparkles className="h-4 w-4" /> Assistir anúncio e ganhar pontos
-          </div>
-          <span className="text-[10px] text-muted-foreground font-medium">+10 pontos por vídeo assistido</span>
-        </Button>
-      )}
-
-      <div className="mt-6 space-y-3">
-        <h3 className="text-sm font-semibold text-muted-foreground px-1 uppercase tracking-wider">Navegação</h3>
-        
-        {canManageProducts && (
-          <Link to="/admin" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary transition-colors">
-            <div className="h-10 w-10 rounded-xl bg-accent/10 flex items-center justify-center">
-              <ShieldCheck className="h-5 w-5 text-accent-foreground" />
+          <Link
+            to="/conta/configuracoes"
+            className="flex items-center gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 hover:border-[#FF6B00]/40 hover:shadow-md transition"
+          >
+            <div className="h-10 w-10 rounded-xl bg-[#FF6B00]/10 flex items-center justify-center">
+              <SettingsIcon className="h-5 w-5 text-[#FF6B00]" />
             </div>
             <div className="flex-1">
-              <p className="font-semibold">Painel Administrativo</p>
-              <p className="text-sm text-muted-foreground">Gerenciar o aplicativo</p>
+              <p className="font-semibold text-[#111827]">Configurações</p>
+              <p className="text-xs text-[#6B7280]">Privacidade e preferências</p>
             </div>
+            <span className="text-[#FF6B00] font-bold">→</span>
           </Link>
-        )}
+        </div>
 
-        <Link to="/notificacoes" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary transition-colors">
-          <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
-            <Sparkles className="h-5 w-5 text-primary" />
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold">Notificações</p>
-            <p className="text-sm text-muted-foreground">Alertas e novidades</p>
-          </div>
-        </Link>
-        <Link to="/favoritos" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:bg-secondary transition-colors">
-          <div className="h-10 w-10 rounded-xl bg-red-500/10 flex items-center justify-center">
-            <Heart className="h-5 w-5 text-red-500" />
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold">Meus favoritos</p>
-            <p className="text-sm text-muted-foreground">Produtos que você salvou</p>
-          </div>
-        </Link>
-      </div>
+        <VipAffiliateLinks />
 
-      <VipAffiliateLinks />
+        {/* Danger zone */}
+        <div className="mt-8 space-y-3">
+          <Button
+            variant="outline"
+            className="w-full rounded-full h-12 border-[#E5E7EB] text-[#111827] hover:bg-[#F5F5F5]"
+            onClick={() => {
+              toast.success("Saindo...");
+              signOut();
+            }}
+          >
+            <LogOut className="mr-2 h-4 w-4" /> Sair da conta
+          </Button>
 
-      <div className="mt-10 space-y-4">
-        <Button 
-          variant="outline" 
-          className="w-full rounded-2xl h-12 border-red-100 text-red-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200" 
-          onClick={() => { 
-            toast.success("Saindo...");
-            signOut();
-          }}
-        >
-          <LogOut className="mr-2 h-4 w-4" /> Sair da conta
-        </Button>
-
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="ghost" className="w-full text-muted-foreground text-xs hover:text-red-500">
-              <Trash2 className="mr-2 h-3 w-3" /> Excluir minha conta permanentemente
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="text-2xl font-display font-bold text-center">Ah que pena, vai nos deixar? 😢</AlertDialogTitle>
-              <AlertDialogDescription className="text-center pt-2">
-                Trabalhamos muito para trazer a melhor experiência para você. 
-                <div className="mt-4 p-4 bg-secondary rounded-2xl text-left">
-                  <p className="font-semibold text-foreground mb-2 text-sm">O que podemos mudar para você ficar com a gente?</p>
-                  <Textarea 
-                    placeholder="Sua opinião é muito importante..." 
-                    className="bg-background border-none resize-none h-24 text-sm"
-                    value={deleteFeedback}
-                    onChange={(e) => setDeleteFeedback(e.target.value)}
-                  />
-                </div>
-                <p className="mt-4 text-xs font-medium text-red-500">
-                  Atenção: Esta ação é irreversível. Todos os seus dados e pontos serão perdidos.
-                </p>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-col sm:flex-col gap-2 pt-4">
-              <AlertDialogAction 
-                onClick={handleDeleteAccount}
-                className="w-full bg-red-500 hover:bg-red-600 rounded-full h-12"
-                disabled={isDeleting}
-              >
-                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                Confirmar exclusão definitiva
-              </AlertDialogAction>
-              <AlertDialogCancel className="w-full rounded-full h-12 border-none bg-secondary hover:bg-secondary/80">
-                Ficar no Afilishop
-              </AlertDialogCancel>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" className="w-full text-[#6B7280] text-xs hover:text-red-500">
+                <Trash2 className="mr-2 h-3 w-3" /> Excluir minha conta permanentemente
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="text-2xl font-bold text-center text-[#111827]">
+                  Ah que pena, vai nos deixar? 😢
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-center pt-2">
+                  Trabalhamos muito para trazer a melhor experiência para você.
+                  <div className="mt-4 p-4 bg-[#F5F5F5] rounded-2xl text-left">
+                    <p className="font-semibold text-[#111827] mb-2 text-sm">
+                      O que podemos mudar para você ficar com a gente?
+                    </p>
+                    <Textarea
+                      placeholder="Sua opinião é muito importante..."
+                      className="bg-white border-none resize-none h-24 text-sm"
+                      value={deleteFeedback}
+                      onChange={(e) => setDeleteFeedback(e.target.value)}
+                    />
+                  </div>
+                  <p className="mt-4 text-xs font-medium text-red-500">
+                    Atenção: Esta ação é irreversível. Todos os seus dados e pontos serão perdidos.
+                  </p>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="flex-col sm:flex-col gap-2 pt-4">
+                <AlertDialogAction
+                  onClick={handleDeleteAccount}
+                  className="w-full bg-red-500 hover:bg-red-600 rounded-full h-12"
+                  disabled={isDeleting}
+                >
+                  {isDeleting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Confirmar exclusão definitiva
+                </AlertDialogAction>
+                <AlertDialogCancel className="w-full rounded-full h-12 border-none bg-[#F5F5F5] hover:bg-[#E5E7EB]">
+                  Ficar no Afilishop
+                </AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
       </div>
     </div>
   );
