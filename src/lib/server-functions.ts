@@ -8,20 +8,20 @@
  * The actual functions are still createServerFn() instances, so they work via RPC.
  */
 
-export { extractProductFromUrl } from "@/lib/server/extract.functions";
-export { fetchMLProduct } from "@/lib/server/ml.functions";
+export { extractProductFromUrl } from "@/lib/srv/extract.functions";
+export { fetchMLProduct } from "@/lib/srv/ml.functions";
 export {
   mlGetStatus,
   mlExchangeCode,
   mlRefreshNow,
   mlDisconnect,
-} from "@/lib/server/ml-oauth.functions";
-export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts } from "@/lib/server/ml.functions";
-export { awardPoints } from "@/lib/server/points.functions";
-export { trackProductView } from "@/lib/server/tracking.functions";
-export { getMLEnrichment } from "@/lib/server/ml.functions";
-export { addComment, listComments, promoteComment, deleteComment } from "@/lib/server/comments.functions";
-export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/lib/server/ai.functions";
+} from "@/lib/srv/ml-oauth.functions";
+export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts } from "@/lib/srv/ml.functions";
+export { awardPoints } from "@/lib/srv/points.functions";
+export { trackProductView } from "@/lib/srv/tracking.functions";
+export { getMLEnrichment } from "@/lib/srv/ml.functions";
+export { addComment, listComments, promoteComment, deleteComment } from "@/lib/srv/comments.functions";
+export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/lib/srv/ai.functions";
 export {
   sendAdminNotification,
   setUserRole,
@@ -30,4 +30,4 @@ export {
   setUserStatus,
   deleteNotification,
   deleteGlobalNotification,
-} from "@/lib/server/notifications.functions";
+} from "@/lib/srv/notifications.functions";
