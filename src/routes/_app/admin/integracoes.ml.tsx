@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { MLIntegrationCard } from "@/components/admin/MLIntegrationCard";
-import { backfillMLProducts } from "@/lib/server/ml.functions";
+import { backfillMLProducts } from "@/lib/server-functions";
 
 export const Route = createFileRoute("/_app/admin/integracoes/ml")({
   component: MLAdminPage,
