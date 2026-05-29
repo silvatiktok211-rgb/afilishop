@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut, Crown, MessageCircle } from "lucide-react";
+import { Search, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut, Crown, MessageCircle, Film, PlusSquare } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -169,9 +169,9 @@ export function Layout() {
 
       <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
         {navItem("/", Home, "Início", path === "/")}
-        {navItem("/busca", LayoutGrid, "Explorar", path.startsWith("/busca") || path.startsWith("/categoria"))}
+        {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
+        {navItem("/postar", PlusSquare, "Postar", path.startsWith("/postar"))}
         {navItem("/planos", Crown, "VIP", path.startsWith("/planos"))}
-        {canManageProducts && navItem("/admin", ShieldCheck, "Admin", path.startsWith("/admin"))}
         {navItem(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", path === "/conta" || path === "/login")}
       </nav>
     </div>
