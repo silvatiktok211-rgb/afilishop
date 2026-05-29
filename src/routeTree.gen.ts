@@ -16,6 +16,8 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppVideosRouteImport } from './routes/_app/videos'
+import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
@@ -24,6 +26,7 @@ import { Route as AppBuscaRouteImport } from './routes/_app/busca'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
+import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
@@ -76,6 +79,16 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppVideosRoute = AppVideosRouteImport.update({
+  id: '/videos',
+  path: '/videos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPostarRoute = AppPostarRouteImport.update({
+  id: '/postar',
+  path: '/postar',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPlanosRoute = AppPlanosRouteImport.update({
   id: '/planos',
   path: '/planos',
@@ -114,6 +127,11 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
 const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
   id: '/produto/$id',
   path: '/produto/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPerfilUserIdRoute = AppPerfilUserIdRouteImport.update({
+  id: '/perfil/$userId',
+  path: '/perfil/$userId',
   getParentRoute: () => AppRoute,
 } as any)
 const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
@@ -215,6 +233,8 @@ export interface FileRoutesByFullPath {
   '/favoritos': typeof AppFavoritosRoute
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
+  '/postar': typeof AppPostarRoute
+  '/videos': typeof AppVideosRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
   '/admin/banners': typeof AppAdminBannersRoute
@@ -229,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/perfil/$userId': typeof AppPerfilUserIdRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin/': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -246,6 +267,8 @@ export interface FileRoutesByTo {
   '/favoritos': typeof AppFavoritosRoute
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
+  '/postar': typeof AppPostarRoute
+  '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -261,6 +284,7 @@ export interface FileRoutesByTo {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/perfil/$userId': typeof AppPerfilUserIdRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -281,6 +305,8 @@ export interface FileRoutesById {
   '/_app/favoritos': typeof AppFavoritosRoute
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
+  '/_app/postar': typeof AppPostarRoute
+  '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/_app/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -296,6 +322,7 @@ export interface FileRoutesById {
   '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/_app/perfil/$userId': typeof AppPerfilUserIdRoute
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -317,6 +344,8 @@ export interface FileRouteTypes {
     | '/favoritos'
     | '/notificacoes'
     | '/planos'
+    | '/postar'
+    | '/videos'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
     | '/admin/banners'
@@ -331,6 +360,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/perfil/$userId'
     | '/produto/$id'
     | '/admin/'
     | '/admin/integracoes/ml'
@@ -348,6 +378,8 @@ export interface FileRouteTypes {
     | '/favoritos'
     | '/notificacoes'
     | '/planos'
+    | '/postar'
+    | '/videos'
     | '/'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
@@ -363,6 +395,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/perfil/$userId'
     | '/produto/$id'
     | '/admin'
     | '/admin/integracoes/ml'
@@ -382,6 +415,8 @@ export interface FileRouteTypes {
     | '/_app/favoritos'
     | '/_app/notificacoes'
     | '/_app/planos'
+    | '/_app/postar'
+    | '/_app/videos'
     | '/_app/'
     | '/_app/admin/ai-strategy'
     | '/_app/admin/anatomy'
@@ -397,6 +432,7 @@ export interface FileRouteTypes {
     | '/_app/admin/video'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
+    | '/_app/perfil/$userId'
     | '/_app/produto/$id'
     | '/_app/admin/'
     | '/_app/admin/integracoes/ml'
@@ -465,6 +501,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/videos': {
+      id: '/_app/videos'
+      path: '/videos'
+      fullPath: '/videos'
+      preLoaderRoute: typeof AppVideosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/postar': {
+      id: '/_app/postar'
+      path: '/postar'
+      fullPath: '/postar'
+      preLoaderRoute: typeof AppPostarRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/planos': {
       id: '/_app/planos'
       path: '/planos'
@@ -519,6 +569,13 @@ declare module '@tanstack/react-router' {
       path: '/produto/$id'
       fullPath: '/produto/$id'
       preLoaderRoute: typeof AppProdutoIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/perfil/$userId': {
+      id: '/_app/perfil/$userId'
+      path: '/perfil/$userId'
+      fullPath: '/perfil/$userId'
+      preLoaderRoute: typeof AppPerfilUserIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/conta/configuracoes': {
@@ -702,8 +759,11 @@ interface AppRouteChildren {
   AppFavoritosRoute: typeof AppFavoritosRoute
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
+  AppPostarRoute: typeof AppPostarRoute
+  AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
+  AppPerfilUserIdRoute: typeof AppPerfilUserIdRoute
   AppProdutoIdRoute: typeof AppProdutoIdRoute
 }
 
@@ -714,8 +774,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppFavoritosRoute: AppFavoritosRoute,
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
+  AppPostarRoute: AppPostarRoute,
+  AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
+  AppPerfilUserIdRoute: AppPerfilUserIdRoute,
   AppProdutoIdRoute: AppProdutoIdRoute,
 }
 
@@ -733,13 +796,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

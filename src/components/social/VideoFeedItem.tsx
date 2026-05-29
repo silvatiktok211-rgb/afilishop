@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from "react";
+import { Heart, MessageCircle, Share2, Music } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { FollowButton } from "./FollowButton";
+import { ProductMiniCard } from "./ProductMiniCard";
+import { toast } from "sonner";
+
+export type SocialVideo = {
+  id: string;
+  user_id: string;
+  video_url: string;
+  description: string | null;
+  product_id: string | null;
+  product_external_url: string | null;
+  product_title: string | null;
+  product_image: string | null;
+  product_price: number | null;
+  likes_count: number;
+  comments_count: number;
+  profile?: { display_name: string | null; avatar_url: string | null } | null;
+};
+
+export function VideoFeedItem({
+  video,
+  isActive,
+  onOpenComments,
+}: {
+  video: SocialVideo;
+  isActive: boolean;
+  onOpenComments: (id: string) => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const { user } = useAuth();
+  const [liked, setLiked] = useState(false);
+  const [likes, setLikes] = useState(video.likes_count);
+
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    if (isActive) {
+      v.currentTime = 0;
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [isActive]);
+
+  useEffect(() => {
+    if (!user) return;
+    supabase
+      .from("video_likes")
+      .select("user_id")
+      .eq("video_id", video.id)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => setLiked(!!data));
+  }, [user, video.id]);
+
+  const toggleLike = async () => {
+    if (!user) return toast.error("Faça login para curtir");
+    if (liked) {
+      await supabase.from("video_likes").delete().eq("video_id", video.id).eq("user_id", user.id);
+      setLiked(false);
+      setLikes((n) => Math.max(n - 1, 0));
+    } else {
+      const { error } = await supabase.from("video_likes").insert({ video_id: video.id, user_id: user.id });
+      if (!error) {
+        setLiked(true);
+        setLikes((n) => n + 1);
+      }
+    }
+  };
+
+  const share = async () => {
+    const url = `${window.location.origin}/videos?v=${video.id}`;
+    try {
+      if (navigator.share) await navigator.share({ url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link copiado!");
+      }
+    } catch {}
+  };
+
+  return (
+    <div className="relative h-full w-full snap-start snap-always bg-black flex items-center justify-center overflow-hidden">
+      <video
+        ref={ref}
+        src={video.video_url}
+        loop
+        playsInline
+        muted={false}
+        className="h-full w-full object-contain"
+        onClick={() => {
+          const v = ref.current;
+          if (!v) return;
+          v.paused ? v.play() : v.pause();
+        }}
+      />
+
+      {/* Right side action rail */}
+      <div className="absolute right-3 bottom-32 flex flex-col items-center gap-5 text-white">
+        <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative">
+          <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500">
+            {video.profile?.avatar_url && (
+              <img src={video.profile.avatar_url} className="h-full w-full object-cover" />
+            )}
+          </div>
+          {user && user.id !== video.user_id && (
+            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-orange-500 flex items-center justify-center text-xs font-bold">
+              +
+            </div>
+          )}
+        </Link>
+        <button onClick={toggleLike} className="flex flex-col items-center">
+          <Heart className={`h-9 w-9 drop-shadow-lg ${liked ? "fill-red-500 text-red-500" : "text-white"}`} />
+          <span className="text-xs font-semibold drop-shadow">{likes}</span>
+        </button>
+        <button onClick={() => onOpenComments(video.id)} className="flex flex-col items-center">
+          <MessageCircle className="h-9 w-9 drop-shadow-lg" />
+          <span className="text-xs font-semibold drop-shadow">{video.comments_count}</span>
+        </button>
+        <button onClick={share} className="flex flex-col items-center">
+          <Share2 className="h-9 w-9 drop-shadow-lg" />
+          <span className="text-xs font-semibold drop-shadow">Share</span>
+        </button>
+      </div>
+
+      {/* Bottom overlay */}
+      <div className="absolute bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white space-y-3">
+        <div className="flex items-center gap-2">
+          <Link
+            to="/perfil/$userId"
+            params={{ userId: video.user_id }}
+            className="text-sm font-bold"
+          >
+            @{video.profile?.display_name || "criador"}
+          </Link>
+          <FollowButton targetUserId={video.user_id} size="sm" />
+        </div>
+        {video.description && (
+          <p className="text-sm leading-snug line-clamp-2 max-w-[80%]">{video.description}</p>
+        )}
+        <div className="flex items-center gap-1.5 text-xs opacity-80">
+          <Music className="h-3 w-3" /> Som original
+        </div>
+        <div className="pr-16">
+          <ProductMiniCard
+            image={video.product_image}
+            title={video.product_title}
+            price={video.product_price}
+            url={video.product_external_url}
+            productId={video.product_id}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
