@@ -282,7 +282,23 @@ function AdminUsersPage() {
                         Banir
                       </Button>
                     </>
+                    </>
                   )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full h-8 text-xs text-white bg-destructive hover:bg-destructive/90 border-destructive"
+                    onClick={async () => {
+                      if (!window.confirm(`Excluir DEFINITIVAMENTE a conta de ${u.display_name || u.email}? Esta ação é irreversível.`)) return;
+                      const { supabase } = await import("@/integrations/supabase/client");
+                      const { error } = await supabase.rpc("admin_delete_user", { target_user_id: u.id });
+                      if (error) return toast.error(error.message);
+                      toast.success("Conta excluída");
+                      load();
+                    }}
+                  >
+                    Excluir conta
+                  </Button>
                 </div>
               </div>
             );
