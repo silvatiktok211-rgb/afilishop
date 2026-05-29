@@ -282,7 +282,6 @@ function AdminUsersPage() {
                         Banir
                       </Button>
                     </>
-                    </>
                   )}
                   <Button
                     size="sm"
