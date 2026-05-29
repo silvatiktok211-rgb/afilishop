@@ -86,7 +86,9 @@ function VideosFeed() {
           <div
             key={v.id}
             data-idx={i}
-            ref={(el) => (itemRefs.current[i] = el)}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
             className="h-full w-full snap-start"
             style={{ height: "calc(100vh - 4rem)" }}
           >
