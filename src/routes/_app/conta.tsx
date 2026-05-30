@@ -66,6 +66,9 @@ function AccountPage() {
   const [deleteFeedback, setDeleteFeedback] = useState("");
   const [siteSettings, setSiteSettings] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("videos");
+  const [myVideos, setMyVideos] = useState<any[]>([]);
+  const [myProducts, setMyProducts] = useState<any[]>([]);
+  const [followersCount, setFollowersCount] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
