@@ -98,8 +98,12 @@ function PublicProfile() {
             <p className="text-xs text-muted-foreground">Seguindo</p>
           </div>
         </div>
-        <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
+        <div className="flex gap-2 items-center">
+          <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
+          <MessageActionButton targetUserId={userId} />
+        </div>
       </div>
+
 
       <div className="grid grid-cols-3 gap-1">
         {videos.map((v) => (
