@@ -217,11 +217,12 @@ function AccountPage() {
     .toLowerCase()
     .replace(/\s+/g, "");
 
-  // Mock-friendly numbers derived from real points so it feels alive (no logic changes)
-  const followers = Math.max(0, Math.round(balance / 3));
-  const likes = Math.max(0, balance * 4);
+  // Real numbers from DB
+  const totalLikes = myVideos.reduce((s, v) => s + (v.likes_count || 0), 0);
+  const followers = followersCount;
+  const likes = totalLikes;
   const vendas = Math.max(0, Math.round(balance / 25));
-  const produtos = Math.max(0, Math.round(balance / 80));
+  const produtos = myProducts.length;
 
   const tierTier = sub?.tier ?? 0;
   const tierLabel = tierTier >= 3 ? "VIP" : tierTier >= 1 ? "PRO" : "FREE";
