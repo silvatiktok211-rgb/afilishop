@@ -20,6 +20,7 @@ import { Route as AppVideosRouteImport } from './routes/_app/videos'
 import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
+import { Route as AppMensagensRouteImport } from './routes/_app/mensagens'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
@@ -97,6 +98,11 @@ const AppPlanosRoute = AppPlanosRouteImport.update({
 const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
   id: '/notificacoes',
   path: '/notificacoes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMensagensRoute = AppMensagensRouteImport.update({
+  id: '/mensagens',
+  path: '/mensagens',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFavoritosRoute = AppFavoritosRouteImport.update({
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/mensagens': typeof AppMensagensRoute
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
@@ -265,6 +272,7 @@ export interface FileRoutesByTo {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/mensagens': typeof AppMensagensRoute
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
@@ -303,6 +311,7 @@ export interface FileRoutesById {
   '/_app/busca': typeof AppBuscaRoute
   '/_app/conta': typeof AppContaRouteWithChildren
   '/_app/favoritos': typeof AppFavoritosRoute
+  '/_app/mensagens': typeof AppMensagensRoute
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
   '/_app/postar': typeof AppPostarRoute
@@ -342,6 +351,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/postar'
@@ -376,6 +386,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/postar'
@@ -413,6 +424,7 @@ export interface FileRouteTypes {
     | '/_app/busca'
     | '/_app/conta'
     | '/_app/favoritos'
+    | '/_app/mensagens'
     | '/_app/notificacoes'
     | '/_app/planos'
     | '/_app/postar'
@@ -527,6 +539,13 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/notificacoes'
       preLoaderRoute: typeof AppNotificacoesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/mensagens': {
+      id: '/_app/mensagens'
+      path: '/mensagens'
+      fullPath: '/mensagens'
+      preLoaderRoute: typeof AppMensagensRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/favoritos': {
@@ -757,6 +776,7 @@ interface AppRouteChildren {
   AppBuscaRoute: typeof AppBuscaRoute
   AppContaRoute: typeof AppContaRouteWithChildren
   AppFavoritosRoute: typeof AppFavoritosRoute
+  AppMensagensRoute: typeof AppMensagensRoute
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
   AppPostarRoute: typeof AppPostarRoute
@@ -772,6 +792,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBuscaRoute: AppBuscaRoute,
   AppContaRoute: AppContaRouteWithChildren,
   AppFavoritosRoute: AppFavoritosRoute,
+  AppMensagensRoute: AppMensagensRoute,
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
   AppPostarRoute: AppPostarRoute,
