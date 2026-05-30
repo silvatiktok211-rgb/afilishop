@@ -83,6 +83,32 @@ function AccountPage() {
       setSiteSettings(data);
     };
     fetchSettings();
+
+    if (user) {
+      (async () => {
+        const [{ data: vids }, { data: prods }, { count: fc }] = await Promise.all([
+          supabase
+            .from("social_videos")
+            .select("id,video_url,thumbnail_url,description,likes_count,views_count,product_title,product_price")
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("products")
+            .select("id,title,price,old_price,image_url,discount_percentage,affiliate_url")
+            .eq("created_by", user.id)
+            .order("created_at", { ascending: false })
+            .limit(20),
+          supabase
+            .from("user_follows")
+            .select("*", { count: "exact", head: true })
+            .eq("following_id", user.id),
+        ]);
+        setMyVideos(vids || []);
+        setMyProducts(prods || []);
+        setFollowersCount(fc || 0);
+      })();
+    }
   }, [loading, user, navigate, profile]);
 
   if (!user) return null;
