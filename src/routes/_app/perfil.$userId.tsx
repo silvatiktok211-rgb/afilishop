@@ -129,3 +129,33 @@ function PublicProfile() {
     </div>
   );
 }
+
+function MessageActionButton({ targetUserId }: { targetUserId: string }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  if (!user || user.id === targetUserId) return null;
+  const start = async () => {
+    setLoading(true);
+    const { data, error } = await supabase.rpc("start_conversation", { target_user_id: targetUserId });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    navigate({ to: "/mensagens/$conversationId", params: { conversationId: data as string } });
+  };
+  return (
+    <Button
+      onClick={start}
+      disabled={loading}
+      variant="outline"
+      size="lg"
+      className="rounded-full border-orange-500 text-orange-600 hover:bg-orange-50"
+    >
+      <MessageCircle className="h-4 w-4 mr-2" />
+      Mensagem
+    </Button>
+  );
+}
+
