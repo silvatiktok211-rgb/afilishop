@@ -20,6 +20,7 @@ import { Route as AppVideosRouteImport } from './routes/_app/videos'
 import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
+import { Route as AppMensagensRouteImport } from './routes/_app/mensagens'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
@@ -27,6 +28,7 @@ import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
+import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
@@ -99,6 +101,11 @@ const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
   path: '/notificacoes',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMensagensRoute = AppMensagensRouteImport.update({
+  id: '/mensagens',
+  path: '/mensagens',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppFavoritosRoute = AppFavoritosRouteImport.update({
   id: '/favoritos',
   path: '/favoritos',
@@ -134,6 +141,12 @@ const AppPerfilUserIdRoute = AppPerfilUserIdRouteImport.update({
   path: '/perfil/$userId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMensagensConversationIdRoute =
+  AppMensagensConversationIdRouteImport.update({
+    id: '/$conversationId',
+    path: '/$conversationId',
+    getParentRoute: () => AppMensagensRoute,
+  } as any)
 const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -231,6 +244,7 @@ export interface FileRoutesByFullPath {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
@@ -249,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -265,6 +280,7 @@ export interface FileRoutesByTo {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
@@ -284,6 +300,7 @@ export interface FileRoutesByTo {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRoute
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin': typeof AppAdminIndexRoute
@@ -303,6 +320,7 @@ export interface FileRoutesById {
   '/_app/busca': typeof AppBuscaRoute
   '/_app/conta': typeof AppContaRouteWithChildren
   '/_app/favoritos': typeof AppFavoritosRoute
+  '/_app/mensagens': typeof AppMensagensRouteWithChildren
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
   '/_app/postar': typeof AppPostarRoute
@@ -322,6 +340,7 @@ export interface FileRoutesById {
   '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/_app/perfil/$userId': typeof AppPerfilUserIdRoute
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/_app/admin/': typeof AppAdminIndexRoute
@@ -342,6 +361,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/postar'
@@ -360,6 +380,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
     | '/admin/'
@@ -376,6 +397,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/postar'
@@ -395,6 +417,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
     | '/admin'
@@ -413,6 +436,7 @@ export interface FileRouteTypes {
     | '/_app/busca'
     | '/_app/conta'
     | '/_app/favoritos'
+    | '/_app/mensagens'
     | '/_app/notificacoes'
     | '/_app/planos'
     | '/_app/postar'
@@ -432,6 +456,7 @@ export interface FileRouteTypes {
     | '/_app/admin/video'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
+    | '/_app/mensagens/$conversationId'
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
     | '/_app/admin/'
@@ -529,6 +554,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppNotificacoesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/mensagens': {
+      id: '/_app/mensagens'
+      path: '/mensagens'
+      fullPath: '/mensagens'
+      preLoaderRoute: typeof AppMensagensRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/favoritos': {
       id: '/_app/favoritos'
       path: '/favoritos'
@@ -577,6 +609,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/perfil/$userId'
       preLoaderRoute: typeof AppPerfilUserIdRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/mensagens/$conversationId': {
+      id: '/_app/mensagens/$conversationId'
+      path: '/$conversationId'
+      fullPath: '/mensagens/$conversationId'
+      preLoaderRoute: typeof AppMensagensConversationIdRouteImport
+      parentRoute: typeof AppMensagensRoute
     }
     '/_app/conta/configuracoes': {
       id: '/_app/conta/configuracoes'
@@ -752,11 +791,24 @@ const AppContaRouteWithChildren = AppContaRoute._addFileChildren(
   AppContaRouteChildren,
 )
 
+interface AppMensagensRouteChildren {
+  AppMensagensConversationIdRoute: typeof AppMensagensConversationIdRoute
+}
+
+const AppMensagensRouteChildren: AppMensagensRouteChildren = {
+  AppMensagensConversationIdRoute: AppMensagensConversationIdRoute,
+}
+
+const AppMensagensRouteWithChildren = AppMensagensRoute._addFileChildren(
+  AppMensagensRouteChildren,
+)
+
 interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRouteWithChildren
   AppBuscaRoute: typeof AppBuscaRoute
   AppContaRoute: typeof AppContaRouteWithChildren
   AppFavoritosRoute: typeof AppFavoritosRoute
+  AppMensagensRoute: typeof AppMensagensRouteWithChildren
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
   AppPostarRoute: typeof AppPostarRoute
@@ -772,6 +824,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBuscaRoute: AppBuscaRoute,
   AppContaRoute: AppContaRouteWithChildren,
   AppFavoritosRoute: AppFavoritosRoute,
+  AppMensagensRoute: AppMensagensRouteWithChildren,
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
   AppPostarRoute: AppPostarRoute,
@@ -796,13 +849,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -1,12 +1,16 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { FollowButton } from "@/components/social/FollowButton";
-import { Heart, MessageCircle, Loader2, Play } from "lucide-react";
+import { Heart, Loader2, Play, MessageCircle } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/perfil/$userId")({
   component: PublicProfile,
 });
+
 
 type Profile = {
   id: string;
@@ -94,8 +98,12 @@ function PublicProfile() {
             <p className="text-xs text-muted-foreground">Seguindo</p>
           </div>
         </div>
-        <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
+        <div className="flex gap-2 items-center">
+          <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
+          <MessageActionButton targetUserId={userId} />
+        </div>
       </div>
+
 
       <div className="grid grid-cols-3 gap-1">
         {videos.map((v) => (
@@ -121,3 +129,33 @@ function PublicProfile() {
     </div>
   );
 }
+
+function MessageActionButton({ targetUserId }: { targetUserId: string }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  if (!user || user.id === targetUserId) return null;
+  const start = async () => {
+    setLoading(true);
+    const { data, error } = await supabase.rpc("start_conversation", { target_user_id: targetUserId });
+    setLoading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    navigate({ to: "/mensagens/$conversationId", params: { conversationId: data as string } });
+  };
+  return (
+    <Button
+      onClick={start}
+      disabled={loading}
+      variant="outline"
+      size="lg"
+      className="rounded-full border-orange-500 text-orange-600 hover:bg-orange-50"
+    >
+      <MessageCircle className="h-4 w-4 mr-2" />
+      Mensagem
+    </Button>
+  );
+}
+
