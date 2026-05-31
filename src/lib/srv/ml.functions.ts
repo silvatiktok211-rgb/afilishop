@@ -581,6 +581,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     // Preserve the original input URL (could be Mali link or direct link)
     const originalInput = data.url.trim();
     console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
+    const mlbuId = extractMLBU(originalInput);
     
     const mlbId = await resolveMLB(originalInput);
     if (!mlbId) {
@@ -612,12 +613,18 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       }
     }
 
+    if (!item && mlbuId) {
+      console.log(`[fetchMLProduct] /items/${mlbId} blocked or unavailable. Trying user product ${mlbuId} fallback...`);
+      item = await fetchFromUserProduct(mlbuId, mlbId, originalInput);
+      if (item?.id) resolvedItemId = item.id;
+    }
+
     if (!item) {
       const j: any = await itemRes.json().catch(() => ({}));
       console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
       const errorMsg = j.message || itemRes.statusText;
       if (itemRes.status === 403) {
-        throw new Error("Acesso negado pela API do Mercado Livre. Conecte sua conta ML em Admin → Integrações → Mercado Livre e tente novamente.");
+        throw new Error("O Mercado Livre bloqueou o endpoint principal desse anúncio, mas não foi possível recuperar o catálogo alternativo. Use o link de compartilhamento completo que contém /up/MLBU... e wid=MLB...");
       }
       if (itemRes.status === 404) {
         throw new Error(`Anúncio ${mlbId} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
@@ -625,11 +632,11 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       throw new Error(`Erro ao buscar produto (${mlbId}): ${errorMsg}`);
     }
 
-    const descRes = await callML(`/items/${resolvedItemId}/description`);
-    const desc: any = descRes.ok ? await descRes.json() : null;
+    const descRes = item.description ? null : await callML(`/items/${resolvedItemId}/description`);
+    const desc: any = descRes?.ok ? await descRes.json() : null;
 
     // Extract clean description without affiliate data
-    let cleanDescription = (desc?.plain_text || desc?.text || "").slice(0, 5000);
+    let cleanDescription = (item.description || desc?.plain_text || desc?.text || "").slice(0, 5000);
     cleanDescription = cleanDescription
       .replace(/\[?Anúncio\]?/gi, "")
       .replace(/Publicado por:.*?(?=\n|$)/gi, "")
