@@ -61,7 +61,10 @@ function ProductPage() {
   const removeComment = useServerFn(deleteProductComment);
   const [enrich, setEnrich] = useState<any | null>(null);
 
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
   const loadComments = async () => {
+    if (!isUuid) return;
     try {
       const res = await fetchComments({ data: { productId: id } });
       setComments(res.comments || []);
