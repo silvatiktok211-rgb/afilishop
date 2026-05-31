@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, ImageIcon, Zap, Crown, Sparkles, BadgeCheck } from "lucide-react";
+import { Heart, ImageIcon, Zap, Crown, Sparkles, BadgeCheck, Eye, ArrowRight } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
