@@ -157,17 +157,18 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         </Link>
       )}
       
-      {product.affiliate_url && (
-        <div className="px-1 pb-1 mt-2">
-          <Link
-            to="/produto/$id"
-            params={{ id: product.id }}
-            className="w-full flex items-center justify-center gap-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-primary transition-colors"
-          >
-            Ver detalhes e comentários
-          </Link>
-        </div>
-      )}
+      <div className="px-1 pb-1 mt-2">
+        <Link
+          to="/produto/$id"
+          params={{ id: product.id }}
+          onClick={onClick}
+          className="group/btn w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-gradient-to-r from-primary to-orange-500 text-white text-xs font-bold uppercase tracking-wide shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          Ver detalhes
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/btn:translate-x-0.5" />
+        </Link>
+      </div>
     </div>
   );
 }
