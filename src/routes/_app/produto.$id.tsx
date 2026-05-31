@@ -61,7 +61,10 @@ function ProductPage() {
   const removeComment = useServerFn(deleteProductComment);
   const [enrich, setEnrich] = useState<any | null>(null);
 
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
   const loadComments = async () => {
+    if (!isUuid) return;
     try {
       const res = await fetchComments({ data: { productId: id } });
       setComments(res.comments || []);
@@ -117,6 +120,7 @@ function ProductPage() {
   };
 
 	  useEffect(() => {
+	    if (!isUuid) { setProduct(null); return; }
 	    (async () => {
 	      const [{ data: p }, { data: o }, { data: h }, { data: ml }] = await Promise.all([
 	        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,old_price,discount_percentage,free_shipping,category:categories(name,slug)").eq("id", id).maybeSingle(),
