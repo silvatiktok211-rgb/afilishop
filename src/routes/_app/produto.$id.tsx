@@ -120,6 +120,7 @@ function ProductPage() {
   };
 
 	  useEffect(() => {
+	    if (!isUuid) { setProduct(null); return; }
 	    (async () => {
 	      const [{ data: p }, { data: o }, { data: h }, { data: ml }] = await Promise.all([
 	        supabase.from("products").select("id,title,description,price,currency,image_url,images,affiliate_url,old_price,discount_percentage,free_shipping,category:categories(name,slug)").eq("id", id).maybeSingle(),
