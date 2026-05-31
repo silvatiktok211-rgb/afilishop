@@ -186,6 +186,22 @@ function normalizeMLB(value: string | null | undefined): string | null {
   return match ? `MLB${match[1]}` : null;
 }
 
+function normalizeMLBU(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const match = value.match(/MLBU(\d{6,15})/i);
+  return match ? `MLBU${match[1]}` : null;
+}
+
+function extractMLBU(input: string): string | null {
+  const raw = (input || "").trim();
+  if (!raw) return null;
+  const decoded = (() => {
+    try { return decodeURIComponent(raw); } catch { return raw; }
+  })();
+  const fromPath = decoded.match(/\/up\/(MLBU\d{6,15})/i) || decoded.match(/\b(MLBU\d{6,15})\b/i);
+  return fromPath ? normalizeMLBU(fromPath[1]) : null;
+}
+
 // Real MLB IDs are: MLB followed by 6 to 15 digits
 function isRealMLBId(id: string): boolean {
   return /^MLB\d{6,15}$/.test((id || "").toUpperCase());
@@ -413,6 +429,41 @@ async function fetchCategoryPath(categoryId: string | null | undefined): Promise
   } catch {
     return [];
   }
+}
+
+async function fetchFromUserProduct(userProductId: string, fallbackItemId: string, originalInput: string) {
+  const [userProductRes, offersRes, descRes] = await Promise.all([
+    callML(`/user-products/${userProductId}`),
+    callML(`/products/${userProductId}/items`),
+    callML(`/items/${fallbackItemId}/description`),
+  ]);
+
+  if (!userProductRes.ok) return null;
+
+  const userProduct: any = await userProductRes.json();
+  const offers: any = offersRes.ok ? await offersRes.json().catch(() => null) : null;
+  const offer = Array.isArray(offers?.results) ? offers.results[0] : null;
+  const desc: any = descRes.ok ? await descRes.json().catch(() => null) : null;
+  const pictures = Array.isArray(userProduct.pictures)
+    ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
+    : [];
+
+  return {
+    id: offer?.item_id || fallbackItemId,
+    title: userProduct.name || userProduct.family_name || "Produto Mercado Livre",
+    description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
+    price: Number(offer?.price ?? 0),
+    original_price: offer?.original_price ? Number(offer.original_price) : null,
+    currency_id: offer?.currency_id ?? "BRL",
+    pictures,
+    secure_thumbnail: userProduct.thumbnail?.secure_url || userProduct.thumbnail?.url || pictures[0]?.secure_url || "",
+    thumbnail: userProduct.thumbnail?.secure_url || userProduct.thumbnail?.url || pictures[0]?.secure_url || "",
+    shipping: { free_shipping: Boolean(offer?.shipping?.free_shipping) },
+    category_id: offer?.category_id ?? null,
+    status: "active",
+    available_quantity: Number(offer?.available_quantity ?? 1),
+    permalink: originalInput,
+  };
 }
 
 // ---- server functions ----
