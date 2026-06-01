@@ -1229,6 +1229,10 @@ export type Database = {
         | "price_reduction"
         | "abandoned_cart"
         | "favorite_discount"
+        | "opportunity"
+        | "streak"
+        | "upgrade_suggestion"
+        | "ranking"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1367,6 +1371,10 @@ export const Constants = {
         "price_reduction",
         "abandoned_cart",
         "favorite_discount",
+        "opportunity",
+        "streak",
+        "upgrade_suggestion",
+        "ranking",
       ],
     },
   },
