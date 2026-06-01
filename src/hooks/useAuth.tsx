@@ -180,6 +180,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Atualiza streak diário (1x por sessão)
+  useEffect(() => {
+    if (!user?.id) return;
+    const key = `streak-touched-${user.id}-${new Date().toDateString()}`;
+    if (typeof window !== "undefined" && window.sessionStorage.getItem(key)) return;
+    supabase.rpc("touch_user_streak").then(() => {
+      if (typeof window !== "undefined") window.sessionStorage.setItem(key, "1");
+    }).catch((e) => console.error("[streak] error", e));
+  }, [user?.id]);
+
   // Realtime ban check — separate effect so re-subscription only happens
   // when the user id actually changes.
   useEffect(() => {

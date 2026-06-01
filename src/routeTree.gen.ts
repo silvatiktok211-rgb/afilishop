@@ -17,6 +17,7 @@ import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppVideosRouteImport } from './routes/_app/videos'
+import { Route as AppRankingRouteImport } from './routes/_app/ranking'
 import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
@@ -84,6 +85,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppVideosRoute = AppVideosRouteImport.update({
   id: '/videos',
   path: '/videos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRankingRoute = AppRankingRouteImport.update({
+  id: '/ranking',
+  path: '/ranking',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPostarRoute = AppPostarRouteImport.update({
@@ -248,6 +254,7 @@ export interface FileRoutesByFullPath {
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
+  '/ranking': typeof AppRankingRoute
   '/videos': typeof AppVideosRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -284,6 +291,7 @@ export interface FileRoutesByTo {
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/postar': typeof AppPostarRoute
+  '/ranking': typeof AppRankingRoute
   '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
@@ -324,6 +332,7 @@ export interface FileRoutesById {
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
   '/_app/postar': typeof AppPostarRoute
+  '/_app/ranking': typeof AppRankingRoute
   '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/ai-strategy': typeof AppAdminAiStrategyRoute
@@ -365,6 +374,7 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/planos'
     | '/postar'
+    | '/ranking'
     | '/videos'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
@@ -401,6 +411,7 @@ export interface FileRouteTypes {
     | '/notificacoes'
     | '/planos'
     | '/postar'
+    | '/ranking'
     | '/videos'
     | '/'
     | '/admin/ai-strategy'
@@ -440,6 +451,7 @@ export interface FileRouteTypes {
     | '/_app/notificacoes'
     | '/_app/planos'
     | '/_app/postar'
+    | '/_app/ranking'
     | '/_app/videos'
     | '/_app/'
     | '/_app/admin/ai-strategy'
@@ -531,6 +543,13 @@ declare module '@tanstack/react-router' {
       path: '/videos'
       fullPath: '/videos'
       preLoaderRoute: typeof AppVideosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ranking': {
+      id: '/_app/ranking'
+      path: '/ranking'
+      fullPath: '/ranking'
+      preLoaderRoute: typeof AppRankingRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/postar': {
@@ -812,6 +831,7 @@ interface AppRouteChildren {
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
   AppPostarRoute: typeof AppPostarRoute
+  AppRankingRoute: typeof AppRankingRoute
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
@@ -828,6 +848,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
   AppPostarRoute: AppPostarRoute,
+  AppRankingRoute: AppRankingRoute,
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
