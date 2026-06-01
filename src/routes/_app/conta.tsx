@@ -45,6 +45,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { EngagementCard } from "@/components/engagement/EngagementCard";
+import { StreakBar } from "@/components/engagement/StreakBar";
+import { PosicaoProduto } from "@/components/engagement/PosicaoProduto";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
