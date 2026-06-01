@@ -467,8 +467,21 @@ function AccountPage() {
                 className="h-full rounded-full bg-gradient-to-r from-[#FF6B00] to-[#FF7F24] transition-all"
                 style={{ width: `${vipProgress}%` }}
               />
-            </div>
           </div>
+        </div>
+
+        {/* Engajamento: streak + oportunidades perdidas */}
+        {canManageProducts || isVip || produtos > 0 ? (
+          <div className="mt-4 space-y-3">
+            {(profile as any)?.streak_atual > 0 && (
+              <StreakBar
+                streak={(profile as any).streak_atual}
+                beneficio={(profile as any).beneficio_streak ?? null}
+              />
+            )}
+            <EngagementCard />
+          </div>
+        ) : null}
         </div>
 
         {showAds && (
