@@ -185,9 +185,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user?.id) return;
     const key = `streak-touched-${user.id}-${new Date().toDateString()}`;
     if (typeof window !== "undefined" && window.sessionStorage.getItem(key)) return;
-    supabase.rpc("touch_user_streak").then(() => {
+    Promise.resolve(supabase.rpc("touch_user_streak")).then(() => {
       if (typeof window !== "undefined") window.sessionStorage.setItem(key, "1");
-    }).catch((e) => console.error("[streak] error", e));
+    }).catch((e: unknown) => console.error("[streak] error", e));
   }, [user?.id]);
 
   // Realtime ban check — separate effect so re-subscription only happens
