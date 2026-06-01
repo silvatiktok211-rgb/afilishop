@@ -45,6 +45,9 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { EngagementCard } from "@/components/engagement/EngagementCard";
+import { StreakBar } from "@/components/engagement/StreakBar";
+import { PosicaoProduto } from "@/components/engagement/PosicaoProduto";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -464,8 +467,21 @@ function AccountPage() {
                 className="h-full rounded-full bg-gradient-to-r from-[#FF6B00] to-[#FF7F24] transition-all"
                 style={{ width: `${vipProgress}%` }}
               />
-            </div>
           </div>
+        </div>
+
+        {/* Engajamento: streak + oportunidades perdidas */}
+        {canManageProducts || isVip || produtos > 0 ? (
+          <div className="mt-4 space-y-3">
+            {(profile as any)?.streak_atual > 0 && (
+              <StreakBar
+                streak={(profile as any).streak_atual}
+                beneficio={(profile as any).beneficio_streak ?? null}
+              />
+            )}
+            <EngagementCard />
+          </div>
+        ) : null}
         </div>
 
         {showAds && (
@@ -638,6 +654,7 @@ function AccountPage() {
                           </div>
                         </div>
                       </div>
+                      <div className="px-2.5 pb-2.5"><PosicaoProduto productId={p.id} /></div>
                     </Link>
                   ))}
                 </div>

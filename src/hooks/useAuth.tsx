@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase
           .from("profiles")
           .select(
-            "id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type",
+            "id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type, streak_atual, streak_maximo, beneficio_streak, ultimo_acesso",
           )
           .eq("id", uid)
           .maybeSingle();
@@ -179,6 +179,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Atualiza streak diário (1x por sessão)
+  useEffect(() => {
+    if (!user?.id) return;
+    const key = `streak-touched-${user.id}-${new Date().toDateString()}`;
+    if (typeof window !== "undefined" && window.sessionStorage.getItem(key)) return;
+    Promise.resolve(supabase.rpc("touch_user_streak")).then(() => {
+      if (typeof window !== "undefined") window.sessionStorage.setItem(key, "1");
+    }).catch((e: unknown) => console.error("[streak] error", e));
+  }, [user?.id]);
 
   // Realtime ban check — separate effect so re-subscription only happens
   // when the user id actually changes.

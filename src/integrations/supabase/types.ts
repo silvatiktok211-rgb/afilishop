@@ -249,6 +249,36 @@ export type Database = {
         }
         Relationships: []
       }
+      lost_clicks_cache: {
+        Row: {
+          cliques_perdidos: number
+          comissao_perdida: number
+          id: string
+          mes_referencia: string
+          product_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          cliques_perdidos?: number
+          comissao_perdida?: number
+          id?: string
+          mes_referencia: string
+          product_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          cliques_perdidos?: number
+          comissao_perdida?: number
+          id?: string
+          mes_referencia?: string
+          product_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           content: string
@@ -430,6 +460,42 @@ export type Database = {
           slot_number?: number
           thumbnail?: string | null
           title?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      monthly_performance: {
+        Row: {
+          cliques_perdidos: number
+          cliques_recebidos: number
+          comissao_estimada: number
+          comissao_perdida: number
+          id: string
+          mes_referencia: string
+          posicao_media: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          cliques_perdidos?: number
+          cliques_recebidos?: number
+          comissao_estimada?: number
+          comissao_perdida?: number
+          id?: string
+          mes_referencia: string
+          posicao_media?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          cliques_perdidos?: number
+          cliques_recebidos?: number
+          comissao_estimada?: number
+          comissao_perdida?: number
+          id?: string
+          mes_referencia?: string
+          posicao_media?: number
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -798,6 +864,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          beneficio_streak: string | null
           cep: string | null
           created_at: string
           display_name: string | null
@@ -808,11 +875,15 @@ export type Database = {
           phone: string | null
           role: string | null
           status: string
+          streak_atual: number
+          streak_maximo: number
+          ultimo_acesso: string | null
           updated_at: string
           verification_type: string | null
         }
         Insert: {
           avatar_url?: string | null
+          beneficio_streak?: string | null
           cep?: string | null
           created_at?: string
           display_name?: string | null
@@ -823,11 +894,15 @@ export type Database = {
           phone?: string | null
           role?: string | null
           status?: string
+          streak_atual?: number
+          streak_maximo?: number
+          ultimo_acesso?: string | null
           updated_at?: string
           verification_type?: string | null
         }
         Update: {
           avatar_url?: string | null
+          beneficio_streak?: string | null
           cep?: string | null
           created_at?: string
           display_name?: string | null
@@ -838,6 +913,9 @@ export type Database = {
           phone?: string | null
           role?: string | null
           status?: string
+          streak_atual?: number
+          streak_maximo?: number
+          ultimo_acesso?: string | null
           updated_at?: string
           verification_type?: string | null
         }
@@ -1196,6 +1274,26 @@ export type Database = {
         Returns: undefined
       }
       delete_user_account: { Args: never; Returns: undefined }
+      get_monthly_ranking: {
+        Args: { _limit?: number; _mes: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          tier: number
+          total_cliques: number
+          user_id: string
+        }[]
+      }
+      get_product_ranking_for_user: {
+        Args: { _product_id: string; _user_id: string }
+        Returns: {
+          melhor_plano_acima: number
+          plano_atual: number
+          planos_acima_count: number
+          posicao: number
+          total_vendedores: number
+        }[]
+      }
       has_any_role: {
         Args: {
           _roles: Database["public"]["Enums"]["app_role"][]
@@ -1216,6 +1314,14 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       start_conversation: { Args: { target_user_id: string }; Returns: string }
+      touch_user_streak: {
+        Args: never
+        Returns: {
+          beneficio_streak: string
+          streak_atual: number
+          streak_maximo: number
+        }[]
+      }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
@@ -1229,6 +1335,10 @@ export type Database = {
         | "price_reduction"
         | "abandoned_cart"
         | "favorite_discount"
+        | "opportunity"
+        | "streak"
+        | "upgrade_suggestion"
+        | "ranking"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1367,6 +1477,10 @@ export const Constants = {
         "price_reduction",
         "abandoned_cart",
         "favorite_discount",
+        "opportunity",
+        "streak",
+        "upgrade_suggestion",
+        "ranking",
       ],
     },
   },
