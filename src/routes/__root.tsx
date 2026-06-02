@@ -61,9 +61,10 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "manifest", href: "/manifest.json" },
       { rel: "icon", href: "/icon-192.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/icon-192.png" },
+      { rel: "apple-touch-icon", sizes: "512x512", href: "/icon-512.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap" },
@@ -108,6 +109,20 @@ function RootComponent() {
     if (!sessionStorage.getItem("afilishop_splash_seen")) {
       setShowSplash(true);
       sessionStorage.setItem("afilishop_splash_seen", "1");
+    }
+
+    // PWA service worker registration — only in production, outside iframes/preview
+    if ("serviceWorker" in navigator) {
+      const inIframe = (() => { try { return window.self !== window.top; } catch { return true; } })();
+      const host = window.location.hostname;
+      const isPreview = host.includes("id-preview--") || host.includes("lovableproject.com") || host === "localhost";
+      if (inIframe || isPreview) {
+        navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+      } else {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/service-worker.js").catch((e) => console.warn("SW register failed:", e));
+        });
+      }
     }
   }, []);
 
