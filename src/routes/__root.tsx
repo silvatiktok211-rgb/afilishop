@@ -61,17 +61,13 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      // { rel: "manifest", href: "/manifest.json" }, // Disabled in favor of Progressier
-      { rel: "manifest", href: "https://progressier.app/NPRPjb7Adyzghahdlerh/progressier.json" },
+      { rel: "manifest", href: "/manifest.json" },
       { rel: "icon", href: "/icon-192.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/icon-192.png" },
       { rel: "apple-touch-icon", sizes: "512x512", href: "/icon-512.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap" },
-    ],
-    scripts: [
-      { src: "https://progressier.app/NPRPjb7Adyzghahdlerh/script.js", defer: true },
     ],
   }),
   shellComponent: RootShell,
