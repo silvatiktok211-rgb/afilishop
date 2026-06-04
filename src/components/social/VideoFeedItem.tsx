@@ -50,7 +50,10 @@ export function VideoFeedItem({
   const [likes, setLikes] = useState(video.likes_count);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const canDelete = !!user && (user.id === video.user_id || isAdmin);
+  const [reason, setReason] = useState("");
+  const isOwner = !!user && user.id === video.user_id;
+  const canDelete = !!user && (isOwner || isAdmin);
+  const needsReason = !!user && isAdmin && !isOwner;
 
   useEffect(() => {
     const v = ref.current;
