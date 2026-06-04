@@ -154,7 +154,34 @@ export function VideoFeedItem({
           <Share2 className="h-9 w-9 drop-shadow-lg" />
           <span className="text-xs font-semibold drop-shadow">Share</span>
         </button>
+        {canDelete && (
+          <button
+            onClick={() => setConfirmOpen(true)}
+            className="flex flex-col items-center"
+            aria-label="Excluir vídeo"
+          >
+            <Trash2 className="h-9 w-9 drop-shadow-lg text-red-400" />
+            <span className="text-xs font-semibold drop-shadow">Excluir</span>
+          </button>
+        )}
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir vídeo?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
+              {deleting ? "Excluindo..." : "Excluir"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Bottom overlay */}
       <div className="absolute bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white space-y-3">
