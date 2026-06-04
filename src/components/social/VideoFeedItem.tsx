@@ -185,17 +185,28 @@ export function VideoFeedItem({
         )}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog open={confirmOpen} onOpenChange={(o) => { setConfirmOpen(o); if (!o) setReason(""); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir vídeo?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente.
+              {needsReason
+                ? "Informe o motivo da remoção. O usuário será notificado."
+                : "Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {needsReason && (
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ex: Conteúdo inadequado, viola as regras..."
+              rows={3}
+              maxLength={500}
+            />
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
+            <AlertDialogAction onClick={handleDelete} disabled={deleting || (needsReason && !reason.trim())}>
               {deleting ? "Excluindo..." : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>
