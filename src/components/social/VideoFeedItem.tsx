@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music, Trash2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
