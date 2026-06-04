@@ -92,7 +92,12 @@ function VideosFeed() {
             className="h-full w-full snap-start"
             style={{ height: "calc(100vh - 4rem)" }}
           >
-            <VideoFeedItem video={v} isActive={i === activeIdx} onOpenComments={setCommentsFor} />
+            <VideoFeedItem
+              video={v}
+              isActive={i === activeIdx}
+              onOpenComments={setCommentsFor}
+              onDeleted={(id) => setVideos((prev) => prev.filter((x) => x.id !== id))}
+            />
           </div>
         ))}
       </div>
