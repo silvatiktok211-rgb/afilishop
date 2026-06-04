@@ -36,15 +36,20 @@ export function VideoFeedItem({
   video,
   isActive,
   onOpenComments,
+  onDeleted,
 }: {
   video: SocialVideo;
   isActive: boolean;
   onOpenComments: (id: string) => void;
+  onDeleted?: (id: string) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = !!user && (user.id === video.user_id || isAdmin);
 
   useEffect(() => {
     const v = ref.current;
