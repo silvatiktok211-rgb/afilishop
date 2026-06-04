@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -49,7 +50,10 @@ export function VideoFeedItem({
   const [likes, setLikes] = useState(video.likes_count);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const canDelete = !!user && (user.id === video.user_id || isAdmin);
+  const [reason, setReason] = useState("");
+  const isOwner = !!user && user.id === video.user_id;
+  const canDelete = !!user && (isOwner || isAdmin);
+  const needsReason = !!user && isAdmin && !isOwner;
 
   useEffect(() => {
     const v = ref.current;
@@ -100,7 +104,21 @@ export function VideoFeedItem({
   };
 
   const handleDelete = async () => {
+    if (needsReason && !reason.trim()) {
+      toast.error("Informe o motivo da exclusão");
+      return;
+    }
     setDeleting(true);
+    // Notify owner BEFORE delete (admin removing someone else's video)
+    if (needsReason) {
+      await supabase.from("notifications").insert({
+        user_id: video.user_id,
+        type: "admin",
+        title: "Seu vídeo foi removido",
+        body: `Motivo: ${reason.trim()}`,
+        is_system_protected: true,
+      });
+    }
     const { error } = await supabase.from("social_videos").delete().eq("id", video.id);
     setDeleting(false);
     if (error) {
@@ -109,6 +127,7 @@ export function VideoFeedItem({
     }
     toast.success("Vídeo excluído");
     setConfirmOpen(false);
+    setReason("");
     onDeleted?.(video.id);
   };
 
@@ -166,17 +185,28 @@ export function VideoFeedItem({
         )}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog open={confirmOpen} onOpenChange={(o) => { setConfirmOpen(o); if (!o) setReason(""); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir vídeo?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente.
+              {needsReason
+                ? "Informe o motivo da remoção. O usuário será notificado."
+                : "Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {needsReason && (
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ex: Conteúdo inadequado, viola as regras..."
+              rows={3}
+              maxLength={500}
+            />
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
+            <AlertDialogAction onClick={handleDelete} disabled={deleting || (needsReason && !reason.trim())}>
               {deleting ? "Excluindo..." : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>
