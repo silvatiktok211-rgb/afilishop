@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music, Trash2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -26,15 +36,20 @@ export function VideoFeedItem({
   video,
   isActive,
   onOpenComments,
+  onDeleted,
 }: {
   video: SocialVideo;
   isActive: boolean;
   onOpenComments: (id: string) => void;
+  onDeleted?: (id: string) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = !!user && (user.id === video.user_id || isAdmin);
 
   useEffect(() => {
     const v = ref.current;
@@ -84,6 +99,19 @@ export function VideoFeedItem({
     } catch {}
   };
 
+  const handleDelete = async () => {
+    setDeleting(true);
+    const { error } = await supabase.from("social_videos").delete().eq("id", video.id);
+    setDeleting(false);
+    if (error) {
+      toast.error(error.message || "Falha ao excluir vídeo");
+      return;
+    }
+    toast.success("Vídeo excluído");
+    setConfirmOpen(false);
+    onDeleted?.(video.id);
+  };
+
   return (
     <div className="relative h-full w-full snap-start snap-always bg-black flex items-center justify-center overflow-hidden">
       <video
@@ -126,7 +154,34 @@ export function VideoFeedItem({
           <Share2 className="h-9 w-9 drop-shadow-lg" />
           <span className="text-xs font-semibold drop-shadow">Share</span>
         </button>
+        {canDelete && (
+          <button
+            onClick={() => setConfirmOpen(true)}
+            className="flex flex-col items-center"
+            aria-label="Excluir vídeo"
+          >
+            <Trash2 className="h-9 w-9 drop-shadow-lg text-red-400" />
+            <span className="text-xs font-semibold drop-shadow">Excluir</span>
+          </button>
+        )}
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir vídeo?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
+              {deleting ? "Excluindo..." : "Excluir"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Bottom overlay */}
       <div className="absolute bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white space-y-3">
