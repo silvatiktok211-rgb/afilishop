@@ -99,6 +99,19 @@ export function VideoFeedItem({
     } catch {}
   };
 
+  const handleDelete = async () => {
+    setDeleting(true);
+    const { error } = await supabase.from("social_videos").delete().eq("id", video.id);
+    setDeleting(false);
+    if (error) {
+      toast.error(error.message || "Falha ao excluir vídeo");
+      return;
+    }
+    toast.success("Vídeo excluído");
+    setConfirmOpen(false);
+    onDeleted?.(video.id);
+  };
+
   return (
     <div className="relative h-full w-full snap-start snap-always bg-black flex items-center justify-center overflow-hidden">
       <video
