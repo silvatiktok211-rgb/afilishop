@@ -93,6 +93,10 @@ function AdminSettings() {
         setSplashVisual({ image_url: v.image_url || "", enabled: v.enabled !== false });
       }
 
+      const { data: iconData } = await supabase.from("site_settings").select("*").eq("key", "app_icon_url").maybeSingle();
+      if (iconData?.value) setAppIconUrl(iconData.value as string);
+
+
       // Load AI keys status (masked)
       try {
         const aiStatus = await getAiKeysFn({});
