@@ -254,7 +254,22 @@ function AdminSettings() {
     finally { setUploadingSplash(false); }
   };
 
+  const handleAppIconUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Selecione uma imagem (PNG recomendado, 512x512).");
+      return;
+    }
+    setUploadingAppIcon(true);
+    try {
+      const url = await uploadToFolder(file, "app-icon");
+      setAppIconUrl(url);
+      toast.success("Ícone do app enviado. Salve para aplicar.");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingAppIcon(false); }
+  };
+
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
+
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6">
