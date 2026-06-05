@@ -36,14 +36,18 @@ function AdminSettings() {
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
   const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
   const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "", enabled: true });
+  const [appIconUrl, setAppIconUrl] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSplash, setUploadingSplash] = useState(false);
+  const [uploadingAppIcon, setUploadingAppIcon] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bgRef = useRef<HTMLInputElement>(null);
   const splashRef = useRef<HTMLInputElement>(null);
+  const appIconRef = useRef<HTMLInputElement>(null);
+
 
   // AI Keys state
   const [geminiKey, setGeminiKey] = useState("");
