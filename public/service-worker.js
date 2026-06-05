@@ -1,5 +1,5 @@
 // Afilishop PWA Service Worker
-const CACHE_NAME = "afilishop-v2";
+const CACHE_NAME = "afilishop-v3";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   "/",
@@ -60,17 +60,23 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Push notifications
+// Push notifications — branded Afilishop appearance
 self.addEventListener("push", (event) => {
-  let data = { title: "Afilishop", body: "Você tem uma nova notificação" };
-  try { if (event.data) data = { ...data, ...event.data.json() }; } catch { /* noop */ }
+  let payload = { body: "Você tem uma nova notificação" };
+  try { if (event.data) payload = { ...payload, ...event.data.json() }; } catch { /* noop */ }
+  const body = payload.body || payload.message || "Você tem uma nova notificação";
+  const subtitle = payload.title && payload.title !== "Afilishop" ? payload.title : undefined;
   event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
+    self.registration.showNotification("Afilishop", {
+      body: subtitle ? `${subtitle}\n${body}` : body,
       icon: "/icons/icon-192x192.png",
       badge: "/icons/icon-96x96.png",
+      image: payload.image,
       vibrate: [200, 100, 200],
-      data: { url: data.url || "/" },
+      tag: payload.tag || "afilishop-notification",
+      renotify: true,
+      requireInteraction: false,
+      data: { url: payload.url || "/", themeColor: "#F37335" },
       actions: [{ action: "open", title: "Abrir App" }],
     })
   );
