@@ -49,6 +49,30 @@ export function Layout() {
     };
   }, []);
 
+  // Apply custom app icon (favicon / apple-touch-icon / manifest icons) at runtime
+  useEffect(() => {
+    const url = settings.app_icon_url as string | undefined;
+    if (!url) return;
+    const selectors = [
+      "link[rel='icon']",
+      "link[rel='shortcut icon']",
+      "link[rel='apple-touch-icon']",
+      "link[rel='apple-touch-icon-precomposed']",
+      "link[rel='mask-icon']",
+    ];
+    selectors.forEach(sel => {
+      document.querySelectorAll<HTMLLinkElement>(sel).forEach(el => { el.href = url; });
+    });
+    // Ensure at least one favicon exists
+    if (!document.querySelector("link[rel='icon']")) {
+      const link = document.createElement("link");
+      link.rel = "icon";
+      link.href = url;
+      document.head.appendChild(link);
+    }
+  }, [settings.app_icon_url]);
+
+
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
     if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });

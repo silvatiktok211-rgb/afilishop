@@ -36,14 +36,18 @@ function AdminSettings() {
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
   const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
   const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "", enabled: true });
+  const [appIconUrl, setAppIconUrl] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSplash, setUploadingSplash] = useState(false);
+  const [uploadingAppIcon, setUploadingAppIcon] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bgRef = useRef<HTMLInputElement>(null);
   const splashRef = useRef<HTMLInputElement>(null);
+  const appIconRef = useRef<HTMLInputElement>(null);
+
 
   // AI Keys state
   const [geminiKey, setGeminiKey] = useState("");
@@ -88,6 +92,10 @@ function AdminSettings() {
         const v = splashData.value as Partial<SplashVisual>;
         setSplashVisual({ image_url: v.image_url || "", enabled: v.enabled !== false });
       }
+
+      const { data: iconData } = await supabase.from("site_settings").select("*").eq("key", "app_icon_url").maybeSingle();
+      if (iconData?.value) setAppIconUrl(iconData.value as string);
+
 
       // Load AI keys status (masked)
       try {
@@ -149,7 +157,13 @@ function AdminSettings() {
           key: "splash_config",
           value: splashVisual,
           updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "app_icon_url",
+          value: appIconUrl,
+          updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
+
       ]);
       toast.success("Configurações salvas com sucesso!");
     } catch (error: any) {
@@ -240,7 +254,22 @@ function AdminSettings() {
     finally { setUploadingSplash(false); }
   };
 
+  const handleAppIconUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Selecione uma imagem (PNG recomendado, 512x512).");
+      return;
+    }
+    setUploadingAppIcon(true);
+    try {
+      const url = await uploadToFolder(file, "app-icon");
+      setAppIconUrl(url);
+      toast.success("Ícone do app enviado. Salve para aplicar.");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingAppIcon(false); }
+  };
+
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
+
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6">
@@ -473,6 +502,47 @@ function AdminSettings() {
           <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
             <Palette className="h-5 w-5 text-primary" /> Personalização Visual
           </h2>
+
+          <div className="space-y-3 mb-6 pb-6 border-b">
+            <Label className="flex items-center gap-2 text-base">
+              <ImageIcon className="h-4 w-4" /> Ícone do App
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              PNG quadrado, recomendado 512x512. Aplica imediatamente no favicon e no ícone "Adicionar à tela inicial".
+              Para apps já instalados (TWA/PWA), o usuário precisa reinstalar para ver o novo ícone do sistema.
+            </p>
+
+            <input
+              ref={appIconRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleAppIconUpload(e.target.files[0])}
+            />
+
+            {appIconUrl ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed p-4 bg-secondary/30 flex justify-center">
+                  <img src={appIconUrl} alt="App icon" className="h-24 w-24 object-contain rounded-2xl shadow" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => appIconRef.current?.click()} disabled={uploadingAppIcon}>
+                    {uploadingAppIcon ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar ícone
+                  </Button>
+                  <Button variant="destructive" onClick={() => setAppIconUrl("")}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Remover
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => appIconRef.current?.click()} disabled={uploadingAppIcon}>
+                {uploadingAppIcon ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingAppIcon ? "Enviando..." : "Upload do ícone do app"}
+              </Button>
+            )}
+          </div>
+
 
           <div className="space-y-3 mb-6">
             <Label className="flex items-center gap-2 text-base">
