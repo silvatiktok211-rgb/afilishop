@@ -1,5 +1,5 @@
 // Afilishop PWA Service Worker
-const CACHE_NAME = "afilishop-v2";
+const CACHE_NAME = "afilishop-v3";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   "/",
