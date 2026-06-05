@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "app.lovable.afilishop",
-      "sha256_cert_fingerprints": [
-        "REPLACE_WITH_SHA256_FROM_PWABUILDER"
-      ]
-    }
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.lovable.afilishop.twa",
+    "sha256_cert_fingerprints": ["70:20:28:51:89:43:05:23:1F:31:BF:27:42:09:18:32:2A:A6:92:80:87:2C:AD:8D:8D:F4:AB:37:95:36:40:20"]
   }
-]
+}]
