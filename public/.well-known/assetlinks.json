@@ -1,1 +1,1 @@
-[{"relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "app.lovable.afilishop.twa", "sha256_cert_fingerprints": ["78:20:28:51:39:48:05:23:1F:31:BF:27:42:09:18:32:2A:A6:92:B0:B7:2C:AD:80:00:F4:AB:37:95:36:40:20"]}}]
+[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "app.lovable.afilishop.twa", "sha256_cert_fingerprints": ["70:20:28:51:39:48:05:23:1F:31:BF:27:42:09:18:32:2A:A6:92:BD:B7:2C:AD:8D:0D:F4:AB:37:95:36:40:20"]}}]
