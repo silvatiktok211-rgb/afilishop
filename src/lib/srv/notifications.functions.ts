@@ -3,6 +3,27 @@ import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { sendFcmToTokens } from "./fcm.server";
+
+async function collectFcmTokens(
+  admin: ReturnType<typeof createClient<Database>>,
+  scope: { all?: boolean; userIds?: string[] },
+): Promise<string[]> {
+  let q = admin.from("profiles").select("fcm_token").not("fcm_token", "is", null);
+  if (!scope.all && scope.userIds?.length) q = q.in("id", scope.userIds);
+  const { data, error } = await q;
+  if (error) {
+    console.warn("[notifications] fetch fcm_tokens failed:", error);
+    return [];
+  }
+  return Array.from(
+    new Set(
+      (data ?? [])
+        .map((r: any) => r.fcm_token as string | null)
+        .filter((t): t is string => !!t && t.length > 10),
+    ),
+  );
+}
 
 const sendSchema = z.object({
   title: z.string().min(1).max(120),
