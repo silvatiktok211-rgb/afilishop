@@ -168,6 +168,16 @@ export function VideoFeedItem({
         playsInline
         muted={false}
         className="h-full w-full object-contain"
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          if (!v.duration || !isFinite(v.duration)) return;
+          const pct = (v.currentTime / v.duration) * 100;
+          if (pct > maxProgressRef.current) maxProgressRef.current = pct;
+        }}
+        onEnded={() => {
+          maxProgressRef.current = 100;
+          reportProgress();
+        }}
         onClick={() => {
           const v = ref.current;
           if (!v) return;
