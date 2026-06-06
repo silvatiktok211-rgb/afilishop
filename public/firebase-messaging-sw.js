@@ -13,22 +13,53 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+function uniqueTag(base) {
+  return `${base || "afilishop"}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// Handles BOTH notification and data-only messages in background.
 messaging.onBackgroundMessage((payload) => {
   const n = payload.notification || {};
   const data = payload.data || {};
+  const title = n.title || data.title || "Afilishop";
   const body = n.body || data.body || "Você tem uma nova notificação";
-  const subtitle = n.title && n.title !== "Afilishop" ? n.title : undefined;
+  const tag = uniqueTag(data.tag); // ALWAYS unique → never overwrite
 
-  self.registration.showNotification("Afilishop", {
-    body: subtitle ? `${subtitle}\n${body}` : body,
+  self.registration.showNotification(title, {
+    body,
     icon: "/icons/icon-192x192.png",
     badge: "/icons/icon-96x96.png",
     image: n.image || data.image,
     vibrate: [200, 100, 200],
-    tag: data.tag || "afilishop-fcm",
+    tag,
     renotify: true,
-    data: { url: data.url || "/", themeColor: "#F37335" },
+    requireInteraction: false,
+    data: { url: data.url || "/", themeColor: "#F37335", tag, type: data.type || "admin" },
   });
+});
+
+// Some browsers route data-only messages through the raw 'push' event.
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+  let payload = {};
+  try { payload = event.data.json(); } catch { payload = { data: { body: event.data.text() } }; }
+  // If FCM SDK already handled it via onBackgroundMessage, this is a no-op
+  // because that listener also calls showNotification. To avoid duplicates we
+  // only act here when there's NO 'from' field (non-FCM push) — FCM always sets it.
+  if (payload && payload.from) return;
+  const d = payload.data || payload || {};
+  const title = d.title || "Afilishop";
+  const tag = uniqueTag(d.tag);
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: d.body || "Você tem uma nova notificação",
+      icon: "/icons/icon-192x192.png",
+      badge: "/icons/icon-96x96.png",
+      tag,
+      renotify: true,
+      data: { url: d.url || "/", tag },
+    }),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
