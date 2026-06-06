@@ -1,8 +1,10 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { firebaseConfig, VAPID_PUBLIC_KEY } from "./firebase-config";
+import { saveFcmToken } from "@/lib/push-token.functions";
+
+export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope";
 
 function getFirebaseApp() {
   return getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -11,9 +13,9 @@ function getFirebaseApp() {
 async function registerSW(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) return null;
   try {
-    const existing = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
+    const existing = await navigator.serviceWorker.getRegistration(FCM_SW_SCOPE);
     if (existing) return existing;
-    return await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+    return await navigator.serviceWorker.register("/firebase-messaging-sw.js", { scope: FCM_SW_SCOPE });
   } catch (e) {
     console.warn("FCM SW register failed:", e);
     return null;
@@ -44,20 +46,12 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
     });
     if (!token) return null;
 
-    const { error: updErr, data: updData } = await supabase
-      .from("profiles")
-      .update({ fcm_token: token })
-      .eq("id", userId)
-      .select("id");
-    if (updErr) {
-      console.error("[fcm] failed to save token to profile:", updErr);
-      toast.error("Token gerado mas não foi salvo. Verifique permissões.");
-    } else if (!updData || updData.length === 0) {
-      console.warn("[fcm] token update returned 0 rows (RLS blocked update)");
-      toast.error("Token gerado mas bloqueado pelo banco (RLS).");
-    } else {
-      console.log("[fcm] token saved to profile:", userId);
-    }
+    await saveFcmToken({ data: { token } });
+    try {
+      localStorage.setItem(`afilishop_push_enabled_${userId}`, "1");
+      localStorage.setItem(`afilishop_fcm_token_${userId}`, token);
+    } catch {}
+    console.log("[fcm] token saved to profile:", userId);
 
     // Foreground messages
     onMessage(messaging, (payload) => {
