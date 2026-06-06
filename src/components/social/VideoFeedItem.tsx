@@ -118,12 +118,16 @@ export function VideoFeedItem({
 
   const share = async () => {
     const url = `${window.location.origin}/videos?v=${video.id}`;
+    let channel = "copy";
     try {
-      if (navigator.share) await navigator.share({ url });
-      else {
+      if (navigator.share) {
+        await navigator.share({ url });
+        channel = "native";
+      } else {
         await navigator.clipboard.writeText(url);
         toast.success("Link copiado!");
       }
+      recordVideoShare({ data: { videoId: video.id, channel } }).catch(() => {});
     } catch {}
   };
 
