@@ -845,23 +845,31 @@ function PushNotificationsCard() {
           variant="outline"
           className="mt-2 w-full rounded-full"
           onClick={async () => {
+            if (!user?.email) return toast.error("Sem email do usuário");
             try {
-              const reg = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
-              if (!reg) return toast.error("Service worker não registrado");
-              await reg.showNotification("Afilishop", {
-                body: "🔔 Notificação de teste — está funcionando!",
-                icon: "/icons/icon-192x192.png",
-                badge: "/icons/icon-96x96.png",
-                tag: "afilishop-test",
-                data: { url: "/", themeColor: "#F37335" },
+              const { sendAdminNotification } = await import("@/lib/srv/notifications.functions");
+              const res: any = await (sendAdminNotification as any)({
+                data: {
+                  title: "🔔 Teste Afilishop",
+                  body: "Push real via FCM HTTP v1 — chegou? Está funcionando!",
+                  type: "admin",
+                  target: "user",
+                  userEmail: user.email,
+                  link: "/",
+                },
               });
-              toast.success("Teste enviado!");
-            } catch (e) {
-              toast.error("Falha ao enviar teste");
+              const push = res?.push;
+              if (push?.skipped) toast.error("FIREBASE_SERVICE_ACCOUNT não configurado.");
+              else if (push?.sent > 0) toast.success(`Push enviado (${push.sent} dispositivo${push.sent>1?'s':''}). Tag: ${push.tag?.slice(-8)}`);
+              else if (push?.failed > 0) toast.error(`Falhou em ${push.failed} dispositivo(s) — veja os logs.`);
+              else toast.warning("Nenhum token FCM encontrado para este usuário. Reative o push.");
+            } catch (e: any) {
+              console.error(e);
+              toast.error("Falha ao enviar teste: " + (e?.message || "erro"));
             }
           }}
         >
-          Enviar notificação de teste
+          Enviar push de teste (FCM real)
         </Button>
       )}
       {token && (
