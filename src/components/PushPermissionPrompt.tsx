@@ -16,6 +16,13 @@ export function PushPermissionPrompt() {
   useEffect(() => {
     if (!user) return;
     if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      const key = `afilishop_push_resync_${user.id}`;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      requestPushPermissionAndSaveToken(user.id).catch((e) => console.warn("[fcm] resync failed", e));
+      return;
+    }
     if (Notification.permission !== "default") return;
     try {
       const dismissed = Number(localStorage.getItem(DISMISS_KEY) || 0);
