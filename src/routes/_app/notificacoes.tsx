@@ -1,14 +1,52 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
-import { Bell, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2 } from "lucide-react";
+import { Bell, BellRing, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/notificacoes")({
   component: NotifPage,
 });
+
+function PushOptIn({ userId }: { userId: string }) {
+  const [perm, setPerm] = useState<NotificationPermission | "unsupported">(
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+  );
+  const [loading, setLoading] = useState(false);
+  if (perm === "granted" || perm === "unsupported" || perm === "denied") return null;
+
+  return (
+    <div className="mb-3 flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3">
+      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+        <BellRing className="h-5 w-5" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-semibold">Ativar notificações push</p>
+        <p className="text-xs text-muted-foreground">Receba alertas mesmo com o app fechado.</p>
+      </div>
+      <Button
+        size="sm"
+        className="rounded-full"
+        disabled={loading}
+        onClick={async () => {
+          setLoading(true);
+          const token = await requestPushPermissionAndSaveToken(userId);
+          setLoading(false);
+          setPerm(Notification.permission);
+          if (token) toast.success("Notificações ativadas!");
+          else if (Notification.permission === "denied")
+            toast.error("Permissão negada nas configurações do navegador.");
+        }}
+      >
+        Ativar
+      </Button>
+    </div>
+  );
+}
 
 const ICONS: Record<string, typeof Bell> = {
   admin: Megaphone,
@@ -44,6 +82,7 @@ function NotifPage() {
 
   return (
     <div className="px-4 py-4">
+      <PushOptIn userId={user.id} />
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-display font-bold">Notificações</h1>
         <div className="flex gap-1">
