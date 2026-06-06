@@ -17,6 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { FollowButton } from "./FollowButton";
 import { ProductMiniCard } from "./ProductMiniCard";
 import { toast } from "sonner";
+import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
 
 export type SocialVideo = {
   id: string;
