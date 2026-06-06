@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BellRing, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
-import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
+import { FCM_SW_SCOPE, requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
 import { toast } from "sonner";
 
 const DISMISS_KEY = "afilishop_push_prompt_dismissed_at";
@@ -16,6 +16,13 @@ export function PushPermissionPrompt() {
   useEffect(() => {
     if (!user) return;
     if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission === "granted") {
+      const key = `afilishop_push_resync_${user.id}`;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      requestPushPermissionAndSaveToken(user.id).catch((e) => console.warn("[fcm] resync failed", e));
+      return;
+    }
     if (Notification.permission !== "default") return;
     try {
       const dismissed = Number(localStorage.getItem(DISMISS_KEY) || 0);
@@ -35,7 +42,7 @@ export function PushPermissionPrompt() {
     if (token) {
       toast.success("Notificações ativadas! Enviando teste…");
       try {
-        const reg = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
+        const reg = await navigator.serviceWorker.getRegistration(FCM_SW_SCOPE);
         await reg?.showNotification("Afilishop", {
           body: "Tudo certo! Você receberá notificações de promoções e novidades.",
           icon: "/icons/icon-192x192.png",
