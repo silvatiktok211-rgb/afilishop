@@ -79,8 +79,9 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    const uniqueTag = `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     if (data.target === "all") {
-      // Create a single system-wide notification with user_id = null
       const { error } = await admin.from("notifications").insert({
         user_id: null,
         title: data.title,
@@ -89,9 +90,17 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         link: data.link || null,
         is_system_protected: data.type === "admin",
       });
-
       if (error) throw new Error(error.message);
-      return { ok: true, sentTo: "all" };
+
+      const tokens = await collectFcmTokens(admin, { all: true });
+      const push = await sendFcmToTokens(tokens, {
+        title: data.title,
+        body: data.body,
+        link: data.link || "/",
+        tag: uniqueTag,
+        type: data.type,
+      });
+      return { ok: true, sentTo: "all", push };
     }
 
     if (data.target === "multiple") {
@@ -108,15 +117,22 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       }));
       const { error } = await admin.from("notifications").insert(inserts);
       if (error) throw new Error(error.message);
-      return { ok: true, sentTo: data.userIds.length };
+
+      const tokens = await collectFcmTokens(admin, { userIds: data.userIds });
+      const push = await sendFcmToTokens(tokens, {
+        title: data.title,
+        body: data.body,
+        link: data.link || "/",
+        tag: uniqueTag,
+        type: data.type,
+      });
+      return { ok: true, sentTo: data.userIds.length, push };
     }
 
     if (data.target === "user") {
       if (!data.userEmail) {
         throw new Error("userEmail is required when target=user");
       }
-
-      // Find user by email via admin auth
       const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({
         page: 1,
         perPage: 200,
@@ -136,7 +152,16 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
         is_system_protected: data.type === "admin",
       });
       if (error) throw new Error(error.message);
-      return { ok: true, sentTo: target.id };
+
+      const tokens = await collectFcmTokens(admin, { userIds: [target.id] });
+      const push = await sendFcmToTokens(tokens, {
+        title: data.title,
+        body: data.body,
+        link: data.link || "/",
+        tag: uniqueTag,
+        type: data.type,
+      });
+      return { ok: true, sentTo: target.id, push };
     }
 
     return { ok: false, error: "Alvo inválido" };
