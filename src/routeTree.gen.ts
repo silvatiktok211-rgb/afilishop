@@ -13,6 +13,7 @@ import { Route as TermosRouteImport } from './routes/termos'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RecuperarSenhaRouteImport } from './routes/recuperar-senha'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as DashboardVipRouteImport } from './routes/dashboard-vip'
 import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -66,6 +67,11 @@ const RecuperarSenhaRoute = RecuperarSenhaRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardVipRoute = DashboardVipRouteImport.update({
+  id: '/dashboard-vip',
+  path: '/dashboard-vip',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CadastroRoute = CadastroRouteImport.update({
@@ -242,6 +248,7 @@ const AppAdminIntegracoesMlRoute = AppAdminIntegracoesMlRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/cadastro': typeof CadastroRoute
+  '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -280,6 +287,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
+  '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -320,6 +328,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/cadastro': typeof CadastroRoute
+  '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -362,6 +371,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/cadastro'
+    | '/dashboard-vip'
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
@@ -400,6 +410,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/cadastro'
+    | '/dashboard-vip'
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
@@ -439,6 +450,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/cadastro'
+    | '/dashboard-vip'
     | '/login'
     | '/recuperar-senha'
     | '/reset-password'
@@ -480,6 +492,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   CadastroRoute: typeof CadastroRoute
+  DashboardVipRoute: typeof DashboardVipRoute
   LoginRoute: typeof LoginRoute
   RecuperarSenhaRoute: typeof RecuperarSenhaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -515,6 +528,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard-vip': {
+      id: '/dashboard-vip'
+      path: '/dashboard-vip'
+      fullPath: '/dashboard-vip'
+      preLoaderRoute: typeof DashboardVipRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cadastro': {
@@ -861,6 +881,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   CadastroRoute: CadastroRoute,
+  DashboardVipRoute: DashboardVipRoute,
   LoginRoute: LoginRoute,
   RecuperarSenhaRoute: RecuperarSenhaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
