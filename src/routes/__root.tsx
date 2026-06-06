@@ -124,7 +124,11 @@ function RootComponent() {
       const host = window.location.hostname;
       const isPreview = host.includes("id-preview--") || host.includes("lovableproject.com") || host === "localhost";
       if (inIframe || isPreview) {
-        navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+        navigator.serviceWorker.getRegistrations()
+          .then((rs) => rs.forEach((r) => {
+            if (!r.scope.includes("firebase-cloud-messaging-push-scope")) r.unregister();
+          }))
+          .catch(() => {});
       } else {
         window.addEventListener("load", () => {
           navigator.serviceWorker.register("/service-worker.js").catch((e) => console.warn("SW register failed:", e));

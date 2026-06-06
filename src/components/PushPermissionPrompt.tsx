@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
 import { toast } from "sonner";
+import { FCM_SW_SCOPE } from "@/lib/push-notifications";
 
 const DISMISS_KEY = "afilishop_push_prompt_dismissed_at";
 const DISMISS_DAYS = 3;
@@ -35,7 +36,7 @@ export function PushPermissionPrompt() {
     if (token) {
       toast.success("Notificações ativadas! Enviando teste…");
       try {
-        const reg = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
+        const reg = await navigator.serviceWorker.getRegistration(FCM_SW_SCOPE);
         await reg?.showNotification("Afilishop", {
           body: "Tudo certo! Você receberá notificações de promoções e novidades.",
           icon: "/icons/icon-192x192.png",
