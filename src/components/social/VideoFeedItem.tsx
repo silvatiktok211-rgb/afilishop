@@ -17,6 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { FollowButton } from "./FollowButton";
 import { ProductMiniCard } from "./ProductMiniCard";
 import { toast } from "sonner";
+import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
 
 export type SocialVideo = {
   id: string;
@@ -55,15 +56,38 @@ export function VideoFeedItem({
   const canDelete = !!user && (isOwner || isAdmin);
   const needsReason = !!user && isAdmin && !isOwner;
 
+  const maxProgressRef = useRef(0);
+  const reportedRef = useRef(false);
+
+  const reportProgress = () => {
+    if (reportedRef.current || maxProgressRef.current < 5) return;
+    reportedRef.current = true;
+    const v = ref.current;
+    recordVideoProgress({
+      data: {
+        videoId: video.id,
+        progressPct: Math.round(maxProgressRef.current),
+        durationSeconds: v?.duration ? Math.round(v.duration) : undefined,
+      },
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
     if (isActive) {
       v.currentTime = 0;
+      maxProgressRef.current = 0;
+      reportedRef.current = false;
       v.play().catch(() => {});
     } else {
       v.pause();
+      reportProgress();
     }
+    return () => {
+      reportProgress();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
   useEffect(() => {
@@ -94,12 +118,16 @@ export function VideoFeedItem({
 
   const share = async () => {
     const url = `${window.location.origin}/videos?v=${video.id}`;
+    let channel = "copy";
     try {
-      if (navigator.share) await navigator.share({ url });
-      else {
+      if (navigator.share) {
+        await navigator.share({ url });
+        channel = "native";
+      } else {
         await navigator.clipboard.writeText(url);
         toast.success("Link copiado!");
       }
+      recordVideoShare({ data: { videoId: video.id, channel } }).catch(() => {});
     } catch {}
   };
 
@@ -140,6 +168,16 @@ export function VideoFeedItem({
         playsInline
         muted={false}
         className="h-full w-full object-contain"
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          if (!v.duration || !isFinite(v.duration)) return;
+          const pct = (v.currentTime / v.duration) * 100;
+          if (pct > maxProgressRef.current) maxProgressRef.current = pct;
+        }}
+        onEnded={() => {
+          maxProgressRef.current = 100;
+          reportProgress();
+        }}
         onClick={() => {
           const v = ref.current;
           if (!v) return;

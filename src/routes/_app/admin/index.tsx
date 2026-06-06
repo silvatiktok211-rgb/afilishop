@@ -206,6 +206,13 @@ function AdminDashboard() {
           <p className="font-bold">Mercado Livre</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Integração API</p>
         </Link>
+        <Link to="/dashboard-vip" className="group p-4 rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-primary/5 to-orange-50 hover:border-primary transition-all shadow-md">
+          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-primary to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <BarChart3 className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Dashboard VIP</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Inteligência</p>
+        </Link>
         <Link to="/admin/ai-strategy" className="group p-4 rounded-2xl border-2 border-purple-300 bg-gradient-to-br from-purple-50 to-indigo-50 hover:border-purple-500 transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Bot className="h-6 w-6" />
