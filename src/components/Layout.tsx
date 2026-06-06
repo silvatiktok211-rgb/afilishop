@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
 
 export function Layout() {
   const navigate = useNavigate();
