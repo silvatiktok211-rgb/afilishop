@@ -44,7 +44,20 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
     });
     if (!token) return null;
 
-    await supabase.from("profiles").update({ fcm_token: token }).eq("id", userId);
+    const { error: updErr, data: updData } = await supabase
+      .from("profiles")
+      .update({ fcm_token: token })
+      .eq("id", userId)
+      .select("id");
+    if (updErr) {
+      console.error("[fcm] failed to save token to profile:", updErr);
+      toast.error("Token gerado mas não foi salvo. Verifique permissões.");
+    } else if (!updData || updData.length === 0) {
+      console.warn("[fcm] token update returned 0 rows (RLS blocked update)");
+      toast.error("Token gerado mas bloqueado pelo banco (RLS).");
+    } else {
+      console.log("[fcm] token saved to profile:", userId);
+    }
 
     // Foreground messages
     onMessage(messaging, (payload) => {
