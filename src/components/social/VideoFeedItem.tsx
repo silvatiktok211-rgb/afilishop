@@ -56,15 +56,38 @@ export function VideoFeedItem({
   const canDelete = !!user && (isOwner || isAdmin);
   const needsReason = !!user && isAdmin && !isOwner;
 
+  const maxProgressRef = useRef(0);
+  const reportedRef = useRef(false);
+
+  const reportProgress = () => {
+    if (reportedRef.current || maxProgressRef.current < 5) return;
+    reportedRef.current = true;
+    const v = ref.current;
+    recordVideoProgress({
+      data: {
+        videoId: video.id,
+        progressPct: Math.round(maxProgressRef.current),
+        durationSeconds: v?.duration ? Math.round(v.duration) : undefined,
+      },
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
     if (isActive) {
       v.currentTime = 0;
+      maxProgressRef.current = 0;
+      reportedRef.current = false;
       v.play().catch(() => {});
     } else {
       v.pause();
+      reportProgress();
     }
+    return () => {
+      reportProgress();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
   useEffect(() => {
