@@ -191,6 +191,8 @@ export function Layout() {
         <Outlet />
       </main>
 
+      <PushPermissionPrompt />
+
       <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
         {navItem("/", Home, "Início", path === "/")}
         {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
