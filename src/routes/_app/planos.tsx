@@ -4,8 +4,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSubscription, type Plan } from "@/hooks/useSubscription";
 import { Button } from "@/components/ui/button";
-import { Check, Crown, Sparkles, Zap, Star, MessageCircle } from "lucide-react";
+import { Check, Crown, Sparkles, Zap, Star, MessageCircle, Smartphone } from "lucide-react";
 import { toast } from "sonner";
+import { useServerFn } from "@tanstack/react-start";
+import { activatePlayBillingPurchase } from "@/lib/srv/play-billing.functions";
+import { isAndroidTWA, PLAN_TO_SKU, purchaseSku } from "@/lib/play-billing";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
@@ -27,11 +30,16 @@ const TIER_VISUAL: Record<number, { icon: any; gradient: string; border: string 
 function PlanosPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { sub, plan: currentPlan, slotsLeft } = useSubscription();
+  const { sub, plan: currentPlan, slotsLeft, reload } = useSubscription();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({ number: "", enabled: true });
+  const [isTwa, setIsTwa] = useState(false);
+  const [buying, setBuying] = useState<string | null>(null);
+  const activatePlay = useServerFn(activatePlayBillingPurchase);
 
   useEffect(() => {
+    setIsTwa(isAndroidTWA());
+
     supabase
       .from("subscription_plans")
       .select("*")
@@ -51,6 +59,66 @@ function PlanosPage() {
       });
   }, []);
 
+  const onBuyAndroid = async (plan: Plan) => {
+    const sku = PLAN_TO_SKU[plan.code];
+    if (!sku) {
+      toast.error("Plano não disponível na Play Store.");
+      return;
+    }
+    try {
+      setBuying(plan.id);
+      toast.info("Abrindo Google Play...");
+      const result = await purchaseSku(sku);
+      if (!result) {
+        toast.error("Compra cancelada.");
+        return;
+      }
+      toast.info("Validando compra...");
+      const res: any = await activatePlay({ data: { sku, purchaseToken: result.purchaseToken } });
+      if (res?.ok) {
+        toast.success(`Plano ${res.planName || plan.name} ativado! ${res.slots ? `+${res.slots} slots` : ""}`);
+        reload();
+      } else {
+        toast.error("Não foi possível ativar o plano.");
+      }
+    } catch (e: any) {
+      console.error("[PlayBilling]", e);
+      toast.error(e?.message || "Erro no pagamento via Google Play.");
+    } finally {
+      setBuying(null);
+    }
+  };
+
+  const onBuyWhatsapp = async (plan: Plan) => {
+    if (!whatsapp.enabled || !whatsapp.number) {
+      toast.error("WhatsApp do administrador não configurado. Tente novamente em breve.");
+      return;
+    }
+
+    await supabase.from("plan_purchase_requests").insert({
+      user_id: user!.id,
+      plan_id: plan.id,
+    });
+
+    const profileRes = await supabase.from("profiles").select("display_name").eq("id", user!.id).maybeSingle();
+    const name = profileRes.data?.display_name || user!.email?.split("@")[0] || "Usuário";
+
+    const message =
+      `Olá, quero ativar um plano no AfiliShop.\n\n` +
+      `Plano Escolhido: ${plan.name.toUpperCase()}\n` +
+      `Quantidade de Slots: ${plan.slots}\n` +
+      `Valor: R$ ${plan.price_brl.toFixed(2).replace(".", ",")}\n\n` +
+      `Nome: ${name}\n` +
+      `Email: ${user!.email}\n` +
+      `ID da Conta: ${user!.id}\n\n` +
+      `Aguardo informações para pagamento.`;
+
+    const num = whatsapp.number.replace(/\D/g, "");
+    const url = `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+    toast.success("Solicitação enviada! Continue a conversa no WhatsApp.");
+  };
+
   const onBuy = async (plan: Plan) => {
     if (!user) {
       toast.info("Faça login para comprar um plano.");
@@ -61,34 +129,11 @@ function PlanosPage() {
       toast.info("O plano Iniciante já é gratuito.");
       return;
     }
-    if (!whatsapp.enabled || !whatsapp.number) {
-      toast.error("WhatsApp do administrador não configurado. Tente novamente em breve.");
-      return;
+    if (isTwa && PLAN_TO_SKU[plan.code]) {
+      await onBuyAndroid(plan);
+    } else {
+      await onBuyWhatsapp(plan);
     }
-
-    // Register request
-    await supabase.from("plan_purchase_requests").insert({
-      user_id: user.id,
-      plan_id: plan.id,
-    });
-
-    const profileRes = await supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
-    const name = profileRes.data?.display_name || user.email?.split("@")[0] || "Usuário";
-
-    const message =
-      `Olá, quero ativar um plano no AfiliShop.\n\n` +
-      `Plano Escolhido: ${plan.name.toUpperCase()}\n` +
-      `Quantidade de Slots: ${plan.slots}\n` +
-      `Valor: R$ ${plan.price_brl.toFixed(2).replace(".", ",")}\n\n` +
-      `Nome: ${name}\n` +
-      `Email: ${user.email}\n` +
-      `ID da Conta: ${user.id}\n\n` +
-      `Aguardo informações para pagamento.`;
-
-    const num = whatsapp.number.replace(/\D/g, "");
-    const url = `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
-    window.open(url, "_blank", "noopener,noreferrer");
-    toast.success("Solicitação enviada! Continue a conversa no WhatsApp.");
   };
 
   return (
