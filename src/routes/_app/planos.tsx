@@ -217,14 +217,18 @@ function PlanosPage() {
               ) : (
                 <Button
                   onClick={() => onBuy(p)}
+                  disabled={buying === p.id}
                   className={`w-full rounded-full font-bold ${
                     p.tier === 3
                       ? "bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white"
                       : ""
                   }`}
                 >
-                  <MessageCircle className="h-4 w-4 mr-2" />
-                  Comprar Plano
+                  {isTwa && PLAN_TO_SKU[p.code] ? (
+                    <><Smartphone className="h-4 w-4 mr-2" />{buying === p.id ? "Processando..." : "Assinar via Google Play"}</>
+                  ) : (
+                    <><MessageCircle className="h-4 w-4 mr-2" />Comprar Plano</>
+                  )}
                 </Button>
               )}
             </div>
@@ -233,8 +237,9 @@ function PlanosPage() {
       </div>
 
       <p className="mt-10 text-center text-xs text-muted-foreground max-w-lg mx-auto">
-        Após clicar em "Comprar Plano", você será redirecionado para o WhatsApp do administrador para combinar o pagamento.
-        A ativação é manual e geralmente leva poucas horas.
+        {isTwa
+          ? "Pagamento processado pelo Google Play. A ativação é automática após a confirmação."
+          : 'Após clicar em "Comprar Plano", você será redirecionado para o WhatsApp do administrador para combinar o pagamento. A ativação é manual e geralmente leva poucas horas.'}
       </p>
     </div>
   );
