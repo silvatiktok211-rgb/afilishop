@@ -868,6 +868,7 @@ export type Database = {
           cep: string | null
           created_at: string
           display_name: string | null
+          fcm_token: string | null
           id: string
           is_admin: boolean | null
           is_banned: boolean | null
@@ -887,6 +888,7 @@ export type Database = {
           cep?: string | null
           created_at?: string
           display_name?: string | null
+          fcm_token?: string | null
           id: string
           is_admin?: boolean | null
           is_banned?: boolean | null
@@ -906,6 +908,7 @@ export type Database = {
           cep?: string | null
           created_at?: string
           display_name?: string | null
+          fcm_token?: string | null
           id?: string
           is_admin?: boolean | null
           is_banned?: boolean | null
