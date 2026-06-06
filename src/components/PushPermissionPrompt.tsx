@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { BellRing, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
-import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
+import { FCM_SW_SCOPE, requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
 import { toast } from "sonner";
-import { FCM_SW_SCOPE } from "@/lib/push-notifications";
 
 const DISMISS_KEY = "afilishop_push_prompt_dismissed_at";
 const DISMISS_DAYS = 3;
