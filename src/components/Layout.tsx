@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
 
 export function Layout() {
   const navigate = useNavigate();
@@ -190,6 +191,8 @@ export function Layout() {
       <main className="mx-auto max-w-6xl">
         <Outlet />
       </main>
+
+      <PushPermissionPrompt />
 
       <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
         {navItem("/", Home, "Início", path === "/")}

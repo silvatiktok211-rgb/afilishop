@@ -840,6 +840,30 @@ function PushNotificationsCard() {
       >
         {busy ? "Ativando..." : perm === "granted" ? "Já ativado" : "Ativar notificações push"}
       </Button>
+      {perm === "granted" && (
+        <Button
+          variant="outline"
+          className="mt-2 w-full rounded-full"
+          onClick={async () => {
+            try {
+              const reg = await navigator.serviceWorker.getRegistration("/firebase-messaging-sw.js");
+              if (!reg) return toast.error("Service worker não registrado");
+              await reg.showNotification("Afilishop", {
+                body: "🔔 Notificação de teste — está funcionando!",
+                icon: "/icons/icon-192x192.png",
+                badge: "/icons/icon-96x96.png",
+                tag: "afilishop-test",
+                data: { url: "/", themeColor: "#F37335" },
+              });
+              toast.success("Teste enviado!");
+            } catch (e) {
+              toast.error("Falha ao enviar teste");
+            }
+          }}
+        >
+          Enviar notificação de teste
+        </Button>
+      )}
       {token && (
         <p className="mt-3 break-all text-[10px] text-muted-foreground">
           Token: {token.slice(0, 40)}…
