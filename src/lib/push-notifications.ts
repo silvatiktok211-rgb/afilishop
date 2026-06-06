@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { firebaseConfig, VAPID_PUBLIC_KEY } from "./firebase-config";
 import { saveFcmToken } from "@/lib/push-token.functions";
 
-export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope";
+export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope/";
 
 function getFirebaseApp() {
   return getApps().length ? getApp() : initializeApp(firebaseConfig);
