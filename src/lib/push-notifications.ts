@@ -66,7 +66,6 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
             icon: "/icons/icon-192x192.png",
             badge: "/icons/icon-96x96.png",
             tag: data.tag || `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            renotify: true,
             data: { url: data.url || "/", type: data.type || "admin" },
           }))
           .catch((e) => console.warn("[fcm] foreground notification failed", e));
