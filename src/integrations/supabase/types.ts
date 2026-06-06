@@ -1229,6 +1229,60 @@ export type Database = {
           },
         ]
       }
+      video_shares: {
+        Row: {
+          channel: string
+          created_at: string
+          id: string
+          user_id: string | null
+          video_id: string
+        }
+        Insert: {
+          channel?: string
+          created_at?: string
+          id?: string
+          user_id?: string | null
+          video_id: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          id?: string
+          user_id?: string | null
+          video_id?: string
+        }
+        Relationships: []
+      }
+      video_view_events: {
+        Row: {
+          completed: boolean
+          created_at: string
+          duration_seconds: number | null
+          id: string
+          progress_pct: number
+          user_id: string | null
+          video_id: string
+        }
+        Insert: {
+          completed?: boolean
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          progress_pct?: number
+          user_id?: string | null
+          video_id: string
+        }
+        Update: {
+          completed?: boolean
+          created_at?: string
+          duration_seconds?: number | null
+          id?: string
+          progress_pct?: number
+          user_id?: string | null
+          video_id?: string
+        }
+        Relationships: []
+      }
       vip_affiliate_links: {
         Row: {
           created_at: string
