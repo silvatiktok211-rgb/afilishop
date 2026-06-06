@@ -55,9 +55,23 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
 
     // Foreground messages
     onMessage(messaging, (payload) => {
-      const title = payload.notification?.title || "Afilishop";
-      const body = payload.notification?.body || "";
+      const data = payload.data ?? {};
+      const title = payload.notification?.title || data.title || "Afilishop";
+      const body = payload.notification?.body || data.body || "";
       toast(title, { description: body });
+      if (Notification.permission === "granted") {
+        registerSW()
+          .then((reg) => reg?.showNotification(title, {
+            body,
+            icon: "/icons/icon-192x192.png",
+            badge: "/icons/icon-96x96.png",
+            image: payload.notification?.image || data.image,
+            tag: data.tag || `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            renotify: true,
+            data: { url: data.url || "/", type: data.type || "admin" },
+          }))
+          .catch((e) => console.warn("[fcm] foreground notification failed", e));
+      }
     });
 
     return token;
