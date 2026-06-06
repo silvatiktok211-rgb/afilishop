@@ -779,11 +779,72 @@ function AdminSettings() {
           </div>
         </div>
 
+        <PushNotificationsCard />
+
         <Button onClick={onSave} disabled={saving} className="w-full rounded-full font-bold h-12 shadow-lg shadow-primary/20">
           {saving ? "Salvando..." : "Salvar Configurações"}
           <Save className="ml-2 h-4 w-4" />
         </Button>
       </div>
+    </div>
+  );
+}
+
+function PushNotificationsCard() {
+  const { user } = useAuth();
+  const [perm, setPerm] = useState<NotificationPermission | "unsupported">(
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+  );
+  const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+
+  const activate = async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      const mod = await import("@/lib/push-notifications");
+      const t = await mod.requestPushPermissionAndSaveToken(user.id);
+      setPerm(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
+      if (t) {
+        setToken(t);
+        toast.success("Notificações push ativadas e token salvo!");
+      } else if (typeof Notification !== "undefined" && Notification.permission === "denied") {
+        toast.error("Permissão negada — libere nas configurações do navegador.");
+      } else {
+        toast.error("Não foi possível gerar o token. Verifique o appId do Firebase.");
+      }
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao ativar notificações");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border bg-card p-6">
+      <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+        <Smartphone className="h-5 w-5 text-primary" /> Notificações Push (FCM)
+      </h2>
+      <p className="text-sm text-muted-foreground mb-3">
+        Ative as notificações push neste dispositivo. O token gerado é salvo em
+        <code className="ml-1 text-xs">profiles.fcm_token</code>.
+      </p>
+      <div className="mb-3 text-xs text-muted-foreground">
+        Status atual: <strong className="text-foreground">{perm}</strong>
+      </div>
+      <Button
+        onClick={activate}
+        disabled={busy || perm === "unsupported" || perm === "granted" || !user}
+        className="w-full rounded-full"
+      >
+        {busy ? "Ativando..." : perm === "granted" ? "Já ativado" : "Ativar notificações push"}
+      </Button>
+      {token && (
+        <p className="mt-3 break-all text-[10px] text-muted-foreground">
+          Token: {token.slice(0, 40)}…
+        </p>
+      )}
     </div>
   );
 }
