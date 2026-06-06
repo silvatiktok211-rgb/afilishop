@@ -1,5 +1,4 @@
 // Firebase Cloud Messaging Service Worker — Afilishop
-// Background push handler (foreground é tratado no app via onMessage)
 importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js");
 
@@ -7,9 +6,9 @@ firebase.initializeApp({
   apiKey: "AIzaSyAncGPwD4Rcbb9n3pWn2kJ3aKWiA69WScM",
   authDomain: "afileweb.firebaseapp.com",
   projectId: "afileweb",
-  storageBucket: "afileweb.appspot.com",
+  storageBucket: "afileweb.firebasestorage.app",
   messagingSenderId: "905925231062",
-  appId: "1:905925231062:web:REPLACE_ME",
+  appId: "1:905925231062:web:432b155291949c753c2477",
 });
 
 const messaging = firebase.messaging();
@@ -17,11 +16,10 @@ const messaging = firebase.messaging();
 messaging.onBackgroundMessage((payload) => {
   const n = payload.notification || {};
   const data = payload.data || {};
-  const title = "Afilishop";
   const body = n.body || data.body || "Você tem uma nova notificação";
   const subtitle = n.title && n.title !== "Afilishop" ? n.title : undefined;
 
-  self.registration.showNotification(title, {
+  self.registration.showNotification("Afilishop", {
     body: subtitle ? `${subtitle}\n${body}` : body,
     icon: "/icons/icon-192x192.png",
     badge: "/icons/icon-96x96.png",
