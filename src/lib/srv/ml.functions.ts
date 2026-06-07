@@ -193,25 +193,117 @@ function normalizeMLBU(value: string | null | undefined): string | null {
 }
 
 function extractMLBU(input: string): string | null {
-  const raw = (input || "").trim();
-  if (!raw) return null;
-  const decoded = (() => {
-    try { return decodeURIComponent(raw); } catch { return raw; }
-  })();
-  const fromPath = decoded.match(/\/up\/(MLBU\d{6,15})/i) || decoded.match(/\b(MLBU\d{6,15})\b/i);
-  return fromPath ? normalizeMLBU(fromPath[1]) : null;
+  const parsed = parseMLUrl(input);
+  return parsed.mlbu;
 }
 
 // Real MLB IDs are: MLB followed by 6 to 15 digits
 function isRealMLBId(id: string): boolean {
   return /^MLB\d{6,15}$/.test((id || "").toUpperCase());
 }
+function isRealMLBUId(id: string): boolean {
+  return /^MLBU\d{6,15}$/.test((id || "").toUpperCase());
+}
+
+/**
+ * Robust Mercado Livre URL parser.
+ * Identifies:
+ *   - /up/MLBU... → catalog "product" (preferred for /products/{id} API)
+ *   - /p/MLB...   → catalog product id
+ *   - ?pdp_filters=item_id:MLB... → reference anúncio (item_id)
+ *   - wid=MLB... / item_id=MLB... query params (also URL-encoded)
+ *   - bare MLB / MLBU ids anywhere in the string
+ *
+ * Returns { mlbu, mlb, itemId, isMLUrl }.
+ *   - mlb     = catalog product id (from /p/ or bare MLB)
+ *   - itemId  = reference anúncio MLB (from pdp_filters/wid/item_id)
+ *   - mlbu    = MLBU id when present
+ *   - isMLUrl = true when host is a Mercado Livre/Libre domain
+ *
+ * Tolerates tracking params (?, #) and URL encoding without failing.
+ */
+export type MLUrlParsed = {
+  mlbu: string | null;
+  mlb: string | null;
+  itemId: string | null;
+  isMLUrl: boolean;
+};
+
+const ML_HOST_RE = /(^|\.)mercadoli(vre|bre)\.com(\.[a-z]{2,3})?$/i;
+
+export function parseMLUrl(input: string): MLUrlParsed {
+  const raw = (input || "").trim();
+  const out: MLUrlParsed = { mlbu: null, mlb: null, itemId: null, isMLUrl: false };
+  if (!raw) return out;
+
+  // Decode aggressively (some links double-encode the colon as %253A)
+  let decoded = raw;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const d = decodeURIComponent(decoded);
+      if (d === decoded) break;
+      decoded = d;
+    } catch {
+      break;
+    }
+  }
+
+  // Try to parse as URL to inspect host + query
+  let urlObj: URL | null = null;
+  try {
+    urlObj = new URL(raw);
+  } catch {
+    urlObj = null;
+  }
+  if (urlObj && ML_HOST_RE.test(urlObj.hostname)) out.isMLUrl = true;
+
+  // 1) /up/MLBU…
+  const upMatch = decoded.match(/\/up\/(MLBU\d{6,15})/i);
+  if (upMatch) out.mlbu = normalizeMLBU(upMatch[1]);
+  else {
+    const bareMlbu = decoded.match(/\b(MLBU\d{6,15})\b/i);
+    if (bareMlbu) out.mlbu = normalizeMLBU(bareMlbu[1]);
+  }
+
+  // 2) /p/MLB… (catalog product)
+  const pMatch = decoded.match(/\/p\/(MLB\d{6,15})/i);
+  if (pMatch && isRealMLBId(pMatch[1])) out.mlb = pMatch[1].toUpperCase();
+
+  // 3) pdp_filters=item_id:MLB…  (reference anúncio)
+  const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
+  if (pdpMatch && isRealMLBId(pdpMatch[1])) out.itemId = pdpMatch[1].toUpperCase();
+
+  // 4) Query params via URLSearchParams (handles encoded values cleanly)
+  if (urlObj) {
+    const sp = urlObj.searchParams;
+    const candItem = sp.get("item_id") || sp.get("wid") || sp.get("productId");
+    if (candItem) {
+      const norm = normalizeMLB(candItem);
+      if (norm && isRealMLBId(norm)) {
+        if (!out.itemId) out.itemId = norm;
+      }
+    }
+    // pdp_filters may also live as a whole query param
+    const pdpRaw = sp.get("pdp_filters");
+    if (pdpRaw && !out.itemId) {
+      const m = pdpRaw.match(/item_id[:=](MLB\d{6,15})/i);
+      if (m && isRealMLBId(m[1])) out.itemId = m[1].toUpperCase();
+    }
+  }
+
+  // 5) If no /p/ catalog match, but a bare MLB exists, treat as candidate mlb
+  if (!out.mlb) {
+    const direct = normalizeMLB(decoded);
+    if (direct && isRealMLBId(direct)) out.mlb = direct;
+  }
+
+  return out;
+}
 
 /**
  * Extract MLB id from user input WITHOUT any network call.
- * Handles: "MLB123456789", "mlb-123456789", pure numeric (prepends MLB),
- * direct mercadolivre URLs, /p/MLB catalog URLs, ?wid=/?item_id= params.
  * Returns null for short links (meli.la), app links, or unrecognized inputs.
+ * Priority for traditional MLB resolution: /p/MLB → itemId (pdp_filters/wid) → bare MLB.
  */
 export function extractMLBIdLocally(input: string): string | null {
   const raw = (input || "").trim();
@@ -226,18 +318,59 @@ export function extractMLBIdLocally(input: string): string | null {
   // Skip meli.la — its slug may look like MLB but isn't the product id
   if (/meli\.la/i.test(raw)) return null;
 
-  // Direct MLB pattern anywhere in the string
-  const direct = normalizeMLB(raw);
-  if (direct && isRealMLBId(direct)) return direct;
+  const parsed = parseMLUrl(raw);
+  return parsed.mlb || parsed.itemId || null;
+}
 
-  // URL params (handles ?wid=MLB... / ?item_id=MLB..., even URL-encoded)
+/**
+ * Validate a Mercado Livre product/listing URL or id.
+ * Returns { ok, reason } so callers can surface a clean error to the UI.
+ */
+export function validateMLInput(
+  input: string,
+): { ok: true; parsed: MLUrlParsed } | { ok: false; reason: string } {
+  const raw = (input || "").trim();
+  if (!raw) return { ok: false, reason: "Informe um link ou ID do Mercado Livre." };
+
+  // Bare id formats are always accepted
+  if (/^\d{6,15}$/.test(raw)) return { ok: true, parsed: parseMLUrl(`MLB${raw}`) };
+  if (isRealMLBId(raw) || isRealMLBUId(raw))
+    return { ok: true, parsed: parseMLUrl(raw) };
+
+  // Anything else: it must look like a URL
+  if (!/^https?:\/\//i.test(raw)) {
+    return {
+      ok: false,
+      reason: "URL inválida: este formato não é um produto ou anúncio do Mercado Livre",
+    };
+  }
+
+  let host = "";
   try {
-    const decoded = decodeURIComponent(raw);
-    const m = decoded.match(/(?:wid=|item_id[:=])(MLB\d+)/i);
-    if (m && isRealMLBId(m[1])) return m[1].toUpperCase();
-  } catch { /* ignore */ }
+    host = new URL(raw).hostname;
+  } catch {
+    return {
+      ok: false,
+      reason: "URL inválida: este formato não é um produto ou anúncio do Mercado Livre",
+    };
+  }
 
-  return null;
+  const isML = ML_HOST_RE.test(host) || /meli\.la$/i.test(host);
+  if (!isML) {
+    return {
+      ok: false,
+      reason: "URL inválida: este formato não é um produto ou anúncio do Mercado Livre",
+    };
+  }
+
+  const parsed = parseMLUrl(raw);
+  if (!parsed.mlbu && !parsed.mlb && !parsed.itemId && !/meli\.la$/i.test(host)) {
+    return {
+      ok: false,
+      reason: "URL inválida: este formato não é um produto ou anúncio do Mercado Livre",
+    };
+  }
+  return { ok: true, parsed };
 }
 
 async function resolveMLB(input: string): Promise<string | null> {
