@@ -1,8 +1,8 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
-import { toast } from "sonner";
 import { firebaseConfig, VAPID_PUBLIC_KEY } from "./firebase-config";
 import { saveFcmToken } from "@/lib/push-token.functions";
+import { showPushToast } from "@/components/PushToast";
 
 export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope/";
 
@@ -58,18 +58,9 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
       const data = payload.data ?? {};
       const title = payload.notification?.title || data.title || "Afilishop";
       const body = payload.notification?.body || data.body || "";
-      toast(title, { description: body });
-      if (Notification.permission === "granted") {
-        registerSW()
-          .then((reg) => reg?.showNotification(title, {
-            body,
-            icon: "/icons/icon-192x192.png",
-            badge: "/icons/icon-96x96.png",
-            tag: data.tag || `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            data: { url: data.url || "/", type: data.type || "admin" },
-          }))
-          .catch((e) => console.warn("[fcm] foreground notification failed", e));
-      }
+      const image = payload.notification?.image || data.image;
+      const url = data.url || "/";
+      showPushToast({ title, body, image, url });
     });
 
     return token;
