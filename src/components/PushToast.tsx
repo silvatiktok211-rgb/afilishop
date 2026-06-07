@@ -1,98 +1,87 @@
 import { toast } from "sonner";
-import { BellRing, X, ExternalLink } from "lucide-react";
+import { X } from "lucide-react";
 
 type PushToastData = {
   title: string;
   body?: string;
   image?: string;
   url?: string;
+  icon?: string;
 };
 
-function PushToastCard({ id, title, body, image, url }: PushToastData & { id: string | number }) {
+function PushToastCard({
+  id,
+  title,
+  body,
+  image,
+  url,
+  icon,
+}: PushToastData & { id: string | number }) {
   const dismiss = () => toast.dismiss(id);
   const open = () => {
     if (url) window.location.href = url;
     dismiss();
   };
 
+  const logoSrc = icon || "/icons/icon-192x192.png";
+
   return (
     <div
-      className="pointer-events-auto w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/10 bg-card shadow-[0_20px_60px_-15px_rgba(243,115,53,0.45)]"
       role="alert"
+      className="pointer-events-auto w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl bg-primary/15 backdrop-blur-xl ring-1 ring-primary/25 shadow-[0_20px_60px_-15px_hsl(var(--primary)/0.45)]"
     >
-      {/* Gradient accent strip */}
-      <div className="h-1 w-full bg-gradient-to-r from-[#F37335] via-[#FF5E3A] to-[#FDC830]" />
-
-      <div className="flex items-start gap-3 p-3.5">
-        {/* Logo */}
-        <div className="relative shrink-0">
-          <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-[#F37335] to-[#FF5E3A] opacity-30 blur-md" />
-          <div className="relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#F37335] to-[#FF5E3A] ring-2 ring-white/10">
+      {/* Header strip — Airbnb-style */}
+      <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary ring-1 ring-primary/40 shadow-sm">
             <img
-              src="/icons/icon-192x192.png"
+              src={logoSrc}
               alt="Afilishop"
               className="h-full w-full object-cover"
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
+                const t = e.currentTarget as HTMLImageElement;
+                t.style.display = "none";
               }}
             />
-            <BellRing className="absolute h-5 w-5 text-white opacity-0" />
           </div>
+          <span className="truncate text-[12px] font-bold uppercase tracking-[0.12em] text-foreground/70">
+            AFILISHOP
+          </span>
         </div>
-
-        {/* Content */}
-        <button
-          onClick={open}
-          className="flex-1 cursor-pointer text-left"
-        >
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F37335]">
-              Afilishop
-            </span>
-            <span className="text-[10px] text-muted-foreground">• agora</span>
-          </div>
-          <p className="mt-0.5 line-clamp-1 text-sm font-bold text-foreground">
-            {title}
-          </p>
-          {body && (
-            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted-foreground">
-              {body}
-            </p>
-          )}
-          {url && url !== "/" && (
-            <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#F37335]">
-              Abrir <ExternalLink className="h-2.5 w-2.5" />
-            </span>
-          )}
-        </button>
-
-        {/* Optional image preview */}
-        {image && (
-          <button onClick={open} className="shrink-0">
-            <img
-              src={image}
-              alt=""
-              className="h-12 w-12 rounded-lg object-cover ring-1 ring-border"
-            />
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-medium text-foreground/60">agora</span>
+          <button
+            onClick={dismiss}
+            aria-label="Fechar"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-foreground/50 transition-colors hover:bg-foreground/10 hover:text-foreground"
+          >
+            <X className="h-3 w-3" />
           </button>
-        )}
-
-        {/* Close */}
-        <button
-          onClick={dismiss}
-          aria-label="Fechar"
-          className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        </div>
       </div>
+
+      {/* Body — large, readable, Airbnb-style */}
+      <button onClick={open} className="block w-full px-4 pb-4 text-left">
+        <p className="text-[15px] font-bold leading-snug text-foreground">{title}</p>
+        {body && (
+          <p className="mt-1 text-[14px] leading-snug text-foreground/85 line-clamp-3">
+            {body}
+          </p>
+        )}
+        {image && (
+          <img
+            src={image}
+            alt=""
+            className="mt-2.5 h-28 w-full rounded-xl object-cover ring-1 ring-foreground/10"
+          />
+        )}
+      </button>
     </div>
   );
 }
 
 export function showPushToast(data: PushToastData) {
-  toast.custom(
-    (id) => <PushToastCard id={id} {...data} />,
-    { duration: 7000 },
-  );
+  toast.custom((id) => <PushToastCard id={id} {...data} />, {
+    duration: 7000,
+  });
 }
