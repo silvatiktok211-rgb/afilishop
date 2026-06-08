@@ -126,7 +126,7 @@ function PostarPage() {
         >
           <Upload className="h-10 w-10" />
           <p className="font-bold">Selecionar vídeo</p>
-          <p className="text-xs text-muted-foreground">MP4 vertical · até 80MB</p>
+          <p className="text-xs text-muted-foreground">MP4 vertical · até 100MB</p>
         </button>
       ) : (
         <div className="relative">
