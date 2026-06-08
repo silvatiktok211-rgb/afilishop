@@ -37,11 +37,15 @@ export type SocialVideo = {
 export function VideoFeedItem({
   video,
   isActive,
+  autoScroll = false,
+  onEnded,
   onOpenComments,
   onDeleted,
 }: {
   video: SocialVideo;
   isActive: boolean;
+  autoScroll?: boolean;
+  onEnded?: () => void;
   onOpenComments: (id: string) => void;
   onDeleted?: (id: string) => void;
 }) {
@@ -52,6 +56,8 @@ export function VideoFeedItem({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reason, setReason] = useState("");
+  const [speed, setSpeed] = useState(1);
+  const SPEEDS = [1, 1.5, 2, 3];
   const isOwner = !!user && user.id === video.user_id;
   const canDelete = !!user && (isOwner || isAdmin);
   const needsReason = !!user && isAdmin && !isOwner;
@@ -77,6 +83,7 @@ export function VideoFeedItem({
     if (!v) return;
     if (isActive) {
       v.currentTime = 0;
+      v.playbackRate = speed;
       maxProgressRef.current = 0;
       reportedRef.current = false;
       v.play().catch(() => {});
@@ -89,6 +96,33 @@ export function VideoFeedItem({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
+
+  useEffect(() => {
+    const v = ref.current;
+    if (v) v.playbackRate = speed;
+  }, [speed]);
+
+  const lastTapRef = useRef(0);
+  const handleTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      // double tap → cycle speed
+      const idx = SPEEDS.indexOf(speed);
+      const next = SPEEDS[(idx + 1) % SPEEDS.length];
+      setSpeed(next);
+      toast(`Velocidade ${next}x`, { duration: 1200 });
+      lastTapRef.current = 0;
+    } else {
+      lastTapRef.current = now;
+      setTimeout(() => {
+        if (lastTapRef.current && Date.now() - lastTapRef.current >= 280) {
+          const v = ref.current;
+          if (v) (v.paused ? v.play() : v.pause());
+          lastTapRef.current = 0;
+        }
+      }, 300);
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -164,10 +198,10 @@ export function VideoFeedItem({
       <video
         ref={ref}
         src={video.video_url}
-        loop
+        loop={!autoScroll}
         playsInline
         muted={false}
-        className="h-full w-full object-contain"
+        className="h-full w-full object-cover"
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
           if (!v.duration || !isFinite(v.duration)) return;
@@ -177,16 +211,19 @@ export function VideoFeedItem({
         onEnded={() => {
           maxProgressRef.current = 100;
           reportProgress();
+          if (autoScroll) onEnded?.();
         }}
-        onClick={() => {
-          const v = ref.current;
-          if (!v) return;
-          v.paused ? v.play() : v.pause();
-        }}
+        onClick={handleTap}
       />
 
+      {speed !== 1 && (
+        <div className="absolute top-3 left-3 z-10 rounded-full bg-black/55 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white border border-white/15">
+          {speed}x
+        </div>
+      )}
+
       {/* Right side action rail */}
-      <div className="absolute right-3 bottom-32 flex flex-col items-center gap-5 text-white">
+      <div className="absolute right-2.5 bottom-40 flex flex-col items-center gap-4 text-white">
         <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative">
           <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500">
             {video.profile?.avatar_url && (
@@ -252,7 +289,7 @@ export function VideoFeedItem({
       </AlertDialog>
 
       {/* Bottom overlay */}
-      <div className="absolute bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white space-y-3">
+      <div className="absolute bottom-[88px] left-0 right-0 px-4 pb-2 pt-6 bg-gradient-to-t from-black/85 via-black/40 to-transparent text-white space-y-2.5">
         <div className="flex items-center gap-2">
           <Link
             to="/perfil/$userId"
