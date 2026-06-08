@@ -289,7 +289,7 @@ export function VideoFeedItem({
       </AlertDialog>
 
       {/* Bottom overlay */}
-      <div className="absolute bottom-0 left-0 right-0 p-4 pb-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white space-y-3">
+      <div className="absolute bottom-[88px] left-0 right-0 px-4 pb-2 pt-6 bg-gradient-to-t from-black/85 via-black/40 to-transparent text-white space-y-2.5">
         <div className="flex items-center gap-2">
           <Link
             to="/perfil/$userId"
