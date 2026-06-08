@@ -134,9 +134,8 @@ export function Layout() {
               <video src={logo.content} autoPlay muted loop playsInline className="h-9 w-auto rounded-lg" />
             ) : (
               <>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-display font-black shadow-[0_4px_12px_-2px_rgba(249,115,22,0.4)]">
-                  {logo?.content || "AS"}
-                </div>
+                <img src={afilishopLight.url} alt="Afilishop" className="h-9 w-9 rounded-full object-cover dark:hidden" />
+                <img src={afilishopDark.url} alt="Afilishop" className="hidden h-9 w-9 rounded-full object-cover dark:block" />
                 <span className="hidden text-xl font-display font-black tracking-tighter sm:inline dark:text-white">
                   {logo?.full_name?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{logo?.full_name?.includes('SHOP') ? 'SHOP' : ''}</span>
                 </span>
