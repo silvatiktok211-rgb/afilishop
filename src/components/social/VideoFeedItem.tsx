@@ -37,14 +37,27 @@ export type SocialVideo = {
 export function VideoFeedItem({
   video,
   isActive,
+  autoScroll = false,
+  onEnded,
   onOpenComments,
   onDeleted,
 }: {
   video: SocialVideo;
   isActive: boolean;
+  autoScroll?: boolean;
+  onEnded?: () => void;
   onOpenComments: (id: string) => void;
   onDeleted?: (id: string) => void;
 }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const { user, isAdmin } = useAuth();
+  const [liked, setLiked] = useState(false);
+  const [likes, setLikes] = useState(video.likes_count);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [speed, setSpeed] = useState(1);
+  const SPEEDS = [1, 1.5, 2, 3];
   const ref = useRef<HTMLVideoElement>(null);
   const { user, isAdmin } = useAuth();
   const [liked, setLiked] = useState(false);
