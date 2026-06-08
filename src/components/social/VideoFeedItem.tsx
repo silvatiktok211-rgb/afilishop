@@ -83,6 +83,7 @@ export function VideoFeedItem({
     if (!v) return;
     if (isActive) {
       v.currentTime = 0;
+      v.playbackRate = speed;
       maxProgressRef.current = 0;
       reportedRef.current = false;
       v.play().catch(() => {});
@@ -95,6 +96,33 @@ export function VideoFeedItem({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
+
+  useEffect(() => {
+    const v = ref.current;
+    if (v) v.playbackRate = speed;
+  }, [speed]);
+
+  const lastTapRef = useRef(0);
+  const handleTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      // double tap → cycle speed
+      const idx = SPEEDS.indexOf(speed);
+      const next = SPEEDS[(idx + 1) % SPEEDS.length];
+      setSpeed(next);
+      toast(`Velocidade ${next}x`, { duration: 1200 });
+      lastTapRef.current = 0;
+    } else {
+      lastTapRef.current = now;
+      setTimeout(() => {
+        if (lastTapRef.current && Date.now() - lastTapRef.current >= 280) {
+          const v = ref.current;
+          if (v) (v.paused ? v.play() : v.pause());
+          lastTapRef.current = 0;
+        }
+      }, 300);
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
