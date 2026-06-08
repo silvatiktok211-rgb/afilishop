@@ -71,7 +71,7 @@ function PostarPage() {
   const onPick = (f: File | null) => {
     if (!f) return;
     if (!f.type.startsWith("video/")) return toast.error("Selecione um vídeo");
-    if (f.size > 80 * 1024 * 1024) return toast.error("Máximo 80MB");
+    if (f.size > 100 * 1024 * 1024) return toast.error("Máximo 100MB");
     setFile(f);
     setPreview(URL.createObjectURL(f));
   };
