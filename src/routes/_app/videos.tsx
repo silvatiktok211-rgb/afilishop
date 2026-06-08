@@ -1,21 +1,46 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedItem";
 import { CommentsSheet } from "@/components/social/CommentsSheet";
-import { Loader2, Film } from "lucide-react";
+import { Loader2, Film, Search, Home, PlusSquare, Crown, User as UserIcon, Settings2 } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_app/videos")({
   component: VideosFeed,
 });
 
+const AUTOSCROLL_KEY = "videos.autoscroll";
+
 function VideosFeed() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const path = useRouterState({ select: (s) => s.location.pathname });
   const [videos, setVideos] = useState<SocialVideo[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeIdx, setActiveIdx] = useState(0);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [autoScroll, setAutoScroll] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const v = localStorage.getItem(AUTOSCROLL_KEY);
+    return v === null ? true : v === "1";
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  useEffect(() => {
+    localStorage.setItem(AUTOSCROLL_KEY, autoScroll ? "1" : "0");
+  }, [autoScroll]);
 
   useEffect(() => {
     (async () => {
@@ -57,55 +82,126 @@ function VideosFeed() {
     return () => obs.disconnect();
   }, [videos]);
 
-  if (loading) {
-    return (
-      <div className="h-[calc(100vh-4rem)] flex items-center justify-center bg-black text-white">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
-    );
-  }
+  const goToNext = () => {
+    const next = itemRefs.current[activeIdx + 1];
+    if (next) next.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
-  if (videos.length === 0) {
-    return (
-      <div className="h-[calc(100vh-4rem)] flex flex-col items-center justify-center bg-black text-white gap-4">
-        <Film className="h-16 w-16 text-orange-500" />
-        <h2 className="text-xl font-bold">Nenhum vídeo ainda</h2>
-        <p className="text-sm text-white/60">Seja o primeiro a postar!</p>
-      </div>
-    );
-  }
+  const onSearch = (e: FormEvent) => {
+    e.preventDefault();
+    if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });
+  };
+
+  const navTab = (to: string, Icon: typeof Home, label: string, active: boolean) => (
+    <Link
+      key={to}
+      to={to}
+      className={`flex flex-col items-center gap-0.5 px-2 text-[10px] transition-colors ${active ? "text-white" : "text-white/60"}`}
+    >
+      <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
+      <span>{label}</span>
+    </Link>
+  );
 
   return (
-    <>
-      <div
-        ref={containerRef}
-        className="h-[calc(100vh-4rem)] md:h-[calc(100vh-4rem)] overflow-y-auto snap-y snap-mandatory bg-black -mx-0"
-        style={{ scrollSnapType: "y mandatory" }}
-      >
-        {videos.map((v, i) => (
-          <div
-            key={v.id}
-            data-idx={i}
-            ref={(el) => {
-              itemRefs.current[i] = el;
-            }}
-            className="h-full w-full snap-start"
-            style={{ height: "calc(100vh - 4rem)" }}
-          >
-            <VideoFeedItem
-              video={v}
-              isActive={i === activeIdx}
-              onOpenComments={setCommentsFor}
-              onDeleted={(id) => setVideos((prev) => prev.filter((x) => x.id !== id))}
-            />
-          </div>
-        ))}
+    <div className="fixed inset-0 z-30 bg-black">
+      {loading ? (
+        <div className="h-full flex items-center justify-center text-white">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+      ) : videos.length === 0 ? (
+        <div className="h-full flex flex-col items-center justify-center text-white gap-4">
+          <Film className="h-16 w-16 text-orange-500" />
+          <h2 className="text-xl font-bold">Nenhum vídeo ainda</h2>
+          <p className="text-sm text-white/60">Seja o primeiro a postar!</p>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          className="h-full overflow-y-auto snap-y snap-mandatory"
+          style={{ scrollSnapType: "y mandatory" }}
+        >
+          {videos.map((v, i) => (
+            <div
+              key={v.id}
+              data-idx={i}
+              ref={(el) => {
+                itemRefs.current[i] = el;
+              }}
+              className="h-full w-full snap-start"
+              style={{ height: "100dvh" }}
+            >
+              <VideoFeedItem
+                video={v}
+                isActive={i === activeIdx}
+                autoScroll={autoScroll}
+                onEnded={goToNext}
+                onOpenComments={setCommentsFor}
+                onDeleted={(id) => setVideos((prev) => prev.filter((x) => x.id !== id))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Settings button */}
+      <div className="absolute top-3 right-3 z-50">
+        <Sheet>
+          <SheetTrigger asChild>
+            <button
+              aria-label="Configurações"
+              className="h-9 w-9 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center border border-white/15"
+            >
+              <Settings2 className="h-4 w-4" />
+            </button>
+          </SheetTrigger>
+          <SheetContent side="bottom" className="rounded-t-2xl">
+            <SheetHeader>
+              <SheetTitle>Configurações do feed</SheetTitle>
+            </SheetHeader>
+            <div className="py-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <Label className="text-sm font-semibold">Rolagem automática</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Ir para o próximo vídeo ao finalizar.
+                  </p>
+                </div>
+                <Switch checked={autoScroll} onCheckedChange={setAutoScroll} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Toque duas vezes no vídeo para alterar a velocidade (1x → 1.5x → 2x → 3x).
+              </p>
+            </div>
+          </SheetContent>
+        </Sheet>
       </div>
+
+      {/* Bottom bar: search + nav */}
+      <div className="absolute bottom-0 inset-x-0 z-40 px-3 pt-2 pb-3 bg-gradient-to-t from-black via-black/85 to-transparent">
+        <form onSubmit={onSearch} className="relative mb-2 mx-auto max-w-md">
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/60" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar"
+            className="w-full h-8 rounded-full bg-white/10 backdrop-blur border border-white/15 pl-8 pr-3 text-xs text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-white/30"
+          />
+        </form>
+        <nav className="flex items-center justify-around">
+          {navTab("/", Home, "Início", false)}
+          {navTab("/videos", Film, "Vídeos", path.startsWith("/videos"))}
+          {navTab("/postar", PlusSquare, "Postar", false)}
+          {navTab("/planos", Crown, "VIP", false)}
+          {navTab(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", false)}
+        </nav>
+      </div>
+
       <CommentsSheet
         videoId={commentsFor}
         open={!!commentsFor}
         onOpenChange={(o) => !o && setCommentsFor(null)}
       />
-    </>
+    </div>
   );
 }
