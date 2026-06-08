@@ -198,10 +198,10 @@ export function VideoFeedItem({
       <video
         ref={ref}
         src={video.video_url}
-        loop
+        loop={!autoScroll}
         playsInline
         muted={false}
-        className="h-full w-full object-contain"
+        className="h-full w-full object-cover"
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
           if (!v.duration || !isFinite(v.duration)) return;
@@ -211,13 +211,16 @@ export function VideoFeedItem({
         onEnded={() => {
           maxProgressRef.current = 100;
           reportProgress();
+          if (autoScroll) onEnded?.();
         }}
-        onClick={() => {
-          const v = ref.current;
-          if (!v) return;
-          v.paused ? v.play() : v.pause();
-        }}
+        onClick={handleTap}
       />
+
+      {speed !== 1 && (
+        <div className="absolute top-3 left-3 z-10 rounded-full bg-black/55 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white border border-white/15">
+          {speed}x
+        </div>
+      )}
 
       {/* Right side action rail */}
       <div className="absolute right-3 bottom-32 flex flex-col items-center gap-5 text-white">
