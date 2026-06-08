@@ -8,6 +8,8 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
+import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
+import afilishopLight from "@/assets/afilishop-light.png.asset.json";
 
 export function Layout() {
   const navigate = useNavigate();
