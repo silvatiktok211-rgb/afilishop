@@ -58,13 +58,6 @@ export function VideoFeedItem({
   const [reason, setReason] = useState("");
   const [speed, setSpeed] = useState(1);
   const SPEEDS = [1, 1.5, 2, 3];
-  const ref = useRef<HTMLVideoElement>(null);
-  const { user, isAdmin } = useAuth();
-  const [liked, setLiked] = useState(false);
-  const [likes, setLikes] = useState(video.likes_count);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [reason, setReason] = useState("");
   const isOwner = !!user && user.id === video.user_id;
   const canDelete = !!user && (isOwner || isAdmin);
   const needsReason = !!user && isAdmin && !isOwner;
