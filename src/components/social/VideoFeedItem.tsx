@@ -223,7 +223,7 @@ export function VideoFeedItem({
       )}
 
       {/* Right side action rail */}
-      <div className="absolute right-3 bottom-32 flex flex-col items-center gap-5 text-white">
+      <div className="absolute right-2.5 bottom-40 flex flex-col items-center gap-4 text-white">
         <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative">
           <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500">
             {video.profile?.avatar_url && (
