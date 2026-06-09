@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
-import { Bell, BellRing, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2 } from "lucide-react";
+import { Bell, BellRing, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2, UserPlus, Heart, MessageCircle, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -58,7 +58,13 @@ const ICONS: Record<string, typeof Bell> = {
   price_drop: TrendingDown,
   price_up: TrendingUp,
   product_back: Bell,
+  follow: UserPlus,
+  video_like: Heart,
+  video_comment: MessageCircle,
+  video_reply: MessageCircle,
+  live_started: Radio,
 };
+
 
 function timeAgo(iso: string) {
   const d = new Date(iso).getTime();

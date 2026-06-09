@@ -23,6 +23,7 @@ import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
 import { Route as AppMensagensRouteImport } from './routes/_app/mensagens'
+import { Route as AppLivesRouteImport } from './routes/_app/lives'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
@@ -46,6 +47,8 @@ import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners
 import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
 import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
+import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
+import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
 import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
 import { Route as AppAdminIntegracoesMlRouteImport } from './routes/_app/admin/integracoes.ml'
 
@@ -116,6 +119,11 @@ const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
 const AppMensagensRoute = AppMensagensRouteImport.update({
   id: '/mensagens',
   path: '/mensagens',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLivesRoute = AppLivesRouteImport.update({
+  id: '/lives',
+  path: '/lives',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFavoritosRoute = AppFavoritosRouteImport.update({
@@ -234,6 +242,17 @@ const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
   path: '/api/public/hooks/ml-refresh',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppPerfilUserIdSeguindoRoute = AppPerfilUserIdSeguindoRouteImport.update({
+  id: '/seguindo',
+  path: '/seguindo',
+  getParentRoute: () => AppPerfilUserIdRoute,
+} as any)
+const AppPerfilUserIdSeguidoresRoute =
+  AppPerfilUserIdSeguidoresRouteImport.update({
+    id: '/seguidores',
+    path: '/seguidores',
+    getParentRoute: () => AppPerfilUserIdRoute,
+  } as any)
 const AppAdminProdutoIdRoute = AppAdminProdutoIdRouteImport.update({
   id: '/produto/$id',
   path: '/produto/$id',
@@ -257,6 +276,7 @@ export interface FileRoutesByFullPath {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/lives': typeof AppLivesRoute
   '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
@@ -278,11 +298,13 @@ export interface FileRoutesByFullPath {
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
-  '/perfil/$userId': typeof AppPerfilUserIdRoute
+  '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin/': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
+  '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesByTo {
@@ -295,6 +317,7 @@ export interface FileRoutesByTo {
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
+  '/lives': typeof AppLivesRoute
   '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
@@ -317,11 +340,13 @@ export interface FileRoutesByTo {
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
-  '/perfil/$userId': typeof AppPerfilUserIdRoute
+  '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin': typeof AppAdminIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
+  '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesById {
@@ -337,6 +362,7 @@ export interface FileRoutesById {
   '/_app/busca': typeof AppBuscaRoute
   '/_app/conta': typeof AppContaRouteWithChildren
   '/_app/favoritos': typeof AppFavoritosRoute
+  '/_app/lives': typeof AppLivesRoute
   '/_app/mensagens': typeof AppMensagensRouteWithChildren
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
@@ -359,11 +385,13 @@ export interface FileRoutesById {
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
-  '/_app/perfil/$userId': typeof AppPerfilUserIdRoute
+  '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
+  '/_app/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
+  '/_app/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRouteTypes {
@@ -380,6 +408,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/lives'
     | '/mensagens'
     | '/notificacoes'
     | '/planos'
@@ -406,6 +435,8 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/perfil/$userId/seguidores'
+    | '/perfil/$userId/seguindo'
     | '/api/public/hooks/ml-refresh'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -418,6 +449,7 @@ export interface FileRouteTypes {
     | '/busca'
     | '/conta'
     | '/favoritos'
+    | '/lives'
     | '/mensagens'
     | '/notificacoes'
     | '/planos'
@@ -445,6 +477,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
+    | '/perfil/$userId/seguidores'
+    | '/perfil/$userId/seguindo'
     | '/api/public/hooks/ml-refresh'
   id:
     | '__root__'
@@ -459,6 +493,7 @@ export interface FileRouteTypes {
     | '/_app/busca'
     | '/_app/conta'
     | '/_app/favoritos'
+    | '/_app/lives'
     | '/_app/mensagens'
     | '/_app/notificacoes'
     | '/_app/planos'
@@ -486,6 +521,8 @@ export interface FileRouteTypes {
     | '/_app/admin/'
     | '/_app/admin/integracoes/ml'
     | '/_app/admin/produto/$id'
+    | '/_app/perfil/$userId/seguidores'
+    | '/_app/perfil/$userId/seguindo'
     | '/api/public/hooks/ml-refresh'
   fileRoutesById: FileRoutesById
 }
@@ -598,6 +635,13 @@ declare module '@tanstack/react-router' {
       path: '/mensagens'
       fullPath: '/mensagens'
       preLoaderRoute: typeof AppMensagensRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/lives': {
+      id: '/_app/lives'
+      path: '/lives'
+      fullPath: '/lives'
+      preLoaderRoute: typeof AppLivesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/favoritos': {
@@ -761,6 +805,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksMlRefreshRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/perfil/$userId/seguindo': {
+      id: '/_app/perfil/$userId/seguindo'
+      path: '/seguindo'
+      fullPath: '/perfil/$userId/seguindo'
+      preLoaderRoute: typeof AppPerfilUserIdSeguindoRouteImport
+      parentRoute: typeof AppPerfilUserIdRoute
+    }
+    '/_app/perfil/$userId/seguidores': {
+      id: '/_app/perfil/$userId/seguidores'
+      path: '/seguidores'
+      fullPath: '/perfil/$userId/seguidores'
+      preLoaderRoute: typeof AppPerfilUserIdSeguidoresRouteImport
+      parentRoute: typeof AppPerfilUserIdRoute
+    }
     '/_app/admin/produto/$id': {
       id: '/_app/admin/produto/$id'
       path: '/produto/$id'
@@ -842,11 +900,26 @@ const AppMensagensRouteWithChildren = AppMensagensRoute._addFileChildren(
   AppMensagensRouteChildren,
 )
 
+interface AppPerfilUserIdRouteChildren {
+  AppPerfilUserIdSeguidoresRoute: typeof AppPerfilUserIdSeguidoresRoute
+  AppPerfilUserIdSeguindoRoute: typeof AppPerfilUserIdSeguindoRoute
+}
+
+const AppPerfilUserIdRouteChildren: AppPerfilUserIdRouteChildren = {
+  AppPerfilUserIdSeguidoresRoute: AppPerfilUserIdSeguidoresRoute,
+  AppPerfilUserIdSeguindoRoute: AppPerfilUserIdSeguindoRoute,
+}
+
+const AppPerfilUserIdRouteWithChildren = AppPerfilUserIdRoute._addFileChildren(
+  AppPerfilUserIdRouteChildren,
+)
+
 interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRouteWithChildren
   AppBuscaRoute: typeof AppBuscaRoute
   AppContaRoute: typeof AppContaRouteWithChildren
   AppFavoritosRoute: typeof AppFavoritosRoute
+  AppLivesRoute: typeof AppLivesRoute
   AppMensagensRoute: typeof AppMensagensRouteWithChildren
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
@@ -855,7 +928,7 @@ interface AppRouteChildren {
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
-  AppPerfilUserIdRoute: typeof AppPerfilUserIdRoute
+  AppPerfilUserIdRoute: typeof AppPerfilUserIdRouteWithChildren
   AppProdutoIdRoute: typeof AppProdutoIdRoute
 }
 
@@ -864,6 +937,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBuscaRoute: AppBuscaRoute,
   AppContaRoute: AppContaRouteWithChildren,
   AppFavoritosRoute: AppFavoritosRoute,
+  AppLivesRoute: AppLivesRoute,
   AppMensagensRoute: AppMensagensRouteWithChildren,
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
@@ -872,7 +946,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
-  AppPerfilUserIdRoute: AppPerfilUserIdRoute,
+  AppPerfilUserIdRoute: AppPerfilUserIdRouteWithChildren,
   AppProdutoIdRoute: AppProdutoIdRoute,
 }
 
@@ -891,13 +965,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

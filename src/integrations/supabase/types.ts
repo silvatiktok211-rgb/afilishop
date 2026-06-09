@@ -1179,6 +1179,7 @@ export type Database = {
           content: string
           created_at: string
           id: string
+          parent_id: string | null
           user_id: string
           video_id: string
         }
@@ -1186,6 +1187,7 @@ export type Database = {
           content: string
           created_at?: string
           id?: string
+          parent_id?: string | null
           user_id: string
           video_id: string
         }
@@ -1193,10 +1195,18 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
+          parent_id?: string | null
           user_id?: string
           video_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "video_comments_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "video_comments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "video_comments_video_id_fkey"
             columns: ["video_id"]
@@ -1358,6 +1368,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      has_min_followers: {
+        Args: { _min: number; _user_id: string }
+        Returns: boolean
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1396,6 +1410,11 @@ export type Database = {
         | "streak"
         | "upgrade_suggestion"
         | "ranking"
+        | "follow"
+        | "video_like"
+        | "video_comment"
+        | "video_reply"
+        | "live_started"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1538,6 +1557,11 @@ export const Constants = {
         "streak",
         "upgrade_suggestion",
         "ranking",
+        "follow",
+        "video_like",
+        "video_comment",
+        "video_reply",
+        "live_started",
       ],
     },
   },

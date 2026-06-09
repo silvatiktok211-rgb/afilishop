@@ -89,15 +89,24 @@ function PublicProfile() {
             <p className="font-black text-lg">{videos.length}</p>
             <p className="text-xs text-muted-foreground">Vídeos</p>
           </div>
-          <div className="text-center">
+          <Link
+            to="/perfil/$userId/seguidores"
+            params={{ userId }}
+            className="text-center hover:opacity-70"
+          >
             <p className="font-black text-lg">{followers}</p>
             <p className="text-xs text-muted-foreground">Seguidores</p>
-          </div>
-          <div className="text-center">
+          </Link>
+          <Link
+            to="/perfil/$userId/seguindo"
+            params={{ userId }}
+            className="text-center hover:opacity-70"
+          >
             <p className="font-black text-lg">{following}</p>
             <p className="text-xs text-muted-foreground">Seguindo</p>
-          </div>
+          </Link>
         </div>
+
         <div className="flex gap-2 items-center">
           <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
           <MessageActionButton targetUserId={userId} />

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Send, Trash2 } from "lucide-react";
+import { Send, Trash2, CornerDownRight, X } from "lucide-react";
 import { toast } from "sonner";
 
 type Comment = {
@@ -12,6 +12,7 @@ type Comment = {
   user_id: string;
   content: string;
   created_at: string;
+  parent_id: string | null;
   profile?: { display_name: string | null; avatar_url: string | null } | null;
 };
 
@@ -28,6 +29,7 @@ export function CommentsSheet({
   const [items, setItems] = useState<Comment[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
 
   const load = async () => {
     if (!videoId) return;
@@ -35,8 +37,8 @@ export function CommentsSheet({
       .from("video_comments")
       .select("*")
       .eq("video_id", videoId)
-      .order("created_at", { ascending: false })
-      .limit(100);
+      .order("created_at", { ascending: true })
+      .limit(300);
     const list = (data || []) as Comment[];
     const ids = Array.from(new Set(list.map((c) => c.user_id)));
     if (ids.length) {
@@ -51,19 +53,45 @@ export function CommentsSheet({
   };
 
   useEffect(() => {
-    if (open) load();
+    if (open) {
+      setReplyTo(null);
+      setText("");
+      load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, videoId]);
+
+  const { roots, repliesByParent } = useMemo(() => {
+    const roots: Comment[] = [];
+    const repliesByParent = new Map<string, Comment[]>();
+    items.forEach((c) => {
+      if (c.parent_id) {
+        const arr = repliesByParent.get(c.parent_id) || [];
+        arr.push(c);
+        repliesByParent.set(c.parent_id, arr);
+      } else {
+        roots.push(c);
+      }
+    });
+    // newest roots first
+    roots.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return { roots, repliesByParent };
+  }, [items]);
 
   const send = async () => {
     if (!user) return toast.error("Faça login");
     if (!text.trim() || !videoId) return;
     setBusy(true);
-    const { error } = await supabase
-      .from("video_comments")
-      .insert({ video_id: videoId, user_id: user.id, content: text.trim() });
+    const { error } = await supabase.from("video_comments").insert({
+      video_id: videoId,
+      user_id: user.id,
+      content: text.trim(),
+      parent_id: replyTo?.id ?? null,
+    });
     setBusy(false);
     if (error) return toast.error(error.message);
     setText("");
+    setReplyTo(null);
     load();
   };
 
@@ -72,47 +100,85 @@ export function CommentsSheet({
     load();
   };
 
+  const renderComment = (c: Comment, isReply = false) => (
+    <div key={c.id} className={`flex gap-3 items-start ${isReply ? "ml-10 mt-2" : ""}`}>
+      <div className="h-9 w-9 rounded-full bg-orange-100 overflow-hidden shrink-0">
+        {c.profile?.avatar_url && (
+          <img src={c.profile.avatar_url} className="h-full w-full object-cover" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-semibold">{c.profile?.display_name || "Usuário"}</p>
+        <p className="text-sm break-words">{c.content}</p>
+        {!isReply && user && (
+          <button
+            onClick={() => {
+              setReplyTo(c);
+              setText("");
+            }}
+            className="mt-1 text-[11px] font-semibold text-orange-600 flex items-center gap-1"
+          >
+            <CornerDownRight className="h-3 w-3" /> Responder
+          </button>
+        )}
+      </div>
+      {(user?.id === c.user_id || isAdmin) && (
+        <button onClick={() => del(c.id)} className="text-red-500 p-1">
+          <Trash2 className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="h-[75vh] rounded-t-3xl flex flex-col">
+      <SheetContent side="bottom" className="h-[80vh] rounded-t-3xl flex flex-col">
         <SheetHeader>
           <SheetTitle>Comentários</SheetTitle>
         </SheetHeader>
-        <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-3">
-          {items.length === 0 && (
+        <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-4">
+          {roots.length === 0 && (
             <p className="text-center text-sm text-muted-foreground py-12">
               Seja o primeiro a comentar
             </p>
           )}
-          {items.map((c) => (
-            <div key={c.id} className="flex gap-3 items-start">
-              <div className="h-9 w-9 rounded-full bg-orange-100 overflow-hidden shrink-0">
-                {c.profile?.avatar_url && (
-                  <img src={c.profile.avatar_url} className="h-full w-full object-cover" />
-                )}
-              </div>
-              <div className="flex-1">
-                <p className="text-xs font-semibold">{c.profile?.display_name || "Usuário"}</p>
-                <p className="text-sm">{c.content}</p>
-              </div>
-              {(user?.id === c.user_id || isAdmin) && (
-                <button onClick={() => del(c.id)} className="text-red-500 p-1">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
+          {roots.map((c) => (
+            <div key={c.id}>
+              {renderComment(c)}
+              {(repliesByParent.get(c.id) || []).map((r) => renderComment(r, true))}
             </div>
           ))}
         </div>
+        {replyTo && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 mb-1 rounded-lg bg-orange-50 border border-orange-200 text-xs">
+            <span className="truncate text-orange-700">
+              Respondendo a <strong>@{replyTo.profile?.display_name || "usuário"}</strong>
+            </span>
+            <button onClick={() => setReplyTo(null)} className="text-orange-700">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         <div className="flex gap-2 pt-2 border-t">
           <Input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={user ? "Escreva um comentário..." : "Faça login para comentar"}
+            placeholder={
+              user
+                ? replyTo
+                  ? "Escreva sua resposta..."
+                  : "Escreva um comentário..."
+                : "Faça login para comentar"
+            }
             disabled={!user || busy}
             onKeyDown={(e) => e.key === "Enter" && send()}
             maxLength={500}
           />
-          <Button onClick={send} disabled={!user || busy || !text.trim()} className="bg-orange-600 hover:bg-orange-700">
+          <Button
+            onClick={send}
+            disabled={!user || busy || !text.trim()}
+            className="bg-orange-600 hover:bg-orange-700"
+          >
             <Send className="h-4 w-4" />
           </Button>
         </div>
