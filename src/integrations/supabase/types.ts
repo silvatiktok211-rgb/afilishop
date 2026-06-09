@@ -1396,6 +1396,11 @@ export type Database = {
         | "streak"
         | "upgrade_suggestion"
         | "ranking"
+        | "follow"
+        | "video_like"
+        | "video_comment"
+        | "video_reply"
+        | "live_started"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1538,6 +1543,11 @@ export const Constants = {
         "streak",
         "upgrade_suggestion",
         "ranking",
+        "follow",
+        "video_like",
+        "video_comment",
+        "video_reply",
+        "live_started",
       ],
     },
   },
