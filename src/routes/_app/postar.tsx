@@ -119,6 +119,31 @@ function PostarPage() {
         <h1 className="text-2xl font-black">Postar Vídeo</h1>
       </div>
 
+      <Link
+        to="/lives"
+        className="group relative flex items-center gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 p-3 overflow-hidden"
+      >
+        <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-400/40">
+          <span className="relative inline-flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-80" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+          </span>
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-black text-sm flex items-center gap-1.5">
+            Iniciar Live
+            <span className="text-[9px] uppercase tracking-wider font-bold bg-amber-500 text-white px-1.5 py-0.5 rounded">
+              Em breve
+            </span>
+          </p>
+          <p className="text-[11px] text-muted-foreground">
+            Transmita ao vivo (requer 500 seguidores)
+          </p>
+        </div>
+        <span className="text-amber-600 font-bold text-lg">→</span>
+      </Link>
+
+
       {!preview ? (
         <button
           onClick={() => inputRef.current?.click()}

@@ -144,6 +144,19 @@ function VideosFeed() {
         </div>
       )}
 
+      {/* LIVE badge — top left */}
+      <Link
+        to="/lives"
+        className="absolute top-3 left-3 z-50 group flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-3 py-1 text-[11px] font-black text-black shadow-lg shadow-amber-500/40 border border-amber-200/60 animate-[pulse_2.4s_ease-in-out_infinite]"
+        aria-label="Ver lives"
+      >
+        <span className="relative inline-flex h-1.5 w-1.5">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-600 opacity-80" />
+          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-600" />
+        </span>
+        LIVE
+      </Link>
+
       {/* Settings button */}
       <div className="absolute top-3 right-3 z-50">
         <Sheet>
@@ -176,6 +189,7 @@ function VideosFeed() {
           </SheetContent>
         </Sheet>
       </div>
+
 
       {/* Bottom bar: search + nav */}
       <div className="absolute bottom-0 inset-x-0 z-40 px-3 pt-2 pb-3 bg-gradient-to-t from-black via-black/85 to-transparent">
