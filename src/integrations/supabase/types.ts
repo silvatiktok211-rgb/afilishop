@@ -249,6 +249,48 @@ export type Database = {
         }
         Relationships: []
       }
+      lives: {
+        Row: {
+          channel: string
+          cover_url: string | null
+          created_at: string
+          ended_at: string | null
+          host_id: string
+          id: string
+          is_live: boolean
+          peak_viewers: number
+          started_at: string
+          title: string | null
+          viewers_count: number
+        }
+        Insert: {
+          channel: string
+          cover_url?: string | null
+          created_at?: string
+          ended_at?: string | null
+          host_id: string
+          id?: string
+          is_live?: boolean
+          peak_viewers?: number
+          started_at?: string
+          title?: string | null
+          viewers_count?: number
+        }
+        Update: {
+          channel?: string
+          cover_url?: string | null
+          created_at?: string
+          ended_at?: string | null
+          host_id?: string
+          id?: string
+          is_live?: boolean
+          peak_viewers?: number
+          started_at?: string
+          title?: string | null
+          viewers_count?: number
+        }
+        Relationships: []
+      }
       lost_clicks_cache: {
         Row: {
           cliques_perdidos: number
