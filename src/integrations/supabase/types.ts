@@ -249,6 +249,84 @@ export type Database = {
         }
         Relationships: []
       }
+      live_gift_sends: {
+        Row: {
+          created_at: string
+          gift_id: string
+          id: string
+          live_id: string
+          quantity: number
+          sender_id: string
+        }
+        Insert: {
+          created_at?: string
+          gift_id: string
+          id?: string
+          live_id: string
+          quantity?: number
+          sender_id: string
+        }
+        Update: {
+          created_at?: string
+          gift_id?: string
+          id?: string
+          live_id?: string
+          quantity?: number
+          sender_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_gift_sends_gift_id_fkey"
+            columns: ["gift_id"]
+            isOneToOne: false
+            referencedRelation: "live_gifts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "live_gift_sends_live_id_fkey"
+            columns: ["live_id"]
+            isOneToOne: false
+            referencedRelation: "lives"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      live_gifts: {
+        Row: {
+          cost_points: number
+          created_at: string
+          emoji: string | null
+          id: string
+          is_active: boolean
+          name: string
+          sort_order: number
+          updated_at: string
+          video_url: string | null
+        }
+        Insert: {
+          cost_points?: number
+          created_at?: string
+          emoji?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          sort_order?: number
+          updated_at?: string
+          video_url?: string | null
+        }
+        Update: {
+          cost_points?: number
+          created_at?: string
+          emoji?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          sort_order?: number
+          updated_at?: string
+          video_url?: string | null
+        }
+        Relationships: []
+      }
       lives: {
         Row: {
           channel: string
