@@ -238,16 +238,16 @@ export const sendGift = createServerFn({ method: "POST" })
         .maybeSingle();
       const bal = pts?.balance || 0;
       if (bal < totalCost) throw new Error(`Pontos insuficientes (necessário ${totalCost}, você tem ${bal}).`);
-      const { error: txErr } = await supabaseAdmin.from("point_transactions").insert({
+      const { error: txErr } = await (supabaseAdmin as any).from("point_transactions").insert({
         user_id: userId,
         delta: -totalCost,
         reason: "live_gift",
-        metadata: { live_id: data.liveId, gift_id: data.giftId, quantity: data.quantity },
+        ref_id: data.liveId,
       });
       if (txErr) throw txErr;
     }
 
-    const { error } = await supabaseAdmin.from("live_gift_sends").insert({
+    const { error } = await (supabaseAdmin as any).from("live_gift_sends").insert({
       live_id: data.liveId,
       sender_id: userId,
       gift_id: data.giftId,
