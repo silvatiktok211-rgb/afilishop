@@ -130,12 +130,7 @@ function PostarPage() {
           </span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-black text-sm flex items-center gap-1.5">
-            Iniciar Live
-            <span className="text-[9px] uppercase tracking-wider font-bold bg-amber-500 text-white px-1.5 py-0.5 rounded">
-              Em breve
-            </span>
-          </p>
+          <p className="font-black text-sm">Iniciar Live</p>
           <p className="text-[11px] text-muted-foreground">
             Transmita ao vivo (requer 500 seguidores)
           </p>
