@@ -45,7 +45,8 @@ type ActiveSession = {
 };
 
 function LivesPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const [livePermission, setLivePermission] = useState(false);
   const [followers, setFollowers] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [lives, setLives] = useState<LiveRow[]>([]);
