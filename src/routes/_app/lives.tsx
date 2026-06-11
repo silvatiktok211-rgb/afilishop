@@ -92,7 +92,7 @@ function LivesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const eligible = (followers ?? 0) >= MIN_FOLLOWERS;
+  const eligible = isAdmin || livePermission || (followers ?? 0) >= MIN_FOLLOWERS;
 
   const handleStart = async () => {
     if (!user) return;
