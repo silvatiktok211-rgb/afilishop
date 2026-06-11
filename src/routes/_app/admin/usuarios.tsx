@@ -300,6 +300,15 @@ function AdminUsersPage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    className={`rounded-full h-8 text-xs ${u.live_permission ? "bg-amber-500/15 text-amber-600 border-amber-500/40" : ""}`}
+                    onClick={() => toggleLive(u.id, !u.live_permission)}
+                  >
+                    <Radio className="h-3 w-3 mr-1" />
+                    {u.live_permission ? "Revogar live" : "Liberar live"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
                     className="rounded-full h-8 text-xs text-white bg-destructive hover:bg-destructive/90 border-destructive"
                     onClick={async () => {
                       if (!window.confirm(`Excluir DEFINITIVAMENTE a conta de ${u.display_name || u.email}? Esta ação é irreversível.`)) return;
