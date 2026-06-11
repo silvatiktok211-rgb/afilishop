@@ -11,6 +11,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { LiveChat } from "@/components/live/LiveChat";
 
 type Props = {
   appId: string;
@@ -214,6 +215,9 @@ export function AgoraLive({
       {liveTitle && (
         <div className="absolute top-14 left-3 right-14 text-sm font-semibold drop-shadow">{liveTitle}</div>
       )}
+
+      {/* Live chat overlay */}
+      {status === "live" && <LiveChat liveId={liveId} />}
 
       {status === "connecting" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70">
