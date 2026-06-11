@@ -28,6 +28,7 @@ export {
   listUsersWithRoles,
   setUserVerification,
   setUserStatus,
+  setUserLivePermission,
   deleteNotification,
   deleteGlobalNotification,
 } from "@/lib/srv/notifications.functions";
