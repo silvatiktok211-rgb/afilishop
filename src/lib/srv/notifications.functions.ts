@@ -295,6 +295,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
           display_name: p.display_name ?? null,
           phone: p.phone ?? null,
           verification_type: (p.verification_type as any) ?? "none",
+          live_permission: (p as any).live_permission ?? false,
         };
       }),
     };
