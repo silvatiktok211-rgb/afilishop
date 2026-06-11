@@ -143,6 +143,16 @@ function AdminUsersPage() {
     }
   };
 
+  const toggleLive = async (userId: string, allow: boolean) => {
+    try {
+      await updateLivePermission({ data: { userId, allow } });
+      toast.success(allow ? "Live liberada para este usuário" : "Permissão de live removida");
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha");
+    }
+  };
+
   const statusBadge = (s: string) => {
     if (s === "suspended")
       return (
