@@ -229,7 +229,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     console.log("[listUsersWithRoles] Querying profiles table...");
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
-      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
+      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin, live_permission")
       .order("created_at", { ascending: false });
 
     if (profErr) {
