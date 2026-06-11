@@ -43,6 +43,7 @@ type Row = {
   display_name: string | null;
   phone: string | null;
   verification_type: VerificationType;
+  live_permission?: boolean;
 };
 
 function AdminUsersPage() {
