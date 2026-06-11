@@ -229,7 +229,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     console.log("[listUsersWithRoles] Querying profiles table...");
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
-      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin")
+      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin, live_permission")
       .order("created_at", { ascending: false });
 
     if (profErr) {
@@ -295,6 +295,7 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
           display_name: p.display_name ?? null,
           phone: p.phone ?? null,
           verification_type: (p.verification_type as any) ?? "none",
+          live_permission: (p as any).live_permission ?? false,
         };
       }),
     };
@@ -348,6 +349,29 @@ export const setUserStatus = createServerFn({ method: "POST" })
         status: data.status,
         is_banned: data.status === "banned",
       })
+      .eq("id", data.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+const setLivePermissionSchema = z.object({
+  userId: z.string().uuid(),
+  allow: z.boolean(),
+});
+
+export const setUserLivePermission = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((input: unknown) => setLivePermissionSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdminUser(context, "setUserLivePermission");
+    const SUPABASE_URL = process.env.SUPABASE_URL!;
+    const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await admin
+      .from("profiles")
+      .update({ live_permission: data.allow } as any)
       .eq("id", data.userId);
     if (error) throw new Error(error.message);
     return { ok: true };

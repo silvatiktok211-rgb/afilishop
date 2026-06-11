@@ -45,7 +45,8 @@ type ActiveSession = {
 };
 
 function LivesPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const [livePermission, setLivePermission] = useState(false);
   const [followers, setFollowers] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [lives, setLives] = useState<LiveRow[]>([]);
@@ -76,6 +77,12 @@ function LivesPage() {
           .select("*", { count: "exact", head: true })
           .eq("following_id", user.id);
         setFollowers(count || 0);
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("live_permission")
+          .eq("id", user.id)
+          .maybeSingle();
+        setLivePermission(!!(prof as any)?.live_permission);
       }
       await refreshLives();
       setLoading(false);
@@ -85,7 +92,7 @@ function LivesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const eligible = (followers ?? 0) >= MIN_FOLLOWERS;
+  const eligible = isAdmin || livePermission || (followers ?? 0) >= MIN_FOLLOWERS;
 
   const handleStart = async () => {
     if (!user) return;

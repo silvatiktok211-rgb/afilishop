@@ -54,7 +54,16 @@ export const startLive = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const admin = await isAdmin(supabase, userId);
-    if (!admin) {
+    let allowed = admin;
+    if (!allowed) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("live_permission")
+        .eq("id", userId)
+        .maybeSingle();
+      if ((prof as any)?.live_permission) allowed = true;
+    }
+    if (!allowed) {
       const { count } = await supabase
         .from("user_follows")
         .select("*", { count: "exact", head: true })

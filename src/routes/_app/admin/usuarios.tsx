@@ -12,12 +12,14 @@ import {
   Award,
   ArrowLeft,
   AlertCircle,
+  Radio,
 } from "lucide-react";
 import {
   listUsersWithRoles,
   setUserRole,
   setUserStatus,
   setUserVerification,
+  setUserLivePermission,
 } from "@/lib/server-functions";
 import { Button } from "@/components/ui/button";
 import { VerificationBadge, type VerificationType } from "@/components/VerificationBadge";
@@ -41,6 +43,7 @@ type Row = {
   display_name: string | null;
   phone: string | null;
   verification_type: VerificationType;
+  live_permission?: boolean;
 };
 
 function AdminUsersPage() {
@@ -48,6 +51,7 @@ function AdminUsersPage() {
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
   const updateVerification = useServerFn(setUserVerification);
+  const updateLivePermission = useServerFn(setUserLivePermission);
 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +137,16 @@ function AdminUsersPage() {
     try {
       await updateVerification({ data: { userId, type } });
       toast.success("Verificação atualizada");
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha");
+    }
+  };
+
+  const toggleLive = async (userId: string, allow: boolean) => {
+    try {
+      await updateLivePermission({ data: { userId, allow } });
+      toast.success(allow ? "Live liberada para este usuário" : "Permissão de live removida");
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha");
@@ -283,6 +297,15 @@ function AdminUsersPage() {
                       </Button>
                     </>
                   )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={`rounded-full h-8 text-xs ${u.live_permission ? "bg-amber-500/15 text-amber-600 border-amber-500/40" : ""}`}
+                    onClick={() => toggleLive(u.id, !u.live_permission)}
+                  >
+                    <Radio className="h-3 w-3 mr-1" />
+                    {u.live_permission ? "Revogar live" : "Liberar live"}
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

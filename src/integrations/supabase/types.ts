@@ -992,6 +992,7 @@ export type Database = {
           id: string
           is_admin: boolean | null
           is_banned: boolean | null
+          live_permission: boolean
           locale: string
           phone: string | null
           role: string | null
@@ -1012,6 +1013,7 @@ export type Database = {
           id: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          live_permission?: boolean
           locale?: string
           phone?: string | null
           role?: string | null
@@ -1032,6 +1034,7 @@ export type Database = {
           id?: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          live_permission?: boolean
           locale?: string
           phone?: string | null
           role?: string | null
