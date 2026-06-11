@@ -354,6 +354,29 @@ export const setUserStatus = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+const setLivePermissionSchema = z.object({
+  userId: z.string().uuid(),
+  allow: z.boolean(),
+});
+
+export const setUserLivePermission = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((input: unknown) => setLivePermissionSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdminUser(context, "setUserLivePermission");
+    const SUPABASE_URL = process.env.SUPABASE_URL!;
+    const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    const admin = createClient<Database>(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await admin
+      .from("profiles")
+      .update({ live_permission: data.allow } as any)
+      .eq("id", data.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const deleteNotification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
