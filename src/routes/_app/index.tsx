@@ -267,26 +267,27 @@ function HomePage() {
         </Alert>
       )}
 
-      {/* Brand Animation */}
+      {/* Brand Hero */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="text-center pt-2"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: "easeOut" }}
+        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950 px-5 py-5 text-white shadow-lg shadow-orange-500/10 ring-1 ring-white/5"
       >
-        <h1 className="text-3xl font-display font-black tracking-tighter">
-          {content.home_branding?.title?.split("SHOP")[0] || "AFILE"}
-          <span className="text-primary">
-            {content.home_branding?.title?.includes("SHOP")
-              ? "SHOP"
-              : content.home_branding?.title
-                ? ""
-                : "SHOP"}
+        <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-orange-500/30 blur-3xl" />
+        <div className="absolute -bottom-12 -left-8 h-36 w-36 rounded-full bg-amber-400/20 blur-3xl" />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300 ring-1 ring-white/10">
+            <Zap className="h-3 w-3" /> {content.home_branding?.subtitle || "Conexão Segura • Ofertas Reais"}
           </span>
-        </h1>
-        <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold mt-1">
-          {content.home_branding?.subtitle || "Conexão Segura • Ofertas Reais"}
-        </p>
+          <h1 className="mt-2 text-3xl font-display font-black tracking-tighter leading-none">
+            {content.home_branding?.title?.split("SHOP")[0] || "AFILE"}
+            <span className="bg-gradient-to-r from-amber-300 via-orange-400 to-orange-600 bg-clip-text text-transparent">
+              {content.home_branding?.title?.includes("SHOP") ? "SHOP" : content.home_branding?.title ? "" : "SHOP"}
+            </span>
+          </h1>
+          <p className="mt-1 text-xs text-white/60">As ofertas mais quentes em um só lugar.</p>
+        </div>
       </motion.div>
 
       {/* Search & Location Bar */}
@@ -340,16 +341,17 @@ function HomePage() {
 
       {/* Anatomy showcase removido da home conforme solicitação */}
 
-      <div className="bg-yellow-400 p-4 rounded-3xl mb-4 overflow-hidden shadow-inner">
+      <div className="relative overflow-hidden rounded-3xl p-4 mb-4 bg-gradient-to-br from-orange-500 via-orange-400 to-amber-300 shadow-lg shadow-orange-500/20">
+        <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:18px_18px]" />
         {data.slots && data.slots.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+          <div className="relative grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
             {data.slots.map((s: any) => (
               <a
                 key={s.id}
                 href={s.link_url || "#"}
                 target={s.link_url ? "_blank" : "_self"}
                 rel="noopener noreferrer"
-                className="aspect-video rounded-2xl overflow-hidden bg-black/10 border-2 border-white/30 shadow-sm hover:scale-[1.02] transition-transform active:scale-95"
+                className="aspect-video rounded-2xl overflow-hidden bg-black/10 ring-1 ring-white/40 shadow-sm hover:scale-[1.02] transition-transform active:scale-95"
               >
                 {s.slot_type === "video" ? (
                   <video
@@ -371,7 +373,9 @@ function HomePage() {
             ))}
           </div>
         )}
-        <HomeCarousel initialBanners={data.banners} />
+        <div className="relative">
+          <HomeCarousel initialBanners={data.banners} />
+        </div>
       </div>
 
       <MLProductsSection />
