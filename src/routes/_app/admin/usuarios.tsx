@@ -51,6 +51,7 @@ function AdminUsersPage() {
   const updateRole = useServerFn(setUserRole);
   const updateStatus = useServerFn(setUserStatus);
   const updateVerification = useServerFn(setUserVerification);
+  const updateLivePermission = useServerFn(setUserLivePermission);
 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
