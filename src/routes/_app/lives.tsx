@@ -77,6 +77,12 @@ function LivesPage() {
           .select("*", { count: "exact", head: true })
           .eq("following_id", user.id);
         setFollowers(count || 0);
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("live_permission")
+          .eq("id", user.id)
+          .maybeSingle();
+        setLivePermission(!!(prof as any)?.live_permission);
       }
       await refreshLives();
       setLoading(false);
