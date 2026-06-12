@@ -64,12 +64,11 @@ function AdminGifts() {
 
   const onUploadVideo = async (file: File) => {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
-    const isWebm = ext === "webm" || file.type === "video/webm";
-    if (!isWebm) {
-      return toast.error("Apenas arquivos .webm com canal alfa são aceitos");
+    const allowed = ["webm", "mp4", "mov", "m4v"];
+    if (!allowed.includes(ext)) {
+      return toast.error("Formato não suportado. Use .webm (transparente), .mp4 ou .mov");
     }
-    if (file.size > 15 * 1024 * 1024) return toast.error("Máx 15MB");
-    // valida duração ≤ 10s
+    if (file.size > 25 * 1024 * 1024) return toast.error("Máx 25MB");
     const dur = await new Promise<number>((resolve) => {
       const v = document.createElement("video");
       v.preload = "metadata";
@@ -80,10 +79,17 @@ function AdminGifts() {
     if (dur > 10.5) return toast.error("Vídeo deve ter no máximo 10 segundos");
     setUploading(true);
     try {
-      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.webm`;
+      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const contentType =
+        file.type ||
+        (ext === "webm"
+          ? "video/webm"
+          : ext === "mov"
+            ? "video/quicktime"
+            : "video/mp4");
       const { error } = await supabase.storage
         .from("gifts")
-        .upload(path, file, { upsert: false, contentType: "video/webm" });
+        .upload(path, file, { upsert: false, contentType });
       if (error) throw error;
       const { data } = supabase.storage.from("gifts").getPublicUrl(path);
       setEditing((e) => ({ ...e, video_url: data.publicUrl }));
@@ -157,14 +163,14 @@ function AdminGifts() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label className="text-xs">Vídeo do presente (.webm, ≤ 10s)</Label>
+          <Label className="text-xs">Vídeo do presente (≤ 10s, até 25MB)</Label>
           <p className="text-[11px] text-muted-foreground">
-            Faça upload apenas de arquivos <strong>.webm</strong> com canal alfa (fundo transparente).
+            Aceita <strong>.webm</strong> (recomendado, fundo transparente), <strong>.mp4</strong> ou <strong>.mov</strong>. Vídeos do Canva geralmente são .mp4 — funcionam normalmente.
           </p>
           <div className="flex items-center gap-2">
-            <input ref={fileRef} type="file" accept="video/webm,.webm" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
+            <input ref={fileRef} type="file" accept="video/webm,video/mp4,video/quicktime,.webm,.mp4,.mov,.m4v" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
             <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar .webm
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar vídeo
             </Button>
             {editing.video_url && (
               <video src={editing.video_url} className="h-16 w-16 rounded-md object-cover bg-black" muted />
