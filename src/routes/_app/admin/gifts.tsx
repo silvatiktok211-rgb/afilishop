@@ -63,7 +63,11 @@ function AdminGifts() {
   }
 
   const onUploadVideo = async (file: File) => {
-    if (!file.type.startsWith("video/")) return toast.error("Selecione um vídeo");
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const isWebm = ext === "webm" || file.type === "video/webm";
+    if (!isWebm) {
+      return toast.error("Apenas arquivos .webm com canal alfa são aceitos");
+    }
     if (file.size > 15 * 1024 * 1024) return toast.error("Máx 15MB");
     // valida duração ≤ 10s
     const dur = await new Promise<number>((resolve) => {
@@ -76,8 +80,10 @@ function AdminGifts() {
     if (dur > 10.5) return toast.error("Vídeo deve ter no máximo 10 segundos");
     setUploading(true);
     try {
-      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${file.name.split(".").pop() || "mp4"}`;
-      const { error } = await supabase.storage.from("gifts").upload(path, file, { upsert: false });
+      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.webm`;
+      const { error } = await supabase.storage
+        .from("gifts")
+        .upload(path, file, { upsert: false, contentType: "video/webm" });
       if (error) throw error;
       const { data } = supabase.storage.from("gifts").getPublicUrl(path);
       setEditing((e) => ({ ...e, video_url: data.publicUrl }));
@@ -151,11 +157,14 @@ function AdminGifts() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label className="text-xs">Vídeo de animação (≤ 10s)</Label>
+          <Label className="text-xs">Vídeo do presente (.webm, ≤ 10s)</Label>
+          <p className="text-[11px] text-muted-foreground">
+            Faça upload apenas de arquivos <strong>.webm</strong> com canal alfa (fundo transparente).
+          </p>
           <div className="flex items-center gap-2">
-            <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
+            <input ref={fileRef} type="file" accept="video/webm,.webm" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
             <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar .webm
             </Button>
             {editing.video_url && (
               <video src={editing.video_url} className="h-16 w-16 rounded-md object-cover bg-black" muted />

@@ -12,6 +12,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { LiveChat } from "@/components/live/LiveChat";
+import { GiftOverlay } from "@/components/live/GiftOverlay";
 
 type Props = {
   appId: string;
@@ -183,12 +184,8 @@ export function AgoraLive({
     <div className="fixed inset-0 z-50 bg-black text-white">
       <div ref={role === "host" ? localRef : remoteRef} className="absolute inset-0 bg-black" />
 
-      {/* Floating gifts overlay */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {floating.map((f) => (
-          <FloatingGiftView key={f.key} gift={f.gift} />
-        ))}
-      </div>
+      {/* Gift overlay (WebM transparente em tempo real) */}
+      <GiftOverlay liveId={liveId} />
 
       {/* Top bar */}
       <div className="absolute top-0 inset-x-0 p-3 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
