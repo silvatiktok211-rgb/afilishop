@@ -35,7 +35,7 @@ type Gift = {
   is_active: boolean;
 };
 
-type FloatingGift = { key: string; gift: Gift };
+
 
 export function AgoraLive({
   appId,
@@ -58,7 +58,6 @@ export function AgoraLive({
   const [camOn, setCamOn] = useState(true);
   const [viewers, setViewers] = useState(0);
   const [gifts, setGifts] = useState<Gift[]>([]);
-  const [floating, setFloating] = useState<FloatingGift[]>([]);
   const [sending, setSending] = useState<string | null>(null);
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
@@ -122,9 +121,8 @@ export function AgoraLive({
       .catch(() => {});
   }, [fnListGifts]);
 
-  // Realtime: viewers + gift sends
+  // Realtime: viewers (presentes são tratados pelo GiftOverlay)
   useEffect(() => {
-    const giftMap = new Map<string, Gift>();
     const ch = supabase
       .channel(`live-${liveId}`)
       .on(
@@ -132,29 +130,12 @@ export function AgoraLive({
         { event: "UPDATE", schema: "public", table: "lives", filter: `id=eq.${liveId}` },
         (payload) => setViewers(((payload.new as any)?.viewers_count) || 0),
       )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "live_gift_sends", filter: `live_id=eq.${liveId}` },
-        (payload) => {
-          const send = payload.new as any;
-          const g = gifts.find((x) => x.id === send.gift_id) || giftMap.get(send.gift_id);
-          if (g) showGift(g, send.quantity || 1);
-        },
-      )
       .subscribe();
-    gifts.forEach((g) => giftMap.set(g.id, g));
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [liveId, gifts]);
+  }, [liveId]);
 
-  const showGift = (g: Gift, qty: number) => {
-    for (let i = 0; i < Math.min(qty, 5); i++) {
-      const key = `${Date.now()}_${Math.random()}_${i}`;
-      setFloating((prev) => [...prev, { key, gift: g }]);
-      setTimeout(() => setFloating((prev) => prev.filter((f) => f.key !== key)), 4500);
-    }
-  };
 
   const toggleMic = async () => {
     const mic = tracksRef.current[0];
