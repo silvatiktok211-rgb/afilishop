@@ -64,12 +64,11 @@ function AdminGifts() {
 
   const onUploadVideo = async (file: File) => {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
-    const isWebm = ext === "webm" || file.type === "video/webm";
-    if (!isWebm) {
-      return toast.error("Apenas arquivos .webm com canal alfa são aceitos");
+    const allowed = ["webm", "mp4", "mov", "m4v"];
+    if (!allowed.includes(ext)) {
+      return toast.error("Formato não suportado. Use .webm (transparente), .mp4 ou .mov");
     }
-    if (file.size > 15 * 1024 * 1024) return toast.error("Máx 15MB");
-    // valida duração ≤ 10s
+    if (file.size > 25 * 1024 * 1024) return toast.error("Máx 25MB");
     const dur = await new Promise<number>((resolve) => {
       const v = document.createElement("video");
       v.preload = "metadata";
@@ -80,10 +79,17 @@ function AdminGifts() {
     if (dur > 10.5) return toast.error("Vídeo deve ter no máximo 10 segundos");
     setUploading(true);
     try {
-      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.webm`;
+      const path = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const contentType =
+        file.type ||
+        (ext === "webm"
+          ? "video/webm"
+          : ext === "mov"
+            ? "video/quicktime"
+            : "video/mp4");
       const { error } = await supabase.storage
         .from("gifts")
-        .upload(path, file, { upsert: false, contentType: "video/webm" });
+        .upload(path, file, { upsert: false, contentType });
       if (error) throw error;
       const { data } = supabase.storage.from("gifts").getPublicUrl(path);
       setEditing((e) => ({ ...e, video_url: data.publicUrl }));
