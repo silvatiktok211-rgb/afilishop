@@ -268,30 +268,4 @@ export function AgoraLive({
   );
 }
 
-function FloatingGiftView({ gift }: { gift: Gift }) {
-  const left = Math.random() * 70 + 10;
-  return (
-    <div
-      className="absolute"
-      style={{
-        left: `${left}%`,
-        bottom: "10%",
-        animation: "gift-float 4.5s ease-out forwards",
-      }}
-    >
-      {gift.video_url ? (
-        <video src={gift.video_url} className="h-32 w-32 object-contain" muted autoPlay playsInline />
-      ) : (
-        <div className="text-6xl drop-shadow-2xl">{gift.emoji || "🎁"}</div>
-      )}
-      <style>{`
-        @keyframes gift-float {
-          0% { transform: translateY(0) scale(0.5); opacity: 0; }
-          15% { transform: translateY(-40px) scale(1.1); opacity: 1; }
-          80% { transform: translateY(-280px) scale(1); opacity: 1; }
-          100% { transform: translateY(-420px) scale(0.8); opacity: 0; }
-        }
-      `}</style>
-    </div>
-  );
-}
+
