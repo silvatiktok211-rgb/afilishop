@@ -163,14 +163,14 @@ function AdminGifts() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label className="text-xs">Vídeo do presente (.webm, ≤ 10s)</Label>
+          <Label className="text-xs">Vídeo do presente (≤ 10s, até 25MB)</Label>
           <p className="text-[11px] text-muted-foreground">
-            Faça upload apenas de arquivos <strong>.webm</strong> com canal alfa (fundo transparente).
+            Aceita <strong>.webm</strong> (recomendado, fundo transparente), <strong>.mp4</strong> ou <strong>.mov</strong>. Vídeos do Canva geralmente são .mp4 — funcionam normalmente.
           </p>
           <div className="flex items-center gap-2">
-            <input ref={fileRef} type="file" accept="video/webm,.webm" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
+            <input ref={fileRef} type="file" accept="video/webm,video/mp4,video/quicktime,.webm,.mp4,.mov,.m4v" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadVideo(e.target.files[0])} />
             <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar .webm
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar vídeo
             </Button>
             {editing.video_url && (
               <video src={editing.video_url} className="h-16 w-16 rounded-md object-cover bg-black" muted />
