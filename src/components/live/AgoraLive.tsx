@@ -12,6 +12,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { LiveChat } from "@/components/live/LiveChat";
+import { GiftOverlay } from "@/components/live/GiftOverlay";
 
 type Props = {
   appId: string;
@@ -34,7 +35,7 @@ type Gift = {
   is_active: boolean;
 };
 
-type FloatingGift = { key: string; gift: Gift };
+
 
 export function AgoraLive({
   appId,
@@ -57,7 +58,6 @@ export function AgoraLive({
   const [camOn, setCamOn] = useState(true);
   const [viewers, setViewers] = useState(0);
   const [gifts, setGifts] = useState<Gift[]>([]);
-  const [floating, setFloating] = useState<FloatingGift[]>([]);
   const [sending, setSending] = useState<string | null>(null);
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
@@ -121,9 +121,8 @@ export function AgoraLive({
       .catch(() => {});
   }, [fnListGifts]);
 
-  // Realtime: viewers + gift sends
+  // Realtime: viewers (presentes são tratados pelo GiftOverlay)
   useEffect(() => {
-    const giftMap = new Map<string, Gift>();
     const ch = supabase
       .channel(`live-${liveId}`)
       .on(
@@ -131,29 +130,12 @@ export function AgoraLive({
         { event: "UPDATE", schema: "public", table: "lives", filter: `id=eq.${liveId}` },
         (payload) => setViewers(((payload.new as any)?.viewers_count) || 0),
       )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "live_gift_sends", filter: `live_id=eq.${liveId}` },
-        (payload) => {
-          const send = payload.new as any;
-          const g = gifts.find((x) => x.id === send.gift_id) || giftMap.get(send.gift_id);
-          if (g) showGift(g, send.quantity || 1);
-        },
-      )
       .subscribe();
-    gifts.forEach((g) => giftMap.set(g.id, g));
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [liveId, gifts]);
+  }, [liveId]);
 
-  const showGift = (g: Gift, qty: number) => {
-    for (let i = 0; i < Math.min(qty, 5); i++) {
-      const key = `${Date.now()}_${Math.random()}_${i}`;
-      setFloating((prev) => [...prev, { key, gift: g }]);
-      setTimeout(() => setFloating((prev) => prev.filter((f) => f.key !== key)), 4500);
-    }
-  };
 
   const toggleMic = async () => {
     const mic = tracksRef.current[0];
@@ -183,12 +165,8 @@ export function AgoraLive({
     <div className="fixed inset-0 z-50 bg-black text-white">
       <div ref={role === "host" ? localRef : remoteRef} className="absolute inset-0 bg-black" />
 
-      {/* Floating gifts overlay */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {floating.map((f) => (
-          <FloatingGiftView key={f.key} gift={f.gift} />
-        ))}
-      </div>
+      {/* Gift overlay (WebM transparente em tempo real) */}
+      <GiftOverlay liveId={liveId} />
 
       {/* Top bar */}
       <div className="absolute top-0 inset-x-0 p-3 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
@@ -290,30 +268,4 @@ export function AgoraLive({
   );
 }
 
-function FloatingGiftView({ gift }: { gift: Gift }) {
-  const left = Math.random() * 70 + 10;
-  return (
-    <div
-      className="absolute"
-      style={{
-        left: `${left}%`,
-        bottom: "10%",
-        animation: "gift-float 4.5s ease-out forwards",
-      }}
-    >
-      {gift.video_url ? (
-        <video src={gift.video_url} className="h-32 w-32 object-contain" muted autoPlay playsInline />
-      ) : (
-        <div className="text-6xl drop-shadow-2xl">{gift.emoji || "🎁"}</div>
-      )}
-      <style>{`
-        @keyframes gift-float {
-          0% { transform: translateY(0) scale(0.5); opacity: 0; }
-          15% { transform: translateY(-40px) scale(1.1); opacity: 1; }
-          80% { transform: translateY(-280px) scale(1); opacity: 1; }
-          100% { transform: translateY(-420px) scale(0.8); opacity: 0; }
-        }
-      `}</style>
-    </div>
-  );
-}
+
