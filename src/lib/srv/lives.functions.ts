@@ -16,7 +16,9 @@ async function buildToken(channel: string, uid: number, role: number) {
   const appCertificate = process.env.AGORA_APP_CERTIFICATE;
   if (!appId) throw new Error("AGORA_APP_ID não configurado");
   if (!appCertificate) return { appId, token: null as string | null };
-  const { RtcTokenBuilder, RtcRole } = await import("agora-token");
+  const mod: any = await import("agora-token");
+  const RtcTokenBuilder = mod.RtcTokenBuilder ?? mod.default?.RtcTokenBuilder;
+  const RtcRole = mod.RtcRole ?? mod.default?.RtcRole ?? { PUBLISHER: 1, SUBSCRIBER: 2 };
   const now = Math.floor(Date.now() / 1000);
   const expireAt = now + TOKEN_TTL_SECONDS;
   const rtcRole = role === ROLE_PUBLISHER ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
