@@ -35,7 +35,7 @@ type Gift = {
   is_active: boolean;
 };
 
-
+const agoraCleanupLocks = new Map<string, Promise<void>>();
 
 export function AgoraLive({
   appId,
@@ -64,15 +64,28 @@ export function AgoraLive({
 
   // Agora connect
   useEffect(() => {
-    let mounted = true;
-    let joined = false;
-    if ((clientRef as any).__joining) return;
-    (clientRef as any).__joining = true;
-    (async () => {
+    let cancelled = false;
+    let client: any = null;
+    let localTracks: any[] = [];
+    const connectionKey = `${appId}:${channel}:${uid}`;
+
+    const closeConnection = async () => {
+      localTracks.forEach((t) => { try { t.stop(); t.close(); } catch {} });
+      if (tracksRef.current === localTracks) tracksRef.current = [];
+      localTracks = [];
+      try { await client?.leave(); } catch {}
+      if (clientRef.current === client) clientRef.current = null;
+    };
+
+    const joinTask = (async () => {
       try {
+        const previousCleanup = agoraCleanupLocks.get(connectionKey);
+        if (previousCleanup) await previousCleanup.catch(() => {});
+        if (cancelled) return;
+
         const AgoraRTC = (await import("agora-rtc-sdk-ng")).default;
         AgoraRTC.setLogLevel(4);
-        const client = AgoraRTC.createClient({ mode: "live", codec: "vp8" });
+        client = AgoraRTC.createClient({ mode: "live", codec: "vp8" });
         clientRef.current = client;
         await client.setClientRole(role === "host" ? "host" : "audience");
 
@@ -86,38 +99,45 @@ export function AgoraLive({
         });
 
         await client.join(appId, channel, token || null, uid);
-        joined = true;
+        if (cancelled) {
+          await closeConnection();
+          return;
+        }
         if (role === "host") {
           const [mic, cam] = await AgoraRTC.createMicrophoneAndCameraTracks(
             { encoderConfig: "music_standard" },
             { encoderConfig: "720p_2", optimizationMode: "motion" },
           );
-          tracksRef.current = [mic, cam];
+          localTracks = [mic, cam];
+          tracksRef.current = localTracks;
+          if (cancelled) {
+            await closeConnection();
+            return;
+          }
           if (localRef.current) cam.play(localRef.current);
           await client.publish([mic, cam]);
         }
-        if (mounted) setStatus("live");
+        if (!cancelled) setStatus("live");
       } catch (e: any) {
         console.error("[AgoraLive]", e);
-        if (mounted) {
+        await closeConnection();
+        if (!cancelled) {
           setError(e?.message || "Falha ao conectar");
           setStatus("error");
         }
       }
     })();
     return () => {
-      mounted = false;
-      (async () => {
-        try {
-          tracksRef.current.forEach((t) => { try { t.stop(); t.close(); } catch {} });
-          tracksRef.current = [];
-          if (joined) await clientRef.current?.leave();
-        } catch {}
-        (clientRef as any).__joining = false;
-      })();
+      cancelled = true;
+      const cleanup = joinTask
+        .catch(() => {})
+        .then(closeConnection)
+        .finally(() => {
+          if (agoraCleanupLocks.get(connectionKey) === cleanup) agoraCleanupLocks.delete(connectionKey);
+        });
+      agoraCleanupLocks.set(connectionKey, cleanup);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [appId, channel, role, token, uid]);
 
   // Load gifts
   useEffect(() => {
