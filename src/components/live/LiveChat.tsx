@@ -1,25 +1,64 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Send, Heart, ArrowDown, Gift as GiftIcon, UserPlus, LogIn } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
-type Msg = {
+type BaseEvt = {
   id: string;
+  ts: number;
   user_id: string;
-  message: string;
-  created_at: string;
   display_name?: string | null;
   avatar_url?: string | null;
 };
+type ChatEvt = BaseEvt & { kind: "chat"; message: string };
+type JoinEvt = BaseEvt & { kind: "join" };
+type LikeEvt = BaseEvt & { kind: "like" };
+type FollowEvt = BaseEvt & { kind: "follow" };
+type GiftEvt = BaseEvt & { kind: "gift"; gift_name: string; gift_emoji?: string | null; quantity: number };
+type Evt = ChatEvt | JoinEvt | LikeEvt | FollowEvt | GiftEvt;
+
+// Hash → vibrant HSL color for username
+function colorFor(seed: string) {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360} 90% 68%)`;
+}
+
+const MAX_KEEP = 60;
 
 export function LiveChat({ liveId }: { liveId: string }) {
-  const { user } = useAuth();
-  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const { user, profile } = useAuth();
+  const [evts, setEvts] = useState<Evt[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [unread, setUnread] = useState(0);
+  const [liking, setLiking] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const broadcastRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const profileCache = useRef(new Map<string, { display_name?: string | null; avatar_url?: string | null }>());
 
+  const pushEvt = (e: Evt) => {
+    setEvts((prev) => {
+      const next = [...prev, e];
+      return next.length > MAX_KEEP ? next.slice(-MAX_KEEP) : next;
+    });
+  };
+
+  const fetchProfile = async (uid: string) => {
+    if (profileCache.current.has(uid)) return profileCache.current.get(uid)!;
+    const { data } = await supabase
+      .from("profiles")
+      .select("display_name,avatar_url")
+      .eq("id", uid)
+      .maybeSingle();
+    const p = { display_name: data?.display_name, avatar_url: data?.avatar_url };
+    profileCache.current.set(uid, p);
+    return p;
+  };
+
+  // Load history + subscribe to postgres + broadcast
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -28,56 +67,162 @@ export function LiveChat({ liveId }: { liveId: string }) {
         .select("id,user_id,message,created_at")
         .eq("live_id", liveId)
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(30);
       if (!mounted || !data) return;
       const ids = Array.from(new Set(data.map((m: any) => m.user_id)));
       const { data: profs } = await supabase
         .from("profiles")
         .select("id,display_name,avatar_url")
         .in("id", ids);
-      const pmap = new Map((profs || []).map((p: any) => [p.id, p]));
-      setMsgs(
-        data
-          .slice()
-          .reverse()
-          .map((m: any) => ({
-            ...m,
-            display_name: pmap.get(m.user_id)?.display_name,
-            avatar_url: pmap.get(m.user_id)?.avatar_url,
-          })),
+      (profs || []).forEach((p: any) =>
+        profileCache.current.set(p.id, { display_name: p.display_name, avatar_url: p.avatar_url }),
       );
+      const initial: Evt[] = data
+        .slice()
+        .reverse()
+        .map((m: any) => {
+          const p = profileCache.current.get(m.user_id);
+          return {
+            kind: "chat" as const,
+            id: m.id,
+            ts: new Date(m.created_at).getTime(),
+            user_id: m.user_id,
+            message: m.message,
+            display_name: p?.display_name,
+            avatar_url: p?.avatar_url,
+          };
+        });
+      setEvts(initial);
     })();
 
-    const ch = supabase
-      .channel(`live-chat-${liveId}`)
+    // Postgres realtime: chat messages
+    const pg = supabase
+      .channel(`live-chat-pg-${liveId}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "live_chat_messages", filter: `live_id=eq.${liveId}` },
         async (payload) => {
           const m = payload.new as any;
-          let prof: any = null;
-          const { data } = await supabase
-            .from("profiles")
-            .select("id,display_name,avatar_url")
-            .eq("id", m.user_id)
-            .maybeSingle();
-          prof = data;
-          setMsgs((prev) => [
-            ...prev.slice(-99),
-            { ...m, display_name: prof?.display_name, avatar_url: prof?.avatar_url },
+          const p = await fetchProfile(m.user_id);
+          pushEvt({
+            kind: "chat",
+            id: m.id,
+            ts: Date.now(),
+            user_id: m.user_id,
+            message: m.message,
+            display_name: p.display_name,
+            avatar_url: p.avatar_url,
+          });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "live_gift_sends", filter: `live_id=eq.${liveId}` },
+        async (payload) => {
+          const g = payload.new as any;
+          const [p, { data: gift }] = await Promise.all([
+            fetchProfile(g.sender_id),
+            supabase.from("live_gifts").select("name,emoji").eq("id", g.gift_id).maybeSingle(),
           ]);
+          pushEvt({
+            kind: "gift",
+            id: g.id,
+            ts: Date.now(),
+            user_id: g.sender_id,
+            quantity: g.quantity || 1,
+            gift_name: gift?.name || "Presente",
+            gift_emoji: gift?.emoji,
+            display_name: p.display_name,
+            avatar_url: p.avatar_url,
+          });
         },
       )
       .subscribe();
+
+    // Broadcast: join + like + follow (ephemeral, no DB)
+    const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: false } } });
+    bc.on("broadcast", { event: "join" }, ({ payload }) => {
+      pushEvt({
+        kind: "join",
+        id: `${payload.user_id}-${payload.ts}-j`,
+        ts: payload.ts,
+        user_id: payload.user_id,
+        display_name: payload.display_name,
+        avatar_url: payload.avatar_url,
+      });
+    })
+      .on("broadcast", { event: "like" }, ({ payload }) => {
+        pushEvt({
+          kind: "like",
+          id: `${payload.user_id}-${payload.ts}-l-${Math.random().toString(36).slice(2, 6)}`,
+          ts: payload.ts,
+          user_id: payload.user_id,
+          display_name: payload.display_name,
+          avatar_url: payload.avatar_url,
+        });
+      })
+      .on("broadcast", { event: "follow" }, ({ payload }) => {
+        pushEvt({
+          kind: "follow",
+          id: `${payload.user_id}-${payload.ts}-f`,
+          ts: payload.ts,
+          user_id: payload.user_id,
+          display_name: payload.display_name,
+          avatar_url: payload.avatar_url,
+        });
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && user) {
+          bc.send({
+            type: "broadcast",
+            event: "join",
+            payload: {
+              user_id: user.id,
+              ts: Date.now(),
+              display_name: profile?.display_name,
+              avatar_url: profile?.avatar_url,
+            },
+          });
+        }
+      });
+    broadcastRef.current = bc;
+
     return () => {
       mounted = false;
-      supabase.removeChannel(ch);
+      supabase.removeChannel(pg);
+      supabase.removeChannel(bc);
+      broadcastRef.current = null;
     };
-  }, [liveId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveId, user?.id]);
 
+  // Auto-scroll handling
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
-  }, [msgs.length]);
+    if (!autoScroll) {
+      setUnread((u) => u + 1);
+      return;
+    }
+    const el = listRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [evts.length, autoScroll]);
+
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (nearBottom !== autoScroll) {
+      setAutoScroll(nearBottom);
+      if (nearBottom) setUnread(0);
+    }
+  };
+
+  const jumpDown = () => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    setAutoScroll(true);
+    setUnread(0);
+  };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -99,39 +244,67 @@ export function LiveChat({ liveId }: { liveId: string }) {
     setText("");
   };
 
+  const sendLike = async () => {
+    if (!user || liking) return;
+    setLiking(true);
+    broadcastRef.current?.send({
+      type: "broadcast",
+      event: "like",
+      payload: {
+        user_id: user.id,
+        ts: Date.now(),
+        display_name: profile?.display_name,
+        avatar_url: profile?.avatar_url,
+      },
+    });
+    // local echo (self:false above)
+    pushEvt({
+      kind: "like",
+      id: `me-${Date.now()}`,
+      ts: Date.now(),
+      user_id: user.id,
+      display_name: profile?.display_name,
+      avatar_url: profile?.avatar_url,
+    });
+    setTimeout(() => setLiking(false), 250);
+  };
+
+  const visible = useMemo(() => evts.slice(-30), [evts]);
+
   return (
     <div className="absolute left-0 right-0 bottom-24 top-1/3 z-10 flex flex-col pointer-events-none">
       <div
         ref={listRef}
-        className="flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1.5 mask-fade-top pointer-events-auto"
-        style={{ maskImage: "linear-gradient(to bottom, transparent, black 25%)", WebkitMaskImage: "linear-gradient(to bottom, transparent, black 25%)" }}
+        onScroll={onScroll}
+        className="flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1.5 pointer-events-auto"
+        style={{
+          maskImage: "linear-gradient(to bottom, transparent, black 22%)",
+          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 22%)",
+        }}
       >
-        {msgs.map((m) => (
-          <div key={m.id} className="flex items-start gap-2 max-w-[80%]">
-            {m.avatar_url ? (
-              <img src={m.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover shrink-0 ring-1 ring-white/20" />
-            ) : (
-              <div className="h-7 w-7 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 shrink-0 ring-1 ring-white/20 grid place-items-center text-[10px] font-black text-black">
-                {(m.display_name || "?").slice(0, 1).toUpperCase()}
-              </div>
-            )}
-            <div className="rounded-2xl rounded-tl-sm bg-black/55 backdrop-blur-md px-3 py-1.5 text-[13px] leading-snug">
-              <p className="text-[10px] font-bold text-amber-300/90">{m.display_name || "Usuário"}</p>
-              <p className="text-white break-words">{m.message}</p>
-            </div>
-          </div>
+        {visible.map((e) => (
+          <EventRow key={e.id} e={e} />
         ))}
       </div>
-      <form
-        onSubmit={send}
-        className="pointer-events-auto px-3 pt-2 flex items-center gap-2"
-      >
+
+      {!autoScroll && unread > 0 && (
+        <div className="pointer-events-auto flex justify-center mb-1">
+          <button
+            onClick={jumpDown}
+            className="flex items-center gap-1 rounded-full bg-amber-500 text-black px-3 py-1 text-[11px] font-black shadow-lg shadow-amber-500/40 animate-fade-in"
+          >
+            <ArrowDown className="h-3 w-3" /> {unread} novas
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={send} className="pointer-events-auto px-3 pt-2 flex items-center gap-2">
         <div className="flex-1 flex items-center rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/15 pl-4 pr-1 py-1">
           <input
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(ev) => setText(ev.target.value)}
             maxLength={300}
-            placeholder={user ? "Diga algo legal…" : "Entre para conversar"}
+            placeholder={user ? "Diga algo…" : "Entre para conversar"}
             disabled={!user || sending}
             className="flex-1 bg-transparent text-sm text-white placeholder-white/50 outline-none"
           />
@@ -139,11 +312,105 @@ export function LiveChat({ liveId }: { liveId: string }) {
             type="submit"
             disabled={!text.trim() || sending || !user}
             className="h-8 w-8 grid place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-black disabled:opacity-40"
+            aria-label="Enviar"
           >
             <Send className="h-4 w-4" />
           </button>
         </div>
+        <button
+          type="button"
+          onClick={sendLike}
+          disabled={!user}
+          aria-label="Curtir"
+          className={`h-10 w-10 grid place-items-center rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/15 text-rose-400 active:scale-90 transition ${liking ? "scale-110" : ""}`}
+        >
+          <Heart className="h-5 w-5 fill-rose-500 text-rose-500" />
+        </button>
       </form>
+    </div>
+  );
+}
+
+function EventRow({ e }: { e: Evt }) {
+  const name = e.display_name || "Usuário";
+  const color = colorFor(e.user_id);
+  const initial = name.slice(0, 1).toUpperCase();
+
+  const Avatar = e.avatar_url ? (
+    <img src={e.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover shrink-0 ring-1 ring-white/20" />
+  ) : (
+    <div
+      className="h-7 w-7 rounded-full shrink-0 ring-1 ring-white/20 grid place-items-center text-[10px] font-black text-black"
+      style={{ background: color }}
+    >
+      {initial}
+    </div>
+  );
+
+  if (e.kind === "gift") {
+    return (
+      <div className="flex items-start gap-2 max-w-[85%] animate-scale-in">
+        {Avatar}
+        <div className="rounded-2xl rounded-tl-sm px-3 py-1.5 text-[13px] leading-snug shadow-lg shadow-amber-500/30 bg-gradient-to-r from-amber-400 via-orange-500 to-pink-500 text-black ring-1 ring-amber-200/60">
+          <p className="text-[10px] font-black uppercase tracking-wide">{name}</p>
+          <p className="flex items-center gap-1 font-black">
+            <GiftIcon className="h-3.5 w-3.5" />
+            <span>{e.gift_emoji || "🎁"}</span>
+            <span>{e.gift_name}</span>
+            {e.quantity > 1 && <span className="ml-1">×{e.quantity}</span>}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (e.kind === "join") {
+    return (
+      <div className="flex items-center gap-2 max-w-[80%] animate-fade-in">
+        {Avatar}
+        <div className="rounded-full bg-white/10 backdrop-blur px-3 py-1 text-[11px] text-white/85 flex items-center gap-1">
+          <LogIn className="h-3 w-3 text-amber-300" />
+          <span className="font-bold" style={{ color }}>{name}</span>
+          <span className="text-white/60">entrou</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (e.kind === "follow") {
+    return (
+      <div className="flex items-center gap-2 max-w-[85%] animate-fade-in">
+        {Avatar}
+        <div className="rounded-full px-3 py-1 text-[11px] flex items-center gap-1 bg-gradient-to-r from-fuchsia-500/80 to-rose-500/80 text-white font-bold ring-1 ring-white/20">
+          <UserPlus className="h-3 w-3" />
+          <span style={{ color: "#fff" }}>{name}</span>
+          <span className="opacity-90">começou a seguir</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (e.kind === "like") {
+    return (
+      <div className="flex items-center gap-2 max-w-[80%] animate-fade-in">
+        {Avatar}
+        <div className="rounded-full bg-black/40 backdrop-blur px-3 py-1 text-[11px] text-white/90 flex items-center gap-1">
+          <Heart className="h-3 w-3 fill-rose-500 text-rose-500 animate-scale-in" />
+          <span className="font-bold" style={{ color }}>{name}</span>
+          <span className="text-white/60">curtiu</span>
+        </div>
+      </div>
+    );
+  }
+
+  // chat
+  return (
+    <div className="flex items-start gap-2 max-w-[85%] animate-fade-in">
+      {Avatar}
+      <div className="rounded-2xl rounded-tl-sm bg-black/55 backdrop-blur-md px-3 py-1.5 text-[13px] leading-snug">
+        <p className="text-[10px] font-black" style={{ color }}>{name}</p>
+        <p className="text-white break-words">{e.message}</p>
+      </div>
     </div>
   );
 }
