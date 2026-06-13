@@ -86,6 +86,7 @@ export function AgoraLive({
         });
 
         await client.join(appId, channel, token || null, uid);
+        joined = true;
         if (role === "host") {
           const [mic, cam] = await AgoraRTC.createMicrophoneAndCameraTracks(
             { encoderConfig: "music_standard" },
@@ -110,8 +111,9 @@ export function AgoraLive({
         try {
           tracksRef.current.forEach((t) => { try { t.stop(); t.close(); } catch {} });
           tracksRef.current = [];
-          await clientRef.current?.leave();
+          if (joined) await clientRef.current?.leave();
         } catch {}
+        (clientRef as any).__joining = false;
       })();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
