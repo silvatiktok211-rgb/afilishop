@@ -98,7 +98,7 @@ export function AgoraLive({
           if (remoteRef.current) remoteRef.current.innerHTML = "";
         });
 
-        await client.join(appId, channel, token || null, uid);
+        await client.join(appId, channel, token || null, token ? uid : null);
         if (cancelled) {
           await closeConnection();
           return;
