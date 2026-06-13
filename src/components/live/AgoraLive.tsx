@@ -65,6 +65,9 @@ export function AgoraLive({
   // Agora connect
   useEffect(() => {
     let mounted = true;
+    let joined = false;
+    if ((clientRef as any).__joining) return;
+    (clientRef as any).__joining = true;
     (async () => {
       try {
         const AgoraRTC = (await import("agora-rtc-sdk-ng")).default;
