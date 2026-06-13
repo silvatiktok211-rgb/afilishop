@@ -89,7 +89,7 @@ export function AgoraLive({
         clientRef.current = client;
         await client.setClientRole(role === "host" ? "host" : "audience");
 
-        client.on("user-published", async (user, mediaType) => {
+        client.on("user-published", async (user: any, mediaType: any) => {
           await client.subscribe(user, mediaType);
           if (mediaType === "video" && remoteRef.current) user.videoTrack?.play(remoteRef.current);
           if (mediaType === "audio") user.audioTrack?.play();
