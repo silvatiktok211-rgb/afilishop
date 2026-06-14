@@ -19,13 +19,14 @@ type GiftRow = {
   id?: string;
   name: string;
   emoji?: string | null;
+  image_url?: string | null;
   video_url?: string | null;
   cost_points: number;
   sort_order: number;
   is_active: boolean;
 };
 
-const empty: GiftRow = { name: "", emoji: "🎁", video_url: "", cost_points: 0, sort_order: 0, is_active: true };
+const empty: GiftRow = { name: "", emoji: "🎁", image_url: "", video_url: "", cost_points: 0, sort_order: 0, is_active: true };
 
 function AdminGifts() {
   const { isAdmin, loading: authLoading } = useAuth();
@@ -33,7 +34,9 @@ function AdminGifts() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<GiftRow>(empty);
   const [uploading, setUploading] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const imgRef = useRef<HTMLInputElement>(null);
   const fnList = useServerFn(listGiftsAdmin);
   const fnUpsert = useServerFn(upsertGift);
   const fnDel = useServerFn(deleteGift);
