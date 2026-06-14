@@ -350,16 +350,21 @@ function EventRow({ e }: { e: Evt }) {
 
   if (e.kind === "gift") {
     return (
-      <div className="flex items-start gap-2 max-w-[85%] animate-scale-in">
+      <div className="flex items-center gap-2 max-w-[88%] animate-scale-in">
         {Avatar}
-        <div className="rounded-2xl rounded-tl-sm px-3 py-1.5 text-[13px] leading-snug shadow-lg shadow-amber-500/30 bg-gradient-to-r from-amber-400 via-orange-500 to-pink-500 text-black ring-1 ring-amber-200/60">
-          <p className="text-[10px] font-black uppercase tracking-wide">{name}</p>
-          <p className="flex items-center gap-1 font-black">
-            <GiftIcon className="h-3.5 w-3.5" />
-            <span>{e.gift_emoji || "🎁"}</span>
-            <span>{e.gift_name}</span>
-            {e.quantity > 1 && <span className="ml-1">×{e.quantity}</span>}
-          </p>
+        <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm px-3 py-1.5 text-[13px] leading-snug shadow-lg shadow-fuchsia-500/30 bg-gradient-to-r from-fuchsia-600/85 via-purple-600/85 to-rose-500/85 backdrop-blur-md ring-1 ring-white/20">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-wide text-white/90 truncate">{name}</p>
+            <p className="text-white font-bold text-[12px]">enviou {e.gift_name}</p>
+          </div>
+          {e.gift_image ? (
+            <img src={e.gift_image} alt="" className="h-10 w-10 rounded-md object-contain shrink-0 drop-shadow-lg" />
+          ) : (
+            <span className="text-2xl shrink-0">{e.gift_emoji || "🎁"}</span>
+          )}
+          {e.quantity > 1 && (
+            <span className="font-black text-white text-base italic shrink-0 drop-shadow">×{e.quantity}</span>
+          )}
         </div>
       </div>
     );
