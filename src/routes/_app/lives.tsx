@@ -42,6 +42,8 @@ type ActiveSession = {
   liveId: string;
   title?: string;
   hostName?: string;
+  hostId?: string;
+  hostAvatar?: string | null;
 };
 
 function LivesPage() {
