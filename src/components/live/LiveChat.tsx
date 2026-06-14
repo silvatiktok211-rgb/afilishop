@@ -27,7 +27,7 @@ function colorFor(seed: string) {
 
 const MAX_KEEP = 60;
 
-export function LiveChat({ liveId }: { liveId: string }) {
+export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; extraTools?: ReactNode; totalLikes?: number }) {
   const { user, profile } = useAuth();
   const [evts, setEvts] = useState<Evt[]>([]);
   const [text, setText] = useState("");
