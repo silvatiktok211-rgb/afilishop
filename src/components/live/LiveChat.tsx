@@ -299,37 +299,52 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
         </div>
       )}
 
-      <form onSubmit={send} className="pointer-events-auto px-3 pt-2 flex items-center gap-2">
-        <div className="flex-1 flex items-center rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/15 pl-4 pr-1 py-1">
+      <form onSubmit={send} className="pointer-events-auto px-2 pt-2 flex items-center gap-1.5">
+        <div className="flex-1 min-w-0 flex items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 pl-4 pr-2 py-1.5">
           <input
             value={text}
             onChange={(ev) => setText(ev.target.value)}
             maxLength={300}
-            placeholder={user ? "Diga algo…" : "Entre para conversar"}
+            placeholder={user ? "Tipo..." : "Entre para conversar"}
             disabled={!user || sending}
-            className="flex-1 bg-transparent text-sm text-white placeholder-white/50 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-white placeholder-white/60 outline-none"
           />
-          <button
-            type="submit"
-            disabled={!text.trim() || sending || !user}
-            className="h-8 w-8 grid place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-black disabled:opacity-40"
-            aria-label="Enviar"
-          >
-            <Send className="h-4 w-4" />
-          </button>
+          {text.trim() ? (
+            <button
+              type="submit"
+              disabled={sending || !user}
+              className="h-7 w-7 grid place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-black disabled:opacity-40"
+              aria-label="Enviar"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <span className="h-7 w-7 grid place-items-center rounded-full bg-white/15 text-white/85" aria-hidden>
+              <span className="text-base leading-none">😊</span>
+            </span>
+          )}
         </div>
+        {extraTools}
         <button
           type="button"
           onClick={sendLike}
           disabled={!user}
           aria-label="Curtir"
-          className={`h-10 w-10 grid place-items-center rounded-full bg-black/55 backdrop-blur-md ring-1 ring-white/15 text-rose-400 active:scale-90 transition ${liking ? "scale-110" : ""}`}
+          className={`relative h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 text-rose-400 active:scale-90 transition ${liking ? "scale-110" : ""}`}
         >
           <Heart className="h-5 w-5 fill-rose-500 text-rose-500" />
+          {typeof totalLikes === "number" && totalLikes > 0 && (
+            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-[9px] font-black text-white drop-shadow">{formatCount(totalLikes)}</span>
+          )}
         </button>
       </form>
     </div>
   );
+}
+
+function formatCount(n: number) {
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return `${n}`;
 }
 
 function EventRow({ e }: { e: Evt }) {
