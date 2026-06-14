@@ -15,7 +15,7 @@ type ChatEvt = BaseEvt & { kind: "chat"; message: string };
 type JoinEvt = BaseEvt & { kind: "join" };
 type LikeEvt = BaseEvt & { kind: "like" };
 type FollowEvt = BaseEvt & { kind: "follow" };
-type GiftEvt = BaseEvt & { kind: "gift"; gift_name: string; gift_emoji?: string | null; quantity: number };
+type GiftEvt = BaseEvt & { kind: "gift"; gift_name: string; gift_emoji?: string | null; gift_image?: string | null; quantity: number };
 type Evt = ChatEvt | JoinEvt | LikeEvt | FollowEvt | GiftEvt;
 
 // Hash → vibrant HSL color for username
