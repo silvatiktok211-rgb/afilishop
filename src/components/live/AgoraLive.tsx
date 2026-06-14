@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, MicOff, Mic, VideoOff, Video as VideoIcon, X, Users, Gift as GiftIcon } from "lucide-react";
+import {
+  Loader2,
+  MicOff,
+  Mic,
+  VideoOff,
+  Video as VideoIcon,
+  X,
+  Gift as GiftIcon,
+  Send,
+  Users2,
+  Trophy,
+  Gem,
+  CheckCircle2,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { listGifts, sendGift } from "@/lib/srv/lives.functions";
@@ -9,10 +22,10 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import { LiveChat } from "@/components/live/LiveChat";
 import { GiftOverlay } from "@/components/live/GiftOverlay";
+import { FollowButton } from "@/components/social/FollowButton";
 
 type Props = {
   appId: string;
@@ -23,6 +36,8 @@ type Props = {
   onLeave?: () => void;
   liveTitle?: string;
   hostName?: string;
+  hostAvatar?: string | null;
+  hostId?: string;
   liveId: string;
 };
 
@@ -30,12 +45,20 @@ type Gift = {
   id: string;
   name: string;
   emoji: string | null;
+  image_url?: string | null;
   video_url: string | null;
   cost_points: number;
   is_active: boolean;
 };
 
+type TickerEvt = { id: string; sender: string; giftName: string; giftEmoji?: string | null; giftImage?: string | null; ts: number };
+
 const agoraCleanupLocks = new Map<string, Promise<void>>();
+
+function formatCount(n: number) {
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return `${n}`;
+}
 
 export function AgoraLive({
   appId,
@@ -46,6 +69,8 @@ export function AgoraLive({
   onLeave,
   liveTitle,
   hostName,
+  hostAvatar,
+  hostId,
   liveId,
 }: Props) {
   const localRef = useRef<HTMLDivElement>(null);
@@ -57,8 +82,11 @@ export function AgoraLive({
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [viewers, setViewers] = useState(0);
+  const [likes, setLikes] = useState(0);
   const [gifts, setGifts] = useState<Gift[]>([]);
   const [sending, setSending] = useState<string | null>(null);
+  const [giftSheetOpen, setGiftSheetOpen] = useState(false);
+  const [ticker, setTicker] = useState<TickerEvt | null>(null);
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
 
@@ -99,10 +127,7 @@ export function AgoraLive({
         });
 
         await client.join(appId, channel, token || null, token ? uid : null);
-        if (cancelled) {
-          await closeConnection();
-          return;
-        }
+        if (cancelled) { await closeConnection(); return; }
         if (role === "host") {
           const [mic, cam] = await AgoraRTC.createMicrophoneAndCameraTracks(
             { encoderConfig: "music_standard" },
@@ -110,10 +135,7 @@ export function AgoraLive({
           );
           localTracks = [mic, cam];
           tracksRef.current = localTracks;
-          if (cancelled) {
-            await closeConnection();
-            return;
-          }
+          if (cancelled) { await closeConnection(); return; }
           if (localRef.current) cam.play(localRef.current);
           await client.publish([mic, cam]);
         }
@@ -139,14 +161,14 @@ export function AgoraLive({
     };
   }, [appId, channel, role, token, uid]);
 
-  // Load gifts
+  // Load gifts catalog
   useEffect(() => {
     fnListGifts()
       .then((r) => setGifts(((r as any).gifts || []).filter((g: Gift) => g.is_active)))
       .catch(() => {});
   }, [fnListGifts]);
 
-  // Realtime: viewers (presentes são tratados pelo GiftOverlay)
+  // Realtime: viewers + gift ticker
   useEffect(() => {
     const ch = supabase
       .channel(`live-${liveId}`)
@@ -155,12 +177,44 @@ export function AgoraLive({
         { event: "UPDATE", schema: "public", table: "lives", filter: `id=eq.${liveId}` },
         (payload) => setViewers(((payload.new as any)?.viewers_count) || 0),
       )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "live_gift_sends", filter: `live_id=eq.${liveId}` },
+        async (payload) => {
+          const g = payload.new as any;
+          const [{ data: prof }, { data: gift }] = await Promise.all([
+            supabase.from("profiles").select("display_name").eq("id", g.sender_id).maybeSingle(),
+            supabase.from("live_gifts").select("name,emoji,image_url").eq("id", g.gift_id).maybeSingle(),
+          ]);
+          setTicker({
+            id: g.id,
+            sender: prof?.display_name || "Alguém",
+            giftName: gift?.name || "Presente",
+            giftEmoji: gift?.emoji,
+            giftImage: (gift as any)?.image_url,
+            ts: Date.now(),
+          });
+        },
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
     };
   }, [liveId]);
 
+  // Likes broadcast counter (visual only)
+  useEffect(() => {
+    const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: true } } });
+    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1)).subscribe();
+    return () => { supabase.removeChannel(bc); };
+  }, [liveId]);
+
+  // Auto-hide ticker after some seconds
+  useEffect(() => {
+    if (!ticker) return;
+    const t = setTimeout(() => setTicker(null), 5500);
+    return () => clearTimeout(t);
+  }, [ticker]);
 
   const toggleMic = async () => {
     const mic = tracksRef.current[0];
@@ -179,6 +233,7 @@ export function AgoraLive({
     setSending(g.id);
     try {
       await fnSendGift({ data: { liveId, giftId: g.id, quantity: 1 } });
+      setGiftSheetOpen(false);
     } catch (e: any) {
       toast.error(e?.message || "Não foi possível enviar");
     } finally {
@@ -186,111 +241,233 @@ export function AgoraLive({
     }
   };
 
+  const quickRose = gifts.find((g) => /rosa|rose/i.test(g.name));
+
+  const sendQuickRose = async () => {
+    if (!quickRose) {
+      toast.info("Nenhum presente rápido configurado");
+      return;
+    }
+    await handleSend(quickRose);
+  };
+
+  const shareLive = async () => {
+    const url = typeof window !== "undefined" ? window.location.href : "";
+    try {
+      if (navigator.share) await navigator.share({ title: liveTitle || "Live", url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link copiado");
+      }
+    } catch {}
+  };
+
+  const hostInitial = (hostName || "L").slice(0, 1).toUpperCase();
+
   return (
-    <div className="fixed inset-0 z-50 bg-black text-white">
+    <div className="fixed inset-0 z-50 bg-black text-white overflow-hidden select-none">
       <div ref={role === "host" ? localRef : remoteRef} className="absolute inset-0 bg-black" />
 
-      {/* Gift overlay (WebM transparente em tempo real) */}
+      {/* Gift video overlay */}
       <GiftOverlay liveId={liveId} />
 
-      {/* Top bar */}
-      <div className="absolute top-0 inset-x-0 p-3 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black">
-            <span className="relative inline-flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-80" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
-            </span>
-            AO VIVO
-          </span>
-          {hostName && <span className="text-sm font-semibold drop-shadow">{hostName}</span>}
+      {/* === TOP CHROME === */}
+      <div className="absolute top-0 inset-x-0 pt-2 px-2 z-20 pointer-events-none">
+        {/* Row 1: host pill + follow + viewers + close */}
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="flex items-center gap-2 rounded-full bg-black/45 backdrop-blur-md pr-2 pl-1 py-1 max-w-[58%]">
+            <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white/40 shrink-0 bg-gradient-to-br from-fuchsia-500 to-orange-500 grid place-items-center text-sm font-black">
+              {hostAvatar ? (
+                <img src={hostAvatar} alt="" className="h-full w-full object-cover" />
+              ) : (
+                hostInitial
+              )}
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1 min-w-0">
+                <p className="text-[13px] font-black truncate">{hostName || "Live"}</p>
+                <CheckCircle2 className="h-3.5 w-3.5 text-sky-400 shrink-0 fill-sky-400/20" />
+              </div>
+              <p className="text-[10px] text-amber-300 font-bold flex items-center gap-1">
+                <span className="inline-block">✦</span> LIVE Pro
+              </p>
+            </div>
+          </div>
+
+          {role === "viewer" && hostId ? (
+            <FollowButton targetUserId={hostId} size="sm" />
+          ) : null}
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <div className="flex items-center -space-x-2">
+              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-amber-400 to-rose-500 grid place-items-center text-[9px] font-black">3K+</div>
+              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-fuchsia-500 to-indigo-500 grid place-items-center text-[9px] font-black">3K+</div>
+            </div>
+            <span className="text-[12px] font-black drop-shadow">{formatCount(viewers || 0)}</span>
+            <button onClick={onLeave} className="h-8 w-8 rounded-full bg-black/40 backdrop-blur grid place-items-center" aria-label="Sair">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1 rounded-full bg-black/50 backdrop-blur px-2.5 py-1 text-xs font-bold">
-            <Users className="h-3.5 w-3.5" /> {viewers}
-          </span>
-          <button onClick={onLeave} className="h-9 w-9 rounded-full bg-black/60 backdrop-blur flex items-center justify-center" aria-label="Sair">
-            <X className="h-5 w-5" />
-          </button>
+
+        {/* Row 2: fan-club banner */}
+        <div className="mt-2 pointer-events-auto">
+          <div className="relative rounded-2xl overflow-hidden bg-gradient-to-r from-orange-500/85 via-rose-500/80 to-fuchsia-600/80 ring-1 ring-white/20 shadow-lg shadow-rose-600/30">
+            <div className="absolute inset-0 opacity-30 mix-blend-overlay" style={{ backgroundImage: "radial-gradient(circle at 20% 50%, white 1px, transparent 1px)", backgroundSize: "12px 12px" }} />
+            <div className="relative flex items-center gap-2 px-2 py-1.5">
+              <div className="h-8 w-8 rounded-xl bg-amber-300/90 grid place-items-center shrink-0 shadow-inner">
+                <Trophy className="h-4 w-4 text-orange-800" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wide leading-none">Entre para meu fã-clube</p>
+                <div className="mt-1 flex items-center gap-1 text-[10px] font-bold">
+                  <span className="rounded-full bg-white/25 px-1.5 py-0.5 flex items-center gap-1">
+                    <Gem className="h-2.5 w-2.5" /> Liga A1 No. 23
+                  </span>
+                  <span className="rounded-full bg-white/25 px-1.5 py-0.5">26/100</span>
+                  <span className="rounded-full bg-white/25 px-1.5 py-0.5 truncate max-w-[60px]">Communit…</span>
+                </div>
+              </div>
+              <div className="h-7 w-7 rounded-full bg-black/40 grid place-items-center shrink-0">
+                <span className="text-sm">🎵</span>
+              </div>
+            </div>
+          </div>
         </div>
+
+        {/* Row 3: gift ticker */}
+        {ticker && (
+          <div key={ticker.id} className="mt-2 pointer-events-auto animate-fade-in">
+            <div className="flex items-center gap-2 rounded-full pl-1 pr-2 py-1 bg-gradient-to-r from-amber-400/90 via-orange-500/90 to-rose-500/90 ring-1 ring-white/30 shadow-lg shadow-orange-500/30 overflow-hidden">
+              <div className="h-7 w-7 rounded-full bg-white/30 grid place-items-center shrink-0">
+                <GiftIcon className="h-4 w-4 text-white" />
+              </div>
+              <p className="text-[12px] font-bold text-white truncate flex-1">
+                <span className="font-black">{ticker.sender}</span> enviou {ticker.giftName}
+              </p>
+              {ticker.giftImage ? (
+                <img src={ticker.giftImage} alt="" className="h-6 w-6 object-contain shrink-0" />
+              ) : (
+                <span className="text-base shrink-0">{ticker.giftEmoji || "🎁"}</span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {liveTitle && (
-        <div className="absolute top-14 left-3 right-14 text-sm font-semibold drop-shadow">{liveTitle}</div>
+      {/* Live chat overlay with TikTok-style toolbar */}
+      {status === "live" && (
+        <LiveChat
+          liveId={liveId}
+          totalLikes={likes}
+          extraTools={
+            role === "viewer" ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Co-host"
+                  className="h-10 w-10 grid place-items-center rounded-full bg-gradient-to-br from-fuchsia-500 to-rose-500 ring-1 ring-white/20 active:scale-90 transition"
+                >
+                  <Users2 className="h-5 w-5 text-white" />
+                </button>
+                {quickRose && (
+                  <button
+                    type="button"
+                    onClick={sendQuickRose}
+                    aria-label="Enviar rosa"
+                    className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition text-xl"
+                  >
+                    🌹
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setGiftSheetOpen(true)}
+                  aria-label="Presentes"
+                  className="h-11 w-11 grid place-items-center rounded-full bg-gradient-to-br from-pink-500 via-rose-500 to-red-500 ring-1 ring-white/20 shadow-lg shadow-rose-500/40 active:scale-90 transition"
+                >
+                  <GiftIcon className="h-5 w-5 text-white" />
+                </button>
+                <button
+                  type="button"
+                  onClick={shareLive}
+                  aria-label="Compartilhar"
+                  className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition"
+                >
+                  <Send className="h-5 w-5 text-white" />
+                </button>
+              </>
+            ) : null
+          }
+        />
       )}
 
-      {/* Live chat overlay */}
-      {status === "live" && <LiveChat liveId={liveId} />}
-
       {status === "connecting" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 z-30">
           <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
           <p className="text-sm">Conectando à live…</p>
         </div>
       )}
       {status === "error" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center z-30">
           <p className="font-bold text-red-400">Erro ao conectar</p>
           <p className="text-sm text-white/70">{error}</p>
           <button onClick={onLeave} className="mt-2 rounded-full bg-white text-black px-5 py-2 font-bold">Voltar</button>
         </div>
       )}
 
-      {/* Bottom controls */}
-      {status === "live" && (
-        <div className="absolute bottom-6 inset-x-0 flex items-center justify-center gap-3 px-4">
-          {role === "host" ? (
-            <>
-              <button onClick={toggleMic} className={`h-12 w-12 rounded-full flex items-center justify-center ${micOn ? "bg-white/15 backdrop-blur" : "bg-red-600"}`}>
-                {micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
-              </button>
-              <button onClick={toggleCam} className={`h-12 w-12 rounded-full flex items-center justify-center ${camOn ? "bg-white/15 backdrop-blur" : "bg-red-600"}`}>
-                {camOn ? <VideoIcon className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
-              </button>
-              <button onClick={onLeave} className="h-12 px-6 rounded-full bg-red-600 font-black text-sm">Encerrar Live</button>
-            </>
-          ) : (
-            <Sheet>
-              <SheetTrigger asChild>
-                <button className="h-12 px-5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black flex items-center gap-2 shadow-2xl shadow-amber-500/40">
-                  <GiftIcon className="h-5 w-5" /> Enviar presente
-                </button>
-              </SheetTrigger>
-              <SheetContent side="bottom" className="rounded-t-3xl bg-zinc-950 border-zinc-800 text-white">
-                <SheetHeader>
-                  <SheetTitle className="text-white flex items-center gap-2">
-                    <GiftIcon className="h-5 w-5 text-amber-400" /> Presentes
-                  </SheetTitle>
-                </SheetHeader>
-                {gifts.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-white/60">Nenhum presente disponível ainda.</p>
-                ) : (
-                  <div className="grid grid-cols-3 gap-3 py-4 max-h-[55vh] overflow-y-auto">
-                    {gifts.map((g) => (
-                      <button
-                        key={g.id}
-                        onClick={() => handleSend(g)}
-                        disabled={sending === g.id}
-                        className="rounded-2xl border border-white/10 bg-white/5 p-3 flex flex-col items-center gap-1 active:scale-95 transition disabled:opacity-50"
-                      >
-                        {g.video_url ? (
-                          <video src={g.video_url} className="h-14 w-14 rounded-xl object-cover bg-black" muted autoPlay loop playsInline />
-                        ) : (
-                          <div className="h-14 w-14 rounded-xl bg-amber-500/20 flex items-center justify-center text-3xl">{g.emoji || "🎁"}</div>
-                        )}
-                        <p className="text-xs font-bold truncate w-full text-center">{g.name}</p>
-                        <p className="text-[10px] text-amber-300 font-bold">{g.cost_points} pts</p>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </SheetContent>
-            </Sheet>
-          )}
+      {/* Host bottom controls */}
+      {status === "live" && role === "host" && (
+        <div className="absolute bottom-6 inset-x-0 flex items-center justify-center gap-3 px-4 z-20">
+          <button onClick={toggleMic} className={`h-12 w-12 rounded-full flex items-center justify-center ${micOn ? "bg-white/15 backdrop-blur" : "bg-red-600"}`}>
+            {micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+          </button>
+          <button onClick={toggleCam} className={`h-12 w-12 rounded-full flex items-center justify-center ${camOn ? "bg-white/15 backdrop-blur" : "bg-red-600"}`}>
+            {camOn ? <VideoIcon className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
+          </button>
+          <button onClick={onLeave} className="h-12 px-6 rounded-full bg-red-600 font-black text-sm">Encerrar Live</button>
         </div>
+      )}
+
+      {/* Gift sheet (viewer) */}
+      <Sheet open={giftSheetOpen} onOpenChange={setGiftSheetOpen}>
+        <SheetContent side="bottom" className="rounded-t-3xl bg-zinc-950 border-zinc-800 text-white">
+          <SheetHeader>
+            <SheetTitle className="text-white flex items-center gap-2">
+              <GiftIcon className="h-5 w-5 text-rose-400" /> Presentes
+            </SheetTitle>
+          </SheetHeader>
+          {gifts.length === 0 ? (
+            <p className="py-6 text-center text-sm text-white/60">Nenhum presente disponível ainda.</p>
+          ) : (
+            <div className="grid grid-cols-3 gap-3 py-4 max-h-[55vh] overflow-y-auto">
+              {gifts.map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => handleSend(g)}
+                  disabled={sending === g.id}
+                  className="rounded-2xl border border-white/10 bg-white/5 p-3 flex flex-col items-center gap-1 active:scale-95 transition disabled:opacity-50"
+                >
+                  {g.image_url ? (
+                    <img src={g.image_url} alt="" className="h-14 w-14 rounded-xl object-contain" />
+                  ) : g.video_url ? (
+                    <video src={g.video_url} className="h-14 w-14 rounded-xl object-cover bg-black" muted autoPlay loop playsInline />
+                  ) : (
+                    <div className="h-14 w-14 rounded-xl bg-rose-500/20 flex items-center justify-center text-3xl">{g.emoji || "🎁"}</div>
+                  )}
+                  <p className="text-xs font-bold truncate w-full text-center">{g.name}</p>
+                  <p className="text-[10px] text-amber-300 font-bold">{g.cost_points} pts</p>
+                </button>
+              ))}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Optional title */}
+      {liveTitle && role === "host" && (
+        <div className="absolute top-[120px] left-3 right-3 text-[11px] text-white/70 font-semibold drop-shadow z-10">{liveTitle}</div>
       )}
     </div>
   );
 }
-
-
