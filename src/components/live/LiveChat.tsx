@@ -122,7 +122,7 @@ export function LiveChat({ liveId }: { liveId: string }) {
           const g = payload.new as any;
           const [p, { data: gift }] = await Promise.all([
             fetchProfile(g.sender_id),
-            supabase.from("live_gifts").select("name,emoji").eq("id", g.gift_id).maybeSingle(),
+            supabase.from("live_gifts").select("name,emoji,image_url").eq("id", g.gift_id).maybeSingle(),
           ]);
           pushEvt({
             kind: "gift",
@@ -132,6 +132,7 @@ export function LiveChat({ liveId }: { liveId: string }) {
             quantity: g.quantity || 1,
             gift_name: gift?.name || "Presente",
             gift_emoji: gift?.emoji,
+            gift_image: (gift as any)?.image_url,
             display_name: p.display_name,
             avatar_url: p.avatar_url,
           });
