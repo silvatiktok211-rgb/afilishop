@@ -37,7 +37,7 @@ export function GiftOverlay({ liveId }: Props) {
     (async () => {
       const { data } = await supabase
         .from("live_gifts")
-        .select("id,name,video_url,emoji")
+        .select("id,name,video_url,image_url,emoji")
         .eq("is_active", true);
       if (!active || !data) return;
       const map = new Map<string, GiftAsset>();
@@ -69,7 +69,7 @@ export function GiftOverlay({ liveId }: Props) {
             // fallback: presente recém-criado fora do snapshot inicial
             const { data } = await supabase
               .from("live_gifts")
-              .select("id,name,video_url,emoji")
+              .select("id,name,video_url,image_url,emoji")
               .eq("id", send.gift_id)
               .maybeSingle();
             if (data) {
