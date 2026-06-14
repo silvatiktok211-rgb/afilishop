@@ -189,7 +189,25 @@ function AdminGifts() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label className="text-xs">Vídeo do presente (≤ 10s, até 25MB)</Label>
+          <Label className="text-xs">Capa do presente (imagem) — PNG/JPG/WEBP/GIF até 5MB</Label>
+          <div className="flex items-center gap-2">
+            <input ref={imgRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadImage(e.target.files[0])} />
+            <Button type="button" variant="outline" size="sm" onClick={() => imgRef.current?.click()} disabled={uploadingImg}>
+              {uploadingImg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar capa
+            </Button>
+            {editing.image_url && (
+              <img src={editing.image_url} alt="" className="h-16 w-16 rounded-md object-cover bg-muted" />
+            )}
+          </div>
+          <Input
+            placeholder="URL da imagem (opcional)"
+            value={editing.image_url || ""}
+            onChange={(e) => setEditing({ ...editing, image_url: e.target.value })}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label className="text-xs">Vídeo do presente (opcional, ≤ 10s, até 25MB)</Label>
           <p className="text-[11px] text-muted-foreground">
             Aceita <strong>.webm</strong> (recomendado, fundo transparente), <strong>.mp4</strong> ou <strong>.mov</strong>. Vídeos do Canva geralmente são .mp4 — funcionam normalmente.
           </p>
