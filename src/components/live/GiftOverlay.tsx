@@ -5,6 +5,7 @@ type GiftAsset = {
   id: string;
   name: string;
   video_url: string | null;
+  image_url: string | null;
   emoji: string | null;
 };
 
