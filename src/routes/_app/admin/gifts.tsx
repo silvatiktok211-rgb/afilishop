@@ -104,6 +104,29 @@ function AdminGifts() {
     }
   };
 
+  const onUploadImage = async (file: File) => {
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const allowed = ["png", "jpg", "jpeg", "webp", "gif"];
+    if (!allowed.includes(ext)) {
+      return toast.error("Use PNG, JPG, WEBP ou GIF");
+    }
+    if (file.size > 5 * 1024 * 1024) return toast.error("Máx 5MB");
+    setUploadingImg(true);
+    try {
+      const path = `gift_img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const contentType = file.type || (ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg");
+      const { error } = await supabase.storage.from("gifts").upload(path, file, { upsert: false, contentType });
+      if (error) throw error;
+      const { data } = supabase.storage.from("gifts").getPublicUrl(path);
+      setEditing((e) => ({ ...e, image_url: data.publicUrl }));
+      toast.success("Imagem enviada");
+    } catch (e: any) {
+      toast.error(e?.message || "Falha no upload");
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
   const save = async () => {
     if (!editing.name.trim()) return toast.error("Nome obrigatório");
     try {
