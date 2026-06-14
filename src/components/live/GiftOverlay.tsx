@@ -142,6 +142,19 @@ function GiftNode({ item, onEnd }: { item: Playing; onEnd: () => void }) {
             outline: "none",
           }}
         />
+      ) : item.gift.image_url ? (
+        <img
+          src={item.gift.image_url}
+          alt={item.gift.name}
+          onError={onEnd}
+          style={{
+            width: "min(50vw, 260px)",
+            height: "min(50vw, 260px)",
+            objectFit: "contain",
+            animation: "gift-pop 2.5s ease-out forwards",
+            filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.5))",
+          }}
+        />
       ) : (
         <div
           className="text-7xl drop-shadow-2xl"
