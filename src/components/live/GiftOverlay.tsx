@@ -5,6 +5,7 @@ type GiftAsset = {
   id: string;
   name: string;
   video_url: string | null;
+  image_url: string | null;
   emoji: string | null;
 };
 
@@ -36,7 +37,7 @@ export function GiftOverlay({ liveId }: Props) {
     (async () => {
       const { data } = await supabase
         .from("live_gifts")
-        .select("id,name,video_url,emoji")
+        .select("id,name,video_url,image_url,emoji")
         .eq("is_active", true);
       if (!active || !data) return;
       const map = new Map<string, GiftAsset>();
@@ -68,7 +69,7 @@ export function GiftOverlay({ liveId }: Props) {
             // fallback: presente recém-criado fora do snapshot inicial
             const { data } = await supabase
               .from("live_gifts")
-              .select("id,name,video_url,emoji")
+              .select("id,name,video_url,image_url,emoji")
               .eq("id", send.gift_id)
               .maybeSingle();
             if (data) {
@@ -139,6 +140,19 @@ function GiftNode({ item, onEnd }: { item: Playing; onEnd: () => void }) {
             background: "transparent",
             border: "none",
             outline: "none",
+          }}
+        />
+      ) : item.gift.image_url ? (
+        <img
+          src={item.gift.image_url}
+          alt={item.gift.name}
+          onError={onEnd}
+          style={{
+            width: "min(50vw, 260px)",
+            height: "min(50vw, 260px)",
+            objectFit: "contain",
+            animation: "gift-pop 2.5s ease-out forwards",
+            filter: "drop-shadow(0 8px 24px rgba(0,0,0,0.5))",
           }}
         />
       ) : (

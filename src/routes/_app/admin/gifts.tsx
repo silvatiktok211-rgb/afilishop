@@ -19,13 +19,14 @@ type GiftRow = {
   id?: string;
   name: string;
   emoji?: string | null;
+  image_url?: string | null;
   video_url?: string | null;
   cost_points: number;
   sort_order: number;
   is_active: boolean;
 };
 
-const empty: GiftRow = { name: "", emoji: "🎁", video_url: "", cost_points: 0, sort_order: 0, is_active: true };
+const empty: GiftRow = { name: "", emoji: "🎁", image_url: "", video_url: "", cost_points: 0, sort_order: 0, is_active: true };
 
 function AdminGifts() {
   const { isAdmin, loading: authLoading } = useAuth();
@@ -33,7 +34,9 @@ function AdminGifts() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<GiftRow>(empty);
   const [uploading, setUploading] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const imgRef = useRef<HTMLInputElement>(null);
   const fnList = useServerFn(listGiftsAdmin);
   const fnUpsert = useServerFn(upsertGift);
   const fnDel = useServerFn(deleteGift);
@@ -101,6 +104,29 @@ function AdminGifts() {
     }
   };
 
+  const onUploadImage = async (file: File) => {
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const allowed = ["png", "jpg", "jpeg", "webp", "gif"];
+    if (!allowed.includes(ext)) {
+      return toast.error("Use PNG, JPG, WEBP ou GIF");
+    }
+    if (file.size > 5 * 1024 * 1024) return toast.error("Máx 5MB");
+    setUploadingImg(true);
+    try {
+      const path = `gift_img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const contentType = file.type || (ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg");
+      const { error } = await supabase.storage.from("gifts").upload(path, file, { upsert: false, contentType });
+      if (error) throw error;
+      const { data } = supabase.storage.from("gifts").getPublicUrl(path);
+      setEditing((e) => ({ ...e, image_url: data.publicUrl }));
+      toast.success("Imagem enviada");
+    } catch (e: any) {
+      toast.error(e?.message || "Falha no upload");
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
   const save = async () => {
     if (!editing.name.trim()) return toast.error("Nome obrigatório");
     try {
@@ -163,7 +189,25 @@ function AdminGifts() {
           </div>
         </div>
         <div className="space-y-2">
-          <Label className="text-xs">Vídeo do presente (≤ 10s, até 25MB)</Label>
+          <Label className="text-xs">Capa do presente (imagem) — PNG/JPG/WEBP/GIF até 5MB</Label>
+          <div className="flex items-center gap-2">
+            <input ref={imgRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => e.target.files?.[0] && onUploadImage(e.target.files[0])} />
+            <Button type="button" variant="outline" size="sm" onClick={() => imgRef.current?.click()} disabled={uploadingImg}>
+              {uploadingImg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />} Enviar capa
+            </Button>
+            {editing.image_url && (
+              <img src={editing.image_url} alt="" className="h-16 w-16 rounded-md object-cover bg-muted" />
+            )}
+          </div>
+          <Input
+            placeholder="URL da imagem (opcional)"
+            value={editing.image_url || ""}
+            onChange={(e) => setEditing({ ...editing, image_url: e.target.value })}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label className="text-xs">Vídeo do presente (opcional, ≤ 10s, até 25MB)</Label>
           <p className="text-[11px] text-muted-foreground">
             Aceita <strong>.webm</strong> (recomendado, fundo transparente), <strong>.mp4</strong> ou <strong>.mov</strong>. Vídeos do Canva geralmente são .mp4 — funcionam normalmente.
           </p>
@@ -197,7 +241,9 @@ function AdminGifts() {
         ) : (
           items.map((g) => (
             <div key={g.id} className="flex items-center gap-3 rounded-xl border bg-card p-3">
-              {g.video_url ? (
+              {g.image_url ? (
+                <img src={g.image_url} alt="" className="h-12 w-12 rounded-md object-cover bg-muted" />
+              ) : g.video_url ? (
                 <video src={g.video_url} className="h-12 w-12 rounded-md object-cover bg-black" muted />
               ) : (
                 <div className="h-12 w-12 rounded-md bg-amber-100 flex items-center justify-center text-2xl">{g.emoji || "🎁"}</div>

@@ -190,6 +190,7 @@ const giftSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1).max(60),
   emoji: z.string().max(8).optional().nullable(),
+  image_url: z.string().max(500).optional().nullable(),
   video_url: z.string().max(500).optional().nullable(),
   cost_points: z.number().int().min(0).max(1_000_000),
   sort_order: z.number().int().min(0).max(9999).default(0),
