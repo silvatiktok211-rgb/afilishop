@@ -241,7 +241,9 @@ function AdminGifts() {
         ) : (
           items.map((g) => (
             <div key={g.id} className="flex items-center gap-3 rounded-xl border bg-card p-3">
-              {g.video_url ? (
+              {g.image_url ? (
+                <img src={g.image_url} alt="" className="h-12 w-12 rounded-md object-cover bg-muted" />
+              ) : g.video_url ? (
                 <video src={g.video_url} className="h-12 w-12 rounded-md object-cover bg-black" muted />
               ) : (
                 <div className="h-12 w-12 rounded-md bg-amber-100 flex items-center justify-center text-2xl">{g.emoji || "🎁"}</div>
