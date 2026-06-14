@@ -170,6 +170,8 @@ function LivesPage() {
         role={session.role}
         liveTitle={session.title}
         hostName={session.hostName}
+        hostId={session.hostId}
+        hostAvatar={session.hostAvatar}
         liveId={session.liveId}
         onLeave={handleLeave}
       />
