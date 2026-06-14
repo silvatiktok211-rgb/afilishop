@@ -136,6 +136,8 @@ function LivesPage() {
         liveId: live.id,
         title: live.title || undefined,
         hostName: live.host?.display_name || "Anfitrião",
+        hostId: live.host_id,
+        hostAvatar: live.host?.avatar_url || null,
       });
     } catch (e: any) {
       toast.error(e?.message || "Não foi possível entrar");
