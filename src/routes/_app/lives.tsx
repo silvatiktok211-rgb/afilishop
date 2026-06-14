@@ -110,6 +110,8 @@ function LivesPage() {
         liveId: res.live.id,
         title: res.live.title || undefined,
         hostName: "Você",
+        hostId: user.id,
+        hostAvatar: null,
       });
     } catch (e: any) {
       toast.error(e?.message || "Falha ao iniciar live");
