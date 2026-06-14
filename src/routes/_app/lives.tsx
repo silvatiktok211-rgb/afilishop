@@ -42,6 +42,8 @@ type ActiveSession = {
   liveId: string;
   title?: string;
   hostName?: string;
+  hostId?: string;
+  hostAvatar?: string | null;
 };
 
 function LivesPage() {
@@ -108,6 +110,8 @@ function LivesPage() {
         liveId: res.live.id,
         title: res.live.title || undefined,
         hostName: "Você",
+        hostId: user.id,
+        hostAvatar: null,
       });
     } catch (e: any) {
       toast.error(e?.message || "Falha ao iniciar live");
@@ -132,6 +136,8 @@ function LivesPage() {
         liveId: live.id,
         title: live.title || undefined,
         hostName: live.host?.display_name || "Anfitrião",
+        hostId: live.host_id,
+        hostAvatar: live.host?.avatar_url || null,
       });
     } catch (e: any) {
       toast.error(e?.message || "Não foi possível entrar");
@@ -164,6 +170,8 @@ function LivesPage() {
         role={session.role}
         liveTitle={session.title}
         hostName={session.hostName}
+        hostId={session.hostId}
+        hostAvatar={session.hostAvatar}
         liveId={session.liveId}
         onLeave={handleLeave}
       />
