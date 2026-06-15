@@ -1,10 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, ImageIcon, Zap, Crown, Sparkles, BadgeCheck, Eye, ArrowRight } from "lucide-react";
+import { Heart, ImageIcon, Crown, Sparkles, BadgeCheck, Star, TrendingUp } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "@tanstack/react-router";
-import { usePoints } from "@/hooks/usePoints";
 import { useTracking } from "@/hooks/useTracking";
 import { useSettings } from "@/hooks/useSettings";
 
@@ -20,6 +19,9 @@ export type ProductCardData = {
   old_price?: number | null;
   discount_percentage?: number;
   priority_tier?: number;
+  rating?: number;
+  sales_count?: number;
+  commission_rate?: number;
 };
 
 const TIER_BADGE: Record<number, { label: string; className: string; Icon: any }> = {
@@ -28,16 +30,27 @@ const TIER_BADGE: Record<number, { label: string; className: string; Icon: any }
   3: { label: "VIP", className: "bg-gradient-to-r from-yellow-400 to-amber-500 text-zinc-900", Icon: Crown },
 };
 
-const TIER_BORDER: Record<number, string> = {
-  1: "border-blue-300/60",
-  2: "border-orange-400/70 shadow-orange-200/40 shadow-md",
-  3: "border-yellow-400 shadow-yellow-300/50 shadow-lg ring-1 ring-yellow-300/40",
+const TIER_RING: Record<number, string> = {
+  1: "ring-1 ring-blue-300/60",
+  2: "ring-1 ring-orange-300/70",
+  3: "ring-2 ring-yellow-300/70",
 };
+
+// Deterministic pseudo-random based on id for placeholder rating/sales
+function hashSeed(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+function formatCompact(n: number) {
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+}
 
 export function ProductCard({ product }: { product: ProductCardData }) {
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
-  const { award } = usePoints();
   const { trackClick } = useTracking();
   const { settings } = useSettings();
   const navigate = useNavigate();
@@ -46,129 +59,124 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   const onFav = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!user) {
-      navigate({ to: "/login" });
-      return;
-    }
-    const wasFav = fav;
+    if (!user) { navigate({ to: "/login" }); return; }
     await toggle(product.id);
-    // Force sync with DB is handled inside useFavorites.tsx toggle
   };
 
-  const onClick = () => {
-    trackClick(product.id);
-  };
-
-  const onAffiliateClick = () => {
-    trackClick(product.id, "Affiliate");
-  };
+  const onAffiliateClick = () => trackClick(product.id, "Affiliate");
+  const onClick = () => trackClick(product.id);
 
   const tier = product.priority_tier ?? 0;
   const badge = TIER_BADGE[tier];
 
+  const seed = hashSeed(product.id);
+  const rating = product.rating ?? Number((4.2 + ((seed % 80) / 100)).toFixed(1));
+  const sales = product.sales_count ?? ((seed % 4800) + 120);
+  const commission = product.commission_rate ?? ((seed % 18) + 6);
+
+  const href = product.original_affiliate_url || product.affiliate_url || settings.global_affiliate_link;
+
   const CardContent = (
     <>
-      <div className="relative aspect-square overflow-hidden bg-white">
+      <div className="relative aspect-square overflow-hidden rounded-t-2xl bg-white">
         {product.image_url ? (
           <img
             src={product.image_url}
             alt={product.title}
             loading="lazy"
-            className="h-full w-full object-contain p-2"
+            className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-[1.04]"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
             <ImageIcon className="h-10 w-10" />
           </div>
         )}
+
+        {product.discount_percentage ? (
+          <div className="absolute left-2 top-2 z-10 rounded-full bg-destructive px-2 py-0.5 text-[10px] font-extrabold text-white shadow-soft">
+            -{product.discount_percentage}%
+          </div>
+        ) : null}
+
         {badge && (
-          <div className={`absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badge.className}`}>
+          <div className={`absolute ${product.discount_percentage ? "left-2 top-9" : "left-2 top-2"} z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badge.className}`}>
             <badge.Icon className="h-2.5 w-2.5" />
             {badge.label}
           </div>
         )}
+
         <button
           onClick={onFav}
           aria-label={fav ? "Remover dos favoritos" : "Favoritar"}
-          className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/80 backdrop-blur shadow-sm hover:bg-white z-10"
+          className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/85 shadow-soft backdrop-blur transition-transform hover:scale-110 active:scale-95"
         >
-          <Heart className={`h-3.5 w-3.5 ${fav ? "fill-primary text-primary" : "text-muted-foreground"}`} />
+          <Heart className={`h-4 w-4 ${fav ? "fill-primary text-primary" : "text-zinc-500"}`} />
         </button>
       </div>
-      <div className="flex flex-1 flex-col gap-1 p-3 border-t border-border">
-        <h3 className="line-clamp-2 text-xs font-normal text-zinc-700 leading-snug h-8">{product.title}</h3>
-        
-        <div className="mt-2 space-y-0.5">
+
+      <div className="flex flex-1 flex-col gap-1.5 p-3">
+        <h3 className="line-clamp-2 h-9 text-[13px] font-medium leading-snug text-zinc-800 dark:text-zinc-100">
+          {product.title}
+        </h3>
+
+        {/* Rating + sales */}
+        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-0.5 font-semibold text-amber-500">
+            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+            {rating}
+          </span>
+          <span className="opacity-50">•</span>
+          <span>{formatCompact(sales)} vendas</span>
+        </div>
+
+        <div className="mt-0.5">
           {product.old_price && (
-            <span className="text-[10px] text-muted-foreground line-through">
+            <span className="block text-[10px] text-muted-foreground line-through">
               {formatPrice(product.old_price, product.currency)}
             </span>
           )}
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-bold text-primary leading-none">
+          <div className="flex items-baseline gap-1">
+            <span className="text-lg font-extrabold leading-none text-primary">
               {formatPrice(product.price, product.currency)}
             </span>
-            {product.discount_percentage && (
-              <span className="text-xs font-semibold text-green-600">
-                {product.discount_percentage}% OFF
-              </span>
-            )}
           </div>
         </div>
 
-        {product.free_shipping && (
-          <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-green-600">
-            Frete grátis
-          </div>
-        )}
-
-        <div className="mt-auto pt-2">
-          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-            <Zap className="h-2 w-2 fill-primary text-primary" />
-            Oferta Especial
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success">
+            <TrendingUp className="h-2.5 w-2.5" />
+            {commission}% comissão
           </span>
+          {product.free_shipping && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:bg-emerald-500/10">
+              Frete grátis
+            </span>
+          )}
         </div>
       </div>
     </>
   );
 
-  const wrapperClass = `group flex flex-col overflow-hidden rounded-xl bg-card border-2 transition-all hover:shadow-lg h-full ${TIER_BORDER[tier] || "border-border"}`;
+  const wrapperClass = `group relative flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:shadow-pop active:scale-[0.99] ${TIER_RING[tier] || ""}`;
 
-  return (
-    <div className="flex flex-col h-full">
-      {(product.original_affiliate_url || product.affiliate_url || settings.global_affiliate_link) ? (
-        <a
-          href={product.original_affiliate_url || product.affiliate_url || settings.global_affiliate_link}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={wrapperClass}
-          onClick={onAffiliateClick}
-        >
-          {CardContent}
-        </a>
-      ) : (
-        <Link
-          to="/produto/$id"
-          params={{ id: product.id }}
-          onClick={onClick}
-          className={wrapperClass}
-        >
-          {CardContent}
-        </Link>
-      )}
-      
-      <div className="px-1 pb-1 mt-2">
-        <Link
-          to="/produto/$id"
-          params={{ id: product.id }}
-          onClick={onClick}
-          className="group/btn w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-gradient-to-r from-primary to-orange-500 text-white text-xs font-bold uppercase tracking-wide shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all"
-        >
-          <Eye className="h-3.5 w-3.5" />
-          Ver detalhes
-          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/btn:translate-x-0.5" />
-        </Link>
-      </div>
-    </div>
+  return href ? (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={wrapperClass}
+      onClick={onAffiliateClick}
+    >
+      {CardContent}
+    </a>
+  ) : (
+    <Link
+      to="/produto/$id"
+      params={{ id: product.id }}
+      onClick={onClick}
+      className={wrapperClass}
+    >
+      {CardContent}
+    </Link>
   );
 }
