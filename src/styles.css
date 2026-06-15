@@ -39,7 +39,7 @@
 }
 
 :root {
-  --radius: 0.875rem;
+  --radius: 1rem;
   --background: oklch(0.99 0.003 80);
   --foreground: oklch(0.18 0.02 260);
 
@@ -49,17 +49,16 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.02 260);
 
-  /* Orange — preço, CTA, destaque */
   --primary: oklch(0.68 0.19 42);
   --primary-foreground: oklch(0.99 0 0);
 
-  --secondary: oklch(0.96 0.005 80);
+  --secondary: oklch(0.97 0.004 80);
   --secondary-foreground: oklch(0.22 0.02 260);
 
-  --muted: oklch(0.96 0.005 80);
+  --muted: oklch(0.965 0.004 80);
   --muted-foreground: oklch(0.5 0.02 260);
 
-  --accent: oklch(0.95 0.03 60);
+  --accent: oklch(0.96 0.03 60);
   --accent-foreground: oklch(0.3 0.12 42);
 
   --destructive: oklch(0.6 0.22 25);
@@ -70,9 +69,16 @@
   --warning: oklch(0.78 0.16 75);
   --warning-foreground: oklch(0.2 0.05 50);
 
-  --border: oklch(0.92 0.005 80);
-  --input: oklch(0.92 0.005 80);
+  --border: oklch(0.93 0.005 80);
+  --input: oklch(0.93 0.005 80);
   --ring: oklch(0.68 0.19 42);
+
+  /* Premium UI tokens */
+  --shadow-soft: 0 1px 2px oklch(0.18 0.02 260 / 0.04), 0 8px 24px -12px oklch(0.18 0.02 260 / 0.10);
+  --shadow-card: 0 1px 0 oklch(0.18 0.02 260 / 0.02), 0 4px 16px -6px oklch(0.18 0.02 260 / 0.08);
+  --shadow-pop: 0 10px 30px -10px oklch(0.68 0.19 42 / 0.35);
+  --gradient-primary: linear-gradient(135deg, oklch(0.72 0.19 42), oklch(0.66 0.21 30));
+  --gradient-warm: linear-gradient(135deg, oklch(0.78 0.18 60), oklch(0.66 0.21 30));
 }
 
 .dark {
@@ -99,15 +105,14 @@
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.72 0.19 42);
+  --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.4), 0 8px 24px -12px oklch(0 0 0 / 0.6);
+  --shadow-card: 0 4px 16px -6px oklch(0 0 0 / 0.5);
+  --shadow-pop: 0 10px 30px -10px oklch(0.72 0.19 42 / 0.5);
 }
 
 @layer base {
-  * {
-    border-color: var(--color-border);
-  }
-  html, body {
-    height: 100%;
-  }
+  * { border-color: var(--color-border); }
+  html, body { height: 100%; }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -128,4 +133,18 @@
     font-weight: 700;
     font-family: var(--font-display);
   }
+  .shadow-soft { box-shadow: var(--shadow-soft); }
+  .shadow-card { box-shadow: var(--shadow-card); }
+  .shadow-pop { box-shadow: var(--shadow-pop); }
+  .bg-gradient-primary { background-image: var(--gradient-primary); }
+  .bg-gradient-warm { background-image: var(--gradient-warm); }
+}
+
+@keyframes nav-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.2) translateY(-2px); }
+  100% { transform: scale(1); }
+}
+@layer utilities {
+  .animate-nav-pop { animation: nav-pop 380ms cubic-bezier(.34,1.56,.64,1); }
 }
