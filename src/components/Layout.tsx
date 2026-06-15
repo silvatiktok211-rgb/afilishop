@@ -191,7 +191,7 @@ export function Layout() {
       {!isVideos && <PushPermissionPrompt />}
 
       {!isVideos && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
+        <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border/70 bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)] shadow-soft md:hidden">
           {navItem("/", Home, "Início", path === "/")}
           {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
           {navItem("/postar", PlusSquare, "Postar", path.startsWith("/postar"))}
