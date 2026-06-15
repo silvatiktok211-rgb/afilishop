@@ -85,10 +85,13 @@ export function Layout() {
     <Link
       key={to}
       to={to}
-      className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-xs transition-colors ${active ? "text-primary" : "text-muted-foreground"}`}
+      className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${active ? "text-primary" : "text-muted-foreground"}`}
     >
-      <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
-      <span>{label}</span>
+      <span className={`flex h-9 w-12 items-center justify-center rounded-2xl transition-all ${active ? "bg-primary/10 animate-nav-pop" : "group-active:scale-90"}`}>
+        <Icon className="h-5 w-5" strokeWidth={active ? 2.6 : 2} />
+      </span>
+      <span className={active ? "font-semibold" : ""}>{label}</span>
+      {active && <span className="absolute -top-px h-0.5 w-8 rounded-full bg-primary" />}
     </Link>
   );
 
