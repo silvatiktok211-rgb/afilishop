@@ -114,7 +114,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col gap-1.5 p-3">
+      <div className="flex flex-1 flex-col gap-1 p-3">
         <h3 className="line-clamp-2 h-9 text-[13px] font-medium leading-snug text-zinc-800 dark:text-zinc-100">
           {product.title}
         </h3>
@@ -126,33 +126,37 @@ export function ProductCard({ product }: { product: ProductCardData }) {
             {rating}
           </span>
           <span className="opacity-50">•</span>
-          <span>{formatCompact(sales)} vendas</span>
+          <span>({formatCompact(sales)})</span>
         </div>
 
-        <div className="mt-0.5">
+        <div>
           {product.old_price && (
-            <span className="block text-[10px] text-muted-foreground line-through">
+            <span className="block text-[10px] text-muted-foreground line-through leading-none">
               {formatPrice(product.old_price, product.currency)}
             </span>
           )}
           <div className="flex items-baseline gap-1">
-            <span className="text-lg font-extrabold leading-none text-primary">
+            <span className="text-base font-extrabold leading-tight text-primary">
               {formatPrice(product.price, product.currency)}
             </span>
           </div>
+          <span className="block text-[11px] font-semibold text-emerald-600 leading-tight">
+            Ganhe {formatPrice((product.price || 0) * (commission / 100), product.currency)}
+          </span>
         </div>
 
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success">
-            <TrendingUp className="h-2.5 w-2.5" />
-            {commission}% comissão
+        {product.free_shipping && (
+          <span className="self-start rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:bg-emerald-500/10">
+            Frete grátis
           </span>
-          {product.free_shipping && (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:bg-emerald-500/10">
-              Frete grátis
-            </span>
-          )}
-        </div>
+        )}
+
+        <button
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (href) { onAffiliateClick(); window.open(href, "_blank", "noopener,noreferrer"); } else { onClick(); navigate({ to: "/produto/$id", params: { id: product.id } }); } }}
+          className="mt-1 w-full rounded-full bg-primary py-1.5 text-[12px] font-bold text-white shadow-sm transition-all hover:bg-orange-600 active:scale-95"
+        >
+          Comprar
+        </button>
       </div>
     </>
   );
