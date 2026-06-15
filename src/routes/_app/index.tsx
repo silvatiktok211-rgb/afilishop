@@ -337,6 +337,26 @@ function HomePage() {
             Explorar ofertas e produtos...
           </div>
         </Link>
+
+        {/* Feed Tabs estilo TikTok/Shopee */}
+        <div className="flex items-center gap-5 px-1 overflow-x-auto no-scrollbar text-sm font-semibold">
+          {[
+            { id: "para-voce", label: "Para você", active: true },
+            { id: "mais-vendidos", label: "Mais vendidos" },
+            { id: "novidades", label: "Novidades" },
+            { id: "casa", label: "Casa" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              className={`relative pb-1.5 whitespace-nowrap transition-colors ${t.active ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {t.label}
+              {t.active && (
+                <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-0.5 w-6 rounded-full bg-primary" />
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Anatomy showcase removido da home conforme solicitação */}
