@@ -85,10 +85,13 @@ export function Layout() {
     <Link
       key={to}
       to={to}
-      className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-xs transition-colors ${active ? "text-primary" : "text-muted-foreground"}`}
+      className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${active ? "text-primary" : "text-muted-foreground"}`}
     >
-      <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
-      <span>{label}</span>
+      <span className={`flex h-9 w-12 items-center justify-center rounded-2xl transition-all ${active ? "bg-primary/10 animate-nav-pop" : "group-active:scale-90"}`}>
+        <Icon className="h-5 w-5" strokeWidth={active ? 2.6 : 2} />
+      </span>
+      <span className={active ? "font-semibold" : ""}>{label}</span>
+      {active && <span className="absolute -top-px h-0.5 w-8 rounded-full bg-primary" />}
     </Link>
   );
 
@@ -128,36 +131,33 @@ export function Layout() {
 
       {!isVideos && <OfflineBanner />}
       {!isVideos && (
-        <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
-          <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
+        <header className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70">
+          <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
-                <img src={logo.content} alt="Logo" className="h-9 w-auto max-w-[150px] object-contain" />
+                <img src={logo.content} alt="Logo" className="h-8 w-auto max-w-[130px] object-contain" />
               ) : logo?.type === "video" ? (
-                <video src={logo.content} autoPlay muted loop playsInline className="h-9 w-auto rounded-lg" />
+                <video src={logo.content} autoPlay muted loop playsInline className="h-8 w-auto rounded-lg" />
               ) : (
                 <>
-                  <img src={afilishopLight.url} alt="Afilishop" className="h-9 w-9 rounded-full object-cover dark:hidden" />
-                  <img src={afilishopDark.url} alt="Afilishop" className="hidden h-9 w-9 rounded-full object-cover dark:block" />
-                  <span className="hidden text-xl font-display font-black tracking-tighter sm:inline dark:text-white">
+                  <img src={afilishopLight.url} alt="Afilishop" className="h-8 w-8 rounded-full object-cover dark:hidden" />
+                  <img src={afilishopDark.url} alt="Afilishop" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
+                  <span className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
                     {logo?.full_name?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{logo?.full_name?.includes('SHOP') ? 'SHOP' : ''}</span>
                   </span>
                 </>
               )}
             </Link>
-            <form onSubmit={onSearch} className="relative flex-1">
+            <form onSubmit={onSearch} className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Buscar produtos..."
-                className="h-10 rounded-full bg-secondary pl-9 border-0 focus-visible:ring-1 focus-visible:ring-primary"
+                className="h-9 rounded-full bg-secondary pl-9 border-0 text-sm focus-visible:ring-1 focus-visible:ring-primary"
               />
             </form>
-            <nav className="flex items-center gap-1">
-              <span className="hidden lg:inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[10px] font-semibold text-success">
-                <ShieldCheck className="h-3 w-3" /> Ambiente seguro
-              </span>
+            <nav className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               <ThemeToggle />
               <NotificationBell />
               <Link to="/planos" className="hidden rounded-full p-2 hover:bg-secondary text-yellow-500 md:inline-flex" aria-label="VIP">
@@ -167,11 +167,11 @@ export function Layout() {
                 <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
               )}
               {user ? (
-                <div className="flex items-center gap-2">
-                  <Link to="/conta" className="hidden rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent md:inline-flex">Conta</Link>
+                <div className="hidden items-center gap-2 md:flex">
+                  <Link to="/conta" className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent">Conta</Link>
                   <button
                     onClick={() => signOut()}
-                    className="hidden items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-100 md:inline-flex transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-100 transition-colors"
                   >
                     <LogOut className="h-4 w-4" /> Sair
                   </button>
@@ -191,7 +191,7 @@ export function Layout() {
       {!isVideos && <PushPermissionPrompt />}
 
       {!isVideos && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border bg-card md:hidden">
+        <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border/70 bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)] shadow-soft md:hidden">
           {navItem("/", Home, "Início", path === "/")}
           {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
           {navItem("/postar", PlusSquare, "Postar", path.startsWith("/postar"))}
