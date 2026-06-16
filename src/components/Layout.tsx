@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Home, LayoutGrid, User as UserIcon, ShieldCheck, Settings, LogOut, Crown, MessageCircle, Film, PlusSquare } from "lucide-react";
+import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCircle, Film, PlusSquare } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -8,6 +8,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
+import { FabMenu } from "@/components/FabMenu";
 import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
 import afilishopLight from "@/assets/afilishop-light.png.asset.json";
 
@@ -107,15 +108,17 @@ export function Layout() {
   return (
     <div className={`min-h-screen bg-background ${isVideos ? "" : "pb-20 md:pb-0"}`}>
       {canManageProducts && !isVideos && (
-        <div className="fixed bottom-24 right-6 z-50 md:bottom-10 md:right-10">
+        <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
           <Link
             to="/admin"
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-xl shadow-primary/30 transition-all hover:scale-110 active:scale-95"
+            aria-label="Admin"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-zinc-900 text-white shadow-xl shadow-black/30 transition-all hover:scale-110 active:scale-95"
           >
-            <Settings className="h-7 w-7" />
+            <ShieldCheck className="h-5 w-5" />
           </Link>
         </div>
       )}
+      {!isVideos && <FabMenu />}
 
       {waHref && !isVideos && (
         <a
