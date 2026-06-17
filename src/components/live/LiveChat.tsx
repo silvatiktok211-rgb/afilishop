@@ -277,10 +277,10 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
       <div
         ref={listRef}
         onScroll={onScroll}
-        className="flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1.5 pointer-events-auto"
+        className="max-h-[22vh] overflow-y-auto no-scrollbar px-3 pb-1 space-y-1 pointer-events-auto"
         style={{
-          maskImage: "linear-gradient(to bottom, transparent, black 22%)",
-          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 22%)",
+          maskImage: "linear-gradient(to bottom, transparent, black 30%)",
+          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 30%)",
         }}
       >
         {visible.map((e) => (
