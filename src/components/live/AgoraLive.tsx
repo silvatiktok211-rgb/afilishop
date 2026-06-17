@@ -9,8 +9,6 @@ import {
   Gift as GiftIcon,
   Send,
   Users2,
-  Trophy,
-  Gem,
   CheckCircle2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -310,30 +308,6 @@ export function AgoraLive({
           </div>
         </div>
 
-        {/* Row 2: fan-club banner */}
-        <div className="mt-2 pointer-events-auto">
-          <div className="relative rounded-2xl overflow-hidden bg-gradient-to-r from-orange-500/85 via-rose-500/80 to-fuchsia-600/80 ring-1 ring-white/20 shadow-lg shadow-rose-600/30">
-            <div className="absolute inset-0 opacity-30 mix-blend-overlay" style={{ backgroundImage: "radial-gradient(circle at 20% 50%, white 1px, transparent 1px)", backgroundSize: "12px 12px" }} />
-            <div className="relative flex items-center gap-2 px-2 py-1.5">
-              <div className="h-8 w-8 rounded-xl bg-amber-300/90 grid place-items-center shrink-0 shadow-inner">
-                <Trophy className="h-4 w-4 text-orange-800" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wide leading-none">Entre para meu fã-clube</p>
-                <div className="mt-1 flex items-center gap-1 text-[10px] font-bold">
-                  <span className="rounded-full bg-white/25 px-1.5 py-0.5 flex items-center gap-1">
-                    <Gem className="h-2.5 w-2.5" /> Liga A1 No. 23
-                  </span>
-                  <span className="rounded-full bg-white/25 px-1.5 py-0.5">26/100</span>
-                  <span className="rounded-full bg-white/25 px-1.5 py-0.5 truncate max-w-[60px]">Communit…</span>
-                </div>
-              </div>
-              <div className="h-7 w-7 rounded-full bg-black/40 grid place-items-center shrink-0">
-                <span className="text-sm">🎵</span>
-              </div>
-            </div>
-          </div>
-        </div>
 
         {/* Row 3: gift ticker */}
         {ticker && (

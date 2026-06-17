@@ -273,14 +273,14 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
   const visible = useMemo(() => evts.slice(-30), [evts]);
 
   return (
-    <div className="absolute left-0 right-0 bottom-4 top-[180px] z-10 flex flex-col pointer-events-none">
+    <div className="absolute left-0 right-0 bottom-2 z-10 flex flex-col pointer-events-none max-h-[32vh]">
       <div
         ref={listRef}
         onScroll={onScroll}
-        className="flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1.5 pointer-events-auto"
+        className="max-h-[22vh] overflow-y-auto no-scrollbar px-3 pb-1 space-y-1 pointer-events-auto"
         style={{
-          maskImage: "linear-gradient(to bottom, transparent, black 22%)",
-          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 22%)",
+          maskImage: "linear-gradient(to bottom, transparent, black 30%)",
+          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 30%)",
         }}
       >
         {visible.map((e) => (
