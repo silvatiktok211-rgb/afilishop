@@ -132,11 +132,15 @@ export function GiftOverlay({ liveId }: Props) {
     return () => { supabase.removeChannel(channel); };
   }, [liveId, assets]);
 
-  // Dequeue → play
+  // Dequeue → play (resolves signed URL for video before showing)
   useEffect(() => {
     if (current || queue.length === 0) return;
     const next = queue[0];
     setQueue((q) => q.slice(1));
+    setResolvedVideoUrl(null);
+    if (next.gift.video_url) {
+      resolveMediaUrl(next.gift.video_url).then((u) => setResolvedVideoUrl(u));
+    }
     setCurrent(next);
     setPhase("in");
   }, [queue, current]);
@@ -156,6 +160,7 @@ export function GiftOverlay({ liveId }: Props) {
     setPhase("out");
     setTimeout(() => setCurrent(null), 400);
   };
+
 
   return (
     <div
