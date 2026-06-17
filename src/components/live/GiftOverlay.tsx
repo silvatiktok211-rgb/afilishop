@@ -33,7 +33,27 @@ export function GiftOverlay({ liveId }: Props) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [current, setCurrent] = useState<QueueItem | null>(null);
   const [phase, setPhase] = useState<"in" | "out">("in");
+  const [resolvedVideoUrl, setResolvedVideoUrl] = useState<string | null>(null);
   const senderCache = useRef<Map<string, { name: string; avatar: string | null }>>(new Map());
+  const signedUrlCache = useRef<Map<string, string>>(new Map());
+
+  // Resolve a possibly-private storage URL to a playable URL (signed if needed).
+  const resolveMediaUrl = async (url: string): Promise<string> => {
+    if (signedUrlCache.current.has(url)) return signedUrlCache.current.get(url)!;
+    // Extract path inside the "gifts" bucket from either public or sign URL.
+    const m = url.match(/\/storage\/v1\/object\/(?:public|sign)\/gifts\/([^?]+)/);
+    if (!m) {
+      signedUrlCache.current.set(url, url);
+      return url;
+    }
+    const path = decodeURIComponent(m[1]);
+    const { data, error } = await supabase.storage
+      .from("gifts")
+      .createSignedUrl(path, 60 * 60);
+    const finalUrl = !error && data?.signedUrl ? data.signedUrl : url;
+    signedUrlCache.current.set(url, finalUrl);
+    return finalUrl;
+  };
 
   // Catalog
   useEffect(() => {
@@ -47,20 +67,12 @@ export function GiftOverlay({ liveId }: Props) {
       const map = new Map<string, GiftAsset>();
       data.forEach((g: any) => {
         map.set(g.id, g);
-        // Preload videos for smoother playback
-        if (g.video_url) {
-          const v = document.createElement("video");
-          v.preload = "auto";
-          v.src = g.video_url;
-        } else if (g.image_url) {
-          const img = new Image();
-          img.src = g.image_url;
-        }
       });
       setAssets(map);
     })();
     return () => { active = false; };
   }, []);
+
 
   // Realtime subscription
   useEffect(() => {
@@ -120,11 +132,15 @@ export function GiftOverlay({ liveId }: Props) {
     return () => { supabase.removeChannel(channel); };
   }, [liveId, assets]);
 
-  // Dequeue → play
+  // Dequeue → play (resolves signed URL for video before showing)
   useEffect(() => {
     if (current || queue.length === 0) return;
     const next = queue[0];
     setQueue((q) => q.slice(1));
+    setResolvedVideoUrl(null);
+    if (next.gift.video_url) {
+      resolveMediaUrl(next.gift.video_url).then((u) => setResolvedVideoUrl(u));
+    }
     setCurrent(next);
     setPhase("in");
   }, [queue, current]);
@@ -144,6 +160,7 @@ export function GiftOverlay({ liveId }: Props) {
     setPhase("out");
     setTimeout(() => setCurrent(null), 400);
   };
+
 
   return (
     <div
@@ -201,22 +218,26 @@ export function GiftOverlay({ liveId }: Props) {
             style={{ width: "92vw", height: "70vh", maxWidth: 720 }}
           >
             {current.gift.video_url ? (
-              <video
-                src={current.gift.video_url}
-                autoPlay
-                muted
-                playsInline
-                onEnded={handleVideoEnded}
-                onError={handleVideoEnded}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "contain",
-                  background: "transparent",
-                  filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
-                }}
-              />
+              resolvedVideoUrl ? (
+                <video
+                  key={resolvedVideoUrl}
+                  src={resolvedVideoUrl}
+                  autoPlay
+                  muted
+                  playsInline
+                  onEnded={handleVideoEnded}
+                  onError={(e) => console.warn("[GiftOverlay] video error", e)}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    background: "transparent",
+                    filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
+                  }}
+                />
+              ) : null
             ) : current.gift.image_url ? (
+
               <img
                 src={current.gift.image_url}
                 alt={current.gift.name}
