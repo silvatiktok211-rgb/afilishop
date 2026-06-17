@@ -9,8 +9,6 @@ import {
   Gift as GiftIcon,
   Send,
   Users2,
-  Trophy,
-  Gem,
   CheckCircle2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
