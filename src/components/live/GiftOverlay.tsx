@@ -218,22 +218,26 @@ export function GiftOverlay({ liveId }: Props) {
             style={{ width: "92vw", height: "70vh", maxWidth: 720 }}
           >
             {current.gift.video_url ? (
-              <video
-                src={current.gift.video_url}
-                autoPlay
-                muted
-                playsInline
-                onEnded={handleVideoEnded}
-                onError={handleVideoEnded}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "contain",
-                  background: "transparent",
-                  filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
-                }}
-              />
+              resolvedVideoUrl ? (
+                <video
+                  key={resolvedVideoUrl}
+                  src={resolvedVideoUrl}
+                  autoPlay
+                  muted
+                  playsInline
+                  onEnded={handleVideoEnded}
+                  onError={(e) => console.warn("[GiftOverlay] video error", e)}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    background: "transparent",
+                    filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
+                  }}
+                />
+              ) : null
             ) : current.gift.image_url ? (
+
               <img
                 src={current.gift.image_url}
                 alt={current.gift.name}
