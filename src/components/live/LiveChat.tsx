@@ -273,7 +273,7 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
   const visible = useMemo(() => evts.slice(-30), [evts]);
 
   return (
-    <div className="absolute left-0 right-0 bottom-4 top-[180px] z-10 flex flex-col pointer-events-none">
+    <div className="absolute left-0 right-0 bottom-2 z-10 flex flex-col pointer-events-none max-h-[32vh]">
       <div
         ref={listRef}
         onScroll={onScroll}
