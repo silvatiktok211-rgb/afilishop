@@ -165,7 +165,7 @@ export function GiftOverlay({ liveId }: Props) {
   return (
     <div
       className="pointer-events-none fixed left-0 top-0 h-screen w-screen overflow-hidden bg-transparent"
-      style={{ zIndex: 2147483647 }}
+      style={{ zIndex: 5 }}
       aria-hidden
     >
       {current && (
