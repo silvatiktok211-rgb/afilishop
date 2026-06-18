@@ -243,13 +243,12 @@ export function GiftOverlay({ liveId }: Props) {
 
           <style>{`
             @keyframes gift-enter {
-              0% { opacity: 0; transform: scale(0.8); }
-              60% { opacity: 1; transform: scale(1.04); }
+              0% { opacity: 0; transform: scale(0.86); }
               100% { opacity: 1; transform: scale(1); }
             }
             @keyframes gift-exit {
               0% { opacity: 1; transform: scale(1); }
-              100% { opacity: 0; transform: scale(0.9); }
+              100% { opacity: 0; transform: scale(1.04); }
             }
             @keyframes gift-float {
               0%, 100% { transform: translateY(0) scale(1); }
