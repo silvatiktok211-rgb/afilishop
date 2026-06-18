@@ -164,58 +164,26 @@ export function GiftOverlay({ liveId }: Props) {
 
   return (
     <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-      style={{ zIndex: 9999 }}
+      className="pointer-events-none fixed left-0 top-0 h-screen w-screen overflow-hidden bg-transparent"
+      style={{ zIndex: 2147483647 }}
       aria-hidden
     >
       {current && (
         <div
           key={current.key}
-          className="absolute inset-0 flex items-center justify-center"
+          className="absolute inset-0 flex h-screen w-screen items-center justify-center bg-transparent"
           style={{
-            animation: `${phase === "in" ? "gift-enter" : "gift-exit"} 400ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards`,
+            animation: `${phase === "in" ? "gift-enter" : "gift-exit"} ${phase === "in" ? 460 : 420}ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+            willChange: "opacity, transform",
           }}
         >
-          {/* Sender banner */}
+          {/* Gift media — fullscreen cinematic overlay, no card/window/frame */}
           <div
-            className="absolute left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2 rounded-full backdrop-blur-md bg-black/40 border border-white/15 shadow-2xl"
-            style={{ top: "14%", maxWidth: "82%" }}
-          >
-            {current.senderAvatar ? (
-              <img
-                src={current.senderAvatar}
-                alt=""
-                className="w-9 h-9 rounded-full object-cover ring-2 ring-white/40"
-              />
-            ) : (
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-pink-500 to-orange-500 grid place-items-center text-white font-bold text-sm">
-                {current.senderName.charAt(0).toUpperCase()}
-              </div>
-            )}
-            <div className="flex flex-col leading-tight min-w-0">
-              <span className="text-white font-semibold text-sm truncate">{current.senderName}</span>
-              <span className="text-white/85 text-xs truncate">
-                enviou <span className="font-semibold text-yellow-300">{current.gift.name}</span>
-                {current.quantity > 1 && (
-                  <span className="ml-1 text-pink-300 font-bold">×{current.quantity}</span>
-                )}
-              </span>
-            </div>
-          </div>
-
-          {/* Sparkle backdrop */}
-          <div
-            className="absolute inset-0"
+            className="absolute inset-0 flex h-screen w-screen items-center justify-center bg-transparent"
             style={{
-              background:
-                "radial-gradient(circle at 50% 55%, rgba(255,200,80,0.18) 0%, rgba(255,80,180,0.10) 35%, transparent 65%)",
+              contain: "layout paint size",
+              transform: "translateZ(0)",
             }}
-          />
-
-          {/* Gift media — fullscreen */}
-          <div
-            className="relative flex items-center justify-center"
-            style={{ width: "92vw", height: "70vh", maxWidth: 720 }}
           >
             {current.gift.video_url ? (
               resolvedVideoUrl ? (
@@ -228,11 +196,17 @@ export function GiftOverlay({ liveId }: Props) {
                   onEnded={handleVideoEnded}
                   onError={(e) => console.warn("[GiftOverlay] video error", e)}
                   style={{
-                    width: "100%",
-                    height: "100%",
+                    width: "100vw",
+                    height: "100vh",
+                    maxWidth: "100vw",
+                    maxHeight: "100vh",
                     objectFit: "contain",
                     background: "transparent",
-                    filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
+                    border: 0,
+                    outline: "none",
+                    display: "block",
+                    filter: "drop-shadow(0 18px 56px rgba(0,0,0,0.42))",
+                    transform: "translateZ(0)",
                   }}
                 />
               ) : null
@@ -242,11 +216,15 @@ export function GiftOverlay({ liveId }: Props) {
                 src={current.gift.image_url}
                 alt={current.gift.name}
                 style={{
-                  width: "100%",
-                  height: "100%",
+                  width: "100vw",
+                  height: "100vh",
+                  maxWidth: "100vw",
+                  maxHeight: "100vh",
                   objectFit: "contain",
-                  filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.55))",
+                  border: 0,
+                  filter: "drop-shadow(0 18px 56px rgba(0,0,0,0.42))",
                   animation: "gift-float 3s ease-in-out infinite",
+                  transform: "translateZ(0)",
                 }}
               />
             ) : (
