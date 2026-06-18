@@ -23,8 +23,8 @@ type Props = { liveId: string };
  * TikTok-style fullscreen gift overlay.
  *
  * - Listens to INSERT on live_gift_sends for this live.
- * - Queues gifts and plays one at a time fullscreen above the live.
- * - Smooth fade + zoom + bounce in/out (400ms).
+ * - Queues gifts and plays one at a time as a transparent fullscreen layer above the live.
+ * - Smooth fade + cinematic zoom in/out.
  * - Transparent to pointer events so chat/UI underneath stay interactive.
  * - Preloads media; falls back to image/emoji when video missing.
  */
@@ -145,12 +145,12 @@ export function GiftOverlay({ liveId }: Props) {
     setPhase("in");
   }, [queue, current]);
 
-  // Auto-end timer (fallback) — videos call onEnded; images/emoji use this
+  // Auto-end timer only for static fallbacks; videos remain visible until playback finishes.
   useEffect(() => {
     if (!current) return;
     const hasVideo = !!current.gift.video_url;
-    // Default duration: 3.5s for static, 8s ceiling for video failsafe
-    const total = hasVideo ? 8000 : 3500;
+    if (hasVideo) return;
+    const total = 3500;
     const outAt = setTimeout(() => setPhase("out"), total - 400);
     const done = setTimeout(() => setCurrent(null), total);
     return () => { clearTimeout(outAt); clearTimeout(done); };
