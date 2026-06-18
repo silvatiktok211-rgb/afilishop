@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
 type GiftAsset = {
@@ -12,6 +12,7 @@ type GiftAsset = {
 type QueueItem = {
   key: string;
   gift: GiftAsset;
+  resolvedUrl: string | null; // pre-resolved playable URL when video
   senderName: string;
   senderAvatar: string | null;
   quantity: number;
@@ -19,43 +20,165 @@ type QueueItem = {
 
 type Props = { liveId: string };
 
-/**
- * TikTok-style fullscreen gift overlay.
- *
- * - Listens to INSERT on live_gift_sends for this live.
- * - Queues gifts and plays one at a time as a transparent fullscreen layer above the live.
- * - Smooth fade + cinematic zoom in/out.
- * - Transparent to pointer events so chat/UI underneath stay interactive.
- * - Preloads media; falls back to image/emoji when video missing.
- */
-export function GiftOverlay({ liveId }: Props) {
-  const [assets, setAssets] = useState<Map<string, GiftAsset>>(new Map());
-  const [queue, setQueue] = useState<QueueItem[]>([]);
+/* ------------------------------------------------------------------ */
+/* Module-level keyframes (injected once, shared across all instances) */
+/* ------------------------------------------------------------------ */
+const STYLE_ID = "gift-overlay-keyframes";
+function ensureKeyframes() {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(STYLE_ID)) return;
+  const el = document.createElement("style");
+  el.id = STYLE_ID;
+  el.textContent = `
+@keyframes gift-enter { 0%{opacity:0;transform:scale(.86)} 100%{opacity:1;transform:scale(1)} }
+@keyframes gift-exit  { 0%{opacity:1;transform:scale(1)}   100%{opacity:0;transform:scale(1.04)} }
+@keyframes gift-float { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-12px) scale(1.03)} }
+`;
+  document.head.appendChild(el);
+}
+
+/* ------------------------------------------------------------------ */
+/* Static style objects (avoid re-allocating on every render)         */
+/* ------------------------------------------------------------------ */
+const OVERLAY_STYLE: React.CSSProperties = { zIndex: 5, contain: "strict" };
+const MEDIA_WRAP_STYLE: React.CSSProperties = {
+  contain: "layout paint size",
+  transform: "translateZ(0)",
+};
+const VIDEO_STYLE: React.CSSProperties = {
+  width: "100vw",
+  height: "100vh",
+  maxWidth: "100vw",
+  maxHeight: "100vh",
+  objectFit: "contain",
+  background: "transparent",
+  border: 0,
+  outline: "none",
+  display: "block",
+  filter: "drop-shadow(0 18px 56px rgba(0,0,0,0.42))",
+  transform: "translateZ(0)",
+};
+const IMG_STYLE: React.CSSProperties = {
+  ...VIDEO_STYLE,
+  animation: "gift-float 3s ease-in-out infinite",
+};
+const EMOJI_STYLE: React.CSSProperties = {
+  fontSize: "min(45vw, 280px)",
+  animation: "gift-float 3s ease-in-out infinite",
+  filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.5))",
+};
+
+/* ------------------------------------------------------------------ */
+/* Shared URL cache across mounts (signed URLs survive remounts)      */
+/* ------------------------------------------------------------------ */
+const signedUrlCache = new Map<string, string>();
+
+async function resolveMediaUrl(url: string): Promise<string> {
+  const cached = signedUrlCache.get(url);
+  if (cached) return cached;
+  const m = url.match(/\/storage\/v1\/object\/(?:public|sign)\/gifts\/([^?]+)/);
+  if (!m) {
+    signedUrlCache.set(url, url);
+    return url;
+  }
+  const path = decodeURIComponent(m[1]);
+  const { data, error } = await supabase.storage.from("gifts").createSignedUrl(path, 60 * 60);
+  const finalUrl = !error && data?.signedUrl ? data.signedUrl : url;
+  signedUrlCache.set(url, finalUrl);
+  return finalUrl;
+}
+
+/* Warm the browser cache without keeping a decoded frame in memory. */
+function prefetchVideo(url: string) {
+  try {
+    fetch(url, { method: "GET", mode: "cors", credentials: "omit" }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Component                                                          */
+/* ------------------------------------------------------------------ */
+function GiftOverlayImpl({ liveId }: Props) {
+  // Only `current` drives renders. Queue/caches live in refs.
   const [current, setCurrent] = useState<QueueItem | null>(null);
   const [phase, setPhase] = useState<"in" | "out">("in");
-  const [resolvedVideoUrl, setResolvedVideoUrl] = useState<string | null>(null);
+
+  const queueRef = useRef<QueueItem[]>([]);
+  const playingRef = useRef(false);
+  const assetsRef = useRef<Map<string, GiftAsset>>(new Map());
   const senderCache = useRef<Map<string, { name: string; avatar: string | null }>>(new Map());
-  const signedUrlCache = useRef<Map<string, string>>(new Map());
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
-  // Resolve a possibly-private storage URL to a playable URL (signed if needed).
-  const resolveMediaUrl = async (url: string): Promise<string> => {
-    if (signedUrlCache.current.has(url)) return signedUrlCache.current.get(url)!;
-    // Extract path inside the "gifts" bucket from either public or sign URL.
-    const m = url.match(/\/storage\/v1\/object\/(?:public|sign)\/gifts\/([^?]+)/);
-    if (!m) {
-      signedUrlCache.current.set(url, url);
-      return url;
-    }
-    const path = decodeURIComponent(m[1]);
-    const { data, error } = await supabase.storage
-      .from("gifts")
-      .createSignedUrl(path, 60 * 60);
-    const finalUrl = !error && data?.signedUrl ? data.signedUrl : url;
-    signedUrlCache.current.set(url, finalUrl);
-    return finalUrl;
-  };
+  const addTimer = useCallback((t: ReturnType<typeof setTimeout>) => {
+    timersRef.current.add(t);
+    return t;
+  }, []);
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current.clear();
+  }, []);
 
-  // Catalog
+  /* Inject keyframes once */
+  useEffect(() => {
+    ensureKeyframes();
+  }, []);
+
+  /* Drain queue → set `current` */
+  const tryPlayNext = useCallback(() => {
+    if (playingRef.current) return;
+    const next = queueRef.current.shift();
+    if (!next) return;
+    playingRef.current = true;
+    setPhase("in");
+    setCurrent(next);
+  }, []);
+
+  const endCurrent = useCallback(() => {
+    setPhase("out");
+    addTimer(
+      setTimeout(() => {
+        // Free the <video> element resources before unmount
+        const v = videoElRef.current;
+        if (v) {
+          try {
+            v.pause();
+            v.removeAttribute("src");
+            v.load();
+          } catch {
+            /* ignore */
+          }
+        }
+        setCurrent(null);
+        playingRef.current = false;
+        // Defer to next frame to let React unmount the old node
+        requestAnimationFrame(tryPlayNext);
+      }, 420),
+    );
+  }, [addTimer, tryPlayNext]);
+
+  /* Enqueue + combo-merge identical consecutive gifts from same sender */
+  const enqueue = useCallback(
+    (item: QueueItem) => {
+      const q = queueRef.current;
+      const last = q[q.length - 1];
+      if (
+        last &&
+        last.gift.id === item.gift.id &&
+        last.senderName === item.senderName
+      ) {
+        last.quantity += item.quantity;
+      } else {
+        q.push(item);
+      }
+      tryPlayNext();
+    },
+    [tryPlayNext],
+  );
+
+  /* Catalog — load once, store in ref */
   useEffect(() => {
     let active = true;
     (async () => {
@@ -64,21 +187,27 @@ export function GiftOverlay({ liveId }: Props) {
         .select("id,name,video_url,image_url,emoji")
         .eq("is_active", true);
       if (!active || !data) return;
-      const map = new Map<string, GiftAsset>();
+      const map = assetsRef.current;
+      data.forEach((g: any) => map.set(g.id, g));
+      // Warm signed URLs + HTTP cache in the background for likely gifts
       data.forEach((g: any) => {
-        map.set(g.id, g);
+        if (g.video_url) {
+          resolveMediaUrl(g.video_url).then(prefetchVideo).catch(() => {});
+        }
       });
-      setAssets(map);
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
-
-  // Realtime subscription
+  /* Realtime — depends ONLY on liveId so the channel is created once */
   useEffect(() => {
     if (!liveId) return;
+    const seen = new Set<string>(); // dedupe by row id
+
     const channel = supabase
-      .channel(`gift-overlay-${liveId}`)
+      .channel(`gift-overlay-${liveId}`, { config: { broadcast: { self: false } } })
       .on(
         "postgres_changes",
         {
@@ -88,21 +217,33 @@ export function GiftOverlay({ liveId }: Props) {
           filter: `live_id=eq.${liveId}`,
         },
         async (payload) => {
-          const send = payload.new as { gift_id: string; sender_id: string; quantity: number };
+          const send = payload.new as {
+            id?: string;
+            gift_id: string;
+            sender_id: string;
+            quantity: number;
+          };
+          if (send.id) {
+            if (seen.has(send.id)) return;
+            seen.add(send.id);
+            if (seen.size > 500) {
+              // Drop oldest entries to keep the set bounded
+              const first = seen.values().next().value;
+              if (first) seen.delete(first);
+            }
+          }
 
-          let asset = assets.get(send.gift_id);
+          let asset = assetsRef.current.get(send.gift_id);
           if (!asset) {
             const { data } = await supabase
               .from("live_gifts")
               .select("id,name,video_url,image_url,emoji")
               .eq("id", send.gift_id)
               .maybeSingle();
-            if (data) {
-              asset = data as GiftAsset;
-              setAssets((prev) => new Map(prev).set(asset!.id, asset!));
-            }
+            if (!data) return;
+            asset = data as GiftAsset;
+            assetsRef.current.set(asset.id, asset);
           }
-          if (!asset) return;
 
           let sender = senderCache.current.get(send.sender_id);
           if (!sender) {
@@ -118,145 +259,119 @@ export function GiftOverlay({ liveId }: Props) {
             senderCache.current.set(send.sender_id, sender);
           }
 
-          const item: QueueItem = {
-            key: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          // Pre-resolve URL BEFORE enqueue → playback is instant
+          let resolvedUrl: string | null = null;
+          if (asset.video_url) {
+            try {
+              resolvedUrl = await resolveMediaUrl(asset.video_url);
+            } catch {
+              resolvedUrl = asset.video_url;
+            }
+          }
+
+          enqueue({
+            key: `${send.id ?? Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             gift: asset,
+            resolvedUrl,
             senderName: sender.name,
             senderAvatar: sender.avatar,
             quantity: send.quantity || 1,
-          };
-          setQueue((prev) => [...prev, item]);
+          });
         },
       )
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [liveId, assets]);
 
-  // Dequeue → play (resolves signed URL for video before showing)
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [liveId, enqueue]);
+
+  /* Auto-end for static fallbacks (no video) */
   useEffect(() => {
-    if (current || queue.length === 0) return;
-    const next = queue[0];
-    setQueue((q) => q.slice(1));
-    setResolvedVideoUrl(null);
-    if (next.gift.video_url) {
-      resolveMediaUrl(next.gift.video_url).then((u) => setResolvedVideoUrl(u));
-    }
-    setCurrent(next);
-    setPhase("in");
-  }, [queue, current]);
+    if (!current || current.gift.video_url) return;
+    const t = addTimer(setTimeout(() => endCurrent(), 3100));
+    return () => clearTimeout(t);
+  }, [current, addTimer, endCurrent]);
 
-  // Auto-end timer only for static fallbacks; videos remain visible until playback finishes.
+  /* Unmount cleanup */
   useEffect(() => {
-    if (!current) return;
-    const hasVideo = !!current.gift.video_url;
-    if (hasVideo) return;
-    const total = 3500;
-    const outAt = setTimeout(() => setPhase("out"), total - 400);
-    const done = setTimeout(() => setCurrent(null), total);
-    return () => { clearTimeout(outAt); clearTimeout(done); };
-  }, [current]);
+    return () => {
+      clearTimers();
+      const v = videoElRef.current;
+      if (v) {
+        try {
+          v.pause();
+          v.removeAttribute("src");
+          v.load();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [clearTimers]);
 
-  const handleVideoEnded = () => {
-    setPhase("out");
-    setTimeout(() => setCurrent(null), 400);
-  };
-
+  if (!current) {
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 overflow-hidden bg-transparent"
+        style={OVERLAY_STYLE}
+        aria-hidden
+      />
+    );
+  }
 
   return (
     <div
-      className="pointer-events-none fixed left-0 top-0 h-screen w-screen overflow-hidden bg-transparent"
-      style={{ zIndex: 5 }}
+      className="pointer-events-none fixed inset-0 overflow-hidden bg-transparent"
+      style={OVERLAY_STYLE}
       aria-hidden
     >
-      {current && (
+      <div
+        key={current.key}
+        className="absolute inset-0 flex items-center justify-center bg-transparent"
+        style={{
+          animation: `${phase === "in" ? "gift-enter" : "gift-exit"} ${
+            phase === "in" ? 460 : 420
+          }ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+          willChange: "opacity, transform",
+        }}
+      >
         <div
-          key={current.key}
-          className="absolute inset-0 flex h-screen w-screen items-center justify-center bg-transparent"
-          style={{
-            animation: `${phase === "in" ? "gift-enter" : "gift-exit"} ${phase === "in" ? 460 : 420}ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
-            willChange: "opacity, transform",
-          }}
+          className="absolute inset-0 flex items-center justify-center bg-transparent"
+          style={MEDIA_WRAP_STYLE}
         >
-          {/* Gift media — fullscreen cinematic overlay, no card/window/frame */}
-          <div
-            className="absolute inset-0 flex h-screen w-screen items-center justify-center bg-transparent"
-            style={{
-              contain: "layout paint size",
-              transform: "translateZ(0)",
-            }}
-          >
-            {current.gift.video_url ? (
-              resolvedVideoUrl ? (
-                <video
-                  key={resolvedVideoUrl}
-                  src={resolvedVideoUrl}
-                  autoPlay
-                  muted
-                  playsInline
-                  onEnded={handleVideoEnded}
-                  onError={(e) => console.warn("[GiftOverlay] video error", e)}
-                  style={{
-                    width: "100vw",
-                    height: "100vh",
-                    maxWidth: "100vw",
-                    maxHeight: "100vh",
-                    objectFit: "contain",
-                    background: "transparent",
-                    border: 0,
-                    outline: "none",
-                    display: "block",
-                    filter: "drop-shadow(0 18px 56px rgba(0,0,0,0.42))",
-                    transform: "translateZ(0)",
-                  }}
-                />
-              ) : null
-            ) : current.gift.image_url ? (
-
-              <img
-                src={current.gift.image_url}
-                alt={current.gift.name}
-                style={{
-                  width: "100vw",
-                  height: "100vh",
-                  maxWidth: "100vw",
-                  maxHeight: "100vh",
-                  objectFit: "contain",
-                  border: 0,
-                  filter: "drop-shadow(0 18px 56px rgba(0,0,0,0.42))",
-                  animation: "gift-float 3s ease-in-out infinite",
-                  transform: "translateZ(0)",
-                }}
+          {current.gift.video_url ? (
+            current.resolvedUrl ? (
+              <video
+                ref={videoElRef}
+                key={current.resolvedUrl}
+                src={current.resolvedUrl}
+                autoPlay
+                muted
+                playsInline
+                preload="auto"
+                onEnded={endCurrent}
+                onError={endCurrent}
+                style={VIDEO_STYLE}
               />
-            ) : (
-              <div
-                className="drop-shadow-2xl"
-                style={{
-                  fontSize: "min(45vw, 280px)",
-                  animation: "gift-float 3s ease-in-out infinite",
-                  filter: "drop-shadow(0 12px 40px rgba(0,0,0,0.5))",
-                }}
-              >
-                {current.gift.emoji || "🎁"}
-              </div>
-            )}
-          </div>
-
-          <style>{`
-            @keyframes gift-enter {
-              0% { opacity: 0; transform: scale(0.86); }
-              100% { opacity: 1; transform: scale(1); }
-            }
-            @keyframes gift-exit {
-              0% { opacity: 1; transform: scale(1); }
-              100% { opacity: 0; transform: scale(1.04); }
-            }
-            @keyframes gift-float {
-              0%, 100% { transform: translateY(0) scale(1); }
-              50% { transform: translateY(-12px) scale(1.03); }
-            }
-          `}</style>
+            ) : null
+          ) : current.gift.image_url ? (
+            <img
+              src={current.gift.image_url}
+              alt={current.gift.name}
+              decoding="async"
+              loading="eager"
+              style={IMG_STYLE}
+            />
+          ) : (
+            <div className="drop-shadow-2xl" style={EMOJI_STYLE}>
+              {current.gift.emoji || "🎁"}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
+
+export const GiftOverlay = memo(GiftOverlayImpl);
