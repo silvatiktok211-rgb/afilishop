@@ -62,14 +62,14 @@ function LivesPage() {
   const fnJoin = useServerFn(joinLive);
   const fnLeave = useServerFn(leaveLive);
 
-  const refreshLives = async () => {
+  const refreshLives = useCallback(async () => {
     try {
       const { lives } = await fnList();
       setLives(lives as LiveRow[]);
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [fnList]);
 
   useEffect(() => {
     (async () => {
