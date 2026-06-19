@@ -5,14 +5,20 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
 import { SplashScreen } from "@/components/SplashScreen";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      retry: 1,
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 1000 * 60 * 5,
+        gcTime: 1000 * 60 * 30,
+        retry: 1,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: true,
+      },
     },
-  },
-});
+  });
+}
+
 
 import appCss from "../styles.css?url";
 
@@ -97,8 +103,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const [queryClient] = useState(() => makeQueryClient());
   const [showSplash, setShowSplash] = useState(false);
-  console.log("RootComponent: Rendering on", typeof window === 'undefined' ? 'server' : 'client');
+
 
 
   useEffect(() => {
