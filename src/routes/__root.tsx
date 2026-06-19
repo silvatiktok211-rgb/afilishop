@@ -103,8 +103,9 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const [queryClient] = useState(() => makeQueryClient());
   const [showSplash, setShowSplash] = useState(false);
-  console.log("RootComponent: Rendering on", typeof window === 'undefined' ? 'server' : 'client');
+
 
 
   useEffect(() => {
