@@ -378,45 +378,7 @@ export function AgoraLive({
         <LiveChat
           liveId={liveId}
           totalLikes={likes}
-          extraTools={
-            role === "viewer" ? (
-              <>
-                <button
-                  type="button"
-                  aria-label="Co-host"
-                  className="h-10 w-10 grid place-items-center rounded-full bg-gradient-to-br from-fuchsia-500 to-rose-500 ring-1 ring-white/20 active:scale-90 transition"
-                >
-                  <Users2 className="h-5 w-5 text-white" />
-                </button>
-                {quickRose && (
-                  <button
-                    type="button"
-                    onClick={sendQuickRose}
-                    aria-label="Enviar rosa"
-                    className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition text-xl"
-                  >
-                    🌹
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setGiftSheetOpen(true)}
-                  aria-label="Presentes"
-                  className="h-11 w-11 grid place-items-center rounded-full bg-gradient-to-br from-pink-500 via-rose-500 to-red-500 ring-1 ring-white/20 shadow-lg shadow-rose-500/40 active:scale-90 transition"
-                >
-                  <GiftIcon className="h-5 w-5 text-white" />
-                </button>
-                <button
-                  type="button"
-                  onClick={shareLive}
-                  aria-label="Compartilhar"
-                  className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition"
-                >
-                  <Send className="h-5 w-5 text-white" />
-                </button>
-              </>
-            ) : null
-          }
+          extraTools={extraTools}
         />
       )}
 
