@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Loader2,
   MicOff,
@@ -214,20 +214,21 @@ export function AgoraLive({
     return () => clearTimeout(t);
   }, [ticker]);
 
-  const toggleMic = async () => {
+  const toggleMic = useCallback(async () => {
     const mic = tracksRef.current[0];
     if (!mic) return;
     await mic.setEnabled(!micOn);
     setMicOn(!micOn);
-  };
-  const toggleCam = async () => {
+  }, [micOn]);
+
+  const toggleCam = useCallback(async () => {
     const cam = tracksRef.current[1];
     if (!cam) return;
     await cam.setEnabled(!camOn);
     setCamOn(!camOn);
-  };
+  }, [camOn]);
 
-  const handleSend = async (g: Gift) => {
+  const handleSend = useCallback(async (g: Gift) => {
     setSending(g.id);
     try {
       await fnSendGift({ data: { liveId, giftId: g.id, quantity: 1 } });
@@ -237,19 +238,19 @@ export function AgoraLive({
     } finally {
       setSending(null);
     }
-  };
+  }, [fnSendGift, liveId]);
 
-  const quickRose = gifts.find((g) => /rosa|rose/i.test(g.name));
+  const quickRose = useMemo(() => gifts.find((g) => /rosa|rose/i.test(g.name)), [gifts]);
 
-  const sendQuickRose = async () => {
+  const sendQuickRose = useCallback(async () => {
     if (!quickRose) {
       toast.info("Nenhum presente rápido configurado");
       return;
     }
     await handleSend(quickRose);
-  };
+  }, [quickRose, handleSend]);
 
-  const shareLive = async () => {
+  const shareLive = useCallback(async () => {
     const url = typeof window !== "undefined" ? window.location.href : "";
     try {
       if (navigator.share) await navigator.share({ title: liveTitle || "Live", url });
@@ -258,7 +259,50 @@ export function AgoraLive({
         toast.success("Link copiado");
       }
     } catch {}
-  };
+  }, [liveTitle]);
+
+  const openGiftSheet = useCallback(() => setGiftSheetOpen(true), []);
+
+  const extraTools = useMemo(() => {
+    if (role !== "viewer") return null;
+    return (
+      <>
+        <button
+          type="button"
+          aria-label="Co-host"
+          className="h-10 w-10 grid place-items-center rounded-full bg-gradient-to-br from-fuchsia-500 to-rose-500 ring-1 ring-white/20 active:scale-90 transition"
+        >
+          <Users2 className="h-5 w-5 text-white" />
+        </button>
+        {quickRose && (
+          <button
+            type="button"
+            onClick={sendQuickRose}
+            aria-label="Enviar rosa"
+            className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition text-xl"
+          >
+            🌹
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={openGiftSheet}
+          aria-label="Presentes"
+          className="h-11 w-11 grid place-items-center rounded-full bg-gradient-to-br from-pink-500 via-rose-500 to-red-500 ring-1 ring-white/20 shadow-lg shadow-rose-500/40 active:scale-90 transition"
+        >
+          <GiftIcon className="h-5 w-5 text-white" />
+        </button>
+        <button
+          type="button"
+          onClick={shareLive}
+          aria-label="Compartilhar"
+          className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition"
+        >
+          <Send className="h-5 w-5 text-white" />
+        </button>
+      </>
+    );
+  }, [role, quickRose, sendQuickRose, openGiftSheet, shareLive]);
 
   const hostInitial = (hostName || "L").slice(0, 1).toUpperCase();
 
@@ -334,45 +378,7 @@ export function AgoraLive({
         <LiveChat
           liveId={liveId}
           totalLikes={likes}
-          extraTools={
-            role === "viewer" ? (
-              <>
-                <button
-                  type="button"
-                  aria-label="Co-host"
-                  className="h-10 w-10 grid place-items-center rounded-full bg-gradient-to-br from-fuchsia-500 to-rose-500 ring-1 ring-white/20 active:scale-90 transition"
-                >
-                  <Users2 className="h-5 w-5 text-white" />
-                </button>
-                {quickRose && (
-                  <button
-                    type="button"
-                    onClick={sendQuickRose}
-                    aria-label="Enviar rosa"
-                    className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition text-xl"
-                  >
-                    🌹
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setGiftSheetOpen(true)}
-                  aria-label="Presentes"
-                  className="h-11 w-11 grid place-items-center rounded-full bg-gradient-to-br from-pink-500 via-rose-500 to-red-500 ring-1 ring-white/20 shadow-lg shadow-rose-500/40 active:scale-90 transition"
-                >
-                  <GiftIcon className="h-5 w-5 text-white" />
-                </button>
-                <button
-                  type="button"
-                  onClick={shareLive}
-                  aria-label="Compartilhar"
-                  className="h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 active:scale-90 transition"
-                >
-                  <Send className="h-5 w-5 text-white" />
-                </button>
-              </>
-            ) : null
-          }
+          extraTools={extraTools}
         />
       )}
 

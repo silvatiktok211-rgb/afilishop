@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Send, Heart, ArrowDown, Gift as GiftIcon, UserPlus, LogIn } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -347,7 +347,7 @@ function formatCount(n: number) {
   return `${n}`;
 }
 
-function EventRow({ e }: { e: Evt }) {
+const EventRow = memo(function EventRow({ e }: { e: Evt }) {
   const name = e.display_name || "Usuário";
   const color = colorFor(e.user_id);
   const initial = name.slice(0, 1).toUpperCase();
@@ -434,4 +434,4 @@ function EventRow({ e }: { e: Evt }) {
       </div>
     </div>
   );
-}
+});
