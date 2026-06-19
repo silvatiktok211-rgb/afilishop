@@ -214,20 +214,21 @@ export function AgoraLive({
     return () => clearTimeout(t);
   }, [ticker]);
 
-  const toggleMic = async () => {
+  const toggleMic = useCallback(async () => {
     const mic = tracksRef.current[0];
     if (!mic) return;
     await mic.setEnabled(!micOn);
     setMicOn(!micOn);
-  };
-  const toggleCam = async () => {
+  }, [micOn]);
+
+  const toggleCam = useCallback(async () => {
     const cam = tracksRef.current[1];
     if (!cam) return;
     await cam.setEnabled(!camOn);
     setCamOn(!camOn);
-  };
+  }, [camOn]);
 
-  const handleSend = async (g: Gift) => {
+  const handleSend = useCallback(async (g: Gift) => {
     setSending(g.id);
     try {
       await fnSendGift({ data: { liveId, giftId: g.id, quantity: 1 } });
@@ -237,19 +238,19 @@ export function AgoraLive({
     } finally {
       setSending(null);
     }
-  };
+  }, [fnSendGift, liveId]);
 
-  const quickRose = gifts.find((g) => /rosa|rose/i.test(g.name));
+  const quickRose = useMemo(() => gifts.find((g) => /rosa|rose/i.test(g.name)), [gifts]);
 
-  const sendQuickRose = async () => {
+  const sendQuickRose = useCallback(async () => {
     if (!quickRose) {
       toast.info("Nenhum presente rápido configurado");
       return;
     }
     await handleSend(quickRose);
-  };
+  }, [quickRose, handleSend]);
 
-  const shareLive = async () => {
+  const shareLive = useCallback(async () => {
     const url = typeof window !== "undefined" ? window.location.href : "";
     try {
       if (navigator.share) await navigator.share({ title: liveTitle || "Live", url });
@@ -258,7 +259,7 @@ export function AgoraLive({
         toast.success("Link copiado");
       }
     } catch {}
-  };
+  }, [liveTitle]);
 
   const hostInitial = (hostName || "L").slice(0, 1).toUpperCase();
 
