@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, X, Video, Radio, MessageCircle, Settings, Headphones } from "lucide-react";
+import { Plus, X, Video, Radio, Users, Settings, Headphones } from "lucide-react";
 
 const ITEMS = [
   { to: "/postar", label: "Postar vídeo", Icon: Video },
   { to: "/lives", label: "Iniciar live", Icon: Radio },
-  { to: "/mensagens", label: "Chat", Icon: MessageCircle },
+  { to: "/mensagens", label: "Comunidade", Icon: Users },
   { to: "/conta/configuracoes", label: "Configurações", Icon: Settings },
   { to: "/conta", label: "Suporte", Icon: Headphones },
 ];

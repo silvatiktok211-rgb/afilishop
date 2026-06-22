@@ -1,11 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ArrowLeft, Loader2, MessageCircle, Inbox } from "lucide-react";
+import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users } from "lucide-react";
 
 export const Route = createFileRoute("/_app/mensagens")({
-  component: MessagesPage,
+  component: ComunidadePage,
 });
 
 type Conv = {
@@ -15,23 +15,52 @@ type Conv = {
   status: "pending" | "accepted";
   requested_by: string;
   last_message_at: string;
+  last_message_preview: string | null;
+  last_message_sender: string | null;
+  pinned_by_a: boolean;
+  pinned_by_b: boolean;
+  unread_a: number;
+  unread_b: number;
 };
 
-type Profile = { id: string; display_name: string | null; avatar_url: string | null };
+type Profile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  last_seen_at: string | null;
+};
 
-function MessagesPage() {
+function timeAgo(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso).getTime();
+  const diff = Date.now() - d;
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "agora";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+function isOnline(lastSeen: string | null) {
+  if (!lastSeen) return false;
+  return Date.now() - new Date(lastSeen).getTime() < 90_000; // 90s
+}
+
+function ComunidadePage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [convs, setConvs] = useState<Conv[]>([]);
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [tab, setTab] = useState<"accepted" | "pending">("accepted");
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
   }, [authLoading, user, navigate]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!user) return;
     const { data } = await supabase
       .from("conversations")
@@ -44,32 +73,64 @@ function MessagesPage() {
     if (others.length) {
       const { data: profs } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url")
+        .select("id,display_name,avatar_url,last_seen_at")
         .in("id", others);
       const map: Record<string, Profile> = {};
       (profs || []).forEach((p: any) => (map[p.id] = p));
       setProfiles(map);
     }
     setLoading(false);
-  };
+  }, [user]);
 
   useEffect(() => {
-    if (user) load();
+    if (!user) return;
+    load();
     const channel = supabase
-      .channel("conv-list")
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, () => load())
+      .channel(`comm-list-${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "conversations" },
+        () => load(),
+      )
       .subscribe();
+    // touch last_seen periodically
+    const tick = () => supabase.rpc("touch_last_seen").catch(() => {});
+    tick();
+    const id = setInterval(tick, 45_000);
     return () => {
       supabase.removeChannel(channel);
+      clearInterval(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [user?.id, load]);
+
+  const accepted = useMemo(() => convs.filter((c) => c.status === "accepted"), [convs]);
+  const pending = useMemo(
+    () => convs.filter((c) => c.status === "pending" && c.requested_by !== user?.id),
+    [convs, user?.id],
+  );
+
+  const filtered = useMemo(() => {
+    const base = tab === "accepted" ? accepted : pending;
+    const q = search.trim().toLowerCase();
+    const matched = q
+      ? base.filter((c) => {
+          const o = profiles[c.user_a === user?.id ? c.user_b : c.user_a];
+          return (
+            (o?.display_name || "").toLowerCase().includes(q) ||
+            (c.last_message_preview || "").toLowerCase().includes(q)
+          );
+        })
+      : base;
+    // sort pinned first, then by last_message_at
+    return [...matched].sort((a, b) => {
+      const pa = (a.user_a === user?.id ? a.pinned_by_a : a.pinned_by_b) ? 1 : 0;
+      const pb = (b.user_a === user?.id ? b.pinned_by_a : b.pinned_by_b) ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime();
+    });
+  }, [tab, accepted, pending, search, profiles, user?.id]);
 
   if (!user) return null;
-
-  const accepted = convs.filter((c) => c.status === "accepted");
-  const pending = convs.filter((c) => c.status === "pending" && c.requested_by !== user.id);
-  const visible = tab === "accepted" ? accepted : pending;
 
   return (
     <div className="min-h-screen bg-[#F5F5F5] pb-24">
@@ -82,7 +143,19 @@ function MessagesPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <h1 className="font-bold text-[#111827]">Mensagens</h1>
+          <Users className="h-5 w-5 text-[#FF6B00]" />
+          <h1 className="font-bold text-[#111827]">Comunidade</h1>
+        </div>
+        <div className="max-w-2xl mx-auto px-4 pb-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar conversas e mensagens"
+              className="w-full h-9 pl-9 pr-3 rounded-full border border-[#E5E7EB] bg-[#F5F5F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+            />
+          </div>
         </div>
         <div className="max-w-2xl mx-auto px-4 flex gap-1">
           {(["accepted", "pending"] as const).map((t) => (
@@ -107,18 +180,26 @@ function MessagesPage() {
           <div className="flex justify-center py-12">
             <Loader2 className="h-6 w-6 animate-spin text-[#FF6B00]" />
           </div>
-        ) : visible.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <div className="text-center py-16 text-[#6B7280]">
             <Inbox className="h-10 w-10 mx-auto mb-3 text-[#FF6B00]/50" />
             <p className="text-sm">
-              {tab === "accepted" ? "Nenhuma conversa ainda" : "Nenhuma solicitação pendente"}
+              {search
+                ? "Nada encontrado"
+                : tab === "accepted"
+                ? "Nenhuma conversa ainda"
+                : "Nenhuma solicitação pendente"}
             </p>
           </div>
         ) : (
           <div className="space-y-2">
-            {visible.map((c) => {
+            {filtered.map((c) => {
               const otherId = c.user_a === user.id ? c.user_b : c.user_a;
               const p = profiles[otherId];
+              const unread = c.user_a === user.id ? c.unread_a : c.unread_b;
+              const pinned = c.user_a === user.id ? c.pinned_by_a : c.pinned_by_b;
+              const online = isOnline(p?.last_seen_at ?? null);
+              const meSentLast = c.last_message_sender === user.id;
               return (
                 <Link
                   key={c.id}
@@ -126,26 +207,47 @@ function MessagesPage() {
                   params={{ conversationId: c.id }}
                   className="flex items-center gap-3 bg-white rounded-2xl p-3 border border-[#E5E7EB] hover:border-[#FF6B00]/40 hover:shadow-md transition"
                 >
-                  <div className="h-12 w-12 rounded-full bg-[#FFF1E6] overflow-hidden flex items-center justify-center flex-shrink-0">
+                  <div className="relative h-12 w-12 rounded-full bg-[#FFF1E6] overflow-hidden flex items-center justify-center flex-shrink-0">
                     {p?.avatar_url ? (
-                      <img src={p.avatar_url} className="h-full w-full object-cover" />
+                      <img src={p.avatar_url} className="h-full w-full object-cover" alt="" />
                     ) : (
                       <MessageCircle className="h-5 w-5 text-[#FF6B00]" />
                     )}
+                    {online && (
+                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white" />
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-[#111827] truncate">
-                      {p?.display_name || "Usuário"}
-                    </p>
-                    <p className="text-xs text-[#6B7280] truncate">
-                      {c.status === "pending" ? "Quer conversar com você" : "Toque para abrir"}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      {pinned && <Pin className="h-3 w-3 text-[#FF6B00]" />}
+                      <p className="font-semibold text-[#111827] truncate flex-1">
+                        {p?.display_name || "Usuário"}
+                      </p>
+                      <span className="text-[10px] text-[#9CA3AF] flex-shrink-0">
+                        {timeAgo(c.last_message_at)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <p
+                        className={`text-xs truncate flex-1 ${
+                          unread > 0 && !meSentLast
+                            ? "text-[#111827] font-semibold"
+                            : "text-[#6B7280]"
+                        }`}
+                      >
+                        {c.status === "pending"
+                          ? "Quer conversar com você"
+                          : meSentLast
+                          ? `Você: ${c.last_message_preview || "…"}`
+                          : c.last_message_preview || "Toque para abrir"}
+                      </p>
+                      {unread > 0 && !meSentLast && (
+                        <span className="text-[10px] font-bold text-white bg-[#FF6B00] px-2 py-0.5 rounded-full">
+                          {unread > 99 ? "99+" : unread}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  {c.status === "pending" && (
-                    <span className="text-[10px] font-bold text-white bg-[#FF6B00] px-2 py-0.5 rounded-full">
-                      NOVO
-                    </span>
-                  )}
                 </Link>
               );
             })}
