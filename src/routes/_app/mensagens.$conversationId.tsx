@@ -1,8 +1,22 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ArrowLeft, Loader2, Send, MoreVertical, Flag, Check } from "lucide-react";
+import {
+  ArrowLeft,
+  Loader2,
+  Send,
+  MoreVertical,
+  Flag,
+  Check,
+  CheckCheck,
+  Reply,
+  Smile,
+  Ban,
+  Pin,
+  X,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -19,49 +33,94 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useServerFn } from "@tanstack/react-start";
+import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
 
 export const Route = createFileRoute("/_app/mensagens/$conversationId")({
   component: ChatPage,
 });
 
-type Msg = { id: string; sender_id: string; content: string; created_at: string };
+type Msg = {
+  id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  read_at: string | null;
+  delivered_at: string | null;
+  reply_to_id: string | null;
+  is_flagged: boolean;
+  flag_reason: string | null;
+};
+
+type Reaction = { id: string; message_id: string; user_id: string; emoji: string };
+
+const REACTIONS = ["❤️", "😂", "😮", "😢", "👍", "🔥"];
 
 function ChatPage() {
   const { conversationId } = Route.useParams();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const moderate = useServerFn(moderateChatMessage);
+
   const [conv, setConv] = useState<any>(null);
   const [other, setOther] = useState<any>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [reactions, setReactions] = useState<Reaction[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
+  const [replyTo, setReplyTo] = useState<Msg | null>(null);
+  const [reactingFor, setReactingFor] = useState<string | null>(null);
+  const [otherTyping, setOtherTyping] = useState(false);
+  const [otherLastSeen, setOtherLastSeen] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [search, setSearch] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
   }, [authLoading, user, navigate]);
 
-  const loadMessages = async () => {
+  const loadMessages = useCallback(async () => {
     const { data } = await supabase
       .from("messages")
-      .select("*")
+      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason")
       .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true });
-    setMessages((data || []) as Msg[]);
+      .order("created_at", { ascending: true })
+      .limit(500);
+    const list = (data || []) as Msg[];
+    setMessages(list);
+    if (list.length) {
+      const { data: rxs } = await supabase
+        .from("message_reactions")
+        .select("*")
+        .in("id", list.map((m) => m.id).slice(-100).length ? [] : []); // placeholder
+      // Better: query by message ids
+      const { data: rxs2 } = await supabase
+        .from("message_reactions")
+        .select("*")
+        .in("message_id", list.map((m) => m.id));
+      setReactions((rxs2 || rxs || []) as Reaction[]);
+    }
     setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current.scrollHeight), 50);
-  };
+  }, [conversationId]);
 
+  // Load conversation + messages + check block
   useEffect(() => {
     if (!user) return;
+    let alive = true;
     (async () => {
       const { data: c } = await supabase
         .from("conversations")
         .select("*")
         .eq("id", conversationId)
         .maybeSingle();
+      if (!alive) return;
       if (!c) {
         toast.error("Conversa não encontrada");
         navigate({ to: "/mensagens" });
@@ -71,22 +130,66 @@ function ChatPage() {
       const otherId = c.user_a === user.id ? c.user_b : c.user_a;
       const { data: p } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url")
+        .select("id,display_name,avatar_url,last_seen_at,bio")
         .eq("id", otherId)
         .maybeSingle();
+      if (!alive) return;
       setOther(p);
+      setOtherLastSeen(p?.last_seen_at ?? null);
+      const { data: blk } = await supabase
+        .from("blocked_users")
+        .select("id")
+        .eq("blocker_id", user.id)
+        .eq("blocked_id", otherId)
+        .maybeSingle();
+      setBlocked(!!blk);
       await loadMessages();
+      await supabase.rpc("mark_conversation_read", { conv_id: conversationId });
       setLoading(false);
     })();
 
-    const channel = supabase
-      .channel(`msgs-${conversationId}`)
+    // Realtime: messages + reactions + conversation + presence/typing
+    const ch = supabase.channel(`chat-${conversationId}`, {
+      config: { presence: { key: user.id } },
+    });
+
+    ch.on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
+      (payload) => {
+        const m = payload.new as Msg;
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current!.scrollHeight), 50);
+        // mark read if from other
+        if (m.sender_id !== user.id) {
+          Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })).catch(() => {});
+        }
+      },
+    )
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
+        { event: "UPDATE", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
         (payload) => {
-          setMessages((m) => [...m, payload.new as Msg]);
-          setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current.scrollHeight), 50);
+          const m = payload.new as Msg;
+          setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "message_reactions" },
+        async (payload: any) => {
+          const row = (payload.new || payload.old) as Reaction;
+          // accept only if message belongs to this conversation
+          const inThis = messages.some((m) => m.id === row.message_id);
+          if (!inThis) return;
+          if (payload.eventType === "DELETE") {
+            setReactions((r) => r.filter((x) => x.id !== row.id));
+          } else {
+            setReactions((r) => {
+              const without = r.filter((x) => x.id !== row.id);
+              return [...without, payload.new as Reaction];
+            });
+          }
         },
       )
       .on(
@@ -94,9 +197,31 @@ function ChatPage() {
         { event: "UPDATE", schema: "public", table: "conversations", filter: `id=eq.${conversationId}` },
         (payload) => setConv(payload.new),
       )
-      .subscribe();
+      .on("broadcast", { event: "typing" }, (payload) => {
+        const fromId = (payload.payload as any)?.userId;
+        if (fromId && fromId !== user.id) {
+          setOtherTyping(true);
+          if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+          typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3000);
+        }
+      })
+      .on("presence", { event: "sync" }, () => {
+        const state = ch.presenceState();
+        const otherId = conv ? (conv.user_a === user.id ? conv.user_b : conv.user_a) : null;
+        if (otherId && state[otherId]) setOtherLastSeen(new Date().toISOString());
+      });
+
+    ch.subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        await ch.track({ online_at: new Date().toISOString() });
+      }
+    });
+    channelRef.current = ch;
+
     return () => {
-      supabase.removeChannel(channel);
+      alive = false;
+      supabase.removeChannel(ch);
+      channelRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, user?.id]);
@@ -104,14 +229,49 @@ function ChatPage() {
   const isPending = conv?.status === "pending";
   const isRecipientOfRequest = isPending && conv?.requested_by !== user?.id;
 
+  const broadcastTyping = useCallback(() => {
+    if (!channelRef.current || !user) return;
+    channelRef.current.send({ type: "broadcast", event: "typing", payload: { userId: user.id } });
+  }, [user]);
+
   const send = async () => {
-    if (!input.trim() || !user) return;
+    if (!input.trim() || !user || sending) return;
+    // Anti-spam: max 5 msgs in 10s client-side
+    const now = Date.now();
+    const recent = messages.filter((m) => m.sender_id === user.id && now - new Date(m.created_at).getTime() < 10_000);
+    if (recent.length >= 5) {
+      toast.error("Devagar! Aguarde alguns segundos.");
+      return;
+    }
     setSending(true);
-    const { error } = await supabase
+    const content = input.trim().slice(0, 4000);
+    const { data, error } = await supabase
       .from("messages")
-      .insert({ conversation_id: conversationId, sender_id: user.id, content: input.trim() });
-    if (error) toast.error(error.message);
-    else setInput("");
+      .insert({
+        conversation_id: conversationId,
+        sender_id: user.id,
+        content,
+        reply_to_id: replyTo?.id ?? null,
+      })
+      .select("id")
+      .single();
+    if (error) {
+      toast.error(error.message.includes("bloqueado") ? "Não é possível enviar — usuário bloqueado." : error.message);
+    } else {
+      setInput("");
+      setReplyTo(null);
+      // fire and forget moderation
+      if (data?.id) {
+        moderate({
+          data: {
+            messageId: data.id,
+            conversationId,
+            senderId: user.id,
+            content,
+          },
+        }).catch(() => {});
+      }
+    }
     setSending(false);
   };
 
@@ -122,10 +282,11 @@ function ChatPage() {
   };
 
   const report = async () => {
-    if (!reportReason.trim() || !user) return;
-    const { error } = await supabase.from("conversation_reports").insert({
-      conversation_id: conversationId,
+    if (!reportReason.trim() || !user || !other) return;
+    const { error } = await supabase.from("user_reports").insert({
       reporter_id: user.id,
+      reported_user_id: other.id,
+      conversation_id: conversationId,
       reason: reportReason.trim(),
     });
     if (error) toast.error(error.message);
@@ -136,6 +297,68 @@ function ChatPage() {
     }
   };
 
+  const toggleBlock = async () => {
+    if (!user || !other) return;
+    if (blocked) {
+      const { error } = await supabase.rpc("unblock_user", { target_user_id: other.id });
+      if (error) toast.error(error.message);
+      else {
+        setBlocked(false);
+        toast.success("Usuário desbloqueado");
+      }
+    } else {
+      const { error } = await supabase.rpc("block_user", { target_user_id: other.id });
+      if (error) toast.error(error.message);
+      else {
+        setBlocked(true);
+        toast.success("Usuário bloqueado");
+      }
+    }
+  };
+
+  const togglePin = async () => {
+    if (!user || !conv) return;
+    const currentlyPinned = conv.user_a === user.id ? conv.pinned_by_a : conv.pinned_by_b;
+    const { error } = await supabase.rpc("toggle_pin_conversation", {
+      conv_id: conversationId,
+      pin: !currentlyPinned,
+    });
+    if (error) toast.error(error.message);
+    else toast.success(currentlyPinned ? "Desafixada" : "Fixada");
+  };
+
+  const addReaction = async (messageId: string, emoji: string) => {
+    if (!user) return;
+    const existing = reactions.find(
+      (r) => r.message_id === messageId && r.user_id === user.id && r.emoji === emoji,
+    );
+    if (existing) {
+      await supabase.from("message_reactions").delete().eq("id", existing.id);
+    } else {
+      await supabase.from("message_reactions").insert({ message_id: messageId, user_id: user.id, emoji });
+    }
+    setReactingFor(null);
+  };
+
+  const onlineNow = useMemo(() => {
+    if (!otherLastSeen) return false;
+    return Date.now() - new Date(otherLastSeen).getTime() < 90_000;
+  }, [otherLastSeen]);
+
+  const filteredMessages = useMemo(() => {
+    if (!search.trim()) return messages;
+    const q = search.toLowerCase();
+    return messages.filter((m) => (m.content || "").toLowerCase().includes(q));
+  }, [search, messages]);
+
+  const reactionsByMessage = useMemo(() => {
+    const map: Record<string, Reaction[]> = {};
+    reactions.forEach((r) => {
+      (map[r.message_id] ||= []).push(r);
+    });
+    return map;
+  }, [reactions]);
+
   if (!user || loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
@@ -143,6 +366,8 @@ function ChatPage() {
       </div>
     );
   }
+
+  const myPinned = conv && (conv.user_a === user.id ? conv.pinned_by_a : conv.pinned_by_b);
 
   return (
     <div className="min-h-screen bg-[#F5F5F5] flex flex-col">
@@ -155,46 +380,153 @@ function ChatPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-            {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" />}
+          <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
+            {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+            {onlineNow && (
+              <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
+            )}
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-semibold text-sm text-[#111827] truncate">
               {other?.display_name || "Usuário"}
             </p>
-            <p className="text-[10px] text-[#6B7280]">{isPending ? "Solicitação pendente" : "Conversa"}</p>
+            <p className="text-[10px] text-[#6B7280]">
+              {otherTyping ? (
+                <span className="text-[#FF6B00] font-semibold">digitando…</span>
+              ) : onlineNow ? (
+                "online"
+              ) : isPending ? (
+                "Solicitação pendente"
+              ) : (
+                "visto há pouco"
+              )}
+            </p>
           </div>
+          <button
+            onClick={() => setShowSearch((s) => !s)}
+            className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center"
+            aria-label="Buscar"
+          >
+            <Search className="h-5 w-5" />
+          </button>
           <DropdownMenu>
             <DropdownMenuTrigger className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center">
               <MoreVertical className="h-5 w-5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={togglePin}>
+                <Pin className="h-4 w-4 mr-2" /> {myPinned ? "Desafixar" : "Fixar conversa"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleBlock}>
+                <Ban className="h-4 w-4 mr-2" /> {blocked ? "Desbloquear" : "Bloquear usuário"}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setReportOpen(true)}>
-                <Flag className="h-4 w-4 mr-2" /> Denunciar conversa
+                <Flag className="h-4 w-4 mr-2" /> Denunciar
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {showSearch && (
+          <div className="max-w-2xl mx-auto px-3 pb-2">
+            <input
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar nesta conversa…"
+              className="w-full h-9 px-3 rounded-full border border-[#E5E7EB] bg-[#F5F5F5] text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+            />
+          </div>
+        )}
       </div>
 
       <div ref={scrollerRef} className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 space-y-2">
-        {messages.length === 0 && (
+        {filteredMessages.length === 0 && (
           <p className="text-center text-xs text-[#6B7280] py-8">
-            Nenhuma mensagem ainda. Diga olá! 👋
+            {search ? "Nada encontrado" : "Nenhuma mensagem ainda. Diga olá! 👋"}
           </p>
         )}
-        {messages.map((m) => {
+        {filteredMessages.map((m) => {
           const mine = m.sender_id === user.id;
+          const parent = m.reply_to_id ? messages.find((x) => x.id === m.reply_to_id) : null;
+          const rxs = reactionsByMessage[m.id] || [];
+          const grouped: Record<string, Reaction[]> = {};
+          rxs.forEach((r) => ((grouped[r.emoji] ||= []).push(r)));
           return (
-            <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div
-                className={`max-w-[80%] rounded-2xl px-3.5 py-2 text-sm ${
-                  mine
-                    ? "bg-[#FF6B00] text-white rounded-br-sm"
-                    : "bg-white border border-[#E5E7EB] text-[#111827] rounded-bl-sm"
-                }`}
-              >
-                {m.content}
+            <div key={m.id} className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div className="max-w-[80%] space-y-1">
+                <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
+                  <div
+                    className={`relative rounded-2xl px-3.5 py-2 text-sm ${
+                      mine
+                        ? "bg-[#FF6B00] text-white rounded-br-sm"
+                        : "bg-white border border-[#E5E7EB] text-[#111827] rounded-bl-sm"
+                    } ${m.is_flagged ? "ring-2 ring-yellow-400" : ""}`}
+                  >
+                    {parent && (
+                      <div
+                        className={`mb-1.5 text-[11px] px-2 py-1 rounded-lg border-l-2 ${
+                          mine
+                            ? "bg-white/15 border-white/60 text-white/90"
+                            : "bg-[#F5F5F5] border-[#FF6B00] text-[#6B7280]"
+                        }`}
+                      >
+                        ↪ {(parent.content || "").slice(0, 80)}
+                      </div>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    {mine && (
+                      <span className="ml-2 inline-flex items-center text-[10px] opacity-80">
+                        {m.read_at ? <CheckCheck className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setReactingFor(reactingFor === m.id ? null : m.id)}
+                    className="opacity-0 group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
+                    aria-label="Reagir"
+                  >
+                    <Smile className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setReplyTo(m)}
+                    className="opacity-0 group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
+                    aria-label="Responder"
+                  >
+                    <Reply className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {reactingFor === m.id && (
+                  <div className={`flex gap-1 ${mine ? "justify-end" : ""}`}>
+                    {REACTIONS.map((e) => (
+                      <button
+                        key={e}
+                        onClick={() => addReaction(m.id, e)}
+                        className="h-8 w-8 rounded-full bg-white border border-[#E5E7EB] shadow-sm hover:scale-110 transition"
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {Object.keys(grouped).length > 0 && (
+                  <div className={`flex gap-1 flex-wrap ${mine ? "justify-end" : ""}`}>
+                    {Object.entries(grouped).map(([emoji, list]) => (
+                      <button
+                        key={emoji}
+                        onClick={() => addReaction(m.id, emoji)}
+                        className={`text-xs px-2 py-0.5 rounded-full border ${
+                          list.some((r) => r.user_id === user.id)
+                            ? "bg-[#FFF1E6] border-[#FF6B00]"
+                            : "bg-white border-[#E5E7EB]"
+                        }`}
+                      >
+                        {emoji} {list.length}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -214,14 +546,31 @@ function ChatPage() {
         <div className="bg-white border-t border-[#E5E7EB] p-3 text-center">
           <p className="text-xs text-[#6B7280]">Aguardando aceitação do destinatário…</p>
         </div>
+      ) : blocked ? (
+        <div className="bg-white border-t border-[#E5E7EB] p-3 text-center">
+          <p className="text-xs text-[#6B7280]">Você bloqueou este usuário. Desbloqueie para enviar mensagens.</p>
+        </div>
       ) : (
         <div className="bg-white border-t border-[#E5E7EB] p-2 sticky bottom-0">
+          {replyTo && (
+            <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 bg-[#FFF1E6] border-l-2 border-[#FF6B00] px-3 py-1.5 rounded-r-lg">
+              <Reply className="h-3.5 w-3.5 text-[#FF6B00] flex-shrink-0" />
+              <p className="text-xs text-[#6B7280] flex-1 truncate">{replyTo.content}</p>
+              <button onClick={() => setReplyTo(null)} className="text-[#6B7280] hover:text-[#111827]">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           <div className="max-w-2xl mx-auto flex gap-2 items-end">
             <Textarea
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                broadcastTyping();
+              }}
               placeholder="Mensagem…"
               rows={1}
+              maxLength={4000}
               className="flex-1 resize-none rounded-2xl border-[#E5E7EB] focus-visible:ring-[#FF6B00] min-h-10 max-h-32"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -235,7 +584,7 @@ function ChatPage() {
               disabled={sending || !input.trim()}
               className="h-10 w-10 p-0 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24]"
             >
-              <Send className="h-4 w-4" />
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
         </div>
@@ -244,12 +593,12 @@ function ChatPage() {
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Denunciar conversa</DialogTitle>
+            <DialogTitle>Denunciar usuário</DialogTitle>
           </DialogHeader>
           <Textarea
             value={reportReason}
             onChange={(e) => setReportReason(e.target.value)}
-            placeholder="Descreva o motivo (assédio, spam, comportamento inadequado…)"
+            placeholder="Descreva o motivo (assédio, spam, golpe, comportamento inadequado…)"
             rows={4}
             maxLength={1000}
           />

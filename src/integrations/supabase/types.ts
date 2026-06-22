@@ -80,6 +80,27 @@ export type Database = {
         }
         Relationships: []
       }
+      blocked_users: {
+        Row: {
+          blocked_id: string
+          blocker_id: string
+          created_at: string
+          id: string
+        }
+        Insert: {
+          blocked_id: string
+          blocker_id: string
+          created_at?: string
+          id?: string
+        }
+        Update: {
+          blocked_id?: string
+          blocker_id?: string
+          created_at?: string
+          id?: string
+        }
+        Relationships: []
+      }
       categories: {
         Row: {
           created_at: string
@@ -162,8 +183,14 @@ export type Database = {
           created_at: string
           id: string
           last_message_at: string
+          last_message_preview: string | null
+          last_message_sender: string | null
+          pinned_by_a: boolean
+          pinned_by_b: boolean
           requested_by: string
           status: string
+          unread_a: number
+          unread_b: number
           user_a: string
           user_b: string
         }
@@ -171,8 +198,14 @@ export type Database = {
           created_at?: string
           id?: string
           last_message_at?: string
+          last_message_preview?: string | null
+          last_message_sender?: string | null
+          pinned_by_a?: boolean
+          pinned_by_b?: boolean
           requested_by: string
           status?: string
+          unread_a?: number
+          unread_b?: number
           user_a: string
           user_b: string
         }
@@ -180,8 +213,14 @@ export type Database = {
           created_at?: string
           id?: string
           last_message_at?: string
+          last_message_preview?: string | null
+          last_message_sender?: string | null
+          pinned_by_a?: boolean
+          pinned_by_b?: boolean
           requested_by?: string
           status?: string
+          unread_a?: number
+          unread_b?: number
           user_a?: string
           user_b?: string
         }
@@ -434,29 +473,139 @@ export type Database = {
         }
         Relationships: []
       }
-      messages: {
+      message_flags: {
         Row: {
-          content: string
+          category: string
           conversation_id: string
           created_at: string
           id: string
-          read_at: string | null
+          message_id: string
+          reason: string | null
+          reviewed: boolean
           sender_id: string
+          severity: string
         }
         Insert: {
-          content: string
+          category: string
           conversation_id: string
           created_at?: string
           id?: string
-          read_at?: string | null
+          message_id: string
+          reason?: string | null
+          reviewed?: boolean
           sender_id: string
+          severity: string
         }
         Update: {
-          content?: string
+          category?: string
           conversation_id?: string
           created_at?: string
           id?: string
+          message_id?: string
+          reason?: string | null
+          reviewed?: boolean
+          sender_id?: string
+          severity?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_flags_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "message_flags_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      message_reactions: {
+        Row: {
+          created_at: string
+          emoji: string
+          id: string
+          message_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          emoji: string
+          id?: string
+          message_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          emoji?: string
+          id?: string
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_reactions_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      messages: {
+        Row: {
+          attachment_type: string | null
+          attachment_url: string | null
+          content: string
+          conversation_id: string
+          created_at: string
+          deleted_at: string | null
+          delivered_at: string | null
+          edited_at: string | null
+          flag_reason: string | null
+          flag_severity: string | null
+          id: string
+          is_flagged: boolean
+          read_at: string | null
+          reply_to_id: string | null
+          sender_id: string
+        }
+        Insert: {
+          attachment_type?: string | null
+          attachment_url?: string | null
+          content: string
+          conversation_id: string
+          created_at?: string
+          deleted_at?: string | null
+          delivered_at?: string | null
+          edited_at?: string | null
+          flag_reason?: string | null
+          flag_severity?: string | null
+          id?: string
+          is_flagged?: boolean
           read_at?: string | null
+          reply_to_id?: string | null
+          sender_id: string
+        }
+        Update: {
+          attachment_type?: string | null
+          attachment_url?: string | null
+          content?: string
+          conversation_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          delivered_at?: string | null
+          edited_at?: string | null
+          flag_reason?: string | null
+          flag_severity?: string | null
+          id?: string
+          is_flagged?: boolean
+          read_at?: string | null
+          reply_to_id?: string | null
           sender_id?: string
         }
         Relationships: [
@@ -465,6 +614,13 @@ export type Database = {
             columns: ["conversation_id"]
             isOneToOne: false
             referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_reply_to_id_fkey"
+            columns: ["reply_to_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
         ]
@@ -1020,6 +1176,7 @@ export type Database = {
         Row: {
           avatar_url: string | null
           beneficio_streak: string | null
+          bio: string | null
           cep: string | null
           created_at: string
           display_name: string | null
@@ -1027,6 +1184,7 @@ export type Database = {
           id: string
           is_admin: boolean | null
           is_banned: boolean | null
+          last_seen_at: string | null
           live_permission: boolean
           locale: string
           phone: string | null
@@ -1041,6 +1199,7 @@ export type Database = {
         Insert: {
           avatar_url?: string | null
           beneficio_streak?: string | null
+          bio?: string | null
           cep?: string | null
           created_at?: string
           display_name?: string | null
@@ -1048,6 +1207,7 @@ export type Database = {
           id: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          last_seen_at?: string | null
           live_permission?: boolean
           locale?: string
           phone?: string | null
@@ -1062,6 +1222,7 @@ export type Database = {
         Update: {
           avatar_url?: string | null
           beneficio_streak?: string | null
+          bio?: string | null
           cep?: string | null
           created_at?: string
           display_name?: string | null
@@ -1069,6 +1230,7 @@ export type Database = {
           id?: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          last_seen_at?: string | null
           live_permission?: boolean
           locale?: string
           phone?: string | null
@@ -1257,6 +1419,44 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      user_reports: {
+        Row: {
+          conversation_id: string | null
+          created_at: string
+          id: string
+          reason: string
+          reported_user_id: string
+          reporter_id: string
+          status: string
+        }
+        Insert: {
+          conversation_id?: string | null
+          created_at?: string
+          id?: string
+          reason: string
+          reported_user_id: string
+          reporter_id: string
+          status?: string
+        }
+        Update: {
+          conversation_id?: string | null
+          created_at?: string
+          id?: string
+          reason?: string
+          reported_user_id?: string
+          reporter_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_reports_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -1498,6 +1698,7 @@ export type Database = {
         Args: { target_user_id: string }
         Returns: undefined
       }
+      block_user: { Args: { target_user_id: string }; Returns: undefined }
       delete_user_account: { Args: never; Returns: undefined }
       get_monthly_ranking: {
         Args: { _limit?: number; _mes: string }
@@ -1540,9 +1741,16 @@ export type Database = {
       is_admin:
         | { Args: never; Returns: boolean }
         | { Args: { user_id: string }; Returns: boolean }
+      is_blocked_between: { Args: { _a: string; _b: string }; Returns: boolean }
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
+      mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
       start_conversation: { Args: { target_user_id: string }; Returns: string }
+      toggle_pin_conversation: {
+        Args: { conv_id: string; pin: boolean }
+        Returns: undefined
+      }
+      touch_last_seen: { Args: never; Returns: undefined }
       touch_user_streak: {
         Args: never
         Returns: {
@@ -1551,6 +1759,7 @@ export type Database = {
           streak_maximo: number
         }[]
       }
+      unblock_user: { Args: { target_user_id: string }; Returns: undefined }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
