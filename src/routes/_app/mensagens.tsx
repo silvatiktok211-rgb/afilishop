@@ -94,7 +94,7 @@ function ComunidadePage() {
       )
       .subscribe();
     // touch last_seen periodically
-    const tick = () => supabase.rpc("touch_last_seen").catch(() => {});
+    const tick = () => Promise.resolve(supabase.rpc("touch_last_seen")).catch(() => {});
     tick();
     const id = setInterval(tick, 45_000);
     return () => {

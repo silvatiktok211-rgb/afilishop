@@ -162,7 +162,7 @@ function ChatPage() {
         setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current!.scrollHeight), 50);
         // mark read if from other
         if (m.sender_id !== user.id) {
-          supabase.rpc("mark_conversation_read", { conv_id: conversationId }).catch(() => {});
+          Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })).catch(() => {});
         }
       },
     )

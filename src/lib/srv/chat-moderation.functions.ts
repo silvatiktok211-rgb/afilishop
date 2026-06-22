@@ -116,7 +116,7 @@ export const moderateChatMessage = createServerFn({ method: "POST" })
             user_id: a.user_id,
             title: "🚨 Mensagem suspeita no chat",
             body: `${verdict!.category}: ${verdict!.reason}`,
-            type: "system",
+            type: "admin" as const,
             link: "/admin/mensagens",
           })),
         );
