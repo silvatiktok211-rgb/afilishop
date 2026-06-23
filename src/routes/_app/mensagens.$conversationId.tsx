@@ -112,6 +112,41 @@ function ChatPage() {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const uploadImage = useCallback(async (file: File) => {
+    if (!user) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error("Imagem muito grande (máx 8MB)");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      toast.error("Apenas imagens são aceitas");
+      return;
+    }
+    setUploadingImage(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${conversationId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error: upErr } = await supabase.storage.from("chat-media").upload(path, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+    if (upErr) {
+      setUploadingImage(false);
+      toast.error("Falha ao enviar imagem");
+      return;
+    }
+    const { error: insErr } = await supabase.from("messages").insert({
+      conversation_id: conversationId,
+      sender_id: user.id,
+      content: "",
+      attachment_type: "image",
+      attachment_url: path,
+    });
+    setUploadingImage(false);
+    if (insErr) toast.error(insErr.message);
+  }, [conversationId, user]);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
