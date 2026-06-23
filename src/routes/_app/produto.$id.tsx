@@ -533,6 +533,24 @@ function ProductPage() {
           </div>
         </div>
       </div>
+
+      <UserPickerDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        title="Enviar produto para…"
+        onPick={async (conversationId, target) => {
+          if (!user) return;
+          const { error } = await supabase.from("messages").insert({
+            conversation_id: conversationId,
+            sender_id: user.id,
+            content: "",
+            attachment_type: "product",
+            attachment_url: product.id,
+          });
+          if (error) toast.error(error.message);
+          else toast.success(`Produto enviado para ${target.display_name || "usuário"}`);
+        }}
+      />
     </>
   );
 }
