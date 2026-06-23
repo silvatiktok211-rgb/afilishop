@@ -51,6 +51,7 @@ function ProductPage() {
   const [commentText, setCommentText] = useState("");
   const [rating, setRating] = useState(5);
   const [submitting, setSubmitting] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
@@ -372,6 +373,17 @@ function ProductPage() {
                 <Link to="/login"><Heart className="h-5 w-5" /></Link>
               )}
             </Button>
+            {user && (
+              <Button
+                variant="outline"
+                size="lg"
+                className="rounded-full h-12 w-12 p-0 shrink-0 border-[#FF6B00] text-[#FF6B00] hover:bg-[#FFF1E6]"
+                onClick={() => setShareOpen(true)}
+                aria-label="Enviar para um amigo"
+              >
+                <Send className="h-5 w-5" />
+              </Button>
+            )}
           </div>
 
           <p className="mt-3 text-xs text-muted-foreground text-center">
