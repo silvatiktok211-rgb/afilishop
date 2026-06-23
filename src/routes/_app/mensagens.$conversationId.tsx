@@ -415,28 +415,38 @@ function ChatPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-            {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
-            {onlineNow && (
-              <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm text-[#111827] truncate">
-              {other?.display_name || "Usuário"}
-            </p>
-            <p className="text-[10px] text-[#6B7280]">
-              {otherTyping ? (
-                <span className="text-[#FF6B00] font-semibold">digitando…</span>
-              ) : onlineNow ? (
-                "online"
-              ) : isPending ? (
-                "Solicitação pendente"
-              ) : (
-                "visto há pouco"
-              )}
-            </p>
-          </div>
+          {other?.id ? (
+            <Link
+              to="/perfil/$userId"
+              params={{ userId: other.id }}
+              className="flex items-center gap-2 flex-1 min-w-0 hover:opacity-80 transition"
+            >
+              <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
+                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+                {onlineNow && (
+                  <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-sm text-[#111827] truncate leading-tight">
+                  {other?.display_name || "Usuário"}
+                </p>
+                <p className="text-[10px] text-[#6B7280] leading-tight truncate">
+                  {otherTyping ? (
+                    <span className="text-[#FF6B00] font-semibold">digitando…</span>
+                  ) : onlineNow ? (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · online</>
+                  ) : isPending ? (
+                    "Solicitação pendente"
+                  ) : (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · visto há pouco</>
+                  )}
+                </p>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex-1" />
+          )}
           <button
             onClick={() => setShowSearch((s) => !s)}
             className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center"
