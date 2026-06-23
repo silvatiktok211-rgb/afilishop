@@ -728,3 +728,42 @@ function ChatPage() {
     </div>
   );
 }
+
+const _imgUrlCache = new Map<string, { url: string; expires: number }>();
+
+function ChatImage({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(() => {
+    const c = _imgUrlCache.get(path);
+    return c && c.expires > Date.now() ? c.url : null;
+  });
+
+  useEffect(() => {
+    if (url) return;
+    let alive = true;
+    supabase.storage
+      .from("chat-media")
+      .createSignedUrl(path, 3600)
+      .then(({ data }) => {
+        if (!alive || !data?.signedUrl) return;
+        _imgUrlCache.set(path, { url: data.signedUrl, expires: Date.now() + 3500_000 });
+        setUrl(data.signedUrl);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [path, url]);
+
+  if (!url) {
+    return <div className="w-48 h-48 rounded-lg bg-black/10 animate-pulse" />;
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="block my-1">
+      <img
+        src={url}
+        alt="Imagem enviada"
+        loading="lazy"
+        className="rounded-lg max-h-72 object-cover"
+      />
+    </a>
+  );
+}
