@@ -146,7 +146,15 @@ function ComunidadePage() {
             <ArrowLeft className="h-5 w-5" />
           </button>
           <Users className="h-5 w-5 text-[#FF6B00]" />
-          <h1 className="font-bold text-[#111827]">Comunidade</h1>
+          <h1 className="font-bold text-[#111827] flex-1">Comunidade</h1>
+          <button
+            onClick={() => setNewChatOpen(true)}
+            className="h-9 px-3 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+            aria-label="Nova conversa"
+          >
+            <PenSquare className="h-3.5 w-3.5" />
+            Nova
+          </button>
         </div>
         <div className="max-w-2xl mx-auto px-4 pb-2">
           <div className="relative">
