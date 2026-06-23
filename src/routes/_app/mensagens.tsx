@@ -264,6 +264,12 @@ function ComunidadePage() {
           </div>
         )}
       </div>
+
+      <UserPickerDialog
+        open={newChatOpen}
+        onOpenChange={setNewChatOpen}
+        onPick={(conversationId) => navigate({ to: "/mensagens/$conversationId", params: { conversationId } })}
+      />
     </div>
   );
 }
