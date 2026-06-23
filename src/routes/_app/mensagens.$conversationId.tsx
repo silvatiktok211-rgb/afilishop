@@ -91,29 +91,33 @@ function ChatPage() {
     if (!authLoading && !user) navigate({ to: "/login" });
   }, [authLoading, user, navigate]);
 
+  const scrollToBottom = useCallback((smooth = true) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    });
+  }, []);
+
   const loadMessages = useCallback(async () => {
     const { data } = await supabase
       .from("messages")
-      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason")
+      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason,attachment_type,attachment_url")
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: true })
       .limit(500);
     const list = (data || []) as Msg[];
     setMessages(list);
     if (list.length) {
-      const { data: rxs } = await supabase
-        .from("message_reactions")
-        .select("*")
-        .in("id", list.map((m) => m.id).slice(-100).length ? [] : []); // placeholder
-      // Better: query by message ids
       const { data: rxs2 } = await supabase
         .from("message_reactions")
         .select("*")
         .in("message_id", list.map((m) => m.id));
-      setReactions((rxs2 || rxs || []) as Reaction[]);
+      setReactions((rxs2 || []) as Reaction[]);
     }
-    setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current.scrollHeight), 50);
-  }, [conversationId]);
+    setTimeout(() => scrollToBottom(false), 50);
+  }, [conversationId, scrollToBottom]);
+
 
   // Load conversation + messages + check block
   useEffect(() => {
