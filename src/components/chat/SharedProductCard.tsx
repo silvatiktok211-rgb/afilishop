@@ -67,7 +67,7 @@ export function SharedProductCard({ productId, mine }: { productId: string; mine
         </p>
         {p.price != null && (
           <p className={`text-sm font-bold ${mine ? "text-white" : "text-[#FF6B00]"}`}>
-            {formatBRL(p.price)}
+            {formatPrice(p.price)}
           </p>
         )}
         <div className={`text-[10px] flex items-center gap-1 ${mine ? "text-white/80" : "text-[#FF6B00]"}`}>
