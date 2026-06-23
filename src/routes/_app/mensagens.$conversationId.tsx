@@ -168,9 +168,9 @@ function ChatPage() {
       (payload) => {
         const m = payload.new as Msg;
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-        setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current!.scrollHeight), 50);
-        // mark read if from other
+        setTimeout(() => scrollToBottom(true), 30);
         if (m.sender_id !== user.id) {
+          playNotificationSound();
           Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })).catch(() => {});
         }
       },
