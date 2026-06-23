@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, ExternalLink } from "lucide-react";
-import { formatBRL } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 
 type P = { id: string; title: string; image_url: string | null; price: number | null };
 
