@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,6 +16,7 @@ import {
   Pin,
   X,
   Search,
+  ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -35,6 +36,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useServerFn } from "@tanstack/react-start";
 import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
+import { SharedProductCard } from "@/components/chat/SharedProductCard";
 
 export const Route = createFileRoute("/_app/mensagens/$conversationId")({
   component: ChatPage,
@@ -48,6 +50,9 @@ type Msg = {
   read_at: string | null;
   delivered_at: string | null;
   reply_to_id: string | null;
+  attachment_type: string | null;
+  attachment_url: string | null;
+
   is_flagged: boolean;
   flag_reason: string | null;
 };
