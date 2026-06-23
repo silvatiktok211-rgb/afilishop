@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users } from "lucide-react";
+import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users, PenSquare } from "lucide-react";
+import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 
 export const Route = createFileRoute("/_app/mensagens")({
   component: ComunidadePage,
@@ -55,6 +56,7 @@ function ComunidadePage() {
   const [tab, setTab] = useState<"accepted" | "pending">("accepted");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [newChatOpen, setNewChatOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
