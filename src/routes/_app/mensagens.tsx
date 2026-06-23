@@ -2,7 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users } from "lucide-react";
+import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users, PenSquare } from "lucide-react";
+import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 
 export const Route = createFileRoute("/_app/mensagens")({
   component: ComunidadePage,
@@ -55,6 +56,7 @@ function ComunidadePage() {
   const [tab, setTab] = useState<"accepted" | "pending">("accepted");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [newChatOpen, setNewChatOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
@@ -144,7 +146,15 @@ function ComunidadePage() {
             <ArrowLeft className="h-5 w-5" />
           </button>
           <Users className="h-5 w-5 text-[#FF6B00]" />
-          <h1 className="font-bold text-[#111827]">Comunidade</h1>
+          <h1 className="font-bold text-[#111827] flex-1">Comunidade</h1>
+          <button
+            onClick={() => setNewChatOpen(true)}
+            className="h-9 px-3 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+            aria-label="Nova conversa"
+          >
+            <PenSquare className="h-3.5 w-3.5" />
+            Nova
+          </button>
         </div>
         <div className="max-w-2xl mx-auto px-4 pb-2">
           <div className="relative">
@@ -254,6 +264,12 @@ function ComunidadePage() {
           </div>
         )}
       </div>
+
+      <UserPickerDialog
+        open={newChatOpen}
+        onOpenChange={setNewChatOpen}
+        onPick={(conversationId) => navigate({ to: "/mensagens/$conversationId", params: { conversationId } })}
+      />
     </div>
   );
 }

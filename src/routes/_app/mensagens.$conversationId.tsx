@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,6 +16,7 @@ import {
   Pin,
   X,
   Search,
+  ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -35,6 +36,33 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useServerFn } from "@tanstack/react-start";
 import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
+import { SharedProductCard } from "@/components/chat/SharedProductCard";
+
+// Lightweight ping using WebAudio — no asset needed
+let _audioCtx: AudioContext | null = null;
+function playNotificationSound() {
+  try {
+    if (typeof window === "undefined") return;
+    const Ctx = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext | undefined;
+    if (!Ctx) return;
+    _audioCtx = _audioCtx || new Ctx();
+    const ctx = _audioCtx;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(880, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.12);
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+    o.connect(g).connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.26);
+  } catch {
+    /* noop */
+  }
+}
 
 export const Route = createFileRoute("/_app/mensagens/$conversationId")({
   component: ChatPage,
@@ -48,6 +76,9 @@ type Msg = {
   read_at: string | null;
   delivered_at: string | null;
   reply_to_id: string | null;
+  attachment_type: string | null;
+  attachment_url: string | null;
+
   is_flagged: boolean;
   flag_reason: string | null;
 };
@@ -81,34 +112,73 @@ function ChatPage() {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const uploadImage = useCallback(async (file: File) => {
+    if (!user) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error("Imagem muito grande (máx 8MB)");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      toast.error("Apenas imagens são aceitas");
+      return;
+    }
+    setUploadingImage(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${conversationId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error: upErr } = await supabase.storage.from("chat-media").upload(path, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+    if (upErr) {
+      setUploadingImage(false);
+      toast.error("Falha ao enviar imagem");
+      return;
+    }
+    const { error: insErr } = await supabase.from("messages").insert({
+      conversation_id: conversationId,
+      sender_id: user.id,
+      content: "",
+      attachment_type: "image",
+      attachment_url: path,
+    });
+    setUploadingImage(false);
+    if (insErr) toast.error(insErr.message);
+  }, [conversationId, user]);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
   }, [authLoading, user, navigate]);
 
+  const scrollToBottom = useCallback((smooth = true) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    });
+  }, []);
+
   const loadMessages = useCallback(async () => {
     const { data } = await supabase
       .from("messages")
-      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason")
+      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason,attachment_type,attachment_url")
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: true })
       .limit(500);
     const list = (data || []) as Msg[];
     setMessages(list);
     if (list.length) {
-      const { data: rxs } = await supabase
-        .from("message_reactions")
-        .select("*")
-        .in("id", list.map((m) => m.id).slice(-100).length ? [] : []); // placeholder
-      // Better: query by message ids
       const { data: rxs2 } = await supabase
         .from("message_reactions")
         .select("*")
         .in("message_id", list.map((m) => m.id));
-      setReactions((rxs2 || rxs || []) as Reaction[]);
+      setReactions((rxs2 || []) as Reaction[]);
     }
-    setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current.scrollHeight), 50);
-  }, [conversationId]);
+    setTimeout(() => scrollToBottom(false), 50);
+  }, [conversationId, scrollToBottom]);
+
 
   // Load conversation + messages + check block
   useEffect(() => {
@@ -159,9 +229,9 @@ function ChatPage() {
       (payload) => {
         const m = payload.new as Msg;
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-        setTimeout(() => scrollerRef.current?.scrollTo(0, scrollerRef.current!.scrollHeight), 50);
-        // mark read if from other
+        setTimeout(() => scrollToBottom(true), 30);
         if (m.sender_id !== user.id) {
+          playNotificationSound();
           Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })).catch(() => {});
         }
       },
@@ -380,28 +450,38 @@ function ChatPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-            {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
-            {onlineNow && (
-              <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm text-[#111827] truncate">
-              {other?.display_name || "Usuário"}
-            </p>
-            <p className="text-[10px] text-[#6B7280]">
-              {otherTyping ? (
-                <span className="text-[#FF6B00] font-semibold">digitando…</span>
-              ) : onlineNow ? (
-                "online"
-              ) : isPending ? (
-                "Solicitação pendente"
-              ) : (
-                "visto há pouco"
-              )}
-            </p>
-          </div>
+          {other?.id ? (
+            <Link
+              to="/perfil/$userId"
+              params={{ userId: other.id }}
+              className="flex items-center gap-2 flex-1 min-w-0 hover:opacity-80 transition"
+            >
+              <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
+                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+                {onlineNow && (
+                  <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-sm text-[#111827] truncate leading-tight">
+                  {other?.display_name || "Usuário"}
+                </p>
+                <p className="text-[10px] text-[#6B7280] leading-tight truncate">
+                  {otherTyping ? (
+                    <span className="text-[#FF6B00] font-semibold">digitando…</span>
+                  ) : onlineNow ? (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · online</>
+                  ) : isPending ? (
+                    "Solicitação pendente"
+                  ) : (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · visto há pouco</>
+                  )}
+                </p>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex-1" />
+          )}
           <button
             onClick={() => setShowSearch((s) => !s)}
             className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center"
@@ -473,7 +553,20 @@ function ChatPage() {
                         ↪ {(parent.content || "").slice(0, 80)}
                       </div>
                     )}
-                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    {m.attachment_type === "image" && m.attachment_url && (
+                      <ChatImage path={m.attachment_url} />
+                    )}
+                    {m.attachment_type === "product" && m.attachment_url && (
+                      <div className="my-1">
+                        <SharedProductCard productId={m.attachment_url} mine={mine} />
+                      </div>
+                    )}
+                    {m.content && (
+                      <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    )}
+                    <span className="block text-[10px] opacity-70 mt-1">
+                      {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
                     {mine && (
                       <span className="ml-2 inline-flex items-center text-[10px] opacity-80">
                         {m.read_at ? <CheckCheck className="h-3 w-3" /> : <Check className="h-3 w-3" />}
@@ -562,6 +655,26 @@ function ChatPage() {
             </div>
           )}
           <div className="max-w-2xl mx-auto flex gap-2 items-end">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) uploadImage(f);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingImage}
+              aria-label="Enviar imagem"
+              className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
+            >
+              {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-5 w-5" />}
+            </button>
             <Textarea
               value={input}
               onChange={(e) => {
@@ -613,5 +726,44 @@ function ChatPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+const _imgUrlCache = new Map<string, { url: string; expires: number }>();
+
+function ChatImage({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(() => {
+    const c = _imgUrlCache.get(path);
+    return c && c.expires > Date.now() ? c.url : null;
+  });
+
+  useEffect(() => {
+    if (url) return;
+    let alive = true;
+    supabase.storage
+      .from("chat-media")
+      .createSignedUrl(path, 3600)
+      .then(({ data }) => {
+        if (!alive || !data?.signedUrl) return;
+        _imgUrlCache.set(path, { url: data.signedUrl, expires: Date.now() + 3500_000 });
+        setUrl(data.signedUrl);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [path, url]);
+
+  if (!url) {
+    return <div className="w-48 h-48 rounded-lg bg-black/10 animate-pulse" />;
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="block my-1">
+      <img
+        src={url}
+        alt="Imagem enviada"
+        loading="lazy"
+        className="rounded-lg max-h-72 object-cover"
+      />
+    </a>
   );
 }

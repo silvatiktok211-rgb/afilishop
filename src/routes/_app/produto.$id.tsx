@@ -1,5 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin, CreditCard, Package, CheckCircle2 } from "lucide-react";
+import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin, CreditCard, Package, CheckCircle2, Send } from "lucide-react";
+import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -50,6 +51,7 @@ function ProductPage() {
   const [commentText, setCommentText] = useState("");
   const [rating, setRating] = useState(5);
   const [submitting, setSubmitting] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
@@ -371,6 +373,17 @@ function ProductPage() {
                 <Link to="/login"><Heart className="h-5 w-5" /></Link>
               )}
             </Button>
+            {user && (
+              <Button
+                variant="outline"
+                size="lg"
+                className="rounded-full h-12 w-12 p-0 shrink-0 border-[#FF6B00] text-[#FF6B00] hover:bg-[#FFF1E6]"
+                onClick={() => setShareOpen(true)}
+                aria-label="Enviar para um amigo"
+              >
+                <Send className="h-5 w-5" />
+              </Button>
+            )}
           </div>
 
           <p className="mt-3 text-xs text-muted-foreground text-center">
@@ -520,6 +533,24 @@ function ProductPage() {
           </div>
         </div>
       </div>
+
+      <UserPickerDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        title="Enviar produto para…"
+        onPick={async (conversationId, target) => {
+          if (!user) return;
+          const { error } = await supabase.from("messages").insert({
+            conversation_id: conversationId,
+            sender_id: user.id,
+            content: "",
+            attachment_type: "product",
+            attachment_url: product.id,
+          });
+          if (error) toast.error(error.message);
+          else toast.success(`Produto enviado para ${target.display_name || "usuário"}`);
+        }}
+      />
     </>
   );
 }
