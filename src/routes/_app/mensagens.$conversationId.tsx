@@ -518,7 +518,20 @@ function ChatPage() {
                         ↪ {(parent.content || "").slice(0, 80)}
                       </div>
                     )}
-                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    {m.attachment_type === "image" && m.attachment_url && (
+                      <ChatImage path={m.attachment_url} />
+                    )}
+                    {m.attachment_type === "product" && m.attachment_url && (
+                      <div className="my-1">
+                        <SharedProductCard productId={m.attachment_url} mine={mine} />
+                      </div>
+                    )}
+                    {m.content && (
+                      <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                    )}
+                    <span className="block text-[10px] opacity-70 mt-1">
+                      {new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
                     {mine && (
                       <span className="ml-2 inline-flex items-center text-[10px] opacity-80">
                         {m.read_at ? <CheckCheck className="h-3 w-3" /> : <Check className="h-3 w-3" />}
