@@ -63,6 +63,7 @@ const ICONS: Record<string, typeof Bell> = {
   video_comment: MessageCircle,
   video_reply: MessageCircle,
   live_started: Radio,
+  new_message: MessageCircle,
 };
 
 
@@ -150,8 +151,12 @@ function NotifPage() {
             );
             return (
               <li key={n.id} onClick={() => unread && markAsRead(n.id)}>
-                {n.product_id ? (
+                {n.type === "new_message" && n.link?.startsWith("/mensagens/") ? (
+                  <Link to="/mensagens/$conversationId" params={{ conversationId: n.link.replace("/mensagens/", "") }}>{inner}</Link>
+                ) : n.product_id ? (
                   <Link to="/produto/$id" params={{ id: n.product_id }}>{inner}</Link>
+                ) : n.link?.startsWith("/") ? (
+                  <a href={n.link}>{inner}</a>
                 ) : n.link ? (
                   <a href={n.link} target="_blank" rel="noopener noreferrer">{inner}</a>
                 ) : (
