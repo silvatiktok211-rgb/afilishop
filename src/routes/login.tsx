@@ -58,7 +58,7 @@ function LoginPage() {
     }
   };
 
-  const oauth = async (provider: "google" | "apple" | "facebook") => {
+  const oauth = async (provider: "google" | "facebook") => {
     setLoading(true);
     try {
       const result = await lovable.auth.signInWithOAuth(provider as any, {
@@ -187,17 +187,6 @@ function LoginPage() {
                 <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
               </svg>
               Google
-            </button>
-            <button
-              type="button"
-              onClick={() => oauth("apple")}
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-3 h-14 rounded-2xl border border-border bg-background/90 font-semibold hover:bg-secondary/50 transition-all"
-            >
-              <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current">
-                <path d="M17.05 12.04c0-2.18 1.78-3.22 1.86-3.27-1.02-1.49-2.6-1.69-3.16-1.71-1.34-.14-2.62.79-3.31.79-.69 0-1.74-.77-2.87-.75-1.47.02-2.84.86-3.6 2.18-1.55 2.68-.4 6.64 1.1 8.81.74 1.06 1.62 2.25 2.78 2.21 1.12-.05 1.54-.72 2.89-.72 1.35 0 1.73.72 2.91.7 1.2-.02 1.97-1.08 2.7-2.15.86-1.23 1.21-2.43 1.23-2.49-.03-.01-2.36-.91-2.38-3.6zM14.96 5.49c.61-.74 1.03-1.78.91-2.81-.88.04-1.94.59-2.57 1.33-.57.65-1.07 1.7-.94 2.71.98.08 1.99-.5 2.6-1.23z" />
-              </svg>
-              Apple
             </button>
             <button
               type="button"
