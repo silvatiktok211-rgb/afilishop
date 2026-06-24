@@ -1782,6 +1782,7 @@ export type Database = {
         | "video_comment"
         | "video_reply"
         | "live_started"
+        | "new_message"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1929,6 +1930,7 @@ export const Constants = {
         "video_comment",
         "video_reply",
         "live_started",
+        "new_message",
       ],
     },
   },
