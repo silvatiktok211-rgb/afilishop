@@ -107,7 +107,7 @@ function PublicProfile() {
           </Link>
         </div>
 
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center w-full max-w-sm">
           <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
           <MessageActionButton targetUserId={userId} />
         </div>
@@ -158,12 +158,15 @@ function MessageActionButton({ targetUserId }: { targetUserId: string }) {
     <Button
       onClick={start}
       disabled={loading}
-      variant="outline"
       size="lg"
-      className="rounded-full border-orange-500 text-orange-600 hover:bg-orange-50"
+      className="rounded-full bg-orange-500 hover:bg-orange-600 text-white font-semibold shadow-md flex-1"
     >
-      <MessageCircle className="h-4 w-4 mr-2" />
-      Mensagem
+      {loading ? (
+        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+      ) : (
+        <MessageCircle className="h-4 w-4 mr-2" />
+      )}
+      Enviar mensagem
     </Button>
   );
 }
