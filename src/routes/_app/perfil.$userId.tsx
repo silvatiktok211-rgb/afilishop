@@ -107,7 +107,7 @@ function PublicProfile() {
           </Link>
         </div>
 
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center w-full max-w-sm">
           <FollowButton targetUserId={userId} size="lg" onChange={(f) => setFollowers((n) => n + (f ? 1 : -1))} />
           <MessageActionButton targetUserId={userId} />
         </div>
