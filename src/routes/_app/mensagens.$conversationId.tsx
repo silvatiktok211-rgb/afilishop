@@ -669,7 +669,7 @@ function ChatPage() {
           <p className="text-xs text-[#6B7280]">Você bloqueou este usuário. Desbloqueie para enviar mensagens.</p>
         </div>
       ) : (
-        <div className="bg-white border-t border-[#E5E7EB] p-2 sticky bottom-0">
+        <div className="bg-white border-t border-[#E5E7EB] p-2 flex-shrink-0">
           {replyTo && (
             <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 bg-[#FFF1E6] border-l-2 border-[#FF6B00] px-3 py-1.5 rounded-r-lg">
               <Reply className="h-3.5 w-3.5 text-[#FF6B00] flex-shrink-0" />
