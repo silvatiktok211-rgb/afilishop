@@ -23,12 +23,12 @@ import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPontosRouteImport } from './routes/_app/pontos'
 import { Route as AppPlanosRouteImport } from './routes/_app/planos'
 import { Route as AppNotificacoesRouteImport } from './routes/_app/notificacoes'
-import { Route as AppMensagensRouteImport } from './routes/_app/mensagens'
 import { Route as AppLivesRouteImport } from './routes/_app/lives'
 import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
@@ -123,11 +123,6 @@ const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
   path: '/notificacoes',
   getParentRoute: () => AppRoute,
 } as any)
-const AppMensagensRoute = AppMensagensRouteImport.update({
-  id: '/mensagens',
-  path: '/mensagens',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppLivesRoute = AppLivesRouteImport.update({
   id: '/lives',
   path: '/lives',
@@ -153,6 +148,11 @@ const AppAdminRoute = AppAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMensagensIndexRoute = AppMensagensIndexRouteImport.update({
+  id: '/mensagens/',
+  path: '/mensagens/',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -170,9 +170,9 @@ const AppPerfilUserIdRoute = AppPerfilUserIdRouteImport.update({
 } as any)
 const AppMensagensConversationIdRoute =
   AppMensagensConversationIdRouteImport.update({
-    id: '/$conversationId',
-    path: '/$conversationId',
-    getParentRoute: () => AppMensagensRoute,
+    id: '/mensagens/$conversationId',
+    path: '/mensagens/$conversationId',
+    getParentRoute: () => AppRoute,
   } as any)
 const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
   id: '/configuracoes',
@@ -289,7 +289,6 @@ export interface FileRoutesByFullPath {
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
   '/lives': typeof AppLivesRoute
-  '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/pontos': typeof AppPontosRoute
@@ -315,6 +314,7 @@ export interface FileRoutesByFullPath {
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin/': typeof AppAdminIndexRoute
+  '/mensagens/': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
@@ -332,7 +332,6 @@ export interface FileRoutesByTo {
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
   '/lives': typeof AppLivesRoute
-  '/mensagens': typeof AppMensagensRouteWithChildren
   '/notificacoes': typeof AppNotificacoesRoute
   '/planos': typeof AppPlanosRoute
   '/pontos': typeof AppPontosRoute
@@ -359,6 +358,7 @@ export interface FileRoutesByTo {
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
   '/admin': typeof AppAdminIndexRoute
+  '/mensagens': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
@@ -379,7 +379,6 @@ export interface FileRoutesById {
   '/_app/conta': typeof AppContaRouteWithChildren
   '/_app/favoritos': typeof AppFavoritosRoute
   '/_app/lives': typeof AppLivesRoute
-  '/_app/mensagens': typeof AppMensagensRouteWithChildren
   '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/planos': typeof AppPlanosRoute
   '/_app/pontos': typeof AppPontosRoute
@@ -406,6 +405,7 @@ export interface FileRoutesById {
   '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
   '/_app/admin/': typeof AppAdminIndexRoute
+  '/_app/mensagens/': typeof AppMensagensIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/_app/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
@@ -427,7 +427,6 @@ export interface FileRouteTypes {
     | '/conta'
     | '/favoritos'
     | '/lives'
-    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/pontos'
@@ -453,6 +452,7 @@ export interface FileRouteTypes {
     | '/perfil/$userId'
     | '/produto/$id'
     | '/admin/'
+    | '/mensagens/'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
     | '/perfil/$userId/seguidores'
@@ -470,7 +470,6 @@ export interface FileRouteTypes {
     | '/conta'
     | '/favoritos'
     | '/lives'
-    | '/mensagens'
     | '/notificacoes'
     | '/planos'
     | '/pontos'
@@ -497,6 +496,7 @@ export interface FileRouteTypes {
     | '/perfil/$userId'
     | '/produto/$id'
     | '/admin'
+    | '/mensagens'
     | '/admin/integracoes/ml'
     | '/admin/produto/$id'
     | '/perfil/$userId/seguidores'
@@ -516,7 +516,6 @@ export interface FileRouteTypes {
     | '/_app/conta'
     | '/_app/favoritos'
     | '/_app/lives'
-    | '/_app/mensagens'
     | '/_app/notificacoes'
     | '/_app/planos'
     | '/_app/pontos'
@@ -543,6 +542,7 @@ export interface FileRouteTypes {
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
     | '/_app/admin/'
+    | '/_app/mensagens/'
     | '/_app/admin/integracoes/ml'
     | '/_app/admin/produto/$id'
     | '/_app/perfil/$userId/seguidores'
@@ -661,13 +661,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppNotificacoesRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/mensagens': {
-      id: '/_app/mensagens'
-      path: '/mensagens'
-      fullPath: '/mensagens'
-      preLoaderRoute: typeof AppMensagensRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/lives': {
       id: '/_app/lives'
       path: '/lives'
@@ -703,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/mensagens/': {
+      id: '/_app/mensagens/'
+      path: '/mensagens'
+      fullPath: '/mensagens/'
+      preLoaderRoute: typeof AppMensagensIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/': {
       id: '/_app/admin/'
       path: '/'
@@ -726,10 +726,10 @@ declare module '@tanstack/react-router' {
     }
     '/_app/mensagens/$conversationId': {
       id: '/_app/mensagens/$conversationId'
-      path: '/$conversationId'
+      path: '/mensagens/$conversationId'
       fullPath: '/mensagens/$conversationId'
       preLoaderRoute: typeof AppMensagensConversationIdRouteImport
-      parentRoute: typeof AppMensagensRoute
+      parentRoute: typeof AppRoute
     }
     '/_app/conta/configuracoes': {
       id: '/_app/conta/configuracoes'
@@ -928,18 +928,6 @@ const AppContaRouteWithChildren = AppContaRoute._addFileChildren(
   AppContaRouteChildren,
 )
 
-interface AppMensagensRouteChildren {
-  AppMensagensConversationIdRoute: typeof AppMensagensConversationIdRoute
-}
-
-const AppMensagensRouteChildren: AppMensagensRouteChildren = {
-  AppMensagensConversationIdRoute: AppMensagensConversationIdRoute,
-}
-
-const AppMensagensRouteWithChildren = AppMensagensRoute._addFileChildren(
-  AppMensagensRouteChildren,
-)
-
 interface AppPerfilUserIdRouteChildren {
   AppPerfilUserIdSeguidoresRoute: typeof AppPerfilUserIdSeguidoresRoute
   AppPerfilUserIdSeguindoRoute: typeof AppPerfilUserIdSeguindoRoute
@@ -960,7 +948,6 @@ interface AppRouteChildren {
   AppContaRoute: typeof AppContaRouteWithChildren
   AppFavoritosRoute: typeof AppFavoritosRoute
   AppLivesRoute: typeof AppLivesRoute
-  AppMensagensRoute: typeof AppMensagensRouteWithChildren
   AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppPlanosRoute: typeof AppPlanosRoute
   AppPontosRoute: typeof AppPontosRoute
@@ -969,8 +956,10 @@ interface AppRouteChildren {
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
+  AppMensagensConversationIdRoute: typeof AppMensagensConversationIdRoute
   AppPerfilUserIdRoute: typeof AppPerfilUserIdRouteWithChildren
   AppProdutoIdRoute: typeof AppProdutoIdRoute
+  AppMensagensIndexRoute: typeof AppMensagensIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -979,7 +968,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppContaRoute: AppContaRouteWithChildren,
   AppFavoritosRoute: AppFavoritosRoute,
   AppLivesRoute: AppLivesRoute,
-  AppMensagensRoute: AppMensagensRouteWithChildren,
   AppNotificacoesRoute: AppNotificacoesRoute,
   AppPlanosRoute: AppPlanosRoute,
   AppPontosRoute: AppPontosRoute,
@@ -988,8 +976,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
+  AppMensagensConversationIdRoute: AppMensagensConversationIdRoute,
   AppPerfilUserIdRoute: AppPerfilUserIdRouteWithChildren,
   AppProdutoIdRoute: AppProdutoIdRoute,
+  AppMensagensIndexRoute: AppMensagensIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

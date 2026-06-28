@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users, PenSquare } from "lucide-react";
 import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 
-export const Route = createFileRoute("/_app/mensagens")({
+export const Route = createFileRoute("/_app/mensagens/")({
   component: ComunidadePage,
 });
 
