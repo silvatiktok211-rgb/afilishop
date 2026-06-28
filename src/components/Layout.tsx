@@ -110,7 +110,7 @@ export function Layout() {
   return (
     <div className={`min-h-screen bg-background ${isVideos ? "" : "pb-20 md:pb-0"}`}>
 
-      {canManageProducts && !isVideos && (
+      {canManageProducts && !hideOverlays && (
         <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
           <Link
             to="/admin"
@@ -121,9 +121,9 @@ export function Layout() {
           </Link>
         </div>
       )}
-      {!isVideos && <FabMenu />}
+      {!hideOverlays && <FabMenu />}
 
-      {waHref && !isVideos && (
+      {waHref && !hideOverlays && (
         <a
           href={waHref}
           target="_blank"
@@ -135,8 +135,8 @@ export function Layout() {
         </a>
       )}
 
-      {!isVideos && <OfflineBanner />}
-      {!isVideos && (
+      {!hideOverlays && <OfflineBanner />}
+      {!hideOverlays && (
         <header className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70">
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
@@ -194,9 +194,9 @@ export function Layout() {
         <Outlet />
       </main>
 
-      {!isVideos && <PushPermissionPrompt />}
+      {!hideOverlays && <PushPermissionPrompt />}
 
-      {!isVideos && (
+      {!hideOverlays && (
         <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border/70 bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)] shadow-soft md:hidden">
           {navItem("/", Home, "Início", path === "/")}
           {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
