@@ -145,6 +145,12 @@
   40% { transform: scale(1.2) translateY(-2px); }
   100% { transform: scale(1); }
 }
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
 @layer utilities {
   .animate-nav-pop { animation: nav-pop 380ms cubic-bezier(.34,1.56,.64,1); }
+  .animate-typing-dot { animation: typing-dot 1.2s infinite ease-in-out; }
 }
+

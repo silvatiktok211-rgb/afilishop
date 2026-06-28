@@ -269,11 +269,16 @@ function ChatPage() {
       )
       .on("broadcast", { event: "typing" }, (payload) => {
         const fromId = (payload.payload as any)?.userId;
-        if (fromId && fromId !== user.id) {
-          setOtherTyping(true);
-          if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-          typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3000);
+        const stop = (payload.payload as any)?.stop;
+        if (!fromId || fromId === user.id) return;
+        if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+        if (stop) {
+          setOtherTyping(false);
+          return;
         }
+        setOtherTyping(true);
+        setTimeout(() => scrollToBottom(true), 30);
+        typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3500);
       })
       .on("presence", { event: "sync" }, () => {
         const state = ch.presenceState();
@@ -299,9 +304,13 @@ function ChatPage() {
   const isPending = conv?.status === "pending";
   const isRecipientOfRequest = isPending && conv?.requested_by !== user?.id;
 
-  const broadcastTyping = useCallback(() => {
+  const lastTypingSentRef = useRef(0);
+  const broadcastTyping = useCallback((stop = false) => {
     if (!channelRef.current || !user) return;
-    channelRef.current.send({ type: "broadcast", event: "typing", payload: { userId: user.id } });
+    const now = Date.now();
+    if (!stop && now - lastTypingSentRef.current < 1200) return;
+    lastTypingSentRef.current = now;
+    channelRef.current.send({ type: "broadcast", event: "typing", payload: { userId: user.id, stop } });
   }, [user]);
 
   const send = async () => {
@@ -330,6 +339,7 @@ function ChatPage() {
     } else {
       setInput("");
       setReplyTo(null);
+      broadcastTyping(true);
       // fire and forget moderation
       if (data?.id) {
         moderate({
@@ -624,6 +634,20 @@ function ChatPage() {
             </div>
           );
         })}
+        {otherTyping && (
+          <div className="flex justify-start animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="flex items-end gap-2">
+              <div className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
+                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+              </div>
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "0ms" }} />
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "150ms" }} />
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "300ms" }} />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {isRecipientOfRequest ? (
