@@ -299,9 +299,13 @@ function ChatPage() {
   const isPending = conv?.status === "pending";
   const isRecipientOfRequest = isPending && conv?.requested_by !== user?.id;
 
-  const broadcastTyping = useCallback(() => {
+  const lastTypingSentRef = useRef(0);
+  const broadcastTyping = useCallback((stop = false) => {
     if (!channelRef.current || !user) return;
-    channelRef.current.send({ type: "broadcast", event: "typing", payload: { userId: user.id } });
+    const now = Date.now();
+    if (!stop && now - lastTypingSentRef.current < 1200) return;
+    lastTypingSentRef.current = now;
+    channelRef.current.send({ type: "broadcast", event: "typing", payload: { userId: user.id, stop } });
   }, [user]);
 
   const send = async () => {
