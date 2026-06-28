@@ -103,13 +103,25 @@ export function CommentsSheet({
 
   const renderComment = (c: Comment, isReply = false) => (
     <div key={c.id} className={`flex gap-3 items-start ${isReply ? "ml-10 mt-2" : ""}`}>
-      <div className="h-9 w-9 rounded-full bg-orange-100 overflow-hidden shrink-0">
+      <Link
+        to="/perfil/$userId"
+        params={{ userId: c.user_id }}
+        onClick={() => onOpenChange(false)}
+        className="h-9 w-9 rounded-full bg-orange-100 overflow-hidden shrink-0 hover:ring-2 hover:ring-orange-400 transition"
+      >
         {c.profile?.avatar_url && (
           <img src={c.profile.avatar_url} className="h-full w-full object-cover" />
         )}
-      </div>
+      </Link>
       <div className="flex-1 min-w-0">
-        <p className="text-xs font-semibold">{c.profile?.display_name || "Usuário"}</p>
+        <Link
+          to="/perfil/$userId"
+          params={{ userId: c.user_id }}
+          onClick={() => onOpenChange(false)}
+          className="text-xs font-semibold hover:text-orange-600 hover:underline"
+        >
+          {c.profile?.display_name || "Usuário"}
+        </Link>
         <p className="text-sm break-words">{c.content}</p>
         {!isReply && user && (
           <button
