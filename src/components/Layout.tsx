@@ -104,9 +104,12 @@ export function Layout() {
     : null;
 
   const isVideos = path.startsWith("/videos");
+  const isChatDetail = /^\/mensagens\/[^/]+/.test(path);
+  const hideOverlays = isVideos || isChatDetail;
 
   return (
     <div className={`min-h-screen bg-background ${isVideos ? "" : "pb-20 md:pb-0"}`}>
+
       {canManageProducts && !isVideos && (
         <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
           <Link
