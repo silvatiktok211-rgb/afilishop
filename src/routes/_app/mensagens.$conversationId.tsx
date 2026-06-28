@@ -624,6 +624,20 @@ function ChatPage() {
             </div>
           );
         })}
+        {otherTyping && (
+          <div className="flex justify-start animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="flex items-end gap-2">
+              <div className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
+                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+              </div>
+              <div className="bg-white border border-[#E5E7EB] rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "0ms" }} />
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "150ms" }} />
+                <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "300ms" }} />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {isRecipientOfRequest ? (
