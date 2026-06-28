@@ -269,11 +269,16 @@ function ChatPage() {
       )
       .on("broadcast", { event: "typing" }, (payload) => {
         const fromId = (payload.payload as any)?.userId;
-        if (fromId && fromId !== user.id) {
-          setOtherTyping(true);
-          if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-          typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3000);
+        const stop = (payload.payload as any)?.stop;
+        if (!fromId || fromId === user.id) return;
+        if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+        if (stop) {
+          setOtherTyping(false);
+          return;
         }
+        setOtherTyping(true);
+        setTimeout(() => scrollToBottom(true), 30);
+        typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3500);
       })
       .on("presence", { event: "sync" }, () => {
         const state = ch.presenceState();
