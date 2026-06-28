@@ -339,6 +339,7 @@ function ChatPage() {
     } else {
       setInput("");
       setReplyTo(null);
+      broadcastTyping(true);
       // fire and forget moderation
       if (data?.id) {
         moderate({
