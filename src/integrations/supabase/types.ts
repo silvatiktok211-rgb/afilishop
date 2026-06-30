@@ -226,6 +226,51 @@ export type Database = {
         }
         Relationships: []
       }
+      extra_slot_requests: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          payment_method: string
+          qty: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          payment_method: string
+          qty: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl: number
+          unit_price_brl?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          payment_method?: string
+          qty?: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl?: number
+          unit_price_brl?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       favorites: {
         Row: {
           created_at: string
@@ -1188,6 +1233,7 @@ export type Database = {
           live_permission: boolean
           locale: string
           phone: string | null
+          premium_tutorial_done: boolean
           role: string | null
           status: string
           streak_atual: number
@@ -1211,6 +1257,7 @@ export type Database = {
           live_permission?: boolean
           locale?: string
           phone?: string | null
+          premium_tutorial_done?: boolean
           role?: string | null
           status?: string
           streak_atual?: number
@@ -1234,6 +1281,7 @@ export type Database = {
           live_permission?: boolean
           locale?: string
           phone?: string | null
+          premium_tutorial_done?: boolean
           role?: string | null
           status?: string
           streak_atual?: number
@@ -1485,6 +1533,7 @@ export type Database = {
           activated_by: string | null
           created_at: string
           expires_at: string | null
+          extra_slots: number
           id: string
           plan_id: string
           slots_total: number
@@ -1499,6 +1548,7 @@ export type Database = {
           activated_by?: string | null
           created_at?: string
           expires_at?: string | null
+          extra_slots?: number
           id?: string
           plan_id: string
           slots_total?: number
@@ -1513,6 +1563,7 @@ export type Database = {
           activated_by?: string | null
           created_at?: string
           expires_at?: string | null
+          extra_slots?: number
           id?: string
           plan_id?: string
           slots_total?: number

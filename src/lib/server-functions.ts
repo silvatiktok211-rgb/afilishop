@@ -32,3 +32,8 @@ export {
   deleteNotification,
   deleteGlobalNotification,
 } from "@/lib/srv/notifications.functions";
+export {
+  markPremiumTutorialDone,
+  requestExtraSlots,
+  getPremiumSettings,
+} from "@/lib/srv/premium.functions";
