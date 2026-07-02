@@ -450,7 +450,8 @@ function ChatPage() {
   const myPinned = conv && (conv.user_a === user.id ? conv.pinned_by_a : conv.pinned_by_b);
 
   return (
-    <div className="fixed inset-x-0 top-0 bottom-20 md:bottom-0 bg-[#F5F5F5] flex flex-col z-30">
+    <div className="fixed inset-0 bg-[#F5F5F5] flex flex-col z-50" style={{ height: "100dvh" }}>
+
       <div className="bg-white border-b border-[#E5E7EB] flex-shrink-0">
 
         <div className="max-w-2xl mx-auto px-3 h-14 flex items-center gap-2">
