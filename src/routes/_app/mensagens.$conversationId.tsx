@@ -725,23 +725,32 @@ function ChatPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,video/*"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (f) uploadImage(f);
+                if (f) uploadMedia(f);
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage}
-              aria-label="Enviar imagem"
-              className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
-            >
-              {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-5 w-5" />}
-            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={uploadingMedia}
+                className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
+                aria-label="Anexar"
+              >
+                {uploadingMedia ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-5 w-5" />}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top">
+                <DropdownMenuItem onClick={() => { if (fileInputRef.current) { fileInputRef.current.accept = "video/*"; fileInputRef.current.click(); } }}>
+                  <Video className="h-4 w-4 mr-2 text-[#FF6B00]" /> Enviar vídeo
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => { if (fileInputRef.current) { fileInputRef.current.accept = "image/*"; fileInputRef.current.click(); } }}>
+                  <ImageIcon className="h-4 w-4 mr-2 text-[#FF6B00]" /> Enviar foto
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <Textarea
               value={input}
               onChange={(e) => {
