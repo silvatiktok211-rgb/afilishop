@@ -628,6 +628,16 @@ function ChatPage() {
       </div>
 
       <div ref={scrollerRef} className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 space-y-2">
+        {/* WhatsApp-style privacy banner */}
+        <div className="flex justify-center pt-1 pb-3">
+          <div className="max-w-[85%] rounded-xl bg-[#FFF9E5] border border-[#FDE68A] text-[#92400E] text-[11px] leading-relaxed px-3 py-2 text-center shadow-sm flex items-start gap-2">
+            <Lock className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              As mensagens são privadas. Apenas você e{" "}
+              <strong>{other?.display_name || "seu contato"}</strong> podem ler esta conversa. Não compartilhe dados sensíveis.
+            </span>
+          </div>
+        </div>
         {filteredMessages.length === 0 && (
           <p className="text-center text-xs text-[#6B7280] py-8">
             {search ? "Nada encontrado" : "Nenhuma mensagem ainda. Diga olá! 👋"}
@@ -644,9 +654,9 @@ function ChatPage() {
               <div className="max-w-[80%] space-y-1">
                 <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
                   <div
-                    className={`relative rounded-2xl px-3.5 py-2 text-sm ${
+                    className={`relative rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                       mine
-                        ? "bg-[#FF6B00] text-white rounded-br-sm"
+                        ? "bg-gradient-to-br from-[#FF6B00] to-[#FF7F24] text-white rounded-br-sm"
                         : "bg-white border border-[#E5E7EB] text-[#111827] rounded-bl-sm"
                     } ${m.is_flagged ? "ring-2 ring-yellow-400" : ""}`}
                   >
@@ -662,8 +672,17 @@ function ChatPage() {
                       </div>
                     )}
                     {m.attachment_type === "image" && m.attachment_url && (
-                      <ChatImage path={m.attachment_url} />
+                      <ChatMedia path={m.attachment_url} kind="image" />
                     )}
+                    {m.attachment_type === "video" && m.attachment_url && (
+                      <ChatMedia path={m.attachment_url} kind="video" />
+                    )}
+                    {m.attachment_type === "product" && m.attachment_url && (
+                      <div className="my-1">
+                        <SharedProductCard productId={m.attachment_url} mine={mine} />
+                      </div>
+                    )}
+
                     {m.attachment_type === "product" && m.attachment_url && (
                       <div className="my-1">
                         <SharedProductCard productId={m.attachment_url} mine={mine} />
