@@ -895,7 +895,7 @@ function ChatPage() {
 
 const _imgUrlCache = new Map<string, { url: string; expires: number }>();
 
-function ChatImage({ path }: { path: string }) {
+function ChatMedia({ path, kind }: { path: string; kind: "image" | "video" }) {
   const [url, setUrl] = useState<string | null>(() => {
     const c = _imgUrlCache.get(path);
     return c && c.expires > Date.now() ? c.url : null;
@@ -920,6 +920,17 @@ function ChatImage({ path }: { path: string }) {
   if (!url) {
     return <div className="w-48 h-48 rounded-lg bg-black/10 animate-pulse" />;
   }
+  if (kind === "video") {
+    return (
+      <video
+        src={url}
+        controls
+        playsInline
+        preload="metadata"
+        className="rounded-lg max-h-80 w-full max-w-xs bg-black my-1"
+      />
+    );
+  }
   return (
     <a href={url} target="_blank" rel="noreferrer" className="block my-1">
       <img
@@ -930,4 +941,6 @@ function ChatImage({ path }: { path: string }) {
       />
     </a>
   );
+}
+
 }
