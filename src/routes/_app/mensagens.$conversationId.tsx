@@ -224,12 +224,16 @@ function ChatPage() {
       const otherId = c.user_a === user.id ? c.user_b : c.user_a;
       const { data: p } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url,last_seen_at,bio")
+        .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen")
         .eq("id", otherId)
         .maybeSingle();
       if (!alive) return;
       setOther(p);
       setOtherLastSeen(p?.last_seen_at ?? null);
+      // Load own hide_last_seen pref
+      const { data: me } = await supabase.from("profiles").select("hide_last_seen").eq("id", user.id).maybeSingle();
+      setHideMyLastSeen(!!me?.hide_last_seen);
+
       const { data: blk } = await supabase
         .from("blocked_users")
         .select("id")
