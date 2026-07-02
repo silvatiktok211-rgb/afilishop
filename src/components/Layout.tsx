@@ -108,7 +108,7 @@ export function Layout() {
   const hideOverlays = isVideos || isChatDetail;
 
   return (
-    <div className={`min-h-screen bg-background ${isVideos ? "" : "pb-20 md:pb-0"}`}>
+    <div className={`min-h-screen bg-background ${isVideos || isChatDetail ? "" : "pb-20 md:pb-0"}`}>
 
       {canManageProducts && !hideOverlays && (
         <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
