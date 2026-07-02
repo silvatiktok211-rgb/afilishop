@@ -17,7 +17,18 @@ import {
   X,
   Search,
   ImageIcon,
+  Video,
+  Paperclip,
+  Lock,
+  BellOff,
+  Bell,
+  Eraser,
+  UserIcon,
+  Star,
+  EyeOff,
+  Eye,
 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -113,40 +124,53 @@ function ChatPage() {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(`chat-muted-${conversationId}`) === "1";
+  });
+  const [hideMyLastSeen, setHideMyLastSeen] = useState(false);
+  const [clearedAt, setClearedAt] = useState<number>(() => {
+    if (typeof window === "undefined") return 0;
+    return Number(localStorage.getItem(`chat-cleared-${conversationId}`) || 0);
+  });
 
-  const uploadImage = useCallback(async (file: File) => {
+  const uploadMedia = useCallback(async (file: File) => {
     if (!user) return;
-    if (file.size > 8 * 1024 * 1024) {
-      toast.error("Imagem muito grande (máx 8MB)");
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+    if (!isImage && !isVideo) {
+      toast.error("Envie uma imagem ou vídeo");
       return;
     }
-    if (!file.type.startsWith("image/")) {
-      toast.error("Apenas imagens são aceitas");
+    const maxSize = isVideo ? 50 * 1024 * 1024 : 8 * 1024 * 1024;
+    if (file.size > maxSize) {
+      toast.error(isVideo ? "Vídeo muito grande (máx 50MB)" : "Imagem muito grande (máx 8MB)");
       return;
     }
-    setUploadingImage(true);
-    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    setUploadingMedia(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || (isVideo ? "mp4" : "jpg");
     const path = `${conversationId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error: upErr } = await supabase.storage.from("chat-media").upload(path, file, {
       contentType: file.type,
       upsert: false,
     });
     if (upErr) {
-      setUploadingImage(false);
-      toast.error("Falha ao enviar imagem");
+      setUploadingMedia(false);
+      toast.error(`Falha ao enviar: ${upErr.message}`);
       return;
     }
     const { error: insErr } = await supabase.from("messages").insert({
       conversation_id: conversationId,
       sender_id: user.id,
       content: "",
-      attachment_type: "image",
+      attachment_type: isVideo ? "video" : "image",
       attachment_url: path,
     });
-    setUploadingImage(false);
+    setUploadingMedia(false);
     if (insErr) toast.error(insErr.message);
   }, [conversationId, user]);
+
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
@@ -200,12 +224,16 @@ function ChatPage() {
       const otherId = c.user_a === user.id ? c.user_b : c.user_a;
       const { data: p } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url,last_seen_at,bio")
+        .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen")
         .eq("id", otherId)
         .maybeSingle();
       if (!alive) return;
       setOther(p);
       setOtherLastSeen(p?.last_seen_at ?? null);
+      // Load own hide_last_seen pref
+      const { data: me } = await supabase.from("profiles").select("hide_last_seen").eq("id", user.id).maybeSingle();
+      setHideMyLastSeen(!!me?.hide_last_seen);
+
       const { data: blk } = await supabase
         .from("blocked_users")
         .select("id")
@@ -420,16 +448,60 @@ function ChatPage() {
     setReactingFor(null);
   };
 
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    if (typeof window !== "undefined") {
+      if (next) localStorage.setItem(`chat-muted-${conversationId}`, "1");
+      else localStorage.removeItem(`chat-muted-${conversationId}`);
+    }
+    toast.success(next ? "Notificações silenciadas" : "Notificações ativadas");
+  };
+
+  const clearChat = () => {
+    if (!confirm("Limpar mensagens apenas para você? A outra pessoa continuará vendo.")) return;
+    const ts = Date.now();
+    setClearedAt(ts);
+    if (typeof window !== "undefined") localStorage.setItem(`chat-cleared-${conversationId}`, String(ts));
+    toast.success("Conversa limpa (só para você)");
+  };
+
+  const toggleHideLastSeen = async () => {
+    if (!user) return;
+    const next = !hideMyLastSeen;
+    const { error } = await supabase.from("profiles").update({ hide_last_seen: next }).eq("id", user.id);
+    if (error) { toast.error(error.message); return; }
+    setHideMyLastSeen(next);
+    toast.success(next ? "Seu visto por último foi ocultado" : "Visto por último visível novamente");
+  };
+
   const onlineNow = useMemo(() => {
     if (!otherLastSeen) return false;
     return Date.now() - new Date(otherLastSeen).getTime() < 90_000;
   }, [otherLastSeen]);
 
+  const lastSeenLabel = useMemo(() => {
+    if (!otherLastSeen) return "";
+    const diff = Date.now() - new Date(otherLastSeen).getTime();
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return "agora";
+    if (min < 60) return `há ${min} min`;
+    const h = Math.floor(min / 60);
+    if (h < 24) return `há ${h}h`;
+    const d = Math.floor(h / 24);
+    if (d < 7) return `há ${d}d`;
+    return new Date(otherLastSeen).toLocaleDateString("pt-BR");
+  }, [otherLastSeen]);
+
   const filteredMessages = useMemo(() => {
-    if (!search.trim()) return messages;
-    const q = search.toLowerCase();
-    return messages.filter((m) => (m.content || "").toLowerCase().includes(q));
-  }, [search, messages]);
+    let list = messages;
+    if (clearedAt) list = list.filter((m) => new Date(m.created_at).getTime() > clearedAt);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter((m) => (m.content || "").toLowerCase().includes(q));
+    }
+    return list;
+  }, [search, messages, clearedAt]);
 
   const reactionsByMessage = useMemo(() => {
     const map: Record<string, Reaction[]> = {};
@@ -438,6 +510,7 @@ function ChatPage() {
     });
     return map;
   }, [reactions]);
+
 
   if (!user || loading) {
     return (
@@ -482,11 +555,15 @@ function ChatPage() {
                   {otherTyping ? (
                     <span className="text-[#FF6B00] font-semibold">digitando…</span>
                   ) : onlineNow ? (
-                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · online</>
+                    <span className="text-green-600 font-semibold">● online agora</span>
                   ) : isPending ? (
                     "Solicitação pendente"
+                  ) : other?.hide_last_seen ? (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")}</>
+                  ) : lastSeenLabel ? (
+                    <>visto por último {lastSeenLabel}</>
                   ) : (
-                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · visto há pouco</>
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")}</>
                   )}
                 </p>
               </div>
@@ -505,18 +582,37 @@ function ChatPage() {
             <DropdownMenuTrigger className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center">
               <MoreVertical className="h-5 w-5" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="w-56">
+              {other?.id && (
+                <DropdownMenuItem asChild>
+                  <Link to="/perfil/$userId" params={{ userId: other.id }}>
+                    <UserIcon className="h-4 w-4 mr-2" /> Ver perfil
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={togglePin}>
-                <Pin className="h-4 w-4 mr-2" /> {myPinned ? "Desafixar" : "Fixar conversa"}
+                <Pin className="h-4 w-4 mr-2" /> {myPinned ? "Desafixar conversa" : "Fixar conversa"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleMute}>
+                {muted ? <Bell className="h-4 w-4 mr-2" /> : <BellOff className="h-4 w-4 mr-2" />}
+                {muted ? "Ativar notificações" : "Silenciar notificações"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleHideLastSeen}>
+                {hideMyLastSeen ? <Eye className="h-4 w-4 mr-2" /> : <EyeOff className="h-4 w-4 mr-2" />}
+                {hideMyLastSeen ? "Mostrar meu visto" : "Ocultar meu visto"}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleBlock}>
-                <Ban className="h-4 w-4 mr-2" /> {blocked ? "Desbloquear" : "Bloquear usuário"}
+                <Ban className="h-4 w-4 mr-2" /> {blocked ? "Desbloquear usuário" : "Bloquear usuário"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setReportOpen(true)}>
+              <DropdownMenuItem onClick={clearChat}>
+                <Eraser className="h-4 w-4 mr-2" /> Limpar conversa
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setReportOpen(true)} className="text-red-600 focus:text-red-600">
                 <Flag className="h-4 w-4 mr-2" /> Denunciar
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
         </div>
         {showSearch && (
           <div className="max-w-2xl mx-auto px-3 pb-2">
@@ -532,6 +628,16 @@ function ChatPage() {
       </div>
 
       <div ref={scrollerRef} className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 space-y-2">
+        {/* WhatsApp-style privacy banner */}
+        <div className="flex justify-center pt-1 pb-3">
+          <div className="max-w-[85%] rounded-xl bg-[#FFF9E5] border border-[#FDE68A] text-[#92400E] text-[11px] leading-relaxed px-3 py-2 text-center shadow-sm flex items-start gap-2">
+            <Lock className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              As mensagens são privadas. Apenas você e{" "}
+              <strong>{other?.display_name || "seu contato"}</strong> podem ler esta conversa. Não compartilhe dados sensíveis.
+            </span>
+          </div>
+        </div>
         {filteredMessages.length === 0 && (
           <p className="text-center text-xs text-[#6B7280] py-8">
             {search ? "Nada encontrado" : "Nenhuma mensagem ainda. Diga olá! 👋"}
@@ -548,9 +654,9 @@ function ChatPage() {
               <div className="max-w-[80%] space-y-1">
                 <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
                   <div
-                    className={`relative rounded-2xl px-3.5 py-2 text-sm ${
+                    className={`relative rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                       mine
-                        ? "bg-[#FF6B00] text-white rounded-br-sm"
+                        ? "bg-gradient-to-br from-[#FF6B00] to-[#FF7F24] text-white rounded-br-sm"
                         : "bg-white border border-[#E5E7EB] text-[#111827] rounded-bl-sm"
                     } ${m.is_flagged ? "ring-2 ring-yellow-400" : ""}`}
                   >
@@ -566,8 +672,17 @@ function ChatPage() {
                       </div>
                     )}
                     {m.attachment_type === "image" && m.attachment_url && (
-                      <ChatImage path={m.attachment_url} />
+                      <ChatMedia path={m.attachment_url} kind="image" />
                     )}
+                    {m.attachment_type === "video" && m.attachment_url && (
+                      <ChatMedia path={m.attachment_url} kind="video" />
+                    )}
+                    {m.attachment_type === "product" && m.attachment_url && (
+                      <div className="my-1">
+                        <SharedProductCard productId={m.attachment_url} mine={mine} />
+                      </div>
+                    )}
+
                     {m.attachment_type === "product" && m.attachment_url && (
                       <div className="my-1">
                         <SharedProductCard productId={m.attachment_url} mine={mine} />
@@ -697,23 +812,32 @@ function ChatPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,video/*"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (f) uploadImage(f);
+                if (f) uploadMedia(f);
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage}
-              aria-label="Enviar imagem"
-              className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
-            >
-              {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-5 w-5" />}
-            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={uploadingMedia}
+                className="h-10 w-10 rounded-full bg-[#FFF1E6] hover:bg-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center flex-shrink-0 disabled:opacity-50"
+                aria-label="Anexar"
+              >
+                {uploadingMedia ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-5 w-5" />}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top">
+                <DropdownMenuItem onClick={() => { if (fileInputRef.current) { fileInputRef.current.accept = "video/*"; fileInputRef.current.click(); } }}>
+                  <Video className="h-4 w-4 mr-2 text-[#FF6B00]" /> Enviar vídeo
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => { if (fileInputRef.current) { fileInputRef.current.accept = "image/*"; fileInputRef.current.click(); } }}>
+                  <ImageIcon className="h-4 w-4 mr-2 text-[#FF6B00]" /> Enviar foto
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <Textarea
               value={input}
               onChange={(e) => {
@@ -771,7 +895,7 @@ function ChatPage() {
 
 const _imgUrlCache = new Map<string, { url: string; expires: number }>();
 
-function ChatImage({ path }: { path: string }) {
+function ChatMedia({ path, kind }: { path: string; kind: "image" | "video" }) {
   const [url, setUrl] = useState<string | null>(() => {
     const c = _imgUrlCache.get(path);
     return c && c.expires > Date.now() ? c.url : null;
@@ -796,6 +920,17 @@ function ChatImage({ path }: { path: string }) {
   if (!url) {
     return <div className="w-48 h-48 rounded-lg bg-black/10 animate-pulse" />;
   }
+  if (kind === "video") {
+    return (
+      <video
+        src={url}
+        controls
+        playsInline
+        preload="metadata"
+        className="rounded-lg max-h-80 w-full max-w-xs bg-black my-1"
+      />
+    );
+  }
   return (
     <a href={url} target="_blank" rel="noreferrer" className="block my-1">
       <img
@@ -807,3 +942,5 @@ function ChatImage({ path }: { path: string }) {
     </a>
   );
 }
+
+
