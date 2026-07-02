@@ -124,40 +124,53 @@ function ChatPage() {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(`chat-muted-${conversationId}`) === "1";
+  });
+  const [hideMyLastSeen, setHideMyLastSeen] = useState(false);
+  const [clearedAt, setClearedAt] = useState<number>(() => {
+    if (typeof window === "undefined") return 0;
+    return Number(localStorage.getItem(`chat-cleared-${conversationId}`) || 0);
+  });
 
-  const uploadImage = useCallback(async (file: File) => {
+  const uploadMedia = useCallback(async (file: File) => {
     if (!user) return;
-    if (file.size > 8 * 1024 * 1024) {
-      toast.error("Imagem muito grande (máx 8MB)");
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+    if (!isImage && !isVideo) {
+      toast.error("Envie uma imagem ou vídeo");
       return;
     }
-    if (!file.type.startsWith("image/")) {
-      toast.error("Apenas imagens são aceitas");
+    const maxSize = isVideo ? 50 * 1024 * 1024 : 8 * 1024 * 1024;
+    if (file.size > maxSize) {
+      toast.error(isVideo ? "Vídeo muito grande (máx 50MB)" : "Imagem muito grande (máx 8MB)");
       return;
     }
-    setUploadingImage(true);
-    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    setUploadingMedia(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || (isVideo ? "mp4" : "jpg");
     const path = `${conversationId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error: upErr } = await supabase.storage.from("chat-media").upload(path, file, {
       contentType: file.type,
       upsert: false,
     });
     if (upErr) {
-      setUploadingImage(false);
-      toast.error("Falha ao enviar imagem");
+      setUploadingMedia(false);
+      toast.error(`Falha ao enviar: ${upErr.message}`);
       return;
     }
     const { error: insErr } = await supabase.from("messages").insert({
       conversation_id: conversationId,
       sender_id: user.id,
       content: "",
-      attachment_type: "image",
+      attachment_type: isVideo ? "video" : "image",
       attachment_url: path,
     });
-    setUploadingImage(false);
+    setUploadingMedia(false);
     if (insErr) toast.error(insErr.message);
   }, [conversationId, user]);
+
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
