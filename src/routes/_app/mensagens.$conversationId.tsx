@@ -448,16 +448,60 @@ function ChatPage() {
     setReactingFor(null);
   };
 
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    if (typeof window !== "undefined") {
+      if (next) localStorage.setItem(`chat-muted-${conversationId}`, "1");
+      else localStorage.removeItem(`chat-muted-${conversationId}`);
+    }
+    toast.success(next ? "Notificações silenciadas" : "Notificações ativadas");
+  };
+
+  const clearChat = () => {
+    if (!confirm("Limpar mensagens apenas para você? A outra pessoa continuará vendo.")) return;
+    const ts = Date.now();
+    setClearedAt(ts);
+    if (typeof window !== "undefined") localStorage.setItem(`chat-cleared-${conversationId}`, String(ts));
+    toast.success("Conversa limpa (só para você)");
+  };
+
+  const toggleHideLastSeen = async () => {
+    if (!user) return;
+    const next = !hideMyLastSeen;
+    const { error } = await supabase.from("profiles").update({ hide_last_seen: next }).eq("id", user.id);
+    if (error) { toast.error(error.message); return; }
+    setHideMyLastSeen(next);
+    toast.success(next ? "Seu visto por último foi ocultado" : "Visto por último visível novamente");
+  };
+
   const onlineNow = useMemo(() => {
     if (!otherLastSeen) return false;
     return Date.now() - new Date(otherLastSeen).getTime() < 90_000;
   }, [otherLastSeen]);
 
+  const lastSeenLabel = useMemo(() => {
+    if (!otherLastSeen) return "";
+    const diff = Date.now() - new Date(otherLastSeen).getTime();
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return "agora";
+    if (min < 60) return `há ${min} min`;
+    const h = Math.floor(min / 60);
+    if (h < 24) return `há ${h}h`;
+    const d = Math.floor(h / 24);
+    if (d < 7) return `há ${d}d`;
+    return new Date(otherLastSeen).toLocaleDateString("pt-BR");
+  }, [otherLastSeen]);
+
   const filteredMessages = useMemo(() => {
-    if (!search.trim()) return messages;
-    const q = search.toLowerCase();
-    return messages.filter((m) => (m.content || "").toLowerCase().includes(q));
-  }, [search, messages]);
+    let list = messages;
+    if (clearedAt) list = list.filter((m) => new Date(m.created_at).getTime() > clearedAt);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter((m) => (m.content || "").toLowerCase().includes(q));
+    }
+    return list;
+  }, [search, messages, clearedAt]);
 
   const reactionsByMessage = useMemo(() => {
     const map: Record<string, Reaction[]> = {};
@@ -466,6 +510,7 @@ function ChatPage() {
     });
     return map;
   }, [reactions]);
+
 
   if (!user || loading) {
     return (
