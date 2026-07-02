@@ -450,7 +450,8 @@ function ChatPage() {
   const myPinned = conv && (conv.user_a === user.id ? conv.pinned_by_a : conv.pinned_by_b);
 
   return (
-    <div className="fixed inset-x-0 top-0 bottom-20 md:bottom-0 bg-[#F5F5F5] flex flex-col z-30">
+    <div className="fixed inset-0 bg-[#F5F5F5] flex flex-col z-50" style={{ height: "100dvh" }}>
+
       <div className="bg-white border-b border-[#E5E7EB] flex-shrink-0">
 
         <div className="max-w-2xl mx-auto px-3 h-14 flex items-center gap-2">
@@ -669,9 +670,9 @@ function ChatPage() {
           <p className="text-xs text-[#6B7280]">Você bloqueou este usuário. Desbloqueie para enviar mensagens.</p>
         </div>
       ) : (
-        <div className="bg-white border-t border-[#E5E7EB] p-2 flex-shrink-0">
+        <div className="bg-white border-t border-[#E5E7EB] flex-shrink-0 pb-[env(safe-area-inset-bottom)]">
           {replyTo && (
-            <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 bg-[#FFF1E6] border-l-2 border-[#FF6B00] px-3 py-1.5 rounded-r-lg">
+            <div className="max-w-2xl mx-auto mx-3 mt-2 flex items-center gap-2 bg-[#FFF1E6] border-l-2 border-[#FF6B00] px-3 py-1.5 rounded-r-lg">
               <Reply className="h-3.5 w-3.5 text-[#FF6B00] flex-shrink-0" />
               <p className="text-xs text-[#6B7280] flex-1 truncate">{replyTo.content}</p>
               <button onClick={() => setReplyTo(null)} className="text-[#6B7280] hover:text-[#111827]">
@@ -679,7 +680,20 @@ function ChatPage() {
               </button>
             </div>
           )}
-          <div className="max-w-2xl mx-auto flex gap-2 items-end">
+          {/* Quick reactions row (TikTok-style) */}
+          <div className="max-w-2xl mx-auto px-3 pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {["❤️","😂","👍","🔥","😮","🎁"].map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => setInput((v) => v + e)}
+                className="h-9 min-w-9 px-2 rounded-full bg-[#F5F5F5] hover:bg-[#FFF1E6] active:scale-95 transition text-lg flex items-center justify-center flex-shrink-0"
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+          <div className="max-w-2xl mx-auto flex gap-2 items-end p-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -709,7 +723,7 @@ function ChatPage() {
               placeholder="Mensagem…"
               rows={1}
               maxLength={4000}
-              className="flex-1 resize-none rounded-2xl border-[#E5E7EB] focus-visible:ring-[#FF6B00] min-h-10 max-h-32"
+              className="flex-1 resize-none rounded-2xl bg-[#F5F5F5] border-transparent focus-visible:ring-[#FF6B00] focus-visible:bg-white min-h-10 max-h-32"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -720,13 +734,14 @@ function ChatPage() {
             <Button
               onClick={send}
               disabled={sending || !input.trim()}
-              className="h-10 w-10 p-0 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24]"
+              className="h-10 w-10 p-0 rounded-full bg-[#FF6B00] hover:bg-[#FF7F24] disabled:opacity-40"
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
         </div>
       )}
+
 
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent>
