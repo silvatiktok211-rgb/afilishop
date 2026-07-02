@@ -555,11 +555,15 @@ function ChatPage() {
                   {otherTyping ? (
                     <span className="text-[#FF6B00] font-semibold">digitando…</span>
                   ) : onlineNow ? (
-                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · online</>
+                    <span className="text-green-600 font-semibold">● online agora</span>
                   ) : isPending ? (
                     "Solicitação pendente"
+                  ) : other?.hide_last_seen ? (
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")}</>
+                  ) : lastSeenLabel ? (
+                    <>visto por último {lastSeenLabel}</>
                   ) : (
-                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")} · visto há pouco</>
+                    <>@{(other?.display_name || "user").toLowerCase().replace(/\s+/g, "")}</>
                   )}
                 </p>
               </div>
@@ -578,18 +582,37 @@ function ChatPage() {
             <DropdownMenuTrigger className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center">
               <MoreVertical className="h-5 w-5" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="w-56">
+              {other?.id && (
+                <DropdownMenuItem asChild>
+                  <Link to="/perfil/$userId" params={{ userId: other.id }}>
+                    <UserIcon className="h-4 w-4 mr-2" /> Ver perfil
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={togglePin}>
-                <Pin className="h-4 w-4 mr-2" /> {myPinned ? "Desafixar" : "Fixar conversa"}
+                <Pin className="h-4 w-4 mr-2" /> {myPinned ? "Desafixar conversa" : "Fixar conversa"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleMute}>
+                {muted ? <Bell className="h-4 w-4 mr-2" /> : <BellOff className="h-4 w-4 mr-2" />}
+                {muted ? "Ativar notificações" : "Silenciar notificações"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleHideLastSeen}>
+                {hideMyLastSeen ? <Eye className="h-4 w-4 mr-2" /> : <EyeOff className="h-4 w-4 mr-2" />}
+                {hideMyLastSeen ? "Mostrar meu visto" : "Ocultar meu visto"}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleBlock}>
-                <Ban className="h-4 w-4 mr-2" /> {blocked ? "Desbloquear" : "Bloquear usuário"}
+                <Ban className="h-4 w-4 mr-2" /> {blocked ? "Desbloquear usuário" : "Bloquear usuário"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setReportOpen(true)}>
+              <DropdownMenuItem onClick={clearChat}>
+                <Eraser className="h-4 w-4 mr-2" /> Limpar conversa
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setReportOpen(true)} className="text-red-600 focus:text-red-600">
                 <Flag className="h-4 w-4 mr-2" /> Denunciar
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
         </div>
         {showSearch && (
           <div className="max-w-2xl mx-auto px-3 pb-2">
