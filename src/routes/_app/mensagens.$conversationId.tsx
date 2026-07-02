@@ -943,4 +943,4 @@ function ChatMedia({ path, kind }: { path: string; kind: "image" | "video" }) {
   );
 }
 
-}
+
