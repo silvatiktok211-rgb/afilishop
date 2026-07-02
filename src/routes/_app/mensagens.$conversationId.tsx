@@ -17,7 +17,18 @@ import {
   X,
   Search,
   ImageIcon,
+  Video,
+  Paperclip,
+  Lock,
+  BellOff,
+  Bell,
+  Eraser,
+  UserIcon,
+  Star,
+  EyeOff,
+  Eye,
 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
