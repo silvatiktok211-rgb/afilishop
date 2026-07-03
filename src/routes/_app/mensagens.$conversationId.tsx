@@ -100,7 +100,7 @@ const REACTIONS = ["❤️", "😂", "😮", "😢", "👍", "🔥"];
 
 function ChatPage() {
   const { conversationId } = Route.useParams();
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const moderate = useServerFn(moderateChatMessage);
 
