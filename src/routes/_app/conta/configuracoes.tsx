@@ -35,13 +35,17 @@ function SettingsPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("display_name, phone, avatar_url, status").eq("id", user.id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("display_name, avatar_url, status").eq("id", user.id).maybeSingle();
       if (data) {
-        setForm({ display_name: data.display_name ?? "", phone: data.phone ?? "" });
+        setForm((prev) => ({ ...prev, display_name: data.display_name ?? "" }));
         setAvatarUrl(data.avatar_url);
       }
+      const { data: priv } = await supabase.rpc("get_my_private_profile");
+      const row = Array.isArray(priv) ? priv[0] : priv;
+      if (row) setForm((prev) => ({ ...prev, phone: row.phone ?? "" }));
     })();
   }, [user]);
+
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
