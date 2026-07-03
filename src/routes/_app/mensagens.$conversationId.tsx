@@ -776,8 +776,10 @@ function ChatPage() {
                   </div>
                 )}
               </div>
+              </div>
             </div>
           );
+
         })}
         {otherTyping && (
           <div className="flex justify-start animate-in fade-in slide-in-from-bottom-2 duration-200">
