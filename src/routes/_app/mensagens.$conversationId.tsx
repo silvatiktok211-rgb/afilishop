@@ -643,16 +643,44 @@ function ChatPage() {
             {search ? "Nada encontrado" : "Nenhuma mensagem ainda. Diga olá! 👋"}
           </p>
         )}
-        {filteredMessages.map((m) => {
+        {filteredMessages.map((m, idx) => {
           const mine = m.sender_id === user.id;
           const parent = m.reply_to_id ? messages.find((x) => x.id === m.reply_to_id) : null;
           const rxs = reactionsByMessage[m.id] || [];
           const grouped: Record<string, Reaction[]> = {};
           rxs.forEach((r) => ((grouped[r.emoji] ||= []).push(r)));
+          const next = filteredMessages[idx + 1];
+          const isLastOfRun = !next || next.sender_id !== m.sender_id;
+          const avatarUrl = mine ? profile?.avatar_url : other?.avatar_url;
+          const avatarUserId = mine ? user.id : other?.id;
           return (
             <div key={m.id} className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className="max-w-[80%] space-y-1">
+              <div className={`flex items-end gap-2 max-w-[85%] ${mine ? "flex-row-reverse" : ""}`}>
+                {isLastOfRun ? (
+                  avatarUserId ? (
+                    <Link
+                      to="/perfil/$userId"
+                      params={{ userId: avatarUserId }}
+                      className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0 ring-1 ring-black/5 hover:opacity-80 transition"
+                      aria-label="Ver perfil"
+                    >
+                      {avatarUrl ? (
+                        <img src={avatarUrl} className="h-full w-full object-cover" alt="" />
+                      ) : (
+                        <div className="h-full w-full flex items-center justify-center text-[10px] font-bold text-[#FF6B00]">
+                          {(mine ? profile?.display_name : other?.display_name)?.[0]?.toUpperCase() || "?"}
+                        </div>
+                      )}
+                    </Link>
+                  ) : (
+                    <div className="h-7 w-7 flex-shrink-0" />
+                  )
+                ) : (
+                  <div className="h-7 w-7 flex-shrink-0" />
+                )}
+                <div className="space-y-1 min-w-0">
                 <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
+
                   <div
                     className={`relative rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                       mine
