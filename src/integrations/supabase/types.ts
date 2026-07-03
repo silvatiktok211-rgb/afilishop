@@ -1764,6 +1764,13 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_my_private_profile: {
+        Args: never
+        Returns: {
+          cep: string
+          phone: string
+        }[]
+      }
       get_product_ranking_for_user: {
         Args: { _product_id: string; _user_id: string }
         Returns: {
