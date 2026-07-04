@@ -121,7 +121,23 @@ function PublicProfile() {
             to="/videos"
             className="relative aspect-[9/14] bg-black overflow-hidden rounded-md group"
           >
-            <video src={v.video_url} className="h-full w-full object-cover" muted preload="metadata" />
+            {v.thumbnail_url ? (
+              <img
+                src={v.thumbnail_url}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <video
+                src={v.video_url}
+                className="h-full w-full object-cover"
+                muted
+                playsInline
+                preload="none"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
             <div className="absolute bottom-1 left-1 right-1 flex items-center gap-2 text-white text-xs">
               <Play className="h-3 w-3 fill-white" />
