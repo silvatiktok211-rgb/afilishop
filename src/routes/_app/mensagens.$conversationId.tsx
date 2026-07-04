@@ -571,18 +571,14 @@ function ChatPage() {
           ) : (
             <div className="flex-1" />
           )}
-          <button
-            onClick={() => setShowSearch((s) => !s)}
-            className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center"
-            aria-label="Buscar"
-          >
-            <Search className="h-5 w-5" />
-          </button>
           <DropdownMenu>
             <DropdownMenuTrigger className="h-9 w-9 rounded-full hover:bg-[#FF6B00]/10 flex items-center justify-center">
               <MoreVertical className="h-5 w-5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={() => setShowSearch((s) => !s)}>
+                <Search className="h-4 w-4 mr-2" /> Buscar na conversa
+              </DropdownMenuItem>
               {other?.id && (
                 <DropdownMenuItem asChild>
                   <Link to="/perfil/$userId" params={{ userId: other.id }}>
