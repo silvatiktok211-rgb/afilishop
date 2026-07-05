@@ -1295,6 +1295,24 @@ export type Database = {
         }
         Relationships: []
       }
+      push_config: {
+        Row: {
+          cron_secret: string
+          endpoint_url: string
+          id: number
+        }
+        Insert: {
+          cron_secret: string
+          endpoint_url: string
+          id?: number
+        }
+        Update: {
+          cron_secret?: string
+          endpoint_url?: string
+          id?: number
+        }
+        Relationships: []
+      }
       site_settings: {
         Row: {
           ads_enabled: boolean | null
@@ -1467,6 +1485,36 @@ export type Database = {
         Update: {
           balance?: number
           updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_push_tokens: {
+        Row: {
+          created_at: string
+          id: string
+          platform: string
+          token: string
+          updated_at: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          platform?: string
+          token: string
+          updated_at?: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          platform?: string
+          token?: string
+          updated_at?: string
+          user_agent?: string | null
           user_id?: string
         }
         Relationships: []
