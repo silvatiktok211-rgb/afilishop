@@ -3,12 +3,12 @@ importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js
 importScripts("https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js");
 
 firebase.initializeApp({
-  apiKey: "AIzaSyAncGPwD4Rcbb9n3pWn2kJ3aKWiA69WScM",
-  authDomain: "afileweb.firebaseapp.com",
-  projectId: "afileweb",
-  storageBucket: "afileweb.firebasestorage.app",
-  messagingSenderId: "905925231062",
-  appId: "1:905925231062:web:432b155291949c753c2477",
+  apiKey: "AIzaSyCKMzYs8PbPPF6dXGRu8yTKPFywE9Gf5iA",
+  authDomain: "afilishopp-b1569.firebaseapp.com",
+  projectId: "afilishopp-b1569",
+  storageBucket: "afilishopp-b1569.firebasestorage.app",
+  messagingSenderId: "61259740700",
+  appId: "1:61259740700:web:14bfd96ed76cf4279b11d9",
 });
 
 const messaging = firebase.messaging();
