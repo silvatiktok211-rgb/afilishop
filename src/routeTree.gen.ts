@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as TermosRouteImport } from './routes/termos'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RecuperarSenhaRouteImport } from './routes/recuperar-senha'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as DashboardVipRouteImport } from './routes/dashboard-vip'
 import { Route as CadastroRouteImport } from './routes/cadastro'
@@ -28,6 +29,8 @@ import { Route as AppFavoritosRouteImport } from './routes/_app/favoritos'
 import { Route as AppContaRouteImport } from './routes/_app/conta'
 import { Route as AppBuscaRouteImport } from './routes/_app/busca'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
 import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
@@ -49,6 +52,7 @@ import { Route as AppAdminCategoriasRouteImport } from './routes/_app/admin/cate
 import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners'
 import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
 import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
+import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
 import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
@@ -68,6 +72,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const RecuperarSenhaRoute = RecuperarSenhaRouteImport.update({
   id: '/recuperar-senha',
   path: '/recuperar-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -149,6 +158,18 @@ const AppAdminRoute = AppAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AppRoute,
 } as any)
+const Char91DotwellKnownChar93OauthProtectedResourceRoute =
+  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char91DotmcpChar93ListToolsRoute =
+  Char91DotmcpChar93ListToolsRouteImport.update({
+    id: '/.mcp/list-tools',
+    path: '/.mcp/list-tools',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppMensagensIndexRoute = AppMensagensIndexRouteImport.update({
   id: '/mensagens/',
   path: '/mensagens/',
@@ -255,6 +276,12 @@ const AppAdminAiStrategyRoute = AppAdminAiStrategyRouteImport.update({
   path: '/ai-strategy',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const Char91DotmcpChar93InvokeToolToolRoute =
+  Char91DotmcpChar93InvokeToolToolRouteImport.update({
+    id: '/.mcp/invoke-tool/$tool',
+    path: '/.mcp/invoke-tool/$tool',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
   id: '/api/public/hooks/ml-refresh',
   path: '/api/public/hooks/ml-refresh',
@@ -287,9 +314,12 @@ export interface FileRoutesByFullPath {
   '/cadastro': typeof CadastroRoute
   '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/termos': typeof TermosRoute
+  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/admin': typeof AppAdminRouteWithChildren
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
@@ -301,6 +331,7 @@ export interface FileRoutesByFullPath {
   '/postar': typeof AppPostarRoute
   '/ranking': typeof AppRankingRoute
   '/videos': typeof AppVideosRoute
+  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
   '/admin/banners': typeof AppAdminBannersRoute
@@ -332,9 +363,12 @@ export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
   '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/termos': typeof TermosRoute
+  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/busca': typeof AppBuscaRoute
   '/conta': typeof AppContaRouteWithChildren
   '/favoritos': typeof AppFavoritosRoute
@@ -346,6 +380,7 @@ export interface FileRoutesByTo {
   '/ranking': typeof AppRankingRoute
   '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
+  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
   '/admin/banners': typeof AppAdminBannersRoute
@@ -379,9 +414,12 @@ export interface FileRoutesById {
   '/cadastro': typeof CadastroRoute
   '/dashboard-vip': typeof DashboardVipRoute
   '/login': typeof LoginRoute
+  '/mcp': typeof McpRoute
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/termos': typeof TermosRoute
+  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
+  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_app/admin': typeof AppAdminRouteWithChildren
   '/_app/busca': typeof AppBuscaRoute
   '/_app/conta': typeof AppContaRouteWithChildren
@@ -394,6 +432,7 @@ export interface FileRoutesById {
   '/_app/ranking': typeof AppRankingRoute
   '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
+  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/_app/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/_app/admin/anatomy': typeof AppAdminAnatomyRoute
   '/_app/admin/banners': typeof AppAdminBannersRoute
@@ -428,9 +467,12 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/dashboard-vip'
     | '/login'
+    | '/mcp'
     | '/recuperar-senha'
     | '/reset-password'
     | '/termos'
+    | '/.mcp/list-tools'
+    | '/.well-known/oauth-protected-resource'
     | '/admin'
     | '/busca'
     | '/conta'
@@ -442,6 +484,7 @@ export interface FileRouteTypes {
     | '/postar'
     | '/ranking'
     | '/videos'
+    | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
     | '/admin/banners'
@@ -473,9 +516,12 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/dashboard-vip'
     | '/login'
+    | '/mcp'
     | '/recuperar-senha'
     | '/reset-password'
     | '/termos'
+    | '/.mcp/list-tools'
+    | '/.well-known/oauth-protected-resource'
     | '/busca'
     | '/conta'
     | '/favoritos'
@@ -487,6 +533,7 @@ export interface FileRouteTypes {
     | '/ranking'
     | '/videos'
     | '/'
+    | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
     | '/admin/banners'
@@ -519,9 +566,12 @@ export interface FileRouteTypes {
     | '/cadastro'
     | '/dashboard-vip'
     | '/login'
+    | '/mcp'
     | '/recuperar-senha'
     | '/reset-password'
     | '/termos'
+    | '/.mcp/list-tools'
+    | '/.well-known/oauth-protected-resource'
     | '/_app/admin'
     | '/_app/busca'
     | '/_app/conta'
@@ -534,6 +584,7 @@ export interface FileRouteTypes {
     | '/_app/ranking'
     | '/_app/videos'
     | '/_app/'
+    | '/.mcp/invoke-tool/$tool'
     | '/_app/admin/ai-strategy'
     | '/_app/admin/anatomy'
     | '/_app/admin/banners'
@@ -567,9 +618,13 @@ export interface RootRouteChildren {
   CadastroRoute: typeof CadastroRoute
   DashboardVipRoute: typeof DashboardVipRoute
   LoginRoute: typeof LoginRoute
+  McpRoute: typeof McpRoute
   RecuperarSenhaRoute: typeof RecuperarSenhaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermosRoute: typeof TermosRoute
+  Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
+  Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
 }
@@ -595,6 +650,13 @@ declare module '@tanstack/react-router' {
       path: '/recuperar-senha'
       fullPath: '/recuperar-senha'
       preLoaderRoute: typeof RecuperarSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -708,6 +770,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin'
       preLoaderRoute: typeof AppAdminRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.mcp/list-tools': {
+      id: '/.mcp/list-tools'
+      path: '/.mcp/list-tools'
+      fullPath: '/.mcp/list-tools'
+      preLoaderRoute: typeof Char91DotmcpChar93ListToolsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/mensagens/': {
       id: '/_app/mensagens/'
@@ -855,6 +931,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/ai-strategy'
       preLoaderRoute: typeof AppAdminAiStrategyRouteImport
       parentRoute: typeof AppAdminRoute
+    }
+    '/.mcp/invoke-tool/$tool': {
+      id: '/.mcp/invoke-tool/$tool'
+      path: '/.mcp/invoke-tool/$tool'
+      fullPath: '/.mcp/invoke-tool/$tool'
+      preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/ml-refresh': {
       id: '/api/public/hooks/ml-refresh'
@@ -1009,12 +1092,27 @@ const rootRouteChildren: RootRouteChildren = {
   CadastroRoute: CadastroRoute,
   DashboardVipRoute: DashboardVipRoute,
   LoginRoute: LoginRoute,
+  McpRoute: McpRoute,
   RecuperarSenhaRoute: RecuperarSenhaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermosRoute: TermosRoute,
+  Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
+  Char91DotwellKnownChar93OauthProtectedResourceRoute:
+    Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}
