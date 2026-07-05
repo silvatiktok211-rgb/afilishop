@@ -30,6 +30,7 @@ import { Route as AppBuscaRouteImport } from './routes/_app/busca'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.index'
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
+import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
 import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
@@ -157,6 +158,11 @@ const AppAdminIndexRoute = AppAdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppAdminRoute,
+} as any)
+const ApiPublicSendPushRoute = ApiPublicSendPushRouteImport.update({
+  id: '/api/public/send-push',
+  path: '/api/public/send-push',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
   id: '/produto/$id',
@@ -313,6 +319,7 @@ export interface FileRoutesByFullPath {
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
+  '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin/': typeof AppAdminIndexRoute
   '/mensagens/': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -357,6 +364,7 @@ export interface FileRoutesByTo {
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
+  '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin': typeof AppAdminIndexRoute
   '/mensagens': typeof AppMensagensIndexRoute
   '/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -404,6 +412,7 @@ export interface FileRoutesById {
   '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
+  '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/mensagens/': typeof AppMensagensIndexRoute
   '/_app/admin/integracoes/ml': typeof AppAdminIntegracoesMlRoute
@@ -451,6 +460,7 @@ export interface FileRouteTypes {
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
+    | '/api/public/send-push'
     | '/admin/'
     | '/mensagens/'
     | '/admin/integracoes/ml'
@@ -495,6 +505,7 @@ export interface FileRouteTypes {
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
+    | '/api/public/send-push'
     | '/admin'
     | '/mensagens'
     | '/admin/integracoes/ml'
@@ -541,6 +552,7 @@ export interface FileRouteTypes {
     | '/_app/mensagens/$conversationId'
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
+    | '/api/public/send-push'
     | '/_app/admin/'
     | '/_app/mensagens/'
     | '/_app/admin/integracoes/ml'
@@ -558,6 +570,7 @@ export interface RootRouteChildren {
   RecuperarSenhaRoute: typeof RecuperarSenhaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermosRoute: typeof TermosRoute
+  ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
 }
 
@@ -709,6 +722,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/'
       preLoaderRoute: typeof AppAdminIndexRouteImport
       parentRoute: typeof AppAdminRoute
+    }
+    '/api/public/send-push': {
+      id: '/api/public/send-push'
+      path: '/api/public/send-push'
+      fullPath: '/api/public/send-push'
+      preLoaderRoute: typeof ApiPublicSendPushRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/produto/$id': {
       id: '/_app/produto/$id'
@@ -992,6 +1012,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecuperarSenhaRoute: RecuperarSenhaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermosRoute: TermosRoute,
+  ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
 }
 export const routeTree = rootRouteImport
