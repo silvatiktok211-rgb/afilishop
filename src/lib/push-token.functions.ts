@@ -26,15 +26,26 @@ export const saveFcmToken = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const admin = getAdmin();
 
-    const { data: updated, error } = await admin
+    // Keep profiles.fcm_token for backwards compatibility (single most-recent device).
+    const { error: profErr } = await admin
       .from("profiles")
       .update({ fcm_token: data.token, updated_at: new Date().toISOString() })
-      .eq("id", context.userId)
-      .select("id")
-      .maybeSingle();
+      .eq("id", context.userId);
+    if (profErr) throw new Error(`Não foi possível salvar o token push: ${profErr.message}`);
 
-    if (error) throw new Error(`Não foi possível salvar o token push: ${error.message}`);
-    if (!updated) throw new Error("Perfil do usuário não encontrado para salvar o token push.");
+    // Multi-device support: upsert into user_push_tokens.
+    const { error: tokenErr } = await admin
+      .from("user_push_tokens")
+      .upsert(
+        {
+          user_id: context.userId,
+          token: data.token,
+          platform: "web",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "token" },
+      );
+    if (tokenErr) console.warn("[fcm] user_push_tokens upsert failed:", tokenErr.message);
 
     return { ok: true };
   });
