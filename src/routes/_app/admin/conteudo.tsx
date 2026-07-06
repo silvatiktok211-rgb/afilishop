@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ArrowLeft, Save, Type, AlertCircle, Info } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Type, AlertCircle, Info, Zap, Megaphone, Upload, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,16 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuth } from "@/hooks/useAuth";
 
 export const Route = createFileRoute("/_app/admin/conteudo")({
   component: AdminContentSettings,
 });
 
 function AdminContentSettings() {
+  const { user } = useAuth();
+  const adFileRef = useRef<HTMLInputElement>(null);
+  const [uploadingAd, setUploadingAd] = useState(false);
   const [settings, setSettings] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
