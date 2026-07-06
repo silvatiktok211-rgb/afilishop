@@ -190,7 +190,7 @@ function HomePage() {
   }, [rawProducts]);
 
   const casaCategoryId = useMemo(() => {
-    const c = categories.find((c) =>
+    const c = categories.find((c: Category) =>
       /casa|home|decor/i.test(`${c.slug} ${c.name}`),
     );
     return c?.id ?? null;
