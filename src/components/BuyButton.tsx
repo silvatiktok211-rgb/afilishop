@@ -121,9 +121,9 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
                       <Lock className="h-8 w-8 text-primary animate-pulse" />
                     </div>
                   </div>
-                  <h3 className="text-lg font-bold mb-2">Conexão Segura</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed max-w-[240px]">
-                    O <strong>Afile Shop</strong> está estabelecendo uma conexão segura e criptografada com <strong>{store.name}</strong>.
+                  <h3 className="text-lg font-bold mb-2">Estamos criptografando sua conexão</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed max-w-[260px]">
+                    Estamos levando você com segurança até <strong>{store.name}</strong>.
                   </p>
                   <div className="mt-6 flex gap-1">
                     {[0, 1, 2].map((i) => (
@@ -135,6 +135,23 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
                       />
                     ))}
                   </div>
+                  {showAd && ad?.media_url && (
+                    <a
+                      href={ad.link_url || "#"}
+                      target={ad.link_url ? "_blank" : undefined}
+                      rel="noopener noreferrer"
+                      className="mt-6 block w-full overflow-hidden rounded-2xl border border-border bg-muted"
+                    >
+                      <img
+                        src={ad.media_url}
+                        alt={ad.alt || "Anúncio"}
+                        className="w-full h-auto max-h-40 object-cover"
+                      />
+                      <span className="block text-[10px] uppercase tracking-widest text-muted-foreground text-center py-1">
+                        Publicidade
+                      </span>
+                    </a>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
