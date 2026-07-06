@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ExternalLink, ShieldCheck, Lock, Loader2 } from "lucide-react";
+import { ExternalLink, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,8 @@ import { detectStore } from "@/lib/store-detector";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
+
+type RedirectAd = { enabled?: boolean; media_url?: string; link_url?: string; alt?: string };
 
 export function BuyButton({ href, label = "Comprar agora", productId }: { href: string; label?: string; productId?: string }) {
   const [open, setOpen] = useState(false);

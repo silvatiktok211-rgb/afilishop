@@ -406,6 +406,16 @@ function ProductPage() {
           </p>
         </div>
       </article>
+
+      <ProductGalleryDialog
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        startIndex={galleryIndex}
+        media={gallery.map<GalleryMedia>((src) => ({
+          type: /\.(mp4|webm|mov)(\?|$)/i.test(src) ? "video" : "image",
+          src,
+        }))}
+      />
       
       <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
         <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
