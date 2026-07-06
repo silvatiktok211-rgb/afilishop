@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin, CreditCard, Package, CheckCircle2, Send } from "lucide-react";
+import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin, CreditCard, Package, CheckCircle2, Send, Maximize2 } from "lucide-react";
 import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,6 +12,7 @@ import { TrustBadges } from "@/components/TrustBadges";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
+import { ProductGalleryDialog, type GalleryMedia } from "@/components/ProductGalleryDialog";
 import {
   trackProductDetailView,
   getProductMLEnrichment,
@@ -52,6 +53,8 @@ function ProductPage() {
   const [rating, setRating] = useState(5);
   const [submitting, setSubmitting] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryIndex, setGalleryIndex] = useState(0);
   
   const { isFavorite, toggle } = useFavorites();
   const { user, isAdmin } = useAuth();
@@ -206,14 +209,26 @@ function ProductPage() {
     <>
       <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
         <div className="flex flex-col gap-3">
-          <div className="overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border">
+          <button
+            type="button"
+            onClick={() => {
+              const i = gallery.findIndex((g) => g === selectedImage);
+              setGalleryIndex(i >= 0 ? i : 0);
+              setGalleryOpen(true);
+            }}
+            className="relative overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border group"
+            aria-label="Ampliar galeria"
+          >
             {selectedImage ? (
               <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
             ) : (
               <ImageIcon className="h-16 w-16 text-muted-foreground" />
             )}
-          </div>
-          
+            <span className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 group-hover:opacity-100 transition-opacity">
+              <Maximize2 className="h-3 w-3" /> Ver galeria
+            </span>
+          </button>
+
           {gallery.length > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
               {gallery.map((img, i) => (
@@ -391,6 +406,16 @@ function ProductPage() {
           </p>
         </div>
       </article>
+
+      <ProductGalleryDialog
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        startIndex={galleryIndex}
+        media={gallery.map<GalleryMedia>((src) => ({
+          type: /\.(mp4|webm|mov)(\?|$)/i.test(src) ? "video" : "image",
+          src,
+        }))}
+      />
       
       <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
         <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">

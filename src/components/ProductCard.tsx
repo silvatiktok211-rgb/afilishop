@@ -48,7 +48,7 @@ function formatCompact(n: number) {
   return String(n);
 }
 
-export function ProductCard({ product }: { product: ProductCardData }) {
+export function ProductCard({ product, compact = false }: { product: ProductCardData; compact?: boolean }) {
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const { trackClick } = useTracking();
@@ -114,38 +114,41 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col gap-1 p-3">
-        <h3 className="line-clamp-2 h-9 text-[13px] font-medium leading-snug text-zinc-800 dark:text-zinc-100">
+      <div className={`flex flex-1 flex-col ${compact ? "gap-0.5 p-2" : "gap-1 p-3"}`}>
+        <h3 className={`line-clamp-2 font-medium leading-snug text-zinc-800 dark:text-zinc-100 ${compact ? "h-8 text-[11px]" : "h-9 text-[13px]"}`}>
           {product.title}
         </h3>
 
-        {/* Rating + sales */}
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-0.5 font-semibold text-amber-500">
-            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-            {rating}
-          </span>
-          <span className="opacity-50">•</span>
-          <span>({formatCompact(sales)})</span>
-        </div>
+        {!compact && (
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-0.5 font-semibold text-amber-500">
+              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+              {rating}
+            </span>
+            <span className="opacity-50">•</span>
+            <span>({formatCompact(sales)})</span>
+          </div>
+        )}
 
         <div>
           {product.old_price && (
-            <span className="block text-[10px] text-muted-foreground line-through leading-none">
+            <span className={`block text-muted-foreground line-through leading-none ${compact ? "text-[9px]" : "text-[10px]"}`}>
               {formatPrice(product.old_price, product.currency)}
             </span>
           )}
           <div className="flex items-baseline gap-1">
-            <span className="text-base font-extrabold leading-tight text-primary">
+            <span className={`font-extrabold leading-tight text-primary ${compact ? "text-sm" : "text-base"}`}>
               {formatPrice(product.price, product.currency)}
             </span>
           </div>
-          <span className="block text-[11px] font-semibold text-emerald-600 leading-tight">
-            Ganhe {formatPrice((product.price || 0) * (commission / 100), product.currency)}
-          </span>
+          {!compact && (
+            <span className="block text-[11px] font-semibold text-emerald-600 leading-tight">
+              Ganhe {formatPrice((product.price || 0) * (commission / 100), product.currency)}
+            </span>
+          )}
         </div>
 
-        {product.free_shipping && (
+        {product.free_shipping && !compact && (
           <span className="self-start rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:bg-emerald-500/10">
             Frete grátis
           </span>
@@ -153,7 +156,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
 
         <button
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (href) { onAffiliateClick(); window.open(href, "_blank", "noopener,noreferrer"); } else { onClick(); navigate({ to: "/produto/$id", params: { id: product.id } }); } }}
-          className="mt-1 w-full rounded-full bg-primary py-1.5 text-[12px] font-bold text-white shadow-sm transition-all hover:bg-orange-600 active:scale-95"
+          className={`mt-1 w-full rounded-full bg-primary font-bold text-white shadow-sm transition-all hover:bg-orange-600 active:scale-95 ${compact ? "py-1 text-[10px]" : "py-1.5 text-[12px]"}`}
         >
           Comprar
         </button>

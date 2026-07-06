@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ExternalLink, ShieldCheck, Lock, Loader2 } from "lucide-react";
+import { ExternalLink, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,35 +14,49 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
 
+type RedirectAd = { enabled?: boolean; media_url?: string; link_url?: string; alt?: string };
+
 export function BuyButton({ href, label = "Comprar agora", productId }: { href: string; label?: string; productId?: string }) {
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [ad, setAd] = useState<RedirectAd | null>(null);
   const { user } = useAuth();
   const { award } = usePoints();
   const store = detectStore(href);
 
+  useEffect(() => {
+    supabase
+      .from("content_settings")
+      .select("value")
+      .eq("key", "redirect_ad")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.value) setAd(data.value as RedirectAd);
+      });
+  }, []);
+
+  const showAd = !!(ad?.enabled && ad.media_url);
+  const delay = showAd ? 2500 : 1200;
+
   const confirm = async () => {
     setConnecting(true);
-    
-    // Track click
     if (productId && user?.id) {
       supabase.from("product_clicks").insert({
         product_id: productId,
         user_id: user.id,
-        store_name: store.name
+        store_name: store.name,
       }).then(({ error }) => {
         if (error) console.error(error);
         else award("purchase", productId);
       });
     }
-
-    // Fast transition delay
     setTimeout(() => {
       window.open(href, "_blank", "noopener,noreferrer");
       setOpen(false);
       setConnecting(false);
-    }, 800);
+    }, delay);
   };
+
 
   return (
     <>
@@ -107,9 +121,9 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
                       <Lock className="h-8 w-8 text-primary animate-pulse" />
                     </div>
                   </div>
-                  <h3 className="text-lg font-bold mb-2">Conexão Segura</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed max-w-[240px]">
-                    O <strong>Afile Shop</strong> está estabelecendo uma conexão segura e criptografada com <strong>{store.name}</strong>.
+                  <h3 className="text-lg font-bold mb-2">Estamos criptografando sua conexão</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed max-w-[260px]">
+                    Estamos levando você com segurança até <strong>{store.name}</strong>.
                   </p>
                   <div className="mt-6 flex gap-1">
                     {[0, 1, 2].map((i) => (
@@ -121,6 +135,23 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
                       />
                     ))}
                   </div>
+                  {showAd && ad?.media_url && (
+                    <a
+                      href={ad.link_url || "#"}
+                      target={ad.link_url ? "_blank" : undefined}
+                      rel="noopener noreferrer"
+                      className="mt-6 block w-full overflow-hidden rounded-2xl border border-border bg-muted"
+                    >
+                      <img
+                        src={ad.media_url}
+                        alt={ad.alt || "Anúncio"}
+                        className="w-full h-auto max-h-40 object-cover"
+                      />
+                      <span className="block text-[10px] uppercase tracking-widest text-muted-foreground text-center py-1">
+                        Publicidade
+                      </span>
+                    </a>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

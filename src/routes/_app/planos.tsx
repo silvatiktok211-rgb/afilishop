@@ -7,18 +7,19 @@ import { Button } from "@/components/ui/button";
 import {
   Check,
   Crown,
-  MessageCircle,
   Smartphone,
   Zap,
   Star,
   Headphones,
   Gift,
   ArrowLeft,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { activatePlayBillingPurchase } from "@/lib/srv/play-billing.functions";
 import { isAndroidTWA, PLAN_TO_SKU, purchaseSku } from "@/lib/play-billing";
+import { PlanDetailDialog } from "@/components/PlanDetailDialog";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
@@ -48,6 +49,7 @@ function PlanosPage() {
   });
   const [isTwa, setIsTwa] = useState(false);
   const [buying, setBuying] = useState<string | null>(null);
+  const [detailPlan, setDetailPlan] = useState<Plan | null>(null);
   const activatePlay = useServerFn(activatePlayBillingPurchase);
 
   useEffect(() => {
@@ -201,7 +203,8 @@ function PlanosPage() {
               return (
                 <div
                   key={p.id}
-                  className={`relative rounded-2xl border bg-white p-4 ${
+                  onClick={() => setDetailPlan(p)}
+                  className={`relative rounded-2xl border bg-white p-4 cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-lg ${
                     isPopular ? "border-primary/40 shadow-lg shadow-orange-500/10" : "border-zinc-200"
                   }`}
                 >
@@ -232,9 +235,22 @@ function PlanosPage() {
                           </li>
                         ))}
                       </ul>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDetailPlan(p);
+                        }}
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                      >
+                        <Info className="h-3 w-3" /> Ver detalhes
+                      </button>
                     </div>
                     <Button
-                      onClick={() => onBuy(p)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onBuy(p);
+                      }}
                       disabled={buying === p.id || isCurrent}
                       className="shrink-0 rounded-full bg-primary hover:bg-orange-600 text-white font-bold h-10 px-5 shadow-md shadow-orange-500/30"
                     >
@@ -261,6 +277,18 @@ function PlanosPage() {
           </p>
         </div>
       </div>
+
+      <PlanDetailDialog
+        plan={detailPlan}
+        open={!!detailPlan}
+        onOpenChange={(v) => !v && setDetailPlan(null)}
+        onSubscribe={(p) => {
+          setDetailPlan(null);
+          onBuy(p);
+        }}
+        isCurrent={sub?.plan_id === detailPlan?.id}
+        loading={buying === detailPlan?.id}
+      />
     </div>
   );
 }
