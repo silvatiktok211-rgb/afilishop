@@ -19,32 +19,44 @@ type RedirectAd = { enabled?: boolean; media_url?: string; link_url?: string; al
 export function BuyButton({ href, label = "Comprar agora", productId }: { href: string; label?: string; productId?: string }) {
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [ad, setAd] = useState<RedirectAd | null>(null);
   const { user } = useAuth();
   const { award } = usePoints();
   const store = detectStore(href);
 
+  useEffect(() => {
+    supabase
+      .from("content_settings")
+      .select("value")
+      .eq("key", "redirect_ad")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.value) setAd(data.value as RedirectAd);
+      });
+  }, []);
+
+  const showAd = !!(ad?.enabled && ad.media_url);
+  const delay = showAd ? 2500 : 1200;
+
   const confirm = async () => {
     setConnecting(true);
-    
-    // Track click
     if (productId && user?.id) {
       supabase.from("product_clicks").insert({
         product_id: productId,
         user_id: user.id,
-        store_name: store.name
+        store_name: store.name,
       }).then(({ error }) => {
         if (error) console.error(error);
         else award("purchase", productId);
       });
     }
-
-    // Fast transition delay
     setTimeout(() => {
       window.open(href, "_blank", "noopener,noreferrer");
       setOpen(false);
       setConnecting(false);
-    }, 800);
+    }, delay);
   };
+
 
   return (
     <>
