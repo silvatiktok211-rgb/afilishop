@@ -446,7 +446,7 @@ function HomePage() {
             Categorias em destaque
           </h2>
           <div className="flex gap-4 overflow-x-auto no-scrollbar -mx-3 px-3 pb-2">
-            {categories.map((c) => (
+            {categories.map((c: Category) => (
               <Link
                 key={c.id}
                 to="/categoria/$slug"
