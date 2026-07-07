@@ -27,6 +27,10 @@ function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [welcomeType, setWelcomeType] = useState<"off" | "animation" | "video">("animation");
+  const [welcomeVideoUrl, setWelcomeVideoUrl] = useState<string | null>(null);
+  const [welcomeSaving, setWelcomeSaving] = useState(false);
+  const [welcomeUploading, setWelcomeUploading] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
@@ -35,10 +39,16 @@ function SettingsPage() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await supabase.from("profiles").select("display_name, avatar_url, status").eq("id", user.id).maybeSingle();
+      const { data } = await supabase
+        .from("profiles")
+        .select("display_name, avatar_url, status, welcome_type, welcome_video_url")
+        .eq("id", user.id)
+        .maybeSingle();
       if (data) {
         setForm((prev) => ({ ...prev, display_name: data.display_name ?? "" }));
         setAvatarUrl(data.avatar_url);
+        setWelcomeType(((data as any).welcome_type as any) || "animation");
+        setWelcomeVideoUrl(((data as any).welcome_video_url as string | null) ?? null);
       }
       const { data: priv } = await supabase.rpc("get_my_private_profile");
       const row = Array.isArray(priv) ? priv[0] : priv;
