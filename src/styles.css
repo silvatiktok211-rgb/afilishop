@@ -149,8 +149,14 @@
   0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
   30% { transform: translateY(-4px); opacity: 1; }
 }
+@keyframes floatUp {
+  0%   { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  15%  { transform: translate(0, -4px) scale(1.15); opacity: 1; }
+  100% { transform: translate(calc(var(--drift, 0px)), -160px) scale(0.9); opacity: 0; }
+}
 @layer utilities {
   .animate-nav-pop { animation: nav-pop 380ms cubic-bezier(.34,1.56,.64,1); }
   .animate-typing-dot { animation: typing-dot 1.2s infinite ease-in-out; }
 }
+
 
