@@ -408,6 +408,54 @@ export function AgoraLive({
     <div className="fixed inset-0 z-50 bg-black text-white overflow-hidden select-none">
       <div ref={role === "host" ? localRef : remoteRef} className="absolute inset-0 bg-black" />
 
+      {/* Tap-to-like transparent overlay (viewers only) */}
+      {role === "viewer" && status === "live" && (
+        <div
+          onClick={handleTapLike}
+          onTouchStart={handleTapLike}
+          className="absolute inset-x-0 top-16 bottom-40 z-[8] cursor-pointer"
+          aria-label="Toque para curtir"
+        />
+      )}
+
+      {/* Floating hearts */}
+      <div className="absolute inset-0 z-[9] pointer-events-none overflow-hidden">
+        {floatingHearts.map((h) => (
+          <span
+            key={h.id}
+            className="absolute animate-[floatUp_1.4s_ease-out_forwards]"
+            style={{
+              left: h.x - 14,
+              top: h.y - 14,
+              color: `hsl(${h.hue} 90% 60%)`,
+            }}
+          >
+            <Heart className="h-7 w-7 fill-current drop-shadow-[0_0_8px_rgba(255,80,120,0.6)]" />
+          </span>
+        ))}
+      </div>
+
+      {/* Admin premium welcome overlay */}
+      {adminWelcome && (
+        <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none">
+          <div className="animate-scale-in flex items-center gap-3 rounded-full pl-1 pr-4 py-1 bg-gradient-to-r from-amber-300 via-fuchsia-500 to-rose-500 ring-2 ring-white/40 shadow-2xl shadow-fuchsia-500/50">
+            <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black grid place-items-center">
+              {adminWelcome.avatar ? (
+                <img src={adminWelcome.avatar} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Crown className="h-4 w-4 text-amber-200" />
+              )}
+            </div>
+            <div className="leading-tight text-white">
+              <p className="text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                <Crown className="h-3 w-3" /> Admin
+              </p>
+              <p className="text-[13px] font-black drop-shadow">{adminWelcome.name} entrou ✨</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Gift video overlay */}
       <GiftOverlay liveId={liveId} />
 
@@ -435,15 +483,35 @@ export function AgoraLive({
           </div>
 
           {role === "viewer" && hostId ? (
-            <FollowButton targetUserId={hostId} size="sm" />
+            <FollowButton targetUserId={hostId} size="sm" compact hideWhenFollowing />
           ) : null}
 
           <div className="ml-auto flex items-center gap-1.5">
-            <div className="flex items-center -space-x-2">
-              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-amber-400 to-rose-500 grid place-items-center text-[9px] font-black">3K+</div>
-              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-fuchsia-500 to-indigo-500 grid place-items-center text-[9px] font-black">3K+</div>
-            </div>
+            {recentViewers.length > 0 && (
+              <div className="flex items-center -space-x-2">
+                {recentViewers.slice(0, 3).map((v) => (
+                  <div
+                    key={v.user_id}
+                    className={`h-7 w-7 rounded-full ring-2 ring-black overflow-hidden bg-gradient-to-br from-amber-400 to-rose-500 grid place-items-center text-[9px] font-black ${
+                      v.is_admin ? "ring-amber-400" : ""
+                    }`}
+                    title={v.display_name || "Espectador"}
+                  >
+                    {v.avatar_url ? (
+                      <img src={v.avatar_url} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      (v.display_name || "U").slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <span className="text-[12px] font-black drop-shadow">{formatCount(viewers || 0)}</span>
+            {likes > 0 && (
+              <span className="flex items-center gap-0.5 text-[11px] font-black text-rose-300 drop-shadow">
+                <Heart className="h-3 w-3 fill-rose-400 text-rose-400" /> {formatCount(likes)}
+              </span>
+            )}
             <button onClick={onLeave} className="h-8 w-8 rounded-full bg-black/40 backdrop-blur grid place-items-center" aria-label="Sair">
               <X className="h-5 w-5" />
             </button>
