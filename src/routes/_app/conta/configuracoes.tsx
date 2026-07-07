@@ -212,6 +212,67 @@ function SettingsPage() {
           <Save className="mr-2 h-4 w-4" /> Salvar alterações
         </Button>
       </form>
+
+      <div className="mt-6 rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div>
+          <h3 className="font-display font-bold text-base flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" /> Entrada na Live
+          </h3>
+          <p className="text-xs text-muted-foreground mt-1">
+            Personalize como sua chegada é anunciada quando você entra em uma live.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          {([
+            { key: "off", label: "Desligado" },
+            { key: "animation", label: "Animação" },
+            { key: "video", label: "Meu vídeo" },
+          ] as const).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              disabled={welcomeSaving}
+              onClick={() => saveWelcomeType(opt.key)}
+              className={`rounded-full py-2 text-xs font-bold border transition ${
+                welcomeType === opt.key
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-background text-foreground border-border hover:bg-muted"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-dashed border-border p-3">
+          <div className="flex items-center gap-3">
+            <div className="h-16 w-12 rounded-lg overflow-hidden bg-black flex items-center justify-center shrink-0">
+              {welcomeVideoUrl ? (
+                <video src={welcomeVideoUrl} className="h-full w-full object-cover" muted loop autoPlay playsInline />
+              ) : (
+                <span className="text-[10px] text-white/60">sem vídeo</span>
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold">Vídeo de entrada (com som)</p>
+              <p className="text-[11px] text-muted-foreground">MP4/WebM até 15 MB. Toque para escolher.</p>
+            </div>
+            <label className="rounded-full bg-primary text-primary-foreground text-xs font-bold px-3 py-2 cursor-pointer inline-flex items-center gap-1">
+              {welcomeUploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Camera className="h-3 w-3" />}
+              {welcomeVideoUrl ? "Trocar" : "Enviar"}
+              <input
+                type="file"
+                className="hidden"
+                accept="video/mp4,video/webm,video/quicktime"
+                onChange={handleWelcomeVideoUpload}
+                disabled={welcomeUploading}
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
     </div>
   );
 }
