@@ -184,14 +184,31 @@ export function AgoraLive({
       .catch(() => {});
   }, [fnListGifts]);
 
-  // Realtime: viewers + gift ticker
+  // Realtime: viewers + total likes + gift ticker
   useEffect(() => {
+    // Fetch initial totals so the counter is populated on join
+    (async () => {
+      const { data } = await supabase
+        .from("lives")
+        .select("viewers_count,total_likes")
+        .eq("id", liveId)
+        .maybeSingle();
+      if (data) {
+        setViewers(((data as any).viewers_count) || 0);
+        setLikes(Number((data as any).total_likes) || 0);
+      }
+    })();
+
     const ch = supabase
       .channel(`live-${liveId}`)
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "lives", filter: `id=eq.${liveId}` },
-        (payload) => setViewers(((payload.new as any)?.viewers_count) || 0),
+        (payload) => {
+          const row = payload.new as any;
+          setViewers(row?.viewers_count || 0);
+          if (typeof row?.total_likes === "number") setLikes(row.total_likes);
+        },
       )
       .on(
         "postgres_changes",
