@@ -10,6 +10,8 @@ import {
   Send,
   Users2,
   CheckCircle2,
+  Crown,
+  Heart,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -24,6 +26,7 @@ import {
 import { LiveChat } from "@/components/live/LiveChat";
 import { GiftOverlay } from "@/components/live/GiftOverlay";
 import { FollowButton } from "@/components/social/FollowButton";
+import { useAuth } from "@/hooks/useAuth";
 
 type Props = {
   appId: string;
@@ -85,6 +88,16 @@ export function AgoraLive({
   const [sending, setSending] = useState<string | null>(null);
   const [giftSheetOpen, setGiftSheetOpen] = useState(false);
   const [ticker, setTicker] = useState<TickerEvt | null>(null);
+  const [recentViewers, setRecentViewers] = useState<
+    { user_id: string; display_name: string | null; avatar_url: string | null; is_admin?: boolean }[]
+  >([]);
+  const [floatingHearts, setFloatingHearts] = useState<
+    { id: number; x: number; y: number; hue: number }[]
+  >([]);
+  const [adminWelcome, setAdminWelcome] = useState<null | { name: string; avatar: string | null }>(null);
+  const bcRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const heartIdRef = useRef(0);
+  const { user, profile, isAdmin: viewerIsAdmin } = useAuth();
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
 
@@ -200,12 +213,61 @@ export function AgoraLive({
     };
   }, [liveId]);
 
-  // Likes broadcast counter (visual only)
+  // Broadcast: likes counter + real viewer avatars + admin welcome
   useEffect(() => {
     const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: true } } });
-    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1)).subscribe();
-    return () => { supabase.removeChannel(bc); };
-  }, [liveId]);
+    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1))
+      .on("broadcast", { event: "join" }, ({ payload }) => {
+        if (!payload?.user_id) return;
+        setRecentViewers((prev) => {
+          if (prev.some((p) => p.user_id === payload.user_id)) return prev;
+          const next = [
+            {
+              user_id: payload.user_id,
+              display_name: payload.display_name ?? null,
+              avatar_url: payload.avatar_url ?? null,
+              is_admin: !!payload.is_admin,
+            },
+            ...prev,
+          ];
+          return next.slice(0, 6);
+        });
+        if (payload.is_admin && payload.user_id !== hostId) {
+          setAdminWelcome({
+            name: payload.display_name || "Administrador",
+            avatar: payload.avatar_url || null,
+          });
+        }
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && user) {
+          bc.send({
+            type: "broadcast",
+            event: "join",
+            payload: {
+              user_id: user.id,
+              ts: Date.now(),
+              display_name: profile?.display_name,
+              avatar_url: profile?.avatar_url,
+              is_admin: viewerIsAdmin,
+            },
+          });
+        }
+      });
+    bcRef.current = bc;
+    return () => {
+      supabase.removeChannel(bc);
+      bcRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveId, user?.id]);
+
+  // Auto-hide admin welcome
+  useEffect(() => {
+    if (!adminWelcome) return;
+    const t = setTimeout(() => setAdminWelcome(null), 4500);
+    return () => clearTimeout(t);
+  }, [adminWelcome]);
 
   // Auto-hide ticker after some seconds
   useEffect(() => {
@@ -262,6 +324,42 @@ export function AgoraLive({
   }, [liveTitle]);
 
   const openGiftSheet = useCallback(() => setGiftSheetOpen(true), []);
+
+  const spawnHeart = useCallback((x: number, y: number) => {
+    const id = ++heartIdRef.current;
+    const hue = Math.floor(Math.random() * 40) + 330; // pinks/reds
+    setFloatingHearts((prev) => [...prev.slice(-19), { id, x, y, hue }]);
+    setTimeout(() => {
+      setFloatingHearts((prev) => prev.filter((h) => h.id !== id));
+    }, 1400);
+  }, []);
+
+  const handleTapLike = useCallback(
+    (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      let clientX = 0;
+      let clientY = 0;
+      if ("touches" in e && e.touches.length) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else if ("changedTouches" in e && e.changedTouches.length) {
+        clientX = e.changedTouches[0].clientX;
+        clientY = e.changedTouches[0].clientY;
+      } else if ("clientX" in e) {
+        clientX = (e as React.MouseEvent).clientX;
+        clientY = (e as React.MouseEvent).clientY;
+      }
+      spawnHeart(clientX - rect.left, clientY - rect.top);
+      // broadcast → self:true above increments the counter for us too
+      bcRef.current?.send({
+        type: "broadcast",
+        event: "like",
+        payload: { user_id: user?.id || "anon", ts: Date.now() },
+      });
+    },
+    [spawnHeart, user?.id],
+  );
+
 
   const extraTools = useMemo(() => {
     if (role !== "viewer") return null;

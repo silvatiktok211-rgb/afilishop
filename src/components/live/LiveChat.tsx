@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Send, Heart, ArrowDown, Gift as GiftIcon, UserPlus, LogIn } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Send, Heart, ArrowDown, UserPlus, LogIn } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -27,14 +27,13 @@ function colorFor(seed: string) {
 
 const MAX_KEEP = 60;
 
-export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; extraTools?: ReactNode; totalLikes?: number }) {
+export function LiveChat({ liveId, extraTools }: { liveId: string; extraTools?: ReactNode; totalLikes?: number }) {
   const { user, profile } = useAuth();
   const [evts, setEvts] = useState<Evt[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const [unread, setUnread] = useState(0);
-  const [liking, setLiking] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const broadcastRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const profileCache = useRef(new Map<string, { display_name?: string | null; avatar_url?: string | null }>());
@@ -152,15 +151,12 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
         avatar_url: payload.avatar_url,
       });
     })
-      .on("broadcast", { event: "like" }, ({ payload }) => {
-        pushEvt({
-          kind: "like",
-          id: `${payload.user_id}-${payload.ts}-l-${Math.random().toString(36).slice(2, 6)}`,
-          ts: payload.ts,
-          user_id: payload.user_id,
-          display_name: payload.display_name,
-          avatar_url: payload.avatar_url,
-        });
+      // Likes intentionally NOT pushed into the chat feed. The live-level
+      // counter (rendered in AgoraLive) already updates in realtime via its
+      // own broadcast subscription. Keeping the "like" broadcast event
+      // silent here prevents chat noise.
+      .on("broadcast", { event: "like" }, () => {
+        /* handled by AgoraLive counter */
       })
       .on("broadcast", { event: "follow" }, ({ payload }) => {
         pushEvt({
@@ -245,30 +241,6 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
     setText("");
   };
 
-  const sendLike = async () => {
-    if (!user || liking) return;
-    setLiking(true);
-    broadcastRef.current?.send({
-      type: "broadcast",
-      event: "like",
-      payload: {
-        user_id: user.id,
-        ts: Date.now(),
-        display_name: profile?.display_name,
-        avatar_url: profile?.avatar_url,
-      },
-    });
-    // local echo (self:false above)
-    pushEvt({
-      kind: "like",
-      id: `me-${Date.now()}`,
-      ts: Date.now(),
-      user_id: user.id,
-      display_name: profile?.display_name,
-      avatar_url: profile?.avatar_url,
-    });
-    setTimeout(() => setLiking(false), 250);
-  };
 
   const visible = useMemo(() => evts.slice(-30), [evts]);
 
@@ -325,22 +297,11 @@ export function LiveChat({ liveId, extraTools, totalLikes }: { liveId: string; e
           )}
         </div>
         {extraTools}
-        <button
-          type="button"
-          onClick={sendLike}
-          disabled={!user}
-          aria-label="Curtir"
-          className={`relative h-10 w-10 grid place-items-center rounded-full bg-black/45 backdrop-blur-md ring-1 ring-white/10 text-rose-400 active:scale-90 transition ${liking ? "scale-110" : ""}`}
-        >
-          <Heart className="h-5 w-5 fill-rose-500 text-rose-500" />
-          {typeof totalLikes === "number" && totalLikes > 0 && (
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-[9px] font-black text-white drop-shadow">{formatCount(totalLikes)}</span>
-          )}
-        </button>
       </form>
     </div>
   );
 }
+
 
 function formatCount(n: number) {
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
