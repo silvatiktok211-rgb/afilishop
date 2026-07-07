@@ -586,23 +586,23 @@ export function AgoraLive({
           {gifts.length === 0 ? (
             <p className="py-6 text-center text-sm text-white/60">Nenhum presente disponível ainda.</p>
           ) : (
-            <div className="grid grid-cols-3 gap-3 py-4 max-h-[55vh] overflow-y-auto">
+            <div className="grid grid-cols-4 gap-2 py-4 max-h-[55vh] overflow-y-auto">
               {gifts.map((g) => (
                 <button
                   key={g.id}
                   onClick={() => handleSend(g)}
                   disabled={sending === g.id}
-                  className="rounded-2xl border border-white/10 bg-white/5 p-3 flex flex-col items-center gap-1 active:scale-95 transition disabled:opacity-50"
+                  className="rounded-xl border border-white/10 bg-white/5 p-2 flex flex-col items-center gap-0.5 active:scale-95 transition disabled:opacity-50"
                 >
                   {g.image_url ? (
-                    <img src={g.image_url} alt="" className="h-14 w-14 rounded-xl object-contain" />
+                    <img src={g.image_url} alt="" className="h-10 w-10 rounded-lg object-contain" />
                   ) : g.video_url ? (
-                    <video src={g.video_url} className="h-14 w-14 rounded-xl object-cover bg-black" muted autoPlay loop playsInline />
+                    <video src={g.video_url} className="h-10 w-10 rounded-lg object-cover bg-black" muted autoPlay loop playsInline />
                   ) : (
-                    <div className="h-14 w-14 rounded-xl bg-rose-500/20 flex items-center justify-center text-3xl">{g.emoji || "🎁"}</div>
+                    <div className="h-10 w-10 rounded-lg bg-rose-500/20 flex items-center justify-center text-xl">{g.emoji || "🎁"}</div>
                   )}
-                  <p className="text-xs font-bold truncate w-full text-center">{g.name}</p>
-                  <p className="text-[10px] text-amber-300 font-bold">{g.cost_points} pts</p>
+                  <p className="text-[10px] font-bold truncate w-full text-center">{g.name}</p>
+                  <p className="text-[9px] text-amber-300 font-bold">{g.cost_points} pts</p>
                 </button>
               ))}
             </div>
