@@ -94,9 +94,14 @@ export function AgoraLive({
   const [floatingHearts, setFloatingHearts] = useState<
     { id: number; x: number; y: number; hue: number }[]
   >([]);
-  const [adminWelcome, setAdminWelcome] = useState<null | { name: string; avatar: string | null }>(null);
+  const [adminWelcome, setAdminWelcome] = useState<
+    null | { name: string; avatar: string | null; videoUrl?: string | null }
+  >(null);
   const bcRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const heartIdRef = useRef(0);
+  const pendingLikesRef = useRef(0);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const welcomeVideoRef = useRef<HTMLVideoElement | null>(null);
   const { user, profile, isAdmin: viewerIsAdmin } = useAuth();
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
