@@ -592,11 +592,13 @@ export function AgoraLive({
               </div>
             )}
             <span className="text-[12px] font-black drop-shadow">{formatCount(viewers || 0)}</span>
-            {likes > 0 && (
-              <span className="flex items-center gap-0.5 text-[11px] font-black text-rose-300 drop-shadow">
-                <Heart className="h-3 w-3 fill-rose-400 text-rose-400" /> {formatCount(likes)}
-              </span>
-            )}
+            <span
+              key={likes}
+              className="flex items-center gap-0.5 rounded-full bg-gradient-to-r from-pink-500/80 to-rose-600/80 ring-1 ring-white/30 px-2 py-0.5 text-[12px] font-black text-white drop-shadow animate-scale-in"
+              aria-label={`${likes} curtidas na live`}
+            >
+              <Heart className="h-3.5 w-3.5 fill-white text-white" /> {formatCount(likes)}
+            </span>
             <button onClick={onLeave} className="h-8 w-8 rounded-full bg-black/40 backdrop-blur grid place-items-center" aria-label="Sair">
               <X className="h-5 w-5" />
             </button>
