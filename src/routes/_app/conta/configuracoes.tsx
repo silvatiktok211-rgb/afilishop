@@ -108,6 +108,55 @@ function SettingsPage() {
     toast.success("Perfil atualizado");
   };
 
+  const handleWelcomeVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("Vídeo muito grande (máx 15 MB)");
+      return;
+    }
+    setWelcomeUploading(true);
+    try {
+      const ext = file.name.split(".").pop() || "mp4";
+      const filePath = `${user.id}/welcome-${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from("avatars")
+        .upload(filePath, file, { contentType: file.type || "video/mp4", upsert: true });
+      if (upErr) throw upErr;
+      const { data: { publicUrl } } = supabase.storage.from("avatars").getPublicUrl(filePath);
+      const { error: updErr } = await supabase
+        .from("profiles")
+        .update({ welcome_video_url: publicUrl, welcome_type: "video" } as any)
+        .eq("id", user.id);
+      if (updErr) throw updErr;
+      setWelcomeVideoUrl(publicUrl);
+      setWelcomeType("video");
+      toast.success("Vídeo de entrada salvo");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar vídeo");
+    } finally {
+      setWelcomeUploading(false);
+    }
+  };
+
+  const saveWelcomeType = async (next: "off" | "animation" | "video") => {
+    if (!user) return;
+    if (next === "video" && !welcomeVideoUrl) {
+      toast.error("Envie um vídeo antes de ativar essa opção");
+      return;
+    }
+    setWelcomeSaving(true);
+    setWelcomeType(next);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ welcome_type: next } as any)
+      .eq("id", user.id);
+    setWelcomeSaving(false);
+    if (error) toast.error(error.message);
+    else toast.success("Preferência de entrada atualizada");
+  };
+
+
   if (!user) return null;
 
   return (
