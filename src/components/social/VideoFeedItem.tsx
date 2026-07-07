@@ -173,7 +173,7 @@ export function VideoFeedItem({
     setDeleting(true);
     const { error } = await supabase.rpc("admin_delete_video", {
       _video_id: video.id,
-      _reason: needsReason ? reason.trim() : null,
+      _reason: needsReason ? reason.trim() : undefined,
     });
     setDeleting(false);
     if (error) {
