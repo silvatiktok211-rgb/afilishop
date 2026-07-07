@@ -134,17 +134,12 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
                 priority: "HIGH",
                 // No "notification" block here on purpose: pure data message.
               },
-              // Web: include webpush so browsers still show a banner via the SW.
+              // Web: data-only. Our service worker (firebase-messaging-sw.js)
+              // handles display via onBackgroundMessage. Including a
+              // "notification" block here caused FCM to auto-show a banner
+              // AND fire onBackgroundMessage → duplicate notifications.
               webpush: {
                 headers: { Urgency: "high", TTL: "86400" },
-                notification: {
-                  title: payload.title,
-                  body: payload.body ?? "",
-                  icon: "/icons/icon-192x192.png",
-                  badge: "/icons/icon-96x96.png",
-                  tag: uniqueTag,
-                  renotify: true,
-                },
                 fcm_options: { link: payload.link || "/" },
               },
               // iOS (if ever used): keep data-only by omitting "alert".

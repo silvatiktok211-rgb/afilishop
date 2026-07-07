@@ -10,10 +10,14 @@ export function FollowButton({
   targetUserId,
   onChange,
   size = "sm",
+  hideWhenFollowing = false,
+  compact = false,
 }: {
   targetUserId: string;
   onChange?: (following: boolean) => void;
   size?: "sm" | "default" | "lg";
+  hideWhenFollowing?: boolean;
+  compact?: boolean;
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -38,6 +42,7 @@ export function FollowButton({
   }, [user, targetUserId]);
 
   if (!user || user.id === targetUserId) return null;
+  if (hideWhenFollowing && following) return null;
 
   const toggle = async () => {
     setBusy(true);
@@ -74,21 +79,22 @@ export function FollowButton({
         toggle();
       }}
       disabled={busy}
-      className={
+      className={[
+        compact ? "h-7 px-3 text-[11px] font-black rounded-full" : "",
         following
           ? "bg-white text-orange-600 border border-orange-500 hover:bg-orange-50"
-          : "bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:opacity-90"
-      }
+          : "bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:opacity-90",
+      ].filter(Boolean).join(" ")}
     >
       {busy ? (
         <Loader2 className="h-4 w-4 animate-spin" />
       ) : following ? (
         <>
-          <UserCheck className="h-4 w-4 mr-1" /> Seguindo
+          <UserCheck className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} /> Seguindo
         </>
       ) : (
         <>
-          <UserPlus className="h-4 w-4 mr-1" /> Seguir
+          <UserPlus className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} /> Seguir
         </>
       )}
     </Button>

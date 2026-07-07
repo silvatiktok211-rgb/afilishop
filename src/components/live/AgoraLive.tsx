@@ -10,6 +10,8 @@ import {
   Send,
   Users2,
   CheckCircle2,
+  Crown,
+  Heart,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -24,6 +26,7 @@ import {
 import { LiveChat } from "@/components/live/LiveChat";
 import { GiftOverlay } from "@/components/live/GiftOverlay";
 import { FollowButton } from "@/components/social/FollowButton";
+import { useAuth } from "@/hooks/useAuth";
 
 type Props = {
   appId: string;
@@ -85,6 +88,16 @@ export function AgoraLive({
   const [sending, setSending] = useState<string | null>(null);
   const [giftSheetOpen, setGiftSheetOpen] = useState(false);
   const [ticker, setTicker] = useState<TickerEvt | null>(null);
+  const [recentViewers, setRecentViewers] = useState<
+    { user_id: string; display_name: string | null; avatar_url: string | null; is_admin?: boolean }[]
+  >([]);
+  const [floatingHearts, setFloatingHearts] = useState<
+    { id: number; x: number; y: number; hue: number }[]
+  >([]);
+  const [adminWelcome, setAdminWelcome] = useState<null | { name: string; avatar: string | null }>(null);
+  const bcRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const heartIdRef = useRef(0);
+  const { user, profile, isAdmin: viewerIsAdmin } = useAuth();
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
 
@@ -200,12 +213,61 @@ export function AgoraLive({
     };
   }, [liveId]);
 
-  // Likes broadcast counter (visual only)
+  // Broadcast: likes counter + real viewer avatars + admin welcome
   useEffect(() => {
     const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: true } } });
-    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1)).subscribe();
-    return () => { supabase.removeChannel(bc); };
-  }, [liveId]);
+    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1))
+      .on("broadcast", { event: "join" }, ({ payload }) => {
+        if (!payload?.user_id) return;
+        setRecentViewers((prev) => {
+          if (prev.some((p) => p.user_id === payload.user_id)) return prev;
+          const next = [
+            {
+              user_id: payload.user_id,
+              display_name: payload.display_name ?? null,
+              avatar_url: payload.avatar_url ?? null,
+              is_admin: !!payload.is_admin,
+            },
+            ...prev,
+          ];
+          return next.slice(0, 6);
+        });
+        if (payload.is_admin && payload.user_id !== hostId) {
+          setAdminWelcome({
+            name: payload.display_name || "Administrador",
+            avatar: payload.avatar_url || null,
+          });
+        }
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && user) {
+          bc.send({
+            type: "broadcast",
+            event: "join",
+            payload: {
+              user_id: user.id,
+              ts: Date.now(),
+              display_name: profile?.display_name,
+              avatar_url: profile?.avatar_url,
+              is_admin: viewerIsAdmin,
+            },
+          });
+        }
+      });
+    bcRef.current = bc;
+    return () => {
+      supabase.removeChannel(bc);
+      bcRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveId, user?.id]);
+
+  // Auto-hide admin welcome
+  useEffect(() => {
+    if (!adminWelcome) return;
+    const t = setTimeout(() => setAdminWelcome(null), 4500);
+    return () => clearTimeout(t);
+  }, [adminWelcome]);
 
   // Auto-hide ticker after some seconds
   useEffect(() => {
@@ -263,6 +325,42 @@ export function AgoraLive({
 
   const openGiftSheet = useCallback(() => setGiftSheetOpen(true), []);
 
+  const spawnHeart = useCallback((x: number, y: number) => {
+    const id = ++heartIdRef.current;
+    const hue = Math.floor(Math.random() * 40) + 330; // pinks/reds
+    setFloatingHearts((prev) => [...prev.slice(-19), { id, x, y, hue }]);
+    setTimeout(() => {
+      setFloatingHearts((prev) => prev.filter((h) => h.id !== id));
+    }, 1400);
+  }, []);
+
+  const handleTapLike = useCallback(
+    (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      let clientX = 0;
+      let clientY = 0;
+      if ("touches" in e && e.touches.length) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+      } else if ("changedTouches" in e && e.changedTouches.length) {
+        clientX = e.changedTouches[0].clientX;
+        clientY = e.changedTouches[0].clientY;
+      } else if ("clientX" in e) {
+        clientX = (e as React.MouseEvent).clientX;
+        clientY = (e as React.MouseEvent).clientY;
+      }
+      spawnHeart(clientX - rect.left, clientY - rect.top);
+      // broadcast → self:true above increments the counter for us too
+      bcRef.current?.send({
+        type: "broadcast",
+        event: "like",
+        payload: { user_id: user?.id || "anon", ts: Date.now() },
+      });
+    },
+    [spawnHeart, user?.id],
+  );
+
+
   const extraTools = useMemo(() => {
     if (role !== "viewer") return null;
     return (
@@ -310,6 +408,54 @@ export function AgoraLive({
     <div className="fixed inset-0 z-50 bg-black text-white overflow-hidden select-none">
       <div ref={role === "host" ? localRef : remoteRef} className="absolute inset-0 bg-black" />
 
+      {/* Tap-to-like transparent overlay (viewers only) */}
+      {role === "viewer" && status === "live" && (
+        <div
+          onClick={handleTapLike}
+          onTouchStart={handleTapLike}
+          className="absolute inset-x-0 top-16 bottom-40 z-[8] cursor-pointer"
+          aria-label="Toque para curtir"
+        />
+      )}
+
+      {/* Floating hearts */}
+      <div className="absolute inset-0 z-[9] pointer-events-none overflow-hidden">
+        {floatingHearts.map((h) => (
+          <span
+            key={h.id}
+            className="absolute animate-[floatUp_1.4s_ease-out_forwards]"
+            style={{
+              left: h.x - 14,
+              top: h.y - 14,
+              color: `hsl(${h.hue} 90% 60%)`,
+            }}
+          >
+            <Heart className="h-7 w-7 fill-current drop-shadow-[0_0_8px_rgba(255,80,120,0.6)]" />
+          </span>
+        ))}
+      </div>
+
+      {/* Admin premium welcome overlay */}
+      {adminWelcome && (
+        <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none">
+          <div className="animate-scale-in flex items-center gap-3 rounded-full pl-1 pr-4 py-1 bg-gradient-to-r from-amber-300 via-fuchsia-500 to-rose-500 ring-2 ring-white/40 shadow-2xl shadow-fuchsia-500/50">
+            <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black grid place-items-center">
+              {adminWelcome.avatar ? (
+                <img src={adminWelcome.avatar} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Crown className="h-4 w-4 text-amber-200" />
+              )}
+            </div>
+            <div className="leading-tight text-white">
+              <p className="text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                <Crown className="h-3 w-3" /> Admin
+              </p>
+              <p className="text-[13px] font-black drop-shadow">{adminWelcome.name} entrou ✨</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Gift video overlay */}
       <GiftOverlay liveId={liveId} />
 
@@ -337,15 +483,35 @@ export function AgoraLive({
           </div>
 
           {role === "viewer" && hostId ? (
-            <FollowButton targetUserId={hostId} size="sm" />
+            <FollowButton targetUserId={hostId} size="sm" compact hideWhenFollowing />
           ) : null}
 
           <div className="ml-auto flex items-center gap-1.5">
-            <div className="flex items-center -space-x-2">
-              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-amber-400 to-rose-500 grid place-items-center text-[9px] font-black">3K+</div>
-              <div className="h-7 w-7 rounded-full ring-2 ring-black bg-gradient-to-br from-fuchsia-500 to-indigo-500 grid place-items-center text-[9px] font-black">3K+</div>
-            </div>
+            {recentViewers.length > 0 && (
+              <div className="flex items-center -space-x-2">
+                {recentViewers.slice(0, 3).map((v) => (
+                  <div
+                    key={v.user_id}
+                    className={`h-7 w-7 rounded-full ring-2 ring-black overflow-hidden bg-gradient-to-br from-amber-400 to-rose-500 grid place-items-center text-[9px] font-black ${
+                      v.is_admin ? "ring-amber-400" : ""
+                    }`}
+                    title={v.display_name || "Espectador"}
+                  >
+                    {v.avatar_url ? (
+                      <img src={v.avatar_url} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      (v.display_name || "U").slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <span className="text-[12px] font-black drop-shadow">{formatCount(viewers || 0)}</span>
+            {likes > 0 && (
+              <span className="flex items-center gap-0.5 text-[11px] font-black text-rose-300 drop-shadow">
+                <Heart className="h-3 w-3 fill-rose-400 text-rose-400" /> {formatCount(likes)}
+              </span>
+            )}
             <button onClick={onLeave} className="h-8 w-8 rounded-full bg-black/40 backdrop-blur grid place-items-center" aria-label="Sair">
               <X className="h-5 w-5" />
             </button>
@@ -420,23 +586,23 @@ export function AgoraLive({
           {gifts.length === 0 ? (
             <p className="py-6 text-center text-sm text-white/60">Nenhum presente disponível ainda.</p>
           ) : (
-            <div className="grid grid-cols-3 gap-3 py-4 max-h-[55vh] overflow-y-auto">
+            <div className="grid grid-cols-4 gap-2 py-4 max-h-[55vh] overflow-y-auto">
               {gifts.map((g) => (
                 <button
                   key={g.id}
                   onClick={() => handleSend(g)}
                   disabled={sending === g.id}
-                  className="rounded-2xl border border-white/10 bg-white/5 p-3 flex flex-col items-center gap-1 active:scale-95 transition disabled:opacity-50"
+                  className="rounded-xl border border-white/10 bg-white/5 p-2 flex flex-col items-center gap-0.5 active:scale-95 transition disabled:opacity-50"
                 >
                   {g.image_url ? (
-                    <img src={g.image_url} alt="" className="h-14 w-14 rounded-xl object-contain" />
+                    <img src={g.image_url} alt="" className="h-10 w-10 rounded-lg object-contain" />
                   ) : g.video_url ? (
-                    <video src={g.video_url} className="h-14 w-14 rounded-xl object-cover bg-black" muted autoPlay loop playsInline />
+                    <video src={g.video_url} className="h-10 w-10 rounded-lg object-cover bg-black" muted autoPlay loop playsInline />
                   ) : (
-                    <div className="h-14 w-14 rounded-xl bg-rose-500/20 flex items-center justify-center text-3xl">{g.emoji || "🎁"}</div>
+                    <div className="h-10 w-10 rounded-lg bg-rose-500/20 flex items-center justify-center text-xl">{g.emoji || "🎁"}</div>
                   )}
-                  <p className="text-xs font-bold truncate w-full text-center">{g.name}</p>
-                  <p className="text-[10px] text-amber-300 font-bold">{g.cost_points} pts</p>
+                  <p className="text-[10px] font-bold truncate w-full text-center">{g.name}</p>
+                  <p className="text-[9px] text-amber-300 font-bold">{g.cost_points} pts</p>
                 </button>
               ))}
             </div>
