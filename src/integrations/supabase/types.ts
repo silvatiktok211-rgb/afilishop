@@ -880,7 +880,9 @@ export type Database = {
       notifications: {
         Row: {
           body: string | null
+          count: number
           created_at: string
+          group_key: string | null
           id: string
           is_system_protected: boolean | null
           link: string | null
@@ -892,7 +894,9 @@ export type Database = {
         }
         Insert: {
           body?: string | null
+          count?: number
           created_at?: string
+          group_key?: string | null
           id?: string
           is_system_protected?: boolean | null
           link?: string | null
@@ -904,7 +908,9 @@ export type Database = {
         }
         Update: {
           body?: string | null
+          count?: number
           created_at?: string
+          group_key?: string | null
           id?: string
           is_system_protected?: boolean | null
           link?: string | null
@@ -1869,6 +1875,17 @@ export type Database = {
         }[]
       }
       unblock_user: { Args: { target_user_id: string }; Returns: undefined }
+      upsert_grouped_notification: {
+        Args: {
+          _body: string
+          _group_key: string
+          _link: string
+          _title_template: string
+          _type: Database["public"]["Enums"]["notification_type"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
