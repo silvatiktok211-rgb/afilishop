@@ -418,7 +418,7 @@ export function AgoraLive({
         }
       }, 900);
     },
-    [spawnHeart, user?.id],
+    [spawnHeart, liveId],
   );
 
 
