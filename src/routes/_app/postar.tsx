@@ -146,9 +146,29 @@ function PostarPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <h1 className="text-lg font-bold flex-1">Postar vídeo</h1>
+          <h1 className="text-lg font-bold flex-1">Postar</h1>
+        </div>
+        {/* Vídeo / Live segmented tabs */}
+        <div className="max-w-xl mx-auto px-4 pb-3 flex gap-2">
+          <button
+            className="flex-1 h-10 rounded-full bg-primary text-white font-bold text-sm shadow-sm"
+            aria-current="page"
+          >
+            Vídeo
+          </button>
+          <Link
+            to="/lives"
+            className="flex-1 h-10 rounded-full bg-zinc-100 text-zinc-700 font-bold text-sm flex items-center justify-center gap-1.5 hover:bg-zinc-200"
+          >
+            <span className="relative inline-flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-70" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
+            </span>
+            Live
+          </Link>
         </div>
       </div>
+
 
       <div className="max-w-xl mx-auto p-4 space-y-4">
         {/* Video area */}
