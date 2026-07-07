@@ -496,8 +496,32 @@ export function AgoraLive({
         ))}
       </div>
 
-      {/* Admin premium welcome overlay */}
-      {adminWelcome && (
+      {/* Premium welcome overlay: video (with sound) OR default animation */}
+      {adminWelcome && adminWelcome.videoUrl ? (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none animate-fade-in">
+          <div className="relative w-[86%] max-w-[420px] aspect-[9/16] rounded-3xl overflow-hidden ring-4 ring-amber-300 shadow-2xl shadow-fuchsia-500/40">
+            <video
+              ref={welcomeVideoRef}
+              src={adminWelcome.videoUrl}
+              className="absolute inset-0 h-full w-full object-cover"
+              autoPlay
+              playsInline
+            />
+            <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/80 to-transparent flex items-center gap-2">
+              <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black">
+                {adminWelcome.avatar ? (
+                  <img src={adminWelcome.avatar} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <Crown className="h-4 w-4 text-amber-200 m-auto mt-2.5" />
+                )}
+              </div>
+              <p className="text-white text-sm font-black drop-shadow">
+                {adminWelcome.name} entrou ✨
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : adminWelcome ? (
         <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none">
           <div className="animate-scale-in flex items-center gap-3 rounded-full pl-1 pr-4 py-1 bg-gradient-to-r from-amber-300 via-fuchsia-500 to-rose-500 ring-2 ring-white/40 shadow-2xl shadow-fuchsia-500/50">
             <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black grid place-items-center">
@@ -515,7 +539,7 @@ export function AgoraLive({
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Gift video overlay */}
       <GiftOverlay liveId={liveId} />
