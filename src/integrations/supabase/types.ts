@@ -458,6 +458,7 @@ export type Database = {
           peak_viewers: number
           started_at: string
           title: string | null
+          total_likes: number
           viewers_count: number
         }
         Insert: {
@@ -471,6 +472,7 @@ export type Database = {
           peak_viewers?: number
           started_at?: string
           title?: string | null
+          total_likes?: number
           viewers_count?: number
         }
         Update: {
@@ -484,6 +486,7 @@ export type Database = {
           peak_viewers?: number
           started_at?: string
           title?: string | null
+          total_likes?: number
           viewers_count?: number
         }
         Relationships: []
@@ -1248,6 +1251,8 @@ export type Database = {
           ultimo_acesso: string | null
           updated_at: string
           verification_type: string | null
+          welcome_type: string
+          welcome_video_url: string | null
         }
         Insert: {
           avatar_url?: string | null
@@ -1273,6 +1278,8 @@ export type Database = {
           ultimo_acesso?: string | null
           updated_at?: string
           verification_type?: string | null
+          welcome_type?: string
+          welcome_video_url?: string | null
         }
         Update: {
           avatar_url?: string | null
@@ -1298,6 +1305,8 @@ export type Database = {
           ultimo_acesso?: string | null
           updated_at?: string
           verification_type?: string | null
+          welcome_type?: string
+          welcome_video_url?: string | null
         }
         Relationships: []
       }
@@ -1852,6 +1861,10 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      increment_live_likes: {
+        Args: { _delta: number; _live_id: string }
+        Returns: number
       }
       is_admin:
         | { Args: never; Returns: boolean }
