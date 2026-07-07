@@ -235,11 +235,10 @@ export function AgoraLive({
     };
   }, [liveId]);
 
-  // Broadcast: likes counter + real viewer avatars + admin welcome
+  // Broadcast: likes counter (visual burst) + real viewer avatars + admin welcome
   useEffect(() => {
     const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: true } } });
-    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1))
-      .on("broadcast", { event: "join" }, ({ payload }) => {
+    bc.on("broadcast", { event: "join" }, ({ payload }) => {
         if (!payload?.user_id) return;
         setRecentViewers((prev) => {
           if (prev.some((p) => p.user_id === payload.user_id)) return prev;
@@ -254,15 +253,35 @@ export function AgoraLive({
           ];
           return next.slice(0, 6);
         });
-        if (payload.is_admin && payload.user_id !== hostId) {
+        // Premium welcome: honor per-user preference (any user, not only admins)
+        const wtype = payload.welcome_type as string | undefined;
+        const wurl = payload.welcome_video_url as string | undefined;
+        if (payload.user_id === hostId) return;
+        if (wtype === "off") return;
+        if (wtype === "video" && wurl) {
+          setAdminWelcome({
+            name: payload.display_name || "Visitante",
+            avatar: payload.avatar_url || null,
+            videoUrl: wurl,
+          });
+          return;
+        }
+        if (payload.is_admin) {
           setAdminWelcome({
             name: payload.display_name || "Administrador",
             avatar: payload.avatar_url || null,
+            videoUrl: null,
           });
         }
       })
-      .subscribe((status) => {
+      .subscribe(async (status) => {
         if (status === "SUBSCRIBED" && user) {
+          // Read the user's welcome preferences from their profile
+          const { data: myProf } = await supabase
+            .from("profiles")
+            .select("welcome_type,welcome_video_url")
+            .eq("id", user.id)
+            .maybeSingle();
           bc.send({
             type: "broadcast",
             event: "join",
@@ -272,6 +291,8 @@ export function AgoraLive({
               display_name: profile?.display_name,
               avatar_url: profile?.avatar_url,
               is_admin: viewerIsAdmin,
+              welcome_type: (myProf as any)?.welcome_type ?? "animation",
+              welcome_video_url: (myProf as any)?.welcome_video_url ?? null,
             },
           });
         }
@@ -284,11 +305,24 @@ export function AgoraLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveId, user?.id]);
 
-  // Auto-hide admin welcome
+  // Auto-hide admin welcome (longer if video)
   useEffect(() => {
     if (!adminWelcome) return;
-    const t = setTimeout(() => setAdminWelcome(null), 4500);
+    const dur = adminWelcome.videoUrl ? 8000 : 4500;
+    const t = setTimeout(() => setAdminWelcome(null), dur);
     return () => clearTimeout(t);
+  }, [adminWelcome]);
+
+  // Try to play welcome video with sound (may be muted by autoplay policy)
+  useEffect(() => {
+    const v = welcomeVideoRef.current;
+    if (!v || !adminWelcome?.videoUrl) return;
+    v.muted = false;
+    v.volume = 1;
+    v.play().catch(() => {
+      v.muted = true;
+      v.play().catch(() => {});
+    });
   }, [adminWelcome]);
 
   // Auto-hide ticker after some seconds
