@@ -53,14 +53,13 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
     } catch {}
     console.log("[fcm] token saved to profile:", userId);
 
-    // Foreground messages
-    onMessage(messaging, (payload) => {
-      const data = payload.data ?? {};
-      const title = payload.notification?.title || data.title || "Afilishop";
-      const body = payload.notification?.body || data.body || "";
-      const image = payload.notification?.image || data.image;
-      const url = data.url || "/";
-      showPushToast({ title, body, image, url });
+    // Foreground: do NOT show a toast here — the realtime `notifications`
+    // subscription in useNotifications already surfaces an in-app toast for
+    // every new row. Firing here too caused duplicate toasts (one from FCM
+    // + one from realtime) for the same event. We still register the
+    // handler as a no-op so FCM knows the page is alive.
+    onMessage(messaging, () => {
+      /* handled by realtime subscription */
     });
 
     return token;
