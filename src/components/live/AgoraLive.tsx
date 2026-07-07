@@ -406,12 +406,17 @@ export function AgoraLive({
         clientY = (e as React.MouseEvent).clientY;
       }
       spawnHeart(clientX - rect.left, clientY - rect.top);
-      // broadcast → self:true above increments the counter for us too
-      bcRef.current?.send({
-        type: "broadcast",
-        event: "like",
-        payload: { user_id: user?.id || "anon", ts: Date.now() },
-      });
+      // Optimistic bump + debounced persistence via RPC (broadcast to postgres UPDATE will sync all clients)
+      setLikes((l) => l + 1);
+      pendingLikesRef.current += 1;
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = setTimeout(() => {
+        const delta = pendingLikesRef.current;
+        pendingLikesRef.current = 0;
+        if (delta > 0) {
+          supabase.rpc("increment_live_likes", { _live_id: liveId, _delta: delta }).then(() => {});
+        }
+      }, 900);
     },
     [spawnHeart, user?.id],
   );
