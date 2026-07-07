@@ -1815,6 +1815,10 @@ export type Database = {
         Args: { target_user_id: string }
         Returns: undefined
       }
+      admin_delete_video: {
+        Args: { _reason?: string; _video_id: string }
+        Returns: undefined
+      }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
       delete_user_account: { Args: never; Returns: undefined }
       get_monthly_ranking: {

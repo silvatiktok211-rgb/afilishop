@@ -171,17 +171,10 @@ export function VideoFeedItem({
       return;
     }
     setDeleting(true);
-    // Notify owner BEFORE delete (admin removing someone else's video)
-    if (needsReason) {
-      await supabase.from("notifications").insert({
-        user_id: video.user_id,
-        type: "admin",
-        title: "Seu vídeo foi removido",
-        body: `Motivo: ${reason.trim()}`,
-        is_system_protected: true,
-      });
-    }
-    const { error } = await supabase.from("social_videos").delete().eq("id", video.id);
+    const { error } = await supabase.rpc("admin_delete_video", {
+      _video_id: video.id,
+      _reason: needsReason ? reason.trim() : undefined,
+    });
     setDeleting(false);
     if (error) {
       toast.error(error.message || "Falha ao excluir vídeo");
