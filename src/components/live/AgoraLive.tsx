@@ -94,9 +94,14 @@ export function AgoraLive({
   const [floatingHearts, setFloatingHearts] = useState<
     { id: number; x: number; y: number; hue: number }[]
   >([]);
-  const [adminWelcome, setAdminWelcome] = useState<null | { name: string; avatar: string | null }>(null);
+  const [adminWelcome, setAdminWelcome] = useState<
+    null | { name: string; avatar: string | null; videoUrl?: string | null }
+  >(null);
   const bcRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const heartIdRef = useRef(0);
+  const pendingLikesRef = useRef(0);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const welcomeVideoRef = useRef<HTMLVideoElement | null>(null);
   const { user, profile, isAdmin: viewerIsAdmin } = useAuth();
   const fnListGifts = useServerFn(listGifts);
   const fnSendGift = useServerFn(sendGift);
@@ -179,14 +184,31 @@ export function AgoraLive({
       .catch(() => {});
   }, [fnListGifts]);
 
-  // Realtime: viewers + gift ticker
+  // Realtime: viewers + total likes + gift ticker
   useEffect(() => {
+    // Fetch initial totals so the counter is populated on join
+    (async () => {
+      const { data } = await supabase
+        .from("lives")
+        .select("viewers_count,total_likes")
+        .eq("id", liveId)
+        .maybeSingle();
+      if (data) {
+        setViewers(((data as any).viewers_count) || 0);
+        setLikes(Number((data as any).total_likes) || 0);
+      }
+    })();
+
     const ch = supabase
       .channel(`live-${liveId}`)
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "lives", filter: `id=eq.${liveId}` },
-        (payload) => setViewers(((payload.new as any)?.viewers_count) || 0),
+        (payload) => {
+          const row = payload.new as any;
+          setViewers(row?.viewers_count || 0);
+          if (typeof row?.total_likes === "number") setLikes(row.total_likes);
+        },
       )
       .on(
         "postgres_changes",
@@ -213,11 +235,10 @@ export function AgoraLive({
     };
   }, [liveId]);
 
-  // Broadcast: likes counter + real viewer avatars + admin welcome
+  // Broadcast: likes counter (visual burst) + real viewer avatars + admin welcome
   useEffect(() => {
     const bc = supabase.channel(`live-bc-${liveId}`, { config: { broadcast: { self: true } } });
-    bc.on("broadcast", { event: "like" }, () => setLikes((l) => l + 1))
-      .on("broadcast", { event: "join" }, ({ payload }) => {
+    bc.on("broadcast", { event: "join" }, ({ payload }) => {
         if (!payload?.user_id) return;
         setRecentViewers((prev) => {
           if (prev.some((p) => p.user_id === payload.user_id)) return prev;
@@ -232,15 +253,35 @@ export function AgoraLive({
           ];
           return next.slice(0, 6);
         });
-        if (payload.is_admin && payload.user_id !== hostId) {
+        // Premium welcome: honor per-user preference (any user, not only admins)
+        const wtype = payload.welcome_type as string | undefined;
+        const wurl = payload.welcome_video_url as string | undefined;
+        if (payload.user_id === hostId) return;
+        if (wtype === "off") return;
+        if (wtype === "video" && wurl) {
+          setAdminWelcome({
+            name: payload.display_name || "Visitante",
+            avatar: payload.avatar_url || null,
+            videoUrl: wurl,
+          });
+          return;
+        }
+        if (payload.is_admin) {
           setAdminWelcome({
             name: payload.display_name || "Administrador",
             avatar: payload.avatar_url || null,
+            videoUrl: null,
           });
         }
       })
-      .subscribe((status) => {
+      .subscribe(async (status) => {
         if (status === "SUBSCRIBED" && user) {
+          // Read the user's welcome preferences from their profile
+          const { data: myProf } = await supabase
+            .from("profiles")
+            .select("welcome_type,welcome_video_url")
+            .eq("id", user.id)
+            .maybeSingle();
           bc.send({
             type: "broadcast",
             event: "join",
@@ -250,6 +291,8 @@ export function AgoraLive({
               display_name: profile?.display_name,
               avatar_url: profile?.avatar_url,
               is_admin: viewerIsAdmin,
+              welcome_type: (myProf as any)?.welcome_type ?? "animation",
+              welcome_video_url: (myProf as any)?.welcome_video_url ?? null,
             },
           });
         }
@@ -262,11 +305,24 @@ export function AgoraLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveId, user?.id]);
 
-  // Auto-hide admin welcome
+  // Auto-hide admin welcome (longer if video)
   useEffect(() => {
     if (!adminWelcome) return;
-    const t = setTimeout(() => setAdminWelcome(null), 4500);
+    const dur = adminWelcome.videoUrl ? 8000 : 4500;
+    const t = setTimeout(() => setAdminWelcome(null), dur);
     return () => clearTimeout(t);
+  }, [adminWelcome]);
+
+  // Try to play welcome video with sound (may be muted by autoplay policy)
+  useEffect(() => {
+    const v = welcomeVideoRef.current;
+    if (!v || !adminWelcome?.videoUrl) return;
+    v.muted = false;
+    v.volume = 1;
+    v.play().catch(() => {
+      v.muted = true;
+      v.play().catch(() => {});
+    });
   }, [adminWelcome]);
 
   // Auto-hide ticker after some seconds
@@ -350,14 +406,19 @@ export function AgoraLive({
         clientY = (e as React.MouseEvent).clientY;
       }
       spawnHeart(clientX - rect.left, clientY - rect.top);
-      // broadcast → self:true above increments the counter for us too
-      bcRef.current?.send({
-        type: "broadcast",
-        event: "like",
-        payload: { user_id: user?.id || "anon", ts: Date.now() },
-      });
+      // Optimistic bump + debounced persistence via RPC (broadcast to postgres UPDATE will sync all clients)
+      setLikes((l) => l + 1);
+      pendingLikesRef.current += 1;
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = setTimeout(() => {
+        const delta = pendingLikesRef.current;
+        pendingLikesRef.current = 0;
+        if (delta > 0) {
+          supabase.rpc("increment_live_likes", { _live_id: liveId, _delta: delta }).then(() => {});
+        }
+      }, 900);
     },
-    [spawnHeart, user?.id],
+    [spawnHeart, liveId],
   );
 
 
@@ -435,8 +496,32 @@ export function AgoraLive({
         ))}
       </div>
 
-      {/* Admin premium welcome overlay */}
-      {adminWelcome && (
+      {/* Premium welcome overlay: video (with sound) OR default animation */}
+      {adminWelcome && adminWelcome.videoUrl ? (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none animate-fade-in">
+          <div className="relative w-[86%] max-w-[420px] aspect-[9/16] rounded-3xl overflow-hidden ring-4 ring-amber-300 shadow-2xl shadow-fuchsia-500/40">
+            <video
+              ref={welcomeVideoRef}
+              src={adminWelcome.videoUrl}
+              className="absolute inset-0 h-full w-full object-cover"
+              autoPlay
+              playsInline
+            />
+            <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/80 to-transparent flex items-center gap-2">
+              <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black">
+                {adminWelcome.avatar ? (
+                  <img src={adminWelcome.avatar} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <Crown className="h-4 w-4 text-amber-200 m-auto mt-2.5" />
+                )}
+              </div>
+              <p className="text-white text-sm font-black drop-shadow">
+                {adminWelcome.name} entrou ✨
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : adminWelcome ? (
         <div className="absolute inset-x-0 top-24 z-30 flex justify-center pointer-events-none">
           <div className="animate-scale-in flex items-center gap-3 rounded-full pl-1 pr-4 py-1 bg-gradient-to-r from-amber-300 via-fuchsia-500 to-rose-500 ring-2 ring-white/40 shadow-2xl shadow-fuchsia-500/50">
             <div className="h-9 w-9 rounded-full overflow-hidden ring-2 ring-white bg-black grid place-items-center">
@@ -454,7 +539,7 @@ export function AgoraLive({
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Gift video overlay */}
       <GiftOverlay liveId={liveId} />
@@ -507,11 +592,13 @@ export function AgoraLive({
               </div>
             )}
             <span className="text-[12px] font-black drop-shadow">{formatCount(viewers || 0)}</span>
-            {likes > 0 && (
-              <span className="flex items-center gap-0.5 text-[11px] font-black text-rose-300 drop-shadow">
-                <Heart className="h-3 w-3 fill-rose-400 text-rose-400" /> {formatCount(likes)}
-              </span>
-            )}
+            <span
+              key={likes}
+              className="flex items-center gap-0.5 rounded-full bg-gradient-to-r from-pink-500/80 to-rose-600/80 ring-1 ring-white/30 px-2 py-0.5 text-[12px] font-black text-white drop-shadow animate-scale-in"
+              aria-label={`${likes} curtidas na live`}
+            >
+              <Heart className="h-3.5 w-3.5 fill-white text-white" /> {formatCount(likes)}
+            </span>
             <button onClick={onLeave} className="h-8 w-8 rounded-full bg-black/40 backdrop-blur grid place-items-center" aria-label="Sair">
               <X className="h-5 w-5" />
             </button>
