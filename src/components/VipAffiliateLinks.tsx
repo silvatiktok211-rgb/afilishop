@@ -44,6 +44,8 @@ export function VipAffiliateLinks() {
   const markDone = useServerFn(markPremiumTutorialDone);
   const reqSlots = useServerFn(requestExtraSlots);
   const getSettings = useServerFn(getPremiumSettings);
+  const searchML = useServerFn(searchMLProducts);
+  const getMLDetail = useServerFn(getMLProductDetail);
 
   const [loading, setLoading] = useState(true);
   const [tutorialDone, setTutorialDone] = useState(false);
