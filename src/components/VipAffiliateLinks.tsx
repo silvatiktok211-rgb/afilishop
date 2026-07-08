@@ -242,6 +242,40 @@ export function VipAffiliateLinks() {
             <span className="text-base font-black text-[#FF6B00] tabular-nums">{remaining}/{totalSlots}</span>
           </div>
 
+          {/* Busca no Mercado Livre (visitante) */}
+          <MLSearchBlock
+            query={searchQuery}
+            setQuery={setSearchQuery}
+            searching={searching}
+            results={searchResults}
+            onSearch={async () => {
+              const q = searchQuery.trim();
+              if (q.length < 2) { toast.error("Digite ao menos 2 caracteres"); return; }
+              setSearching(true);
+              try {
+                const r = await searchML({ data: { q, limit: 20 } });
+                setSearchResults(r.results || []);
+                if (!r.results?.length) toast.info("Nenhum produto encontrado");
+              } catch (e: any) {
+                toast.error(e.message || "Falha na busca");
+              } finally { setSearching(false); }
+            }}
+            onOpen={async (id: string) => {
+              setLoadingDetail(true);
+              setDetailImgIdx(0);
+              setSelectedDetail({ __loading: true });
+              try {
+                const d = await getMLDetail({ data: { id } });
+                setSelectedDetail(d);
+              } catch (e: any) {
+                toast.error(e.message || "Falha ao carregar produto");
+                setSelectedDetail(null);
+              } finally { setLoadingDetail(false); }
+            }}
+            onClear={() => { setSearchResults(null); setSearchQuery(""); }}
+          />
+
+
           {/* Cadastro único */}
           {!noSlots ? (
             <div className="mt-4 rounded-2xl border-2 border-dashed border-orange-300 bg-white dark:bg-card p-4 space-y-3">
