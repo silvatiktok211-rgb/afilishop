@@ -76,6 +76,14 @@ export function VipAffiliateLinks() {
   // carousel
   const [slide, setSlide] = useState(0);
 
+  // ML search (in-app visitor navigation)
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<any[] | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<any | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailImgIdx, setDetailImgIdx] = useState(0);
+
   const baseSlots = sub?.slots_total ?? 0;
   const extras = (sub as any)?.extra_slots ?? 0;
   const totalSlots = baseSlots + extras;
