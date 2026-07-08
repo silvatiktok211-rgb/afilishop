@@ -128,6 +128,31 @@ function PlanosPage() {
 
   const paidPlans = plans.filter((p) => p.code !== "free");
   const popularPlan = paidPlans.find((p) => p.tier === 2) || paidPlans[0];
+  const { isVip } = useVip();
+
+  if (isVip) {
+    return (
+      <div className="min-h-screen bg-background pb-24">
+        <div className="sticky top-0 z-30 bg-white/95 dark:bg-background/95 backdrop-blur-md border-b border-zinc-100 dark:border-border">
+          <div className="max-w-xl mx-auto px-4 h-14 flex items-center gap-3">
+            <button
+              onClick={() => navigate({ to: "/" })}
+              className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-secondary"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2">
+              <Crown className="h-5 w-5 text-primary" />
+              <h1 className="text-lg font-bold">VIP</h1>
+            </div>
+          </div>
+        </div>
+        <div className="max-w-xl mx-auto px-4 py-4">
+          <VipAffiliateLinks />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white pb-24">
