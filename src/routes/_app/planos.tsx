@@ -20,6 +20,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { activatePlayBillingPurchase } from "@/lib/srv/play-billing.functions";
 import { isAndroidTWA, PLAN_TO_SKU, purchaseSku } from "@/lib/play-billing";
 import { PlanDetailDialog } from "@/components/PlanDetailDialog";
+import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
+import { useVip } from "@/hooks/useVip";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
