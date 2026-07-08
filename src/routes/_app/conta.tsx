@@ -30,6 +30,7 @@ import {
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { useSubscription } from "@/hooks/useSubscription";
+import { useVip } from "@/hooks/useVip";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
