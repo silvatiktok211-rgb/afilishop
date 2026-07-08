@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Crown, Loader2, Search, Check, X, Trash2, PlayCircle, Plus, Minus, MessageCircle, Package, Sparkles, ShoppingBag, Link as LinkIcon, ArrowRight, ChevronLeft } from "lucide-react";
+import { Crown, Loader2, Search, Check, X, Trash2, PlayCircle, Plus, Minus, MessageCircle, Package, Sparkles, ShoppingBag, Link as LinkIcon, ArrowRight, ChevronLeft, Star, Truck, Copy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSubscription } from "@/hooks/useSubscription";
