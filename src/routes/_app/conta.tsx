@@ -61,7 +61,6 @@ function AccountPage() {
   const { balance, award } = usePoints();
   const { sub } = useSubscription();
   const { isVip } = useVip();
-  const isVip = (sub?.tier ?? 0) >= 3;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [newName, setNewName] = useState("");
