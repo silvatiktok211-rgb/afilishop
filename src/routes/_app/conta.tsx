@@ -60,6 +60,7 @@ function AccountPage() {
   const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading, refreshProfile } = useAuth();
   const { balance, award } = usePoints();
   const { sub } = useSubscription();
+  const { isVip } = useVip();
   const isVip = (sub?.tier ?? 0) >= 3;
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
