@@ -16,7 +16,7 @@ export {
   mlRefreshNow,
   mlDisconnect,
 } from "@/lib/srv/ml-oauth.functions";
-export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts } from "@/lib/srv/ml.functions";
+export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts, searchMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
 export { awardPoints } from "@/lib/srv/points.functions";
 export { trackProductView } from "@/lib/srv/tracking.functions";
 export { getMLEnrichment } from "@/lib/srv/ml.functions";

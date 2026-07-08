@@ -1049,3 +1049,86 @@ export const backfillMLProducts = createServerFn({ method: "POST" })
     return { ok: true, updated, failed, skipped };
   });
 
+// ============================================================
+// Public ML search (visitor navigation) — for VIP in-app search
+// Uses public endpoints (no auth required); safe to call without token.
+// ============================================================
+export const searchMLProducts = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({
+      q: z.string().trim().min(2).max(120),
+      limit: z.number().int().min(1).max(50).optional(),
+      offset: z.number().int().min(0).max(1000).optional(),
+    }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await requireAdminOrVip(context.userId);
+    const limit = data.limit ?? 20;
+    const offset = data.offset ?? 0;
+    const url = `/sites/MLB/search?q=${encodeURIComponent(data.q)}&limit=${limit}&offset=${offset}`;
+    const res = await callML(url);
+    if (!res.ok) throw new Error(`Falha na busca (${res.status})`);
+    const json: any = await res.json();
+    const results = Array.isArray(json.results) ? json.results : [];
+    return {
+      total: Number(json.paging?.total ?? results.length),
+      results: results.map((it: any) => ({
+        id: it.id as string,
+        title: it.title as string,
+        price: Number(it.price ?? 0),
+        original_price: it.original_price ? Number(it.original_price) : null,
+        currency: it.currency_id ?? "BRL",
+        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail) || "",
+        permalink: it.permalink as string,
+        free_shipping: Boolean(it.shipping?.free_shipping),
+        sold_quantity: Number(it.sold_quantity ?? 0),
+        condition: it.condition ?? null,
+        rating: it.reviews?.rating_average ?? null,
+        rating_count: it.reviews?.total ?? null,
+      })),
+    };
+  });
+
+export const getMLProductDetail = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().trim().min(3).max(64) }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await requireAdminOrVip(context.userId);
+    const mlbId = normalizeMLB(data.id) || data.id.toUpperCase();
+    const [itemRes, descRes] = await Promise.all([
+      callML(`/items/${mlbId}`),
+      callML(`/items/${mlbId}/description`),
+    ]);
+    if (!itemRes.ok) throw new Error(`HTTP ${itemRes.status}`);
+    const item: any = await itemRes.json();
+    const desc: any = descRes.ok ? await descRes.json() : null;
+    const pictures: string[] = Array.isArray(item.pictures)
+      ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
+      : [];
+    const attributes = Array.isArray(item.attributes)
+      ? item.attributes
+          .filter((a: any) => a.value_name && a.name)
+          .slice(0, 30)
+          .map((a: any) => ({ name: a.name as string, value: a.value_name as string }))
+      : [];
+    return {
+      id: item.id as string,
+      title: item.title as string,
+      price: Number(item.price ?? 0),
+      original_price: item.original_price ? Number(item.original_price) : null,
+      currency: item.currency_id ?? "BRL",
+      pictures,
+      thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
+      free_shipping: Boolean(item.shipping?.free_shipping),
+      sold_quantity: Number(item.sold_quantity ?? 0),
+      available_quantity: Number(item.available_quantity ?? 0),
+      condition: item.condition ?? null,
+      attributes,
+      description: (desc?.plain_text || desc?.text || "").slice(0, 8000),
+      permalink: item.permalink ?? null,
+    };
+  });
+
