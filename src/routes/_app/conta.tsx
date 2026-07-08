@@ -30,6 +30,7 @@ import {
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { useSubscription } from "@/hooks/useSubscription";
+import { useVip } from "@/hooks/useVip";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -59,7 +60,7 @@ function AccountPage() {
   const { user, profile, isAdmin, isEditor, canManageProducts, signOut, loading, refreshProfile } = useAuth();
   const { balance, award } = usePoints();
   const { sub } = useSubscription();
-  const isVip = (sub?.tier ?? 0) >= 3;
+  const { isVip } = useVip();
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
   const [newName, setNewName] = useState("");
@@ -751,7 +752,7 @@ function AccountPage() {
           </Link>
         </div>
 
-        <VipAffiliateLinks />
+        {!isVip && <VipAffiliateLinks />}
 
         {/* Danger zone */}
         <div className="mt-8 space-y-3">
