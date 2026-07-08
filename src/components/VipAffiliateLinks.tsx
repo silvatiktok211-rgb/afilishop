@@ -425,9 +425,196 @@ export function VipAffiliateLinks() {
           />
         </DialogContent>
       </Dialog>
+
+      {/* Dialog: detalhe do produto (visualização estilo página ML) */}
+      <Dialog open={!!selectedDetail} onOpenChange={(o) => { if (!o) setSelectedDetail(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
+          {loadingDetail || selectedDetail?.__loading ? (
+            <div className="py-16 flex items-center justify-center text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando produto…
+            </div>
+          ) : selectedDetail ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-base line-clamp-2 pr-6">{selectedDetail.title}</DialogTitle>
+              </DialogHeader>
+
+              {selectedDetail.pictures?.length > 0 && (
+                <div className="space-y-2">
+                  <div className="aspect-square bg-white rounded-xl overflow-hidden border flex items-center justify-center">
+                    <img
+                      src={selectedDetail.pictures[detailImgIdx] || selectedDetail.thumbnail}
+                      alt={selectedDetail.title}
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                  {selectedDetail.pictures.length > 1 && (
+                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                      {selectedDetail.pictures.slice(0, 12).map((src: string, i: number) => (
+                        <button
+                          key={i}
+                          onClick={() => setDetailImgIdx(i)}
+                          className={`shrink-0 h-14 w-14 rounded-lg border-2 overflow-hidden bg-white ${i === detailImgIdx ? "border-[#FF6B00]" : "border-border"}`}
+                        >
+                          <img src={src} className="h-full w-full object-contain" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                {selectedDetail.original_price && selectedDetail.original_price > selectedDetail.price && (
+                  <p className="text-xs text-muted-foreground line-through">
+                    {formatPrice(selectedDetail.original_price, selectedDetail.currency)}
+                  </p>
+                )}
+                <p className="text-2xl font-black text-[#FF6B00]">
+                  {formatPrice(selectedDetail.price, selectedDetail.currency)}
+                </p>
+                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                  {selectedDetail.free_shipping && (
+                    <span className="inline-flex items-center gap-1 text-green-600 font-semibold">
+                      <Truck className="h-3 w-3" /> Frete grátis
+                    </span>
+                  )}
+                  {selectedDetail.sold_quantity > 0 && (
+                    <span>{selectedDetail.sold_quantity}+ vendidos</span>
+                  )}
+                  {selectedDetail.condition && (
+                    <span className="capitalize">{selectedDetail.condition === "new" ? "Novo" : selectedDetail.condition}</span>
+                  )}
+                </div>
+              </div>
+
+              {selectedDetail.attributes?.length > 0 && (
+                <div className="rounded-xl border bg-muted/30 p-3">
+                  <p className="text-xs font-bold mb-2">Características</p>
+                  <div className="grid grid-cols-1 gap-1 text-xs">
+                    {selectedDetail.attributes.slice(0, 8).map((a: any, i: number) => (
+                      <div key={i} className="flex justify-between gap-2 border-b border-border/40 py-1 last:border-0">
+                        <span className="text-muted-foreground">{a.name}</span>
+                        <span className="font-medium text-right">{a.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedDetail.description && (
+                <div>
+                  <p className="text-xs font-bold mb-1">Descrição</p>
+                  <p className="text-xs text-muted-foreground whitespace-pre-line line-clamp-[12]">
+                    {selectedDetail.description}
+                  </p>
+                </div>
+              )}
+
+              <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 bg-background border-t space-y-2">
+                <p className="text-[11px] text-center text-muted-foreground">
+                  Abra o produto no Mercado Livre, toque em <strong>Compartilhar</strong> e copie o link. Depois, cole no campo <strong>Link do produto</strong>.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={async () => {
+                      if (!selectedDetail.permalink) return;
+                      try {
+                        await navigator.clipboard.writeText(selectedDetail.permalink);
+                        toast.success("Link copiado! Cole no campo de link do produto.");
+                      } catch { toast.error("Não foi possível copiar"); }
+                    }}
+                  >
+                    <Copy className="h-4 w-4 mr-1" /> Copiar link
+                  </Button>
+                  <Button
+                    className="rounded-full bg-[#FF6B00] hover:bg-orange-600"
+                    onClick={() => selectedDetail.permalink && window.open(selectedDetail.permalink, "_blank", "noopener")}
+                  >
+                    Abrir no ML <ArrowRight className="h-4 w-4 ml-1" />
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
+function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, onClear }: any) {
+  return (
+    <div className="mt-4 rounded-2xl border bg-white dark:bg-card p-3 space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="rounded-full pl-9"
+            placeholder="Buscar produto no Mercado Livre..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") onSearch(); }}
+            disabled={searching}
+          />
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          className="rounded-full shrink-0 bg-[#FF6B00] hover:bg-orange-600"
+          onClick={onSearch}
+          disabled={searching || query.trim().length < 2}
+        >
+          {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : "Buscar"}
+        </Button>
+      </div>
+
+      {results && (
+        <>
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>{results.length} resultado{results.length === 1 ? "" : "s"}</span>
+            <button className="underline" onClick={onClear}>Limpar</button>
+          </div>
+          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+            {results.map((r: any) => (
+              <button
+                key={r.id}
+                onClick={() => onOpen(r.id)}
+                className="w-full text-left rounded-xl border bg-card hover:bg-orange-50/40 dark:hover:bg-orange-500/5 transition p-2 flex gap-3"
+              >
+                {r.thumbnail && (
+                  <img src={r.thumbnail} alt="" className="h-16 w-16 object-contain rounded-lg bg-white shrink-0" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold line-clamp-2">{r.title}</p>
+                  <p className="text-sm font-black text-[#FF6B00] mt-0.5">{formatPrice(r.price, r.currency)}</p>
+                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground mt-0.5">
+                    {r.free_shipping && (
+                      <span className="inline-flex items-center gap-0.5 text-green-600 font-semibold">
+                        <Truck className="h-2.5 w-2.5" /> Frete grátis
+                      </span>
+                    )}
+                    {r.rating != null && (
+                      <span className="inline-flex items-center gap-0.5">
+                        <Star className="h-2.5 w-2.5 fill-yellow-400 text-yellow-400" />
+                        {Number(r.rating).toFixed(1)}
+                        {r.rating_count ? ` (${r.rating_count})` : ""}
+                      </span>
+                    )}
+                    {r.sold_quantity > 0 && <span>{r.sold_quantity}+ vend.</span>}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 
 // ---------- subcomponents ----------
 
