@@ -578,7 +578,7 @@ function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, 
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="rounded-full pl-9"
-            placeholder="Buscar produto no Mercado Livre..."
+            placeholder="Buscar por nome ou colar link/ID do Mercado Livre..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") onSearch(); }}
