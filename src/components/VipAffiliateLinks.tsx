@@ -630,6 +630,11 @@ function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, 
                     )}
                     {r.sold_quantity > 0 && <span>{r.sold_quantity}+ vend.</span>}
                   </div>
+                  {r.description && (
+                    <p className="text-[11px] text-muted-foreground mt-1 line-clamp-3 leading-snug">
+                      {r.description}
+                    </p>
+                  )}
                 </div>
               </button>
             ))}
