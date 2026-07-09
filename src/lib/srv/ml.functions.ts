@@ -319,7 +319,9 @@ export function extractMLBIdLocally(input: string): string | null {
   if (/meli\.la/i.test(raw)) return null;
 
   const parsed = parseMLUrl(raw);
-  return parsed.mlb || parsed.itemId || null;
+  // Prefer itemId (real anúncio, works with /items/) over catalog mlb (/p/MLB → /products/).
+  // Share links often include both; the item_id is the specific listing the user picked.
+  return parsed.itemId || parsed.mlb || null;
 }
 
 /**
