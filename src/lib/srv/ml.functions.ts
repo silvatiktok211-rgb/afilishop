@@ -373,7 +373,8 @@ export function validateMLInput(
   return { ok: true, parsed };
 }
 
-async function resolveMLB(input: string): Promise<string | null> {
+async function resolveMLB(input: string, opts?: { skipParamMatch?: boolean }): Promise<string | null> {
+  const skipParamMatch = opts?.skipParamMatch === true;
   const raw = (input || "").trim();
   if (!raw) return null;
 
