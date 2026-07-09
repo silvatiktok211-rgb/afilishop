@@ -378,11 +378,13 @@ async function resolveMLB(input: string, opts?: { skipParamMatch?: boolean }): P
   const raw = (input || "").trim();
   if (!raw) return null;
 
-  // 1. Fast path: pure local extraction, no network
-  const localId = extractMLBIdLocally(raw);
-  if (localId) {
-    console.log(`[resolveMLB] ✓ Resolved locally: ${localId}`);
-    return localId;
+  // 1. Fast path: pure local extraction, no network (skipped on forced re-resolve)
+  if (!skipParamMatch) {
+    const localId = extractMLBIdLocally(raw);
+    if (localId) {
+      console.log(`[resolveMLB] ✓ Resolved locally: ${localId}`);
+      return localId;
+    }
   }
 
   // 2. If it's not even an HTTP URL, abort — never burn an API call on garbage
