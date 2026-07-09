@@ -373,15 +373,18 @@ export function validateMLInput(
   return { ok: true, parsed };
 }
 
-async function resolveMLB(input: string): Promise<string | null> {
+async function resolveMLB(input: string, opts?: { skipParamMatch?: boolean }): Promise<string | null> {
+  const skipParamMatch = opts?.skipParamMatch === true;
   const raw = (input || "").trim();
   if (!raw) return null;
 
-  // 1. Fast path: pure local extraction, no network
-  const localId = extractMLBIdLocally(raw);
-  if (localId) {
-    console.log(`[resolveMLB] ✓ Resolved locally: ${localId}`);
-    return localId;
+  // 1. Fast path: pure local extraction, no network (skipped on forced re-resolve)
+  if (!skipParamMatch) {
+    const localId = extractMLBIdLocally(raw);
+    if (localId) {
+      console.log(`[resolveMLB] ✓ Resolved locally: ${localId}`);
+      return localId;
+    }
   }
 
   // 2. If it's not even an HTTP URL, abort — never burn an API call on garbage
@@ -424,63 +427,61 @@ async function resolveMLB(input: string): Promise<string | null> {
     const finalUrl = res.url || "";
     console.log(`[resolveMLB] Final URL after redirects: ${finalUrl}`);
 
-    // Check final URL for MLB ID patterns (highest priority)
-    
-    // 1. Check for wid= or item_id= (even if encoded as %3A or %3D)
-    // This is the logic you suggested, which is very effective for affiliate links!
-    // We also decode the URL to handle double encoding.
-    const decodedFinalUrl = decodeURIComponent(finalUrl);
-    const regexParam = /(?:wid=|item_id(?:[:=]))(MLB\d+)/i;
-    const matchParam = decodedFinalUrl.match(regexParam) || finalUrl.match(/(?:wid=|item_id(?:%3A|%3a|%3D|%3d|=))(MLB\d+)/i);
-    
-    if (matchParam && matchParam[1]) {
-      const foundId = matchParam[1].toUpperCase();
-      console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${foundId}`);
-      // Validate that this is a real MLB ID (not an affiliate code like W3AK93)
-      if (isRealMLBId(foundId)) {
-        console.log(`[resolveMLB] ✓ Validated as real MLB ID: ${foundId}`);
-        return foundId;
-      } else {
-        console.warn(`[resolveMLB] Found ID ${foundId} does not match real MLB format, continuing search...`);
-      }
-    }
+    // Check final URL for MLB ID patterns (skipped on forced HTML re-resolve)
+    if (!skipParamMatch) {
+      // 1. Check for wid= or item_id= (even if encoded as %3A or %3D)
+      const decodedFinalUrl = decodeURIComponent(finalUrl);
+      const regexParam = /(?:wid=|item_id(?:[:=]))(MLB\d+)/i;
+      const matchParam = decodedFinalUrl.match(regexParam) || finalUrl.match(/(?:wid=|item_id(?:%3A|%3a|%3D|%3d|=))(MLB\d+)/i);
 
-    // 2. Catalog products (/p/MLB...)
-    const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
-    if (catalogMatch) {
-      const catalogId = catalogMatch[1].toUpperCase();
-      if (isRealMLBId(catalogId)) {
-        console.log(`[resolveMLB] ✓ ID found in catalog URL: ${catalogId}`);
-        return catalogId;
-      }
-    }
-
-    // 3. Standard product URL (MLB-1234567890)
-    const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
-    if (standardMatch) {
-      const standardId = `MLB${standardMatch[1]}`;
-      if (isRealMLBId(standardId)) {
-        console.log(`[resolveMLB] ✓ ID found in standard URL format: ${standardId}`);
-        return standardId;
-      }
-    }
-
-    // 4. URLSearchParams fallback
-    try {
-      const urlObj = new URL(finalUrl);
-      const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId") || urlObj.searchParams.get("wid");
-      if (itemIdParam) {
-        const paramId = itemIdParam.toUpperCase();
-        if (isRealMLBId(paramId)) {
-          console.log(`[resolveMLB] ✓ ID found via URLSearchParams: ${paramId}`);
-          return paramId;
+      if (matchParam && matchParam[1]) {
+        const foundId = matchParam[1].toUpperCase();
+        console.log(`[resolveMLB] ID found in URL parameters (wid/item_id): ${foundId}`);
+        if (isRealMLBId(foundId)) {
+          console.log(`[resolveMLB] ✓ Validated as real MLB ID: ${foundId}`);
+          return foundId;
+        } else {
+          console.warn(`[resolveMLB] Found ID ${foundId} does not match real MLB format, continuing search...`);
         }
       }
-    } catch (e) {
-      // ignore URL parsing errors for malformed finalUrls
+
+      // 2. Catalog products (/p/MLB...)
+      const catalogMatch = finalUrl.match(/\/p\/(MLB\d+)/i);
+      if (catalogMatch) {
+        const catalogId = catalogMatch[1].toUpperCase();
+        if (isRealMLBId(catalogId)) {
+          console.log(`[resolveMLB] ✓ ID found in catalog URL: ${catalogId}`);
+          return catalogId;
+        }
+      }
+
+      // 3. Standard product URL (MLB-1234567890)
+      const standardMatch = finalUrl.match(/MLB-?(\d{10,12})/i);
+      if (standardMatch) {
+        const standardId = `MLB${standardMatch[1]}`;
+        if (isRealMLBId(standardId)) {
+          console.log(`[resolveMLB] ✓ ID found in standard URL format: ${standardId}`);
+          return standardId;
+        }
+      }
+
+      // 4. URLSearchParams fallback
+      try {
+        const urlObj = new URL(finalUrl);
+        const itemIdParam = urlObj.searchParams.get("item_id") || urlObj.searchParams.get("productId") || urlObj.searchParams.get("wid");
+        if (itemIdParam) {
+          const paramId = itemIdParam.toUpperCase();
+          if (isRealMLBId(paramId)) {
+            console.log(`[resolveMLB] ✓ ID found via URLSearchParams: ${paramId}`);
+            return paramId;
+          }
+        }
+      } catch (e) {
+        // ignore URL parsing errors for malformed finalUrls
+      }
     }
 
-    // 3. If URL doesn't have it, we MUST parse the HTML
+    // If URL params didn't yield a valid id (or we're re-resolving), parse HTML
     const html = await res.text();
     const decodedHtml = html.replace(/\\u002F/g, "/").replace(/&amp;/g, "&");
 
@@ -750,6 +751,33 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       console.log(`[fetchMLProduct] /items/${mlbId} blocked or unavailable. Trying user product ${mlbuId} fallback...`);
       item = await fetchFromUserProduct(mlbuId, mlbId, originalInput);
       if (item?.id) resolvedItemId = item.id;
+    }
+
+    // Fallback: the initial id came from a URL param (e.g. wid=MLB...) but the API
+    // says 404. Re-resolve by scraping the HTML canonical/JSON-LD of the original URL.
+    if (!item && itemRes.status === 404 && /^https?:\/\//i.test(originalInput)) {
+      console.log(`[fetchMLProduct] 404 for ${mlbId}; re-resolving via HTML scrape...`);
+      const rescuedId = await resolveMLB(originalInput, { skipParamMatch: true });
+      if (rescuedId && rescuedId !== mlbId) {
+        console.log(`[fetchMLProduct] Rescued MLB id from HTML: ${rescuedId}`);
+        const retry = await callML(`/items/${rescuedId}`);
+        if (retry.ok) {
+          item = await retry.json();
+          resolvedItemId = rescuedId;
+          itemRes = retry;
+        } else if (retry.status === 404) {
+          const prodRetry = await callML(`/products/${rescuedId}`);
+          if (prodRetry.ok) {
+            const prod: any = await prodRetry.json();
+            const buyBox = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
+            if (buyBox && /^MLB\d+$/i.test(buyBox)) {
+              resolvedItemId = buyBox.toUpperCase();
+              const finalRes = await callML(`/items/${resolvedItemId}`);
+              if (finalRes.ok) { item = await finalRes.json(); itemRes = finalRes; }
+            }
+          }
+        }
+      }
     }
 
     if (!item) {
