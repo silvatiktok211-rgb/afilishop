@@ -253,9 +253,34 @@ export function VipAffiliateLinks() {
               if (q.length < 2) { toast.error("Digite ao menos 2 caracteres"); return; }
               setSearching(true);
               try {
-                const r = await searchML({ data: { q, limit: 20 } });
-                setSearchResults(r.results || []);
-                if (!r.results?.length) toast.info("Nenhum produto encontrado");
+                // Detect if the user pasted a URL / MLB id / short link — extract the ad code
+                // from any format: /p/MLB..., ?item_id=MLB..., wid=MLB..., meli.la/...
+                const looksLikeUrl = /^https?:\/\//i.test(q);
+                const looksLikeMLB = /MLB-?\d{6,15}/i.test(q) || /^\d{6,15}$/.test(q);
+                if (looksLikeUrl || looksLikeMLB) {
+                  const p: any = await fetchML({ data: { url: q } });
+                  // Show a single enriched result with photo + description in the listing
+                  setSearchResults([{
+                    id: p.ml_item_id,
+                    title: p.title,
+                    price: p.current_price,
+                    original_price: p.original_price,
+                    currency: "BRL",
+                    thumbnail: p.thumbnail,
+                    permalink: p.permalink,
+                    free_shipping: p.free_shipping,
+                    sold_quantity: 0,
+                    condition: null,
+                    rating: null,
+                    rating_count: null,
+                    description: (p.description || "").trim(),
+                  }]);
+                  toast.success("Anúncio identificado pelo link");
+                } else {
+                  const r = await searchML({ data: { q, limit: 20 } });
+                  setSearchResults(r.results || []);
+                  if (!r.results?.length) toast.info("Nenhum produto encontrado");
+                }
               } catch (e: any) {
                 toast.error(e.message || "Falha na busca");
               } finally { setSearching(false); }
@@ -553,7 +578,7 @@ function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, 
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="rounded-full pl-9"
-            placeholder="Buscar produto no Mercado Livre..."
+            placeholder="Buscar por nome ou colar link/ID do Mercado Livre..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") onSearch(); }}
@@ -605,6 +630,11 @@ function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, 
                     )}
                     {r.sold_quantity > 0 && <span>{r.sold_quantity}+ vend.</span>}
                   </div>
+                  {r.description && (
+                    <p className="text-[11px] text-muted-foreground mt-1 line-clamp-3 leading-snug">
+                      {r.description}
+                    </p>
+                  )}
                 </div>
               </button>
             ))}
