@@ -753,6 +753,33 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       if (item?.id) resolvedItemId = item.id;
     }
 
+    // Fallback: the initial id came from a URL param (e.g. wid=MLB...) but the API
+    // says 404. Re-resolve by scraping the HTML canonical/JSON-LD of the original URL.
+    if (!item && itemRes.status === 404 && /^https?:\/\//i.test(originalInput)) {
+      console.log(`[fetchMLProduct] 404 for ${mlbId}; re-resolving via HTML scrape...`);
+      const rescuedId = await resolveMLB(originalInput, { skipParamMatch: true });
+      if (rescuedId && rescuedId !== mlbId) {
+        console.log(`[fetchMLProduct] Rescued MLB id from HTML: ${rescuedId}`);
+        const retry = await callML(`/items/${rescuedId}`);
+        if (retry.ok) {
+          item = await retry.json();
+          resolvedItemId = rescuedId;
+          itemRes = retry;
+        } else if (retry.status === 404) {
+          const prodRetry = await callML(`/products/${rescuedId}`);
+          if (prodRetry.ok) {
+            const prod: any = await prodRetry.json();
+            const buyBox = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
+            if (buyBox && /^MLB\d+$/i.test(buyBox)) {
+              resolvedItemId = buyBox.toUpperCase();
+              const finalRes = await callML(`/items/${resolvedItemId}`);
+              if (finalRes.ok) { item = await finalRes.json(); itemRes = finalRes; }
+            }
+          }
+        }
+      }
+    }
+
     if (!item) {
       const j: any = await itemRes.json().catch(() => ({}));
       console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
