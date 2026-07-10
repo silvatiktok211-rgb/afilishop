@@ -269,26 +269,43 @@ export function parseMLUrl(input: string): MLUrlParsed {
   const pMatch = decoded.match(/\/p\/(MLB\d{6,15})/i);
   if (pMatch && isRealMLBId(pMatch[1])) out.mlb = pMatch[1].toUpperCase();
 
-  // 3) pdp_filters=item_id:MLB…  (reference anúncio)
-  const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
-  if (pdpMatch && isRealMLBId(pdpMatch[1])) out.itemId = pdpMatch[1].toUpperCase();
-
-  // 4) Query params via URLSearchParams (handles encoded values cleanly)
+  // 3) Query params via URLSearchParams — PRIORITY: wid > item_id > productId.
+  //    These correspond to the actual anúncio (item) selected by the user.
+  //    Never fall back to the /p/ or /up/ catalog id as an item_id.
+  const idCandidates: Array<{ source: string; value: string }> = [];
   if (urlObj) {
     const sp = urlObj.searchParams;
-    const candItem = sp.get("item_id") || sp.get("wid") || sp.get("productId");
-    if (candItem) {
-      const norm = normalizeMLB(candItem);
-      if (norm && isRealMLBId(norm)) {
-        if (!out.itemId) out.itemId = norm;
+    for (const key of ["wid", "item_id", "productId"] as const) {
+      const v = sp.get(key);
+      if (v) {
+        const norm = normalizeMLB(v);
+        if (norm && isRealMLBId(norm)) idCandidates.push({ source: key, value: norm });
       }
     }
-    // pdp_filters may also live as a whole query param
+    // pdp_filters=item_id:MLB… as a whole query param
     const pdpRaw = sp.get("pdp_filters");
-    if (pdpRaw && !out.itemId) {
+    if (pdpRaw) {
       const m = pdpRaw.match(/item_id[:=](MLB\d{6,15})/i);
-      if (m && isRealMLBId(m[1])) out.itemId = m[1].toUpperCase();
+      if (m && isRealMLBId(m[1])) idCandidates.push({ source: "pdp_filters", value: m[1].toUpperCase() });
     }
+  }
+  // Regex fallback on decoded string (handles double-encoded links).
+  const widRe = decoded.match(/[?&#]wid=(MLB\d{6,15})/i);
+  if (widRe && isRealMLBId(widRe[1])) idCandidates.push({ source: "wid(raw)", value: widRe[1].toUpperCase() });
+  const itemIdRe = decoded.match(/[?&#]item_id=(MLB\d{6,15})/i);
+  if (itemIdRe && isRealMLBId(itemIdRe[1])) idCandidates.push({ source: "item_id(raw)", value: itemIdRe[1].toUpperCase() });
+  const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
+  if (pdpMatch && isRealMLBId(pdpMatch[1])) idCandidates.push({ source: "pdp_filters(raw)", value: pdpMatch[1].toUpperCase() });
+
+  // Deduplicate keeping the priority order: wid > item_id > productId > pdp_filters.
+  const priority = ["wid", "wid(raw)", "item_id", "item_id(raw)", "productId", "pdp_filters", "pdp_filters(raw)"];
+  idCandidates.sort((a, b) => priority.indexOf(a.source) - priority.indexOf(b.source));
+  const chosen = idCandidates[0];
+  if (chosen) out.itemId = chosen.value;
+
+  if (out.isMLUrl && (idCandidates.length || out.mlb || out.mlbu)) {
+    console.log("[parseMLUrl] candidates=%o | chosen_item_id=%s | catalog_mlb=%s | mlbu=%s",
+      idCandidates, out.itemId, out.mlb, out.mlbu);
   }
 
   // 5) If no /p/ catalog match, but a bare MLB exists, treat as candidate mlb
