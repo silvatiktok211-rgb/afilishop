@@ -827,17 +827,17 @@ async function fetchCategoryPath(categoryId: string | null | undefined): Promise
 
 async function fetchFromUserProduct(userProductId: string, fallbackItemId: string, originalInput: string) {
   const [userProductRes, offersRes, descRes] = await Promise.all([
-    callML(`/user-products/${userProductId}`),
-    callML(`/products/${userProductId}/items`),
-    callML(`/items/${fallbackItemId}/description`),
+    callMLJsonLogged(`/user-products/${userProductId}`),
+    callMLJsonLogged(`/products/${userProductId}/items`),
+    callMLJsonLogged(`/items/${fallbackItemId}/description`),
   ]);
 
   if (!userProductRes.ok) return null;
 
-  const userProduct: any = await userProductRes.json();
-  const offers: any = offersRes.ok ? await offersRes.json().catch(() => null) : null;
+  const userProduct: any = userProductRes.json;
+  const offers: any = offersRes.ok ? offersRes.json : null;
   const offer = Array.isArray(offers?.results) ? offers.results[0] : null;
-  const desc: any = descRes.ok ? await descRes.json().catch(() => null) : null;
+  const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
     : [];
