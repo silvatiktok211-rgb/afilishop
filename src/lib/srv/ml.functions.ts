@@ -269,26 +269,43 @@ export function parseMLUrl(input: string): MLUrlParsed {
   const pMatch = decoded.match(/\/p\/(MLB\d{6,15})/i);
   if (pMatch && isRealMLBId(pMatch[1])) out.mlb = pMatch[1].toUpperCase();
 
-  // 3) pdp_filters=item_id:MLB…  (reference anúncio)
-  const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
-  if (pdpMatch && isRealMLBId(pdpMatch[1])) out.itemId = pdpMatch[1].toUpperCase();
-
-  // 4) Query params via URLSearchParams (handles encoded values cleanly)
+  // 3) Query params via URLSearchParams — PRIORITY: wid > item_id > productId.
+  //    These correspond to the actual anúncio (item) selected by the user.
+  //    Never fall back to the /p/ or /up/ catalog id as an item_id.
+  const idCandidates: Array<{ source: string; value: string }> = [];
   if (urlObj) {
     const sp = urlObj.searchParams;
-    const candItem = sp.get("item_id") || sp.get("wid") || sp.get("productId");
-    if (candItem) {
-      const norm = normalizeMLB(candItem);
-      if (norm && isRealMLBId(norm)) {
-        if (!out.itemId) out.itemId = norm;
+    for (const key of ["wid", "item_id", "productId"] as const) {
+      const v = sp.get(key);
+      if (v) {
+        const norm = normalizeMLB(v);
+        if (norm && isRealMLBId(norm)) idCandidates.push({ source: key, value: norm });
       }
     }
-    // pdp_filters may also live as a whole query param
+    // pdp_filters=item_id:MLB… as a whole query param
     const pdpRaw = sp.get("pdp_filters");
-    if (pdpRaw && !out.itemId) {
+    if (pdpRaw) {
       const m = pdpRaw.match(/item_id[:=](MLB\d{6,15})/i);
-      if (m && isRealMLBId(m[1])) out.itemId = m[1].toUpperCase();
+      if (m && isRealMLBId(m[1])) idCandidates.push({ source: "pdp_filters", value: m[1].toUpperCase() });
     }
+  }
+  // Regex fallback on decoded string (handles double-encoded links).
+  const widRe = decoded.match(/[?&#]wid=(MLB\d{6,15})/i);
+  if (widRe && isRealMLBId(widRe[1])) idCandidates.push({ source: "wid(raw)", value: widRe[1].toUpperCase() });
+  const itemIdRe = decoded.match(/[?&#]item_id=(MLB\d{6,15})/i);
+  if (itemIdRe && isRealMLBId(itemIdRe[1])) idCandidates.push({ source: "item_id(raw)", value: itemIdRe[1].toUpperCase() });
+  const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
+  if (pdpMatch && isRealMLBId(pdpMatch[1])) idCandidates.push({ source: "pdp_filters(raw)", value: pdpMatch[1].toUpperCase() });
+
+  // Deduplicate keeping the priority order: wid > item_id > productId > pdp_filters.
+  const priority = ["wid", "wid(raw)", "item_id", "item_id(raw)", "productId", "pdp_filters", "pdp_filters(raw)"];
+  idCandidates.sort((a, b) => priority.indexOf(a.source) - priority.indexOf(b.source));
+  const chosen = idCandidates[0];
+  if (chosen) out.itemId = chosen.value;
+
+  if (out.isMLUrl && (idCandidates.length || out.mlb || out.mlbu)) {
+    console.log("[parseMLUrl] candidates=%o | chosen_item_id=%s | catalog_mlb=%s | mlbu=%s",
+      idCandidates, out.itemId, out.mlb, out.mlbu);
   }
 
   // 5) If no /p/ catalog match, but a bare MLB exists, treat as candidate mlb
@@ -717,35 +734,56 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     // Preserve the original input URL (could be Mali link or direct link)
     const originalInput = data.url.trim();
     console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
+    const parsedInput = parseMLUrl(originalInput);
     const mlbuId = extractMLBU(originalInput);
-    
+
     const mlbId = await resolveMLB(originalInput);
+    console.log(`[fetchMLProduct] IDs found → parsed=%o | mlbuId=%s | resolvedMLB=%s`, parsedInput, mlbuId, mlbId);
+
     if (!mlbId) {
       console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${originalInput}`);
       throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
     }
 
-    console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data from Mercado Livre API...`);
+    // Detect whether the resolved id is a CATALOG id (came from /p/ or /up/) with no real item_id.
+    // In that case, skip /items and go straight to /products to fetch buy_box_winner.
+    const resolvedIsCatalog =
+      !parsedInput.itemId &&
+      (parsedInput.mlb === mlbId || parsedInput.mlbu === mlbId);
+
+    console.log(`[fetchMLProduct] Chosen id=${mlbId} | resolvedIsCatalog=${resolvedIsCatalog} | endpoint=${resolvedIsCatalog ? "/products" : "/items"}`);
+
     let item: any | null = null;
     let resolvedItemId = mlbId;
+    let itemRes: Response = new Response(null, { status: 200 });
 
-    // First attempt: treat as item id
-    let itemRes = await callML(`/items/${mlbId}`);
-    if (itemRes.ok) {
-      item = await itemRes.json();
-    } else if (itemRes.status === 404) {
-      // May be a catalog product id (came from /p/MLB...). Resolve to buy_box_winner.item_id
-      console.log(`[fetchMLProduct] /items/${mlbId} returned 404. Trying /products/${mlbId} (catalog)...`);
+    if (!resolvedIsCatalog) {
+      // First attempt: treat as item id
+      itemRes = await callML(`/items/${mlbId}`);
+      console.log(`[fetchMLProduct] GET /items/${mlbId} → ${itemRes.status}`);
+      if (itemRes.ok) {
+        item = await itemRes.json();
+      }
+    }
+
+    if (!item && (resolvedIsCatalog || itemRes.status === 404)) {
+      // Fall through to catalog lookup
+      console.log(`[fetchMLProduct] Trying /products/${mlbId} (catalog)...`);
       const prodRes = await callML(`/products/${mlbId}`);
+      console.log(`[fetchMLProduct] GET /products/${mlbId} → ${prodRes.status}`);
       if (prodRes.ok) {
         const prod: any = await prodRes.json();
         const buyBoxItem = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
+        console.log(`[fetchMLProduct] catalog buy_box_winner=${buyBoxItem}`);
         if (buyBoxItem && /^MLB\d+$/i.test(buyBoxItem)) {
           resolvedItemId = buyBoxItem.toUpperCase();
-          console.log(`[fetchMLProduct] Catalog buy_box_winner = ${resolvedItemId}`);
           itemRes = await callML(`/items/${resolvedItemId}`);
+          console.log(`[fetchMLProduct] GET /items/${resolvedItemId} (from buy_box) → ${itemRes.status}`);
           if (itemRes.ok) item = await itemRes.json();
         }
+      } else {
+        const bodyPreview = await prodRes.text().catch(() => "");
+        console.warn(`[fetchMLProduct] /products/${mlbId} body: ${bodyPreview.slice(0, 500)}`);
       }
     }
 
