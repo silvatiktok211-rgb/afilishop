@@ -734,35 +734,56 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     // Preserve the original input URL (could be Mali link or direct link)
     const originalInput = data.url.trim();
     console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
+    const parsedInput = parseMLUrl(originalInput);
     const mlbuId = extractMLBU(originalInput);
-    
+
     const mlbId = await resolveMLB(originalInput);
+    console.log(`[fetchMLProduct] IDs found → parsed=%o | mlbuId=%s | resolvedMLB=%s`, parsedInput, mlbuId, mlbId);
+
     if (!mlbId) {
       console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${originalInput}`);
       throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
     }
 
-    console.log(`[fetchMLProduct] Resolved to MLB ID: ${mlbId}. Fetching data from Mercado Livre API...`);
+    // Detect whether the resolved id is a CATALOG id (came from /p/ or /up/) with no real item_id.
+    // In that case, skip /items and go straight to /products to fetch buy_box_winner.
+    const resolvedIsCatalog =
+      !parsedInput.itemId &&
+      (parsedInput.mlb === mlbId || parsedInput.mlbu === mlbId);
+
+    console.log(`[fetchMLProduct] Chosen id=${mlbId} | resolvedIsCatalog=${resolvedIsCatalog} | endpoint=${resolvedIsCatalog ? "/products" : "/items"}`);
+
     let item: any | null = null;
     let resolvedItemId = mlbId;
+    let itemRes: Response = new Response(null, { status: 200 });
 
-    // First attempt: treat as item id
-    let itemRes = await callML(`/items/${mlbId}`);
-    if (itemRes.ok) {
-      item = await itemRes.json();
-    } else if (itemRes.status === 404) {
-      // May be a catalog product id (came from /p/MLB...). Resolve to buy_box_winner.item_id
-      console.log(`[fetchMLProduct] /items/${mlbId} returned 404. Trying /products/${mlbId} (catalog)...`);
+    if (!resolvedIsCatalog) {
+      // First attempt: treat as item id
+      itemRes = await callML(`/items/${mlbId}`);
+      console.log(`[fetchMLProduct] GET /items/${mlbId} → ${itemRes.status}`);
+      if (itemRes.ok) {
+        item = await itemRes.json();
+      }
+    }
+
+    if (!item && (resolvedIsCatalog || itemRes.status === 404)) {
+      // Fall through to catalog lookup
+      console.log(`[fetchMLProduct] Trying /products/${mlbId} (catalog)...`);
       const prodRes = await callML(`/products/${mlbId}`);
+      console.log(`[fetchMLProduct] GET /products/${mlbId} → ${prodRes.status}`);
       if (prodRes.ok) {
         const prod: any = await prodRes.json();
         const buyBoxItem = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
+        console.log(`[fetchMLProduct] catalog buy_box_winner=${buyBoxItem}`);
         if (buyBoxItem && /^MLB\d+$/i.test(buyBoxItem)) {
           resolvedItemId = buyBoxItem.toUpperCase();
-          console.log(`[fetchMLProduct] Catalog buy_box_winner = ${resolvedItemId}`);
           itemRes = await callML(`/items/${resolvedItemId}`);
+          console.log(`[fetchMLProduct] GET /items/${resolvedItemId} (from buy_box) → ${itemRes.status}`);
           if (itemRes.ok) item = await itemRes.json();
         }
+      } else {
+        const bodyPreview = await prodRes.text().catch(() => "");
+        console.warn(`[fetchMLProduct] /products/${mlbId} body: ${bodyPreview.slice(0, 500)}`);
       }
     }
 
