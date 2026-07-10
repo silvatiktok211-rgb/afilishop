@@ -222,19 +222,32 @@ function isRealMLBUId(id: string): boolean {
  *
  * Tolerates tracking params (?, #) and URL encoding without failing.
  */
+export type MLIdCandidate = {
+  source: string;
+  value: string;
+  kind: "item" | "catalog_product" | "user_product" | "unknown";
+};
+
 export type MLUrlParsed = {
   mlbu: string | null;
   mlb: string | null;
   itemId: string | null;
   isMLUrl: boolean;
+  candidates: MLIdCandidate[];
 };
 
 const ML_HOST_RE = /(^|\.)mercadoli(vre|bre)\.com(\.[a-z]{2,3})?$/i;
 
 export function parseMLUrl(input: string): MLUrlParsed {
   const raw = (input || "").trim();
-  const out: MLUrlParsed = { mlbu: null, mlb: null, itemId: null, isMLUrl: false };
+  const out: MLUrlParsed = { mlbu: null, mlb: null, itemId: null, isMLUrl: false, candidates: [] };
   if (!raw) return out;
+
+  const addCandidate = (candidate: MLIdCandidate) => {
+    if (!out.candidates.some((c) => c.source === candidate.source && c.value === candidate.value)) {
+      out.candidates.push(candidate);
+    }
+  };
 
   // Decode aggressively (some links double-encode the colon as %253A)
   let decoded = raw;
@@ -259,47 +272,57 @@ export function parseMLUrl(input: string): MLUrlParsed {
 
   // 1) /up/MLBU…
   const upMatch = decoded.match(/\/up\/(MLBU\d{6,15})/i);
-  if (upMatch) out.mlbu = normalizeMLBU(upMatch[1]);
+  if (upMatch) {
+    out.mlbu = normalizeMLBU(upMatch[1]);
+    if (out.mlbu) addCandidate({ source: "path:/up", value: out.mlbu, kind: "user_product" });
+  }
   else {
     const bareMlbu = decoded.match(/\b(MLBU\d{6,15})\b/i);
-    if (bareMlbu) out.mlbu = normalizeMLBU(bareMlbu[1]);
+    if (bareMlbu) {
+      out.mlbu = normalizeMLBU(bareMlbu[1]);
+      if (out.mlbu) addCandidate({ source: "bare_mlbu", value: out.mlbu, kind: "user_product" });
+    }
   }
 
   // 2) /p/MLB… (catalog product)
   const pMatch = decoded.match(/\/p\/(MLB\d{6,15})/i);
-  if (pMatch && isRealMLBId(pMatch[1])) out.mlb = pMatch[1].toUpperCase();
+  if (pMatch && isRealMLBId(pMatch[1])) {
+    out.mlb = pMatch[1].toUpperCase();
+    addCandidate({ source: "path:/p", value: out.mlb, kind: "catalog_product" });
+  }
 
   // 3) Query params via URLSearchParams — PRIORITY: wid > item_id > productId.
   //    These correspond to the actual anúncio (item) selected by the user.
   //    Never fall back to the /p/ or /up/ catalog id as an item_id.
-  const idCandidates: Array<{ source: string; value: string }> = [];
+  const idCandidates: MLIdCandidate[] = [];
   if (urlObj) {
     const sp = urlObj.searchParams;
     for (const key of ["wid", "item_id", "productId"] as const) {
       const v = sp.get(key);
       if (v) {
         const norm = normalizeMLB(v);
-        if (norm && isRealMLBId(norm)) idCandidates.push({ source: key, value: norm });
+        if (norm && isRealMLBId(norm)) idCandidates.push({ source: key, value: norm, kind: "item" });
       }
     }
     // pdp_filters=item_id:MLB… as a whole query param
     const pdpRaw = sp.get("pdp_filters");
     if (pdpRaw) {
       const m = pdpRaw.match(/item_id[:=](MLB\d{6,15})/i);
-      if (m && isRealMLBId(m[1])) idCandidates.push({ source: "pdp_filters", value: m[1].toUpperCase() });
+      if (m && isRealMLBId(m[1])) idCandidates.push({ source: "pdp_filters", value: m[1].toUpperCase(), kind: "item" });
     }
   }
   // Regex fallback on decoded string (handles double-encoded links).
   const widRe = decoded.match(/[?&#]wid=(MLB\d{6,15})/i);
-  if (widRe && isRealMLBId(widRe[1])) idCandidates.push({ source: "wid(raw)", value: widRe[1].toUpperCase() });
+  if (widRe && isRealMLBId(widRe[1])) idCandidates.push({ source: "wid(raw)", value: widRe[1].toUpperCase(), kind: "item" });
   const itemIdRe = decoded.match(/[?&#]item_id=(MLB\d{6,15})/i);
-  if (itemIdRe && isRealMLBId(itemIdRe[1])) idCandidates.push({ source: "item_id(raw)", value: itemIdRe[1].toUpperCase() });
+  if (itemIdRe && isRealMLBId(itemIdRe[1])) idCandidates.push({ source: "item_id(raw)", value: itemIdRe[1].toUpperCase(), kind: "item" });
   const pdpMatch = decoded.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,15})/i);
-  if (pdpMatch && isRealMLBId(pdpMatch[1])) idCandidates.push({ source: "pdp_filters(raw)", value: pdpMatch[1].toUpperCase() });
+  if (pdpMatch && isRealMLBId(pdpMatch[1])) idCandidates.push({ source: "pdp_filters(raw)", value: pdpMatch[1].toUpperCase(), kind: "item" });
 
   // Deduplicate keeping the priority order: wid > item_id > productId > pdp_filters.
   const priority = ["wid", "wid(raw)", "item_id", "item_id(raw)", "productId", "pdp_filters", "pdp_filters(raw)"];
   idCandidates.sort((a, b) => priority.indexOf(a.source) - priority.indexOf(b.source));
+  for (const c of idCandidates) addCandidate(c);
   const chosen = idCandidates[0];
   if (chosen) out.itemId = chosen.value;
 
@@ -311,7 +334,10 @@ export function parseMLUrl(input: string): MLUrlParsed {
   // 5) If no /p/ catalog match, but a bare MLB exists, treat as candidate mlb
   if (!out.mlb) {
     const direct = normalizeMLB(decoded);
-    if (direct && isRealMLBId(direct)) out.mlb = direct;
+    if (direct && isRealMLBId(direct)) {
+      out.mlb = direct;
+      addCandidate({ source: /^MLB-?\d{6,15}$/i.test(raw) ? "bare_mlb" : "embedded_mlb", value: direct, kind: "unknown" });
+    }
   }
 
   return out;
@@ -569,6 +595,221 @@ async function resolveMLB(input: string, opts?: { skipParamMatch?: boolean }): P
   }
 }
 
+type MLResolvedIds = {
+  originalUrl: string;
+  finalUrl: string | null;
+  parsedInput: MLUrlParsed;
+  parsedFinal: MLUrlParsed | null;
+  htmlCandidates: MLIdCandidate[];
+  allCandidates: MLIdCandidate[];
+  itemIds: string[];
+  catalogProductIds: string[];
+  userProductIds: string[];
+  unknownMlbIds: string[];
+};
+
+type MLLoggedResponse = {
+  path: string;
+  status: number;
+  ok: boolean;
+  body: string;
+  json: any;
+};
+
+function uniqueValues(values: Array<string | null | undefined>): string[] {
+  return Array.from(new Set(values.filter(Boolean).map((v) => String(v).toUpperCase())));
+}
+
+function addUniqueCandidate(list: MLIdCandidate[], candidate: MLIdCandidate) {
+  if (!list.some((c) => c.source === candidate.source && c.value === candidate.value)) {
+    list.push(candidate);
+  }
+}
+
+function extractHtmlCandidates(html: string): MLIdCandidate[] {
+  const text = (html || "")
+    .replace(/\\u002F/g, "/")
+    .replace(/\\u003A/g, ":")
+    .replace(/\\u0026/g, "&")
+    .replace(/&amp;/g, "&");
+  const candidates: MLIdCandidate[] = [];
+
+  const addItem = (source: string, value?: string | null) => {
+    const id = normalizeMLB(value);
+    if (id && isRealMLBId(id)) addUniqueCandidate(candidates, { source, value: id, kind: "item" });
+  };
+  const addCatalog = (source: string, value?: string | null) => {
+    const id = normalizeMLB(value);
+    if (id && isRealMLBId(id)) addUniqueCandidate(candidates, { source, value: id, kind: "catalog_product" });
+  };
+  const addUserProduct = (source: string, value?: string | null) => {
+    const id = normalizeMLBU(value);
+    if (id && isRealMLBUId(id)) addUniqueCandidate(candidates, { source, value: id, kind: "user_product" });
+  };
+
+  for (const re of [
+    /(?:[?&#]|\b)wid=(MLB\d{6,15})/gi,
+    /item_id[:=](MLB\d{6,15})/gi,
+    /item_id%3A(MLB\d{6,15})/gi,
+    /"item_id"\s*:\s*"(MLB\d{6,15})"/gi,
+    /"itemId"\s*:\s*"(MLB\d{6,15})"/gi,
+  ]) {
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text))) addItem(`html:${re.source.slice(0, 24)}`, match[1]);
+  }
+
+  const productUrlRe = /produto\.mercadolivre\.com\.br\/(MLB-?\d{6,15})/gi;
+  let itemMatch: RegExpExecArray | null;
+  while ((itemMatch = productUrlRe.exec(text))) addItem("html:produto_url", itemMatch[1]);
+
+  const pRe = /\/p\/(MLB\d{6,15})/gi;
+  let pMatch: RegExpExecArray | null;
+  while ((pMatch = pRe.exec(text))) addCatalog("html:path:/p", pMatch[1]);
+
+  const upRe = /\/up\/(MLBU\d{6,15})/gi;
+  let upMatch: RegExpExecArray | null;
+  while ((upMatch = upRe.exec(text))) addUserProduct("html:path:/up", upMatch[1]);
+
+  return candidates;
+}
+
+async function resolveMLIds(input: string): Promise<MLResolvedIds> {
+  const originalUrl = (input || "").trim();
+  const parsedInput = parseMLUrl(originalUrl);
+  let finalUrl: string | null = null;
+  let parsedFinal: MLUrlParsed | null = null;
+  let htmlCandidates: MLIdCandidate[] = [];
+
+  if (/^https?:\/\//i.test(originalUrl)) {
+    try {
+      const host = new URL(originalUrl).hostname;
+      const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i;
+      if (ML_HOSTS.test(host)) {
+        const res = await fetch(originalUrl, {
+          method: "GET",
+          redirect: "follow",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          },
+          signal: AbortSignal.timeout(15000),
+        });
+        finalUrl = res.url || originalUrl;
+        parsedFinal = parseMLUrl(finalUrl);
+        const html = await res.text().catch(() => "");
+        htmlCandidates = extractHtmlCandidates(html);
+      }
+    } catch (error) {
+      console.warn("[resolveMLIds] Redirect/HTML resolution failed:", error);
+    }
+  }
+
+  const allCandidates: MLIdCandidate[] = [];
+  for (const candidate of [
+    ...parsedInput.candidates,
+    ...(parsedFinal?.candidates ?? []),
+    ...htmlCandidates,
+  ]) {
+    addUniqueCandidate(allCandidates, candidate);
+  }
+
+  const itemPriority = ["wid", "wid(raw)", "item_id", "item_id(raw)", "pdp_filters", "pdp_filters(raw)", "productId"];
+  const itemIds = uniqueValues(
+    allCandidates
+      .filter((c) => c.kind === "item")
+      .sort((a, b) => {
+        const ap = itemPriority.includes(a.source) ? itemPriority.indexOf(a.source) : itemPriority.length;
+        const bp = itemPriority.includes(b.source) ? itemPriority.indexOf(b.source) : itemPriority.length;
+        return ap - bp;
+      })
+      .map((c) => c.value),
+  );
+
+  const catalogProductIds = uniqueValues([
+    parsedInput.mlb,
+    parsedFinal?.mlb,
+    ...allCandidates.filter((c) => c.kind === "catalog_product").map((c) => c.value),
+  ]);
+  const userProductIds = uniqueValues([
+    parsedInput.mlbu,
+    parsedFinal?.mlbu,
+    ...allCandidates.filter((c) => c.kind === "user_product").map((c) => c.value),
+  ]);
+  const unknownMlbIds = uniqueValues(allCandidates.filter((c) => c.kind === "unknown").map((c) => c.value));
+
+  return { originalUrl, finalUrl, parsedInput, parsedFinal, htmlCandidates, allCandidates, itemIds, catalogProductIds, userProductIds, unknownMlbIds };
+}
+
+async function callMLJsonLogged(path: string): Promise<MLLoggedResponse> {
+  const res = await callML(path);
+  const body = await res.text().catch((error) => JSON.stringify({ read_error: String(error) }));
+  let json: any = null;
+  try {
+    json = body ? JSON.parse(body) : null;
+  } catch {
+    json = null;
+  }
+  console.log(`[fetchMLProduct] ENDPOINT ${path} → ${res.status} | RESPONSE_BODY=${body}`);
+  return { path, status: res.status, ok: res.ok, body, json };
+}
+
+function extractCatalogItemIds(product: any): string[] {
+  const ids: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value !== "string") return;
+    const id = normalizeMLB(value);
+    if (id && isRealMLBId(id)) ids.push(id);
+  };
+  add(product?.buy_box_winner?.item_id);
+  add(product?.buy_box_winner?.id);
+  add(product?.buy_box_winner?.item?.id);
+  add(product?.winner_item_id);
+  add(product?.winner?.item_id);
+  const winner = product?.buy_box_winner;
+  if (winner && typeof winner === "object") {
+    for (const key of ["item_id", "itemId", "id"]) add(winner[key]);
+  }
+  if (Array.isArray(product?.items)) {
+    for (const item of product.items) {
+      add(item?.item_id);
+      add(item?.id);
+    }
+  }
+  if (Array.isArray(product?.results)) {
+    for (const item of product.results) {
+      add(item?.item_id);
+      add(item?.id);
+    }
+  }
+  return uniqueValues(ids);
+}
+
+function buildItemFromCatalogProduct(product: any, itemId: string, originalInput: string) {
+  const winner = product?.buy_box_winner ?? {};
+  const pictures = Array.isArray(product?.pictures)
+    ? product.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
+    : Array.isArray(product?.images)
+      ? product.images.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
+      : [];
+  const thumbnail = product?.main_picture?.secure_url || product?.main_picture?.url || product?.thumbnail || pictures[0]?.secure_url || "";
+  return {
+    id: itemId,
+    title: product?.name || product?.title || winner?.title || "Produto Mercado Livre",
+    description: product?.description || "",
+    price: Number(winner?.price ?? product?.price ?? 0),
+    original_price: winner?.original_price ? Number(winner.original_price) : null,
+    currency_id: winner?.currency_id ?? product?.currency_id ?? "BRL",
+    pictures,
+    secure_thumbnail: thumbnail,
+    thumbnail,
+    shipping: { free_shipping: Boolean(winner?.shipping?.free_shipping ?? product?.shipping?.free_shipping) },
+    category_id: product?.domain_id ?? winner?.category_id ?? null,
+    status: "active",
+    available_quantity: Number(winner?.available_quantity ?? 1),
+    permalink: originalInput,
+  };
+}
+
 async function fetchCategoryPath(categoryId: string | null | undefined): Promise<string[]> {
   if (!categoryId) return [];
   try {
@@ -586,17 +827,17 @@ async function fetchCategoryPath(categoryId: string | null | undefined): Promise
 
 async function fetchFromUserProduct(userProductId: string, fallbackItemId: string, originalInput: string) {
   const [userProductRes, offersRes, descRes] = await Promise.all([
-    callML(`/user-products/${userProductId}`),
-    callML(`/products/${userProductId}/items`),
-    callML(`/items/${fallbackItemId}/description`),
+    callMLJsonLogged(`/user-products/${userProductId}`),
+    callMLJsonLogged(`/products/${userProductId}/items`),
+    callMLJsonLogged(`/items/${fallbackItemId}/description`),
   ]);
 
   if (!userProductRes.ok) return null;
 
-  const userProduct: any = await userProductRes.json();
-  const offers: any = offersRes.ok ? await offersRes.json().catch(() => null) : null;
+  const userProduct: any = userProductRes.json;
+  const offers: any = offersRes.ok ? offersRes.json : null;
   const offer = Array.isArray(offers?.results) ? offers.results[0] : null;
-  const desc: any = descRes.ok ? await descRes.json().catch(() => null) : null;
+  const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
     : [];
@@ -731,110 +972,110 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     // We use OAuth token if available (richer data), and silently fall back to public fetch.
     const { admin } = await loadConfig();
 
-    // Preserve the original input URL (could be Mali link or direct link)
+    // Preserve the original input URL (could be Meli link or direct link)
     const originalInput = data.url.trim();
-    console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
-    const parsedInput = parseMLUrl(originalInput);
-    const mlbuId = extractMLBU(originalInput);
+    const resolved = await resolveMLIds(originalInput);
+    console.log("[fetchMLProduct] URL recebida:", originalInput);
+    console.log("[fetchMLProduct] IDs encontrados:", JSON.stringify({
+      finalUrl: resolved.finalUrl,
+      candidates: resolved.allCandidates,
+      itemIds: resolved.itemIds,
+      catalogProductIds: resolved.catalogProductIds,
+      userProductIds: resolved.userProductIds,
+      unknownMlbIds: resolved.unknownMlbIds,
+    }));
 
-    const mlbId = await resolveMLB(originalInput);
-    console.log(`[fetchMLProduct] IDs found → parsed=%o | mlbuId=%s | resolvedMLB=%s`, parsedInput, mlbuId, mlbId);
+    const itemQueue = uniqueValues([...resolved.itemIds, ...resolved.unknownMlbIds]);
+    const catalogQueue = resolved.catalogProductIds;
+    const userProductQueue = resolved.userProductIds;
 
-    if (!mlbId) {
-      console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${originalInput}`);
+    if (!itemQueue.length && !catalogQueue.length && !userProductQueue.length) {
+      console.error(`[fetchMLProduct] Failed to resolve IDs for: ${originalInput}`);
       throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
     }
 
-    // Detect whether the resolved id is a CATALOG id (came from /p/ or /up/) with no real item_id.
-    // In that case, skip /items and go straight to /products to fetch buy_box_winner.
-    const resolvedIsCatalog =
-      !parsedInput.itemId &&
-      (parsedInput.mlb === mlbId || parsedInput.mlbu === mlbId);
-
-    console.log(`[fetchMLProduct] Chosen id=${mlbId} | resolvedIsCatalog=${resolvedIsCatalog} | endpoint=${resolvedIsCatalog ? "/products" : "/items"}`);
-
     let item: any | null = null;
-    let resolvedItemId = mlbId;
-    let itemRes: Response = new Response(null, { status: 200 });
+    let resolvedItemId = itemQueue[0] || "";
+    let lastResponse: MLLoggedResponse | null = null;
 
-    if (!resolvedIsCatalog) {
-      // First attempt: treat as item id
-      itemRes = await callML(`/items/${mlbId}`);
-      console.log(`[fetchMLProduct] GET /items/${mlbId} → ${itemRes.status}`);
-      if (itemRes.ok) {
-        item = await itemRes.json();
+    const tryItem = async (id: string, reason: string) => {
+      if (item) return;
+      resolvedItemId = id;
+      console.log(`[fetchMLProduct] ID escolhido=${id} | motivo=${reason} | endpoint=/items/${id}`);
+      const response = await callMLJsonLogged(`/items/${id}`);
+      lastResponse = response;
+      if (response.ok && response.json?.id) {
+        item = response.json;
+        resolvedItemId = response.json.id;
       }
+    };
+
+    // Official item IDs from share params have priority: wid first, then item_id/pdp_filters.
+    for (const id of itemQueue) {
+      await tryItem(id, resolved.itemIds.includes(id) ? "share_param_item_id" : "legacy_or_standard_item_id");
+      if (item) break;
     }
 
-    if (!item && (resolvedIsCatalog || itemRes.status === 404)) {
-      // Fall through to catalog lookup
-      console.log(`[fetchMLProduct] Trying /products/${mlbId} (catalog)...`);
-      const prodRes = await callML(`/products/${mlbId}`);
-      console.log(`[fetchMLProduct] GET /products/${mlbId} → ${prodRes.status}`);
-      if (prodRes.ok) {
-        const prod: any = await prodRes.json();
-        const buyBoxItem = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
-        console.log(`[fetchMLProduct] catalog buy_box_winner=${buyBoxItem}`);
-        if (buyBoxItem && /^MLB\d+$/i.test(buyBoxItem)) {
-          resolvedItemId = buyBoxItem.toUpperCase();
-          itemRes = await callML(`/items/${resolvedItemId}`);
-          console.log(`[fetchMLProduct] GET /items/${resolvedItemId} (from buy_box) → ${itemRes.status}`);
-          if (itemRes.ok) item = await itemRes.json();
+    // /p/MLB... is a catalog product page, not a listing. Never call it as /items first;
+    // consult /products and then follow the winner/listed item id when available.
+    for (const catalogId of catalogQueue) {
+      if (item) break;
+      console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_product | endpoint=/products/${catalogId}`);
+      const productResponse = await callMLJsonLogged(`/products/${catalogId}`);
+      lastResponse = productResponse;
+      if (productResponse.ok && productResponse.json) {
+        const catalogItemIds = extractCatalogItemIds(productResponse.json);
+        console.log(`[fetchMLProduct] IDs derivados do catálogo ${catalogId}: ${JSON.stringify(catalogItemIds)}`);
+        for (const catalogItemId of catalogItemIds) {
+          await tryItem(catalogItemId, `catalog:${catalogId}`);
+          if (item) break;
         }
-      } else {
-        const bodyPreview = await prodRes.text().catch(() => "");
-        console.warn(`[fetchMLProduct] /products/${mlbId} body: ${bodyPreview.slice(0, 500)}`);
+        if (!item && catalogItemIds[0]) {
+          resolvedItemId = catalogItemIds[0];
+          item = buildItemFromCatalogProduct(productResponse.json, resolvedItemId, originalInput);
+          console.log(`[fetchMLProduct] Usando resposta de /products/${catalogId} como fallback estruturado para ${resolvedItemId}`);
+          break;
+        }
+      }
+
+      if (!item) {
+        console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_items | endpoint=/products/${catalogId}/items`);
+        const catalogItemsResponse = await callMLJsonLogged(`/products/${catalogId}/items`);
+        lastResponse = catalogItemsResponse;
+        const derivedIds = extractCatalogItemIds(catalogItemsResponse.json);
+        for (const derivedId of derivedIds) {
+          await tryItem(derivedId, `catalog_items:${catalogId}`);
+          if (item) break;
+        }
       }
     }
 
-    if (!item && mlbuId) {
-      console.log(`[fetchMLProduct] /items/${mlbId} blocked or unavailable. Trying user product ${mlbuId} fallback...`);
-      item = await fetchFromUserProduct(mlbuId, mlbId, originalInput);
+    // /up/MLBU... is a User Product page. It is not an item id, so use the User Product route.
+    for (const userProductId of userProductQueue) {
+      if (item) break;
+      const fallbackId = itemQueue[0] || resolvedItemId || userProductId;
+      console.log(`[fetchMLProduct] ID escolhido=${userProductId} | motivo=user_product | endpoint=/user-products/${userProductId}`);
+      item = await fetchFromUserProduct(userProductId, fallbackId, originalInput);
       if (item?.id) resolvedItemId = item.id;
     }
 
-    // Fallback: the initial id came from a URL param (e.g. wid=MLB...) but the API
-    // says 404. Re-resolve by scraping the HTML canonical/JSON-LD of the original URL.
-    if (!item && itemRes.status === 404 && /^https?:\/\//i.test(originalInput)) {
-      console.log(`[fetchMLProduct] 404 for ${mlbId}; re-resolving via HTML scrape...`);
-      const rescuedId = await resolveMLB(originalInput, { skipParamMatch: true });
-      if (rescuedId && rescuedId !== mlbId) {
-        console.log(`[fetchMLProduct] Rescued MLB id from HTML: ${rescuedId}`);
-        const retry = await callML(`/items/${rescuedId}`);
-        if (retry.ok) {
-          item = await retry.json();
-          resolvedItemId = rescuedId;
-          itemRes = retry;
-        } else if (retry.status === 404) {
-          const prodRetry = await callML(`/products/${rescuedId}`);
-          if (prodRetry.ok) {
-            const prod: any = await prodRetry.json();
-            const buyBox = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
-            if (buyBox && /^MLB\d+$/i.test(buyBox)) {
-              resolvedItemId = buyBox.toUpperCase();
-              const finalRes = await callML(`/items/${resolvedItemId}`);
-              if (finalRes.ok) { item = await finalRes.json(); itemRes = finalRes; }
-            }
-          }
-        }
-      }
-    }
-
     if (!item) {
-      const j: any = await itemRes.json().catch(() => ({}));
-      console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
-      const errorMsg = j.message || itemRes.statusText;
-      if (itemRes.status === 403) {
-        throw new Error("O Mercado Livre bloqueou o endpoint principal desse anúncio, mas não foi possível recuperar o catálogo alternativo. Use o link de compartilhamento completo que contém /up/MLBU... e wid=MLB...");
+      console.error("[fetchMLProduct] API Error after all resolution attempts:", JSON.stringify({
+        originalInput,
+        candidates: resolved.allCandidates,
+        lastEndpoint: lastResponse?.path,
+        lastStatus: lastResponse?.status,
+        lastBody: lastResponse?.body,
+      }));
+      const chosen = resolvedItemId || itemQueue[0] || catalogQueue[0] || userProductQueue[0] || "MLB";
+      if (lastResponse?.status === 404) {
+        throw new Error(`Anúncio ${chosen} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
       }
-      if (itemRes.status === 404) {
-        throw new Error(`Anúncio ${mlbId} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
-      }
-      throw new Error(`Erro ao buscar produto (${mlbId}): ${errorMsg}`);
+      throw new Error(`Não foi possível importar este produto do Mercado Livre. Todos os formatos conhecidos foram testados para ${chosen}.`);
     }
 
-    const descRes = item.description ? null : await callML(`/items/${resolvedItemId}/description`);
-    const desc: any = descRes?.ok ? await descRes.json() : null;
+    const descRes = item.description ? null : await callMLJsonLogged(`/items/${resolvedItemId}/description`);
+    const desc: any = descRes?.ok ? descRes.json : null;
 
     // Extract clean description without affiliate data
     let cleanDescription = (item.description || desc?.plain_text || desc?.text || "").slice(0, 5000);

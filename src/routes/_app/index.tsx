@@ -170,11 +170,15 @@ function HomePage() {
 
   const [activeTab, setActiveTab] = useState<TabId>("para-voce");
   const [recentProducts, setRecentProducts] = useState<ProductCardData[]>([]);
+  const [sessionSeed, setSessionSeed] = useState(1);
   const { user, loading: authLoading } = useAuth();
+
+  useEffect(() => {
+    setSessionSeed(getSessionSeed());
+  }, []);
 
   // Diversified feed: keep tier priority, shuffle within tier with per-session seed
   const shuffledProducts = useMemo(() => {
-    const seed = getSessionSeed();
     const byTier = new Map<number, ProductCardData[]>();
     for (const p of rawProducts) {
       const t = p.priority_tier ?? 0;
@@ -184,10 +188,10 @@ function HomePage() {
     const tiers = Array.from(byTier.keys()).sort((a, b) => b - a);
     const out: ProductCardData[] = [];
     for (const t of tiers) {
-      out.push(...seededShuffle(byTier.get(t)!, seed + t));
+      out.push(...seededShuffle(byTier.get(t)!, sessionSeed + t));
     }
     return out;
-  }, [rawProducts]);
+  }, [rawProducts, sessionSeed]);
 
   const casaCategoryId = useMemo(() => {
     const c = categories.find((c: Category) =>
@@ -236,7 +240,7 @@ function HomePage() {
     return end.getTime();
   };
 
-  const [timeLeft, setTimeLeft] = useState(() => formatCountdown(computeEnd() - Date.now()));
+  const [timeLeft, setTimeLeft] = useState("00:00:00");
   const [countdownExpired, setCountdownExpired] = useState(false);
 
   useEffect(() => {
