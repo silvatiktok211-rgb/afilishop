@@ -972,110 +972,110 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     // We use OAuth token if available (richer data), and silently fall back to public fetch.
     const { admin } = await loadConfig();
 
-    // Preserve the original input URL (could be Mali link or direct link)
+    // Preserve the original input URL (could be Meli link or direct link)
     const originalInput = data.url.trim();
-    console.log(`[fetchMLProduct] Starting resolution for URL: ${originalInput}`);
-    const parsedInput = parseMLUrl(originalInput);
-    const mlbuId = extractMLBU(originalInput);
+    const resolved = await resolveMLIds(originalInput);
+    console.log("[fetchMLProduct] URL recebida:", originalInput);
+    console.log("[fetchMLProduct] IDs encontrados:", JSON.stringify({
+      finalUrl: resolved.finalUrl,
+      candidates: resolved.allCandidates,
+      itemIds: resolved.itemIds,
+      catalogProductIds: resolved.catalogProductIds,
+      userProductIds: resolved.userProductIds,
+      unknownMlbIds: resolved.unknownMlbIds,
+    }));
 
-    const mlbId = await resolveMLB(originalInput);
-    console.log(`[fetchMLProduct] IDs found → parsed=%o | mlbuId=%s | resolvedMLB=%s`, parsedInput, mlbuId, mlbId);
+    const itemQueue = uniqueValues([...resolved.itemIds, ...resolved.unknownMlbIds]);
+    const catalogQueue = resolved.catalogProductIds;
+    const userProductQueue = resolved.userProductIds;
 
-    if (!mlbId) {
-      console.error(`[fetchMLProduct] Failed to resolve MLB ID for: ${originalInput}`);
+    if (!itemQueue.length && !catalogQueue.length && !userProductQueue.length) {
+      console.error(`[fetchMLProduct] Failed to resolve IDs for: ${originalInput}`);
       throw new Error("Não foi possível identificar o anúncio (MLB ID) no link informado. Verifique se o link está correto.");
     }
 
-    // Detect whether the resolved id is a CATALOG id (came from /p/ or /up/) with no real item_id.
-    // In that case, skip /items and go straight to /products to fetch buy_box_winner.
-    const resolvedIsCatalog =
-      !parsedInput.itemId &&
-      (parsedInput.mlb === mlbId || parsedInput.mlbu === mlbId);
-
-    console.log(`[fetchMLProduct] Chosen id=${mlbId} | resolvedIsCatalog=${resolvedIsCatalog} | endpoint=${resolvedIsCatalog ? "/products" : "/items"}`);
-
     let item: any | null = null;
-    let resolvedItemId = mlbId;
-    let itemRes: Response = new Response(null, { status: 200 });
+    let resolvedItemId = itemQueue[0] || "";
+    let lastResponse: MLLoggedResponse | null = null;
 
-    if (!resolvedIsCatalog) {
-      // First attempt: treat as item id
-      itemRes = await callML(`/items/${mlbId}`);
-      console.log(`[fetchMLProduct] GET /items/${mlbId} → ${itemRes.status}`);
-      if (itemRes.ok) {
-        item = await itemRes.json();
+    const tryItem = async (id: string, reason: string) => {
+      if (item) return;
+      resolvedItemId = id;
+      console.log(`[fetchMLProduct] ID escolhido=${id} | motivo=${reason} | endpoint=/items/${id}`);
+      const response = await callMLJsonLogged(`/items/${id}`);
+      lastResponse = response;
+      if (response.ok && response.json?.id) {
+        item = response.json;
+        resolvedItemId = response.json.id;
       }
+    };
+
+    // Official item IDs from share params have priority: wid first, then item_id/pdp_filters.
+    for (const id of itemQueue) {
+      await tryItem(id, resolved.itemIds.includes(id) ? "share_param_item_id" : "legacy_or_standard_item_id");
+      if (item) break;
     }
 
-    if (!item && (resolvedIsCatalog || itemRes.status === 404)) {
-      // Fall through to catalog lookup
-      console.log(`[fetchMLProduct] Trying /products/${mlbId} (catalog)...`);
-      const prodRes = await callML(`/products/${mlbId}`);
-      console.log(`[fetchMLProduct] GET /products/${mlbId} → ${prodRes.status}`);
-      if (prodRes.ok) {
-        const prod: any = await prodRes.json();
-        const buyBoxItem = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
-        console.log(`[fetchMLProduct] catalog buy_box_winner=${buyBoxItem}`);
-        if (buyBoxItem && /^MLB\d+$/i.test(buyBoxItem)) {
-          resolvedItemId = buyBoxItem.toUpperCase();
-          itemRes = await callML(`/items/${resolvedItemId}`);
-          console.log(`[fetchMLProduct] GET /items/${resolvedItemId} (from buy_box) → ${itemRes.status}`);
-          if (itemRes.ok) item = await itemRes.json();
+    // /p/MLB... is a catalog product page, not a listing. Never call it as /items first;
+    // consult /products and then follow the winner/listed item id when available.
+    for (const catalogId of catalogQueue) {
+      if (item) break;
+      console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_product | endpoint=/products/${catalogId}`);
+      const productResponse = await callMLJsonLogged(`/products/${catalogId}`);
+      lastResponse = productResponse;
+      if (productResponse.ok && productResponse.json) {
+        const catalogItemIds = extractCatalogItemIds(productResponse.json);
+        console.log(`[fetchMLProduct] IDs derivados do catálogo ${catalogId}: ${JSON.stringify(catalogItemIds)}`);
+        for (const catalogItemId of catalogItemIds) {
+          await tryItem(catalogItemId, `catalog:${catalogId}`);
+          if (item) break;
         }
-      } else {
-        const bodyPreview = await prodRes.text().catch(() => "");
-        console.warn(`[fetchMLProduct] /products/${mlbId} body: ${bodyPreview.slice(0, 500)}`);
+        if (!item && catalogItemIds[0]) {
+          resolvedItemId = catalogItemIds[0];
+          item = buildItemFromCatalogProduct(productResponse.json, resolvedItemId, originalInput);
+          console.log(`[fetchMLProduct] Usando resposta de /products/${catalogId} como fallback estruturado para ${resolvedItemId}`);
+          break;
+        }
+      }
+
+      if (!item) {
+        console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_items | endpoint=/products/${catalogId}/items`);
+        const catalogItemsResponse = await callMLJsonLogged(`/products/${catalogId}/items`);
+        lastResponse = catalogItemsResponse;
+        const derivedIds = extractCatalogItemIds(catalogItemsResponse.json);
+        for (const derivedId of derivedIds) {
+          await tryItem(derivedId, `catalog_items:${catalogId}`);
+          if (item) break;
+        }
       }
     }
 
-    if (!item && mlbuId) {
-      console.log(`[fetchMLProduct] /items/${mlbId} blocked or unavailable. Trying user product ${mlbuId} fallback...`);
-      item = await fetchFromUserProduct(mlbuId, mlbId, originalInput);
+    // /up/MLBU... is a User Product page. It is not an item id, so use the User Product route.
+    for (const userProductId of userProductQueue) {
+      if (item) break;
+      const fallbackId = itemQueue[0] || resolvedItemId || userProductId;
+      console.log(`[fetchMLProduct] ID escolhido=${userProductId} | motivo=user_product | endpoint=/user-products/${userProductId}`);
+      item = await fetchFromUserProduct(userProductId, fallbackId, originalInput);
       if (item?.id) resolvedItemId = item.id;
     }
 
-    // Fallback: the initial id came from a URL param (e.g. wid=MLB...) but the API
-    // says 404. Re-resolve by scraping the HTML canonical/JSON-LD of the original URL.
-    if (!item && itemRes.status === 404 && /^https?:\/\//i.test(originalInput)) {
-      console.log(`[fetchMLProduct] 404 for ${mlbId}; re-resolving via HTML scrape...`);
-      const rescuedId = await resolveMLB(originalInput, { skipParamMatch: true });
-      if (rescuedId && rescuedId !== mlbId) {
-        console.log(`[fetchMLProduct] Rescued MLB id from HTML: ${rescuedId}`);
-        const retry = await callML(`/items/${rescuedId}`);
-        if (retry.ok) {
-          item = await retry.json();
-          resolvedItemId = rescuedId;
-          itemRes = retry;
-        } else if (retry.status === 404) {
-          const prodRetry = await callML(`/products/${rescuedId}`);
-          if (prodRetry.ok) {
-            const prod: any = await prodRetry.json();
-            const buyBox = prod?.buy_box_winner?.item_id || prod?.buy_box_winner?.id;
-            if (buyBox && /^MLB\d+$/i.test(buyBox)) {
-              resolvedItemId = buyBox.toUpperCase();
-              const finalRes = await callML(`/items/${resolvedItemId}`);
-              if (finalRes.ok) { item = await finalRes.json(); itemRes = finalRes; }
-            }
-          }
-        }
-      }
-    }
-
     if (!item) {
-      const j: any = await itemRes.json().catch(() => ({}));
-      console.error(`[fetchMLProduct] API Error for ${mlbId}:`, j);
-      const errorMsg = j.message || itemRes.statusText;
-      if (itemRes.status === 403) {
-        throw new Error("O Mercado Livre bloqueou o endpoint principal desse anúncio, mas não foi possível recuperar o catálogo alternativo. Use o link de compartilhamento completo que contém /up/MLBU... e wid=MLB...");
+      console.error("[fetchMLProduct] API Error after all resolution attempts:", JSON.stringify({
+        originalInput,
+        candidates: resolved.allCandidates,
+        lastEndpoint: lastResponse?.path,
+        lastStatus: lastResponse?.status,
+        lastBody: lastResponse?.body,
+      }));
+      const chosen = resolvedItemId || itemQueue[0] || catalogQueue[0] || userProductQueue[0] || "MLB";
+      if (lastResponse?.status === 404) {
+        throw new Error(`Anúncio ${chosen} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
       }
-      if (itemRes.status === 404) {
-        throw new Error(`Anúncio ${mlbId} não encontrado. Verifique se o link está correto ou se o produto ainda está ativo.`);
-      }
-      throw new Error(`Erro ao buscar produto (${mlbId}): ${errorMsg}`);
+      throw new Error(`Não foi possível importar este produto do Mercado Livre. Todos os formatos conhecidos foram testados para ${chosen}.`);
     }
 
-    const descRes = item.description ? null : await callML(`/items/${resolvedItemId}/description`);
-    const desc: any = descRes?.ok ? await descRes.json() : null;
+    const descRes = item.description ? null : await callMLJsonLogged(`/items/${resolvedItemId}/description`);
+    const desc: any = descRes?.ok ? descRes.json : null;
 
     // Extract clean description without affiliate data
     let cleanDescription = (item.description || desc?.plain_text || desc?.text || "").slice(0, 5000);
