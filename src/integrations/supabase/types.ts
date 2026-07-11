@@ -1465,6 +1465,27 @@ export type Database = {
         }
         Relationships: []
       }
+      user_app_preferences: {
+        Row: {
+          created_at: string
+          updated_at: string
+          user_id: string
+          vip_affiliate_help_enabled: boolean
+        }
+        Insert: {
+          created_at?: string
+          updated_at?: string
+          user_id: string
+          vip_affiliate_help_enabled?: boolean
+        }
+        Update: {
+          created_at?: string
+          updated_at?: string
+          user_id?: string
+          vip_affiliate_help_enabled?: boolean
+        }
+        Relationships: []
+      }
       user_follows: {
         Row: {
           created_at: string

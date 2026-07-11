@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
@@ -49,6 +50,7 @@ export function VipAffiliateLinks() {
 
   const [loading, setLoading] = useState(true);
   const [tutorialDone, setTutorialDone] = useState(false);
+  const [helpPanelEnabled, setHelpPanelEnabled] = useState(true);
   const [settings, setSettings] = useState<{ videoUrl: string; whatsapp: string; slotPrice: number }>({ videoUrl: "", whatsapp: "", slotPrice: 4.9 });
 
   // tutorial flow
@@ -95,12 +97,20 @@ export function VipAffiliateLinks() {
     if (!user) return;
     (async () => {
       setLoading(true);
-      const [{ data: prof }, { products: list }, cfg] = await Promise.all([
+      const [{ data: prof }, { data: prefs }, { products: list }, cfg] = await Promise.all([
         supabase.from("profiles").select("premium_tutorial_done").eq("id", user.id).maybeSingle(),
+        (supabase as any).from("user_app_preferences").select("vip_affiliate_help_enabled").eq("user_id", user.id).maybeSingle(),
         listML().catch(() => ({ products: [] as any[] })),
         getSettings().catch(() => ({ videoUrl: "", whatsapp: "", slotPrice: 4.9 })),
       ]);
-      setTutorialDone(!!(prof as any)?.premium_tutorial_done);
+      const done = !!(prof as any)?.premium_tutorial_done;
+      setTutorialDone(done);
+      const storedHelp = window.localStorage.getItem(`afilishop:vip-affiliate-help:${user.id}`);
+      setHelpPanelEnabled(
+        typeof (prefs as any)?.vip_affiliate_help_enabled === "boolean"
+          ? (prefs as any).vip_affiliate_help_enabled
+          : storedHelp == null ? !done : storedHelp === "true",
+      );
       setProducts(list || []);
       setSettings(cfg);
       setLoading(false);
@@ -125,6 +135,24 @@ export function VipAffiliateLinks() {
   if (!sub || baseSlots < 1) return null;
 
   const isYouTube = settings.videoUrl.includes("youtube.com") || settings.videoUrl.includes("youtu.be");
+  const showFirstTimeTutorial = helpPanelEnabled && !tutorialDone;
+  const showReplayHelp = helpPanelEnabled && tutorialDone;
+
+  const saveHelpPanelPreference = async (enabled: boolean) => {
+    setHelpPanelEnabled(enabled);
+    if (user?.id) window.localStorage.setItem(`afilishop:vip-affiliate-help:${user.id}`, String(enabled));
+    if (!enabled) {
+      setShowConfirm(false);
+      setUnderstood(false);
+      setVideoEnded(false);
+    }
+    if (user?.id) {
+      const { error } = await (supabase as any)
+        .from("user_app_preferences")
+        .upsert({ user_id: user.id, vip_affiliate_help_enabled: enabled, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+      if (error) toast.error("Não foi possível salvar essa preferência");
+    }
+  };
 
   // ---- ACTIONS ----
   const onFetch = async () => {
@@ -175,6 +203,7 @@ export function VipAffiliateLinks() {
       await markDone();
       setTutorialDone(true);
       setShowConfirm(false);
+      await saveHelpPanelPreference(false);
       toast.success("Tudo certo! Vamos começar.");
     } catch (e: any) { toast.error(e.message); }
   };
@@ -217,7 +246,19 @@ export function VipAffiliateLinks() {
         Plano <span className="font-bold">{plan?.name || "atual"}</span>
       </p>
 
-      {!tutorialDone ? (
+      <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border bg-white/80 dark:bg-card px-3 py-2">
+        <Label htmlFor="vip-help-panel" className="text-xs font-semibold leading-snug">
+          Vídeo explicativo e instruções
+        </Label>
+        <Switch
+          id="vip-help-panel"
+          checked={helpPanelEnabled}
+          onCheckedChange={(checked) => { void saveHelpPanelPreference(checked); }}
+          aria-label="Ativar vídeo explicativo e instruções"
+        />
+      </div>
+
+      {showFirstTimeTutorial ? (
         <TutorialBlock
           videoUrl={settings.videoUrl}
           isYouTube={isYouTube}
@@ -227,9 +268,26 @@ export function VipAffiliateLinks() {
           understood={understood}
           setUnderstood={setUnderstood}
           onContinue={() => setShowConfirm(true)}
+          confirmationRequired
         />
       ) : (
         <>
+          {showReplayHelp && (
+            <div className="mb-4">
+              <TutorialBlock
+                videoUrl={settings.videoUrl}
+                isYouTube={isYouTube}
+                videoRef={videoRef}
+                videoEnded={videoEnded}
+                setVideoEnded={setVideoEnded}
+                understood={true}
+                setUnderstood={() => {}}
+                onContinue={() => {}}
+                confirmationRequired={false}
+              />
+            </div>
+          )}
+
           {/* Carrossel reaproveita o espaço do vídeo */}
           <Carousel index={slide} setIndex={setSlide} />
 
@@ -649,7 +707,7 @@ function MLSearchBlock({ query, setQuery, searching, results, onSearch, onOpen, 
 // ---------- subcomponents ----------
 
 function TutorialBlock({
-  videoUrl, isYouTube, videoRef, videoEnded, setVideoEnded, understood, setUnderstood, onContinue,
+  videoUrl, isYouTube, videoRef, videoEnded, setVideoEnded, understood, setUnderstood, onContinue, confirmationRequired = true,
 }: any) {
   return (
     <div className="space-y-3">
@@ -691,24 +749,28 @@ function TutorialBlock({
         <p>• Como cadastrar — são <strong>2 links</strong></p>
       </div>
 
-      <label className={`flex items-center gap-3 rounded-xl border-2 p-3 cursor-pointer transition ${understood ? "border-green-400 bg-green-50" : "border-border bg-card"} ${(!videoEnded && !isYouTube) ? "opacity-50 cursor-not-allowed" : ""}`}>
-        <Checkbox
-          checked={understood}
-          onCheckedChange={(c) => setUnderstood(!!c)}
-          disabled={!videoEnded && !isYouTube}
-        />
-        <span className="text-sm font-medium">Entendi o funcionamento.</span>
-      </label>
+      {confirmationRequired && (
+        <>
+          <label className={`flex items-center gap-3 rounded-xl border-2 p-3 cursor-pointer transition ${understood ? "border-green-400 bg-green-50" : "border-border bg-card"} ${(!videoEnded && !isYouTube) ? "opacity-50 cursor-not-allowed" : ""}`}>
+            <Checkbox
+              checked={understood}
+              onCheckedChange={(c) => setUnderstood(!!c)}
+              disabled={!videoEnded && !isYouTube}
+            />
+            <span className="text-sm font-medium">Entendi o funcionamento.</span>
+          </label>
 
-      <Button
-        className="w-full rounded-full bg-[#FF6B00] hover:bg-orange-600"
-        disabled={!understood}
-        onClick={onContinue}
-      >
-        Continuar <ArrowRight className="h-4 w-4 ml-1" />
-      </Button>
-      {!videoEnded && !isYouTube && (
-        <p className="text-[11px] text-center text-muted-foreground">Assista o vídeo até o fim para liberar.</p>
+          <Button
+            className="w-full rounded-full bg-[#FF6B00] hover:bg-orange-600"
+            disabled={!understood}
+            onClick={onContinue}
+          >
+            Continuar <ArrowRight className="h-4 w-4 ml-1" />
+          </Button>
+          {!videoEnded && !isYouTube && (
+            <p className="text-[11px] text-center text-muted-foreground">Assista o vídeo até o fim para liberar.</p>
+          )}
+        </>
       )}
     </div>
   );

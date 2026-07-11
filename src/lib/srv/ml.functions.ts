@@ -784,6 +784,21 @@ function extractCatalogItemIds(product: any): string[] {
   return uniqueValues(ids);
 }
 
+function summarizeMLAttributes(source: any): string {
+  const attributes = Array.isArray(source?.attributes) ? source.attributes : [];
+  const lines = attributes
+    .map((attr: any) => {
+      const name = attr?.name;
+      const value =
+        attr?.value_name ??
+        (Array.isArray(attr?.values) ? attr.values.map((v: any) => v?.name).filter(Boolean).join(", ") : null);
+      return name && value ? `${name}: ${value}` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 12);
+  return lines.join("\n");
+}
+
 function buildItemFromCatalogProduct(product: any, itemId: string, originalInput: string) {
   const winner = product?.buy_box_winner ?? {};
   const pictures = Array.isArray(product?.pictures)
@@ -795,7 +810,7 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
   return {
     id: itemId,
     title: product?.name || product?.title || winner?.title || "Produto Mercado Livre",
-    description: product?.description || "",
+    description: product?.description || summarizeMLAttributes(product),
     price: Number(winner?.price ?? product?.price ?? 0),
     original_price: winner?.original_price ? Number(winner.original_price) : null,
     currency_id: winner?.currency_id ?? product?.currency_id ?? "BRL",
@@ -807,6 +822,34 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
     status: "active",
     available_quantity: Number(winner?.available_quantity ?? 1),
     permalink: originalInput,
+  };
+}
+
+function pickCatalogOffer(catalogItems: any, preferredItemIds: string[]): any | null {
+  const results = Array.isArray(catalogItems?.results) ? catalogItems.results : [];
+  if (!results.length) return null;
+  const preferred = uniqueValues(preferredItemIds);
+  return (
+    results.find((offer: any) => preferred.includes(normalizeMLB(offer?.item_id) || "")) ??
+    results[0]
+  );
+}
+
+function buildItemFromCatalogOffer(product: any, offer: any, originalInput: string) {
+  const offerItemId = normalizeMLB(offer?.item_id) || normalizeMLB(offer?.id) || "";
+  const base = buildItemFromCatalogProduct(product, offerItemId, originalInput);
+  return {
+    ...base,
+    id: offerItemId || base.id,
+    title: product?.name || product?.title || offer?.title || base.title,
+    price: Number(offer?.price ?? base.price ?? 0),
+    original_price: offer?.original_price ? Number(offer.original_price) : base.original_price,
+    currency_id: offer?.currency_id ?? base.currency_id ?? "BRL",
+    shipping: { free_shipping: Boolean(offer?.shipping?.free_shipping ?? base.shipping?.free_shipping) },
+    category_id: offer?.category_id ?? base.category_id ?? product?.domain_id ?? null,
+    status: offer?.status ?? base.status ?? "active",
+    available_quantity: Number(offer?.available_quantity ?? base.available_quantity ?? 1),
+    permalink: offer?.permalink ?? originalInput,
   };
 }
 
@@ -836,7 +879,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
 
   const userProduct: any = userProductRes.json;
   const offers: any = offersRes.ok ? offersRes.json : null;
-  const offer = Array.isArray(offers?.results) ? offers.results[0] : null;
+  const offer = pickCatalogOffer(offers, [fallbackItemId]);
   const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
@@ -845,7 +888,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
   return {
     id: offer?.item_id || fallbackItemId,
     title: userProduct.name || userProduct.family_name || "Produto Mercado Livre",
-    description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
+    description: (desc?.plain_text || desc?.text || summarizeMLAttributes(userProduct)).slice(0, 5000),
     price: Number(offer?.price ?? 0),
     original_price: offer?.original_price ? Number(offer.original_price) : null,
     currency_id: offer?.currency_id ?? "BRL",
@@ -1042,6 +1085,15 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
         console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_items | endpoint=/products/${catalogId}/items`);
         const catalogItemsResponse = await callMLJsonLogged(`/products/${catalogId}/items`);
         lastResponse = catalogItemsResponse;
+        const preferredIds = uniqueValues([...resolved.itemIds, ...itemQueue]);
+        const matchingOffer = catalogItemsResponse.ok ? pickCatalogOffer(catalogItemsResponse.json, preferredIds) : null;
+        if (matchingOffer) {
+          const offerItemId = normalizeMLB(matchingOffer.item_id) || normalizeMLB(matchingOffer.id) || "";
+          resolvedItemId = offerItemId || resolvedItemId;
+          item = buildItemFromCatalogOffer(productResponse.json, matchingOffer, originalInput);
+          console.log(`[fetchMLProduct] ID final utilizado=${resolvedItemId} | origem=/products/${catalogId}/items | oferta=${JSON.stringify(matchingOffer)}`);
+          break;
+        }
         const derivedIds = extractCatalogItemIds(catalogItemsResponse.json);
         for (const derivedId of derivedIds) {
           await tryItem(derivedId, `catalog_items:${catalogId}`);
@@ -1097,6 +1149,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const path = await fetchCategoryPath(item.category_id);
     const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
+    console.log(`[fetchMLProduct] ID final utilizado=${resolvedItemId}`);
     console.log(`[fetchMLProduct] Successfully fetched product ${resolvedItemId}: ${item.title}`);
 
     return {
