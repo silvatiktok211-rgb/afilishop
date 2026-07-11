@@ -810,6 +810,34 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
   };
 }
 
+function pickCatalogOffer(catalogItems: any, preferredItemIds: string[]): any | null {
+  const results = Array.isArray(catalogItems?.results) ? catalogItems.results : [];
+  if (!results.length) return null;
+  const preferred = uniqueValues(preferredItemIds);
+  return (
+    results.find((offer: any) => preferred.includes(normalizeMLB(offer?.item_id) || "")) ??
+    results[0]
+  );
+}
+
+function buildItemFromCatalogOffer(product: any, offer: any, originalInput: string) {
+  const offerItemId = normalizeMLB(offer?.item_id) || normalizeMLB(offer?.id) || "";
+  const base = buildItemFromCatalogProduct(product, offerItemId, originalInput);
+  return {
+    ...base,
+    id: offerItemId || base.id,
+    title: product?.name || product?.title || offer?.title || base.title,
+    price: Number(offer?.price ?? base.price ?? 0),
+    original_price: offer?.original_price ? Number(offer.original_price) : base.original_price,
+    currency_id: offer?.currency_id ?? base.currency_id ?? "BRL",
+    shipping: { free_shipping: Boolean(offer?.shipping?.free_shipping ?? base.shipping?.free_shipping) },
+    category_id: offer?.category_id ?? base.category_id ?? product?.domain_id ?? null,
+    status: offer?.status ?? base.status ?? "active",
+    available_quantity: Number(offer?.available_quantity ?? base.available_quantity ?? 1),
+    permalink: offer?.permalink ?? originalInput,
+  };
+}
+
 async function fetchCategoryPath(categoryId: string | null | undefined): Promise<string[]> {
   if (!categoryId) return [];
   try {
@@ -1042,6 +1070,15 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
         console.log(`[fetchMLProduct] ID escolhido=${catalogId} | motivo=catalog_items | endpoint=/products/${catalogId}/items`);
         const catalogItemsResponse = await callMLJsonLogged(`/products/${catalogId}/items`);
         lastResponse = catalogItemsResponse;
+        const preferredIds = uniqueValues([...resolved.itemIds, ...itemQueue]);
+        const matchingOffer = catalogItemsResponse.ok ? pickCatalogOffer(catalogItemsResponse.json, preferredIds) : null;
+        if (matchingOffer) {
+          const offerItemId = normalizeMLB(matchingOffer.item_id) || normalizeMLB(matchingOffer.id) || "";
+          resolvedItemId = offerItemId || resolvedItemId;
+          item = buildItemFromCatalogOffer(productResponse.json, matchingOffer, originalInput);
+          console.log(`[fetchMLProduct] ID final utilizado=${resolvedItemId} | origem=/products/${catalogId}/items | oferta=${JSON.stringify(matchingOffer)}`);
+          break;
+        }
         const derivedIds = extractCatalogItemIds(catalogItemsResponse.json);
         for (const derivedId of derivedIds) {
           await tryItem(derivedId, `catalog_items:${catalogId}`);
