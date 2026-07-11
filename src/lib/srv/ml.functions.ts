@@ -1149,6 +1149,7 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
     const path = await fetchCategoryPath(item.category_id);
     const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
 
+    console.log(`[fetchMLProduct] ID final utilizado=${resolvedItemId}`);
     console.log(`[fetchMLProduct] Successfully fetched product ${resolvedItemId}: ${item.title}`);
 
     return {
