@@ -879,7 +879,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
 
   const userProduct: any = userProductRes.json;
   const offers: any = offersRes.ok ? offersRes.json : null;
-  const offer = Array.isArray(offers?.results) ? offers.results[0] : null;
+  const offer = pickCatalogOffer(offers, [fallbackItemId]);
   const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
