@@ -784,6 +784,21 @@ function extractCatalogItemIds(product: any): string[] {
   return uniqueValues(ids);
 }
 
+function summarizeMLAttributes(source: any): string {
+  const attributes = Array.isArray(source?.attributes) ? source.attributes : [];
+  const lines = attributes
+    .map((attr: any) => {
+      const name = attr?.name;
+      const value =
+        attr?.value_name ??
+        (Array.isArray(attr?.values) ? attr.values.map((v: any) => v?.name).filter(Boolean).join(", ") : null);
+      return name && value ? `${name}: ${value}` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 12);
+  return lines.join("\n");
+}
+
 function buildItemFromCatalogProduct(product: any, itemId: string, originalInput: string) {
   const winner = product?.buy_box_winner ?? {};
   const pictures = Array.isArray(product?.pictures)
@@ -795,7 +810,7 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
   return {
     id: itemId,
     title: product?.name || product?.title || winner?.title || "Produto Mercado Livre",
-    description: product?.description || "",
+    description: product?.description || summarizeMLAttributes(product),
     price: Number(winner?.price ?? product?.price ?? 0),
     original_price: winner?.original_price ? Number(winner.original_price) : null,
     currency_id: winner?.currency_id ?? product?.currency_id ?? "BRL",
@@ -873,7 +888,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
   return {
     id: offer?.item_id || fallbackItemId,
     title: userProduct.name || userProduct.family_name || "Produto Mercado Livre",
-    description: (desc?.plain_text || desc?.text || "").slice(0, 5000),
+    description: (desc?.plain_text || desc?.text || summarizeMLAttributes(userProduct)).slice(0, 5000),
     price: Number(offer?.price ?? 0),
     original_price: offer?.original_price ? Number(offer.original_price) : null,
     currency_id: offer?.currency_id ?? "BRL",
