@@ -97,15 +97,20 @@ export function VipAffiliateLinks() {
     if (!user) return;
     (async () => {
       setLoading(true);
-      const [{ data: prof }, { products: list }, cfg] = await Promise.all([
+      const [{ data: prof }, { data: prefs }, { products: list }, cfg] = await Promise.all([
         supabase.from("profiles").select("premium_tutorial_done").eq("id", user.id).maybeSingle(),
+        (supabase as any).from("user_app_preferences").select("vip_affiliate_help_enabled").eq("user_id", user.id).maybeSingle(),
         listML().catch(() => ({ products: [] as any[] })),
         getSettings().catch(() => ({ videoUrl: "", whatsapp: "", slotPrice: 4.9 })),
       ]);
       const done = !!(prof as any)?.premium_tutorial_done;
       setTutorialDone(done);
       const storedHelp = window.localStorage.getItem(`afilishop:vip-affiliate-help:${user.id}`);
-      setHelpPanelEnabled(storedHelp == null ? !done : storedHelp === "true");
+      setHelpPanelEnabled(
+        typeof (prefs as any)?.vip_affiliate_help_enabled === "boolean"
+          ? (prefs as any).vip_affiliate_help_enabled
+          : storedHelp == null ? !done : storedHelp === "true",
+      );
       setProducts(list || []);
       setSettings(cfg);
       setLoading(false);
@@ -133,13 +138,19 @@ export function VipAffiliateLinks() {
   const showFirstTimeTutorial = helpPanelEnabled && !tutorialDone;
   const showReplayHelp = helpPanelEnabled && tutorialDone;
 
-  const saveHelpPanelPreference = (enabled: boolean) => {
+  const saveHelpPanelPreference = async (enabled: boolean) => {
     setHelpPanelEnabled(enabled);
     if (user?.id) window.localStorage.setItem(`afilishop:vip-affiliate-help:${user.id}`, String(enabled));
     if (!enabled) {
       setShowConfirm(false);
       setUnderstood(false);
       setVideoEnded(false);
+    }
+    if (user?.id) {
+      const { error } = await (supabase as any)
+        .from("user_app_preferences")
+        .upsert({ user_id: user.id, vip_affiliate_help_enabled: enabled, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+      if (error) toast.error("Não foi possível salvar essa preferência");
     }
   };
 
@@ -192,7 +203,7 @@ export function VipAffiliateLinks() {
       await markDone();
       setTutorialDone(true);
       setShowConfirm(false);
-      saveHelpPanelPreference(false);
+      await saveHelpPanelPreference(false);
       toast.success("Tudo certo! Vamos começar.");
     } catch (e: any) { toast.error(e.message); }
   };
@@ -242,7 +253,7 @@ export function VipAffiliateLinks() {
         <Switch
           id="vip-help-panel"
           checked={helpPanelEnabled}
-          onCheckedChange={saveHelpPanelPreference}
+          onCheckedChange={(checked) => { void saveHelpPanelPreference(checked); }}
           aria-label="Ativar vídeo explicativo e instruções"
         />
       </div>
