@@ -38,6 +38,7 @@ import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
 import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
+import { Route as AppLojaSlugRouteImport } from './routes/_app/loja.$slug'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
@@ -207,6 +208,11 @@ const AppMensagensConversationIdRoute =
     path: '/mensagens/$conversationId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppLojaSlugRoute = AppLojaSlugRouteImport.update({
+  id: '/loja/$slug',
+  path: '/loja/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -354,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/loja/$slug': typeof AppLojaSlugRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
@@ -404,6 +411,7 @@ export interface FileRoutesByTo {
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/loja/$slug': typeof AppLojaSlugRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
@@ -457,6 +465,7 @@ export interface FileRoutesById {
   '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/_app/loja/$slug': typeof AppLojaSlugRoute
   '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
@@ -510,6 +519,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/loja/$slug'
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
@@ -560,6 +570,7 @@ export interface FileRouteTypes {
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/loja/$slug'
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
@@ -612,6 +623,7 @@ export interface FileRouteTypes {
     | '/_app/admin/video'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
+    | '/_app/loja/$slug'
     | '/_app/mensagens/$conversationId'
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
@@ -844,6 +856,13 @@ declare module '@tanstack/react-router' {
       path: '/mensagens/$conversationId'
       fullPath: '/mensagens/$conversationId'
       preLoaderRoute: typeof AppMensagensConversationIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/loja/$slug': {
+      id: '/_app/loja/$slug'
+      path: '/loja/$slug'
+      fullPath: '/loja/$slug'
+      preLoaderRoute: typeof AppLojaSlugRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/conta/configuracoes': {
@@ -1079,6 +1098,7 @@ interface AppRouteChildren {
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
+  AppLojaSlugRoute: typeof AppLojaSlugRoute
   AppMensagensConversationIdRoute: typeof AppMensagensConversationIdRoute
   AppPerfilUserIdRoute: typeof AppPerfilUserIdRouteWithChildren
   AppProdutoIdRoute: typeof AppProdutoIdRoute
@@ -1100,6 +1120,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
+  AppLojaSlugRoute: AppLojaSlugRoute,
   AppMensagensConversationIdRoute: AppMensagensConversationIdRoute,
   AppPerfilUserIdRoute: AppPerfilUserIdRouteWithChildren,
   AppProdutoIdRoute: AppProdutoIdRoute,
