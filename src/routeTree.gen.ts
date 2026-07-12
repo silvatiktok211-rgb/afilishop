@@ -19,6 +19,7 @@ import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppVideosRouteImport } from './routes/_app/videos'
+import { Route as AppSejaVendedorRouteImport } from './routes/_app/seja-vendedor'
 import { Route as AppRankingRouteImport } from './routes/_app/ranking'
 import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPontosRouteImport } from './routes/_app/pontos'
@@ -106,6 +107,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppVideosRoute = AppVideosRouteImport.update({
   id: '/videos',
   path: '/videos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSejaVendedorRoute = AppSejaVendedorRouteImport.update({
+  id: '/seja-vendedor',
+  path: '/seja-vendedor',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRankingRoute = AppRankingRouteImport.update({
@@ -330,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/pontos': typeof AppPontosRoute
   '/postar': typeof AppPostarRoute
   '/ranking': typeof AppRankingRoute
+  '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
@@ -378,6 +385,7 @@ export interface FileRoutesByTo {
   '/pontos': typeof AppPontosRoute
   '/postar': typeof AppPostarRoute
   '/ranking': typeof AppRankingRoute
+  '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -430,6 +438,7 @@ export interface FileRoutesById {
   '/_app/pontos': typeof AppPontosRoute
   '/_app/postar': typeof AppPostarRoute
   '/_app/ranking': typeof AppRankingRoute
+  '/_app/seja-vendedor': typeof AppSejaVendedorRoute
   '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -483,6 +492,7 @@ export interface FileRouteTypes {
     | '/pontos'
     | '/postar'
     | '/ranking'
+    | '/seja-vendedor'
     | '/videos'
     | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
@@ -531,6 +541,7 @@ export interface FileRouteTypes {
     | '/pontos'
     | '/postar'
     | '/ranking'
+    | '/seja-vendedor'
     | '/videos'
     | '/'
     | '/.mcp/invoke-tool/$tool'
@@ -582,6 +593,7 @@ export interface FileRouteTypes {
     | '/_app/pontos'
     | '/_app/postar'
     | '/_app/ranking'
+    | '/_app/seja-vendedor'
     | '/_app/videos'
     | '/_app/'
     | '/.mcp/invoke-tool/$tool'
@@ -699,6 +711,13 @@ declare module '@tanstack/react-router' {
       path: '/videos'
       fullPath: '/videos'
       preLoaderRoute: typeof AppVideosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/seja-vendedor': {
+      id: '/_app/seja-vendedor'
+      path: '/seja-vendedor'
+      fullPath: '/seja-vendedor'
+      preLoaderRoute: typeof AppSejaVendedorRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/ranking': {
@@ -1056,6 +1075,7 @@ interface AppRouteChildren {
   AppPontosRoute: typeof AppPontosRoute
   AppPostarRoute: typeof AppPostarRoute
   AppRankingRoute: typeof AppRankingRoute
+  AppSejaVendedorRoute: typeof AppSejaVendedorRoute
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
@@ -1076,6 +1096,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPontosRoute: AppPontosRoute,
   AppPostarRoute: AppPostarRoute,
   AppRankingRoute: AppRankingRoute,
+  AppSejaVendedorRoute: AppSejaVendedorRoute,
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
