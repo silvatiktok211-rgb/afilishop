@@ -1232,6 +1232,7 @@ export type Database = {
           beneficio_streak: string | null
           bio: string | null
           cep: string | null
+          city: string | null
           created_at: string
           display_name: string | null
           fcm_token: string | null
@@ -1239,12 +1240,15 @@ export type Database = {
           id: string
           is_admin: boolean | null
           is_banned: boolean | null
+          is_seller: boolean
           last_seen_at: string | null
           live_permission: boolean
           locale: string
           phone: string | null
           premium_tutorial_done: boolean
           role: string | null
+          social_links: Json
+          state: string | null
           status: string
           streak_atual: number
           streak_maximo: number
@@ -1259,6 +1263,7 @@ export type Database = {
           beneficio_streak?: string | null
           bio?: string | null
           cep?: string | null
+          city?: string | null
           created_at?: string
           display_name?: string | null
           fcm_token?: string | null
@@ -1266,12 +1271,15 @@ export type Database = {
           id: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          is_seller?: boolean
           last_seen_at?: string | null
           live_permission?: boolean
           locale?: string
           phone?: string | null
           premium_tutorial_done?: boolean
           role?: string | null
+          social_links?: Json
+          state?: string | null
           status?: string
           streak_atual?: number
           streak_maximo?: number
@@ -1286,6 +1294,7 @@ export type Database = {
           beneficio_streak?: string | null
           bio?: string | null
           cep?: string | null
+          city?: string | null
           created_at?: string
           display_name?: string | null
           fcm_token?: string | null
@@ -1293,12 +1302,15 @@ export type Database = {
           id?: string
           is_admin?: boolean | null
           is_banned?: boolean | null
+          is_seller?: boolean
           last_seen_at?: string | null
           live_permission?: boolean
           locale?: string
           phone?: string | null
           premium_tutorial_done?: boolean
           role?: string | null
+          social_links?: Json
+          state?: string | null
           status?: string
           streak_atual?: number
           streak_maximo?: number
@@ -1325,6 +1337,69 @@ export type Database = {
           cron_secret?: string
           endpoint_url?: string
           id?: number
+        }
+        Relationships: []
+      }
+      seller_applications: {
+        Row: {
+          address_proof_url: string | null
+          admin_notes: string | null
+          bank_data: Json
+          created_at: string
+          document_number: string
+          document_type: Database["public"]["Enums"]["seller_document_type"]
+          document_url: string | null
+          full_name: string
+          id: string
+          payout_data: Json
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          selfie_url: string | null
+          status: Database["public"]["Enums"]["seller_application_status"]
+          submitted_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          address_proof_url?: string | null
+          admin_notes?: string | null
+          bank_data?: Json
+          created_at?: string
+          document_number: string
+          document_type: Database["public"]["Enums"]["seller_document_type"]
+          document_url?: string | null
+          full_name: string
+          id?: string
+          payout_data?: Json
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_url?: string | null
+          status?: Database["public"]["Enums"]["seller_application_status"]
+          submitted_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          address_proof_url?: string | null
+          admin_notes?: string | null
+          bank_data?: Json
+          created_at?: string
+          document_number?: string
+          document_type?: Database["public"]["Enums"]["seller_document_type"]
+          document_url?: string | null
+          full_name?: string
+          id?: string
+          payout_data?: Json
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_url?: string | null
+          status?: Database["public"]["Enums"]["seller_application_status"]
+          submitted_at?: string
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -1422,6 +1497,63 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      stores: {
+        Row: {
+          banner_url: string | null
+          contact_email: string | null
+          contact_phone: string | null
+          created_at: string
+          description: string | null
+          id: string
+          is_active: boolean
+          is_verified: boolean
+          logo_url: string | null
+          name: string
+          owner_id: string
+          policy: string | null
+          rating_avg: number
+          rating_count: number
+          slug: string
+          updated_at: string
+        }
+        Insert: {
+          banner_url?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          is_verified?: boolean
+          logo_url?: string | null
+          name: string
+          owner_id: string
+          policy?: string | null
+          rating_avg?: number
+          rating_count?: number
+          slug: string
+          updated_at?: string
+        }
+        Update: {
+          banner_url?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          is_verified?: boolean
+          logo_url?: string | null
+          name?: string
+          owner_id?: string
+          policy?: string | null
+          rating_avg?: number
+          rating_count?: number
+          slug?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       subscription_plans: {
         Row: {
@@ -1828,6 +1960,14 @@ export type Database = {
     }
     Functions: {
       accept_conversation: { Args: { conv_id: string }; Returns: undefined }
+      admin_approve_seller_application: {
+        Args: {
+          _application_id: string
+          _store_name: string
+          _store_slug: string
+        }
+        Returns: string
+      }
       admin_ban_user: {
         Args: { ban: boolean; target_user_id: string }
         Returns: undefined
@@ -1947,6 +2087,13 @@ export type Database = {
         | "video_reply"
         | "live_started"
         | "new_message"
+      seller_application_status:
+        | "submitted"
+        | "under_review"
+        | "needs_correction"
+        | "approved"
+        | "rejected"
+      seller_document_type: "cpf" | "cnpj"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2096,6 +2243,14 @@ export const Constants = {
         "live_started",
         "new_message",
       ],
+      seller_application_status: [
+        "submitted",
+        "under_review",
+        "needs_correction",
+        "approved",
+        "rejected",
+      ],
+      seller_document_type: ["cpf", "cnpj"],
     },
   },
 } as const
