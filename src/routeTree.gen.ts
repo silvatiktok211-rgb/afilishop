@@ -19,6 +19,7 @@ import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppVideosRouteImport } from './routes/_app/videos'
+import { Route as AppSejaVendedorRouteImport } from './routes/_app/seja-vendedor'
 import { Route as AppRankingRouteImport } from './routes/_app/ranking'
 import { Route as AppPostarRouteImport } from './routes/_app/postar'
 import { Route as AppPontosRouteImport } from './routes/_app/pontos'
@@ -37,9 +38,11 @@ import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
 import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
+import { Route as AppLojaSlugRouteImport } from './routes/_app/loja.$slug'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
+import { Route as AppAdminVendedoresRouteImport } from './routes/_app/admin/vendedores'
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
 import { Route as AppAdminPlanosRouteImport } from './routes/_app/admin/planos'
 import { Route as AppAdminNovoRouteImport } from './routes/_app/admin/novo'
@@ -106,6 +109,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppVideosRoute = AppVideosRouteImport.update({
   id: '/videos',
   path: '/videos',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSejaVendedorRoute = AppSejaVendedorRouteImport.update({
+  id: '/seja-vendedor',
+  path: '/seja-vendedor',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRankingRoute = AppRankingRouteImport.update({
@@ -201,6 +209,11 @@ const AppMensagensConversationIdRoute =
     path: '/mensagens/$conversationId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppLojaSlugRoute = AppLojaSlugRouteImport.update({
+  id: '/loja/$slug',
+  path: '/loja/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContaConfiguracoesRoute = AppContaConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -214,6 +227,11 @@ const AppCategoriaSlugRoute = AppCategoriaSlugRouteImport.update({
 const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
   id: '/video',
   path: '/video',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminVendedoresRoute = AppAdminVendedoresRouteImport.update({
+  id: '/vendedores',
+  path: '/vendedores',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminUsuariosRoute = AppAdminUsuariosRouteImport.update({
@@ -330,6 +348,7 @@ export interface FileRoutesByFullPath {
   '/pontos': typeof AppPontosRoute
   '/postar': typeof AppPostarRoute
   '/ranking': typeof AppRankingRoute
+  '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
@@ -344,9 +363,11 @@ export interface FileRoutesByFullPath {
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/planos': typeof AppAdminPlanosRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/admin/vendedores': typeof AppAdminVendedoresRoute
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/loja/$slug': typeof AppLojaSlugRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
@@ -378,6 +399,7 @@ export interface FileRoutesByTo {
   '/pontos': typeof AppPontosRoute
   '/postar': typeof AppPostarRoute
   '/ranking': typeof AppRankingRoute
+  '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -393,9 +415,11 @@ export interface FileRoutesByTo {
   '/admin/novo': typeof AppAdminNovoRoute
   '/admin/planos': typeof AppAdminPlanosRoute
   '/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/admin/vendedores': typeof AppAdminVendedoresRoute
   '/admin/video': typeof AppAdminVideoRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/loja/$slug': typeof AppLojaSlugRoute
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
@@ -430,6 +454,7 @@ export interface FileRoutesById {
   '/_app/pontos': typeof AppPontosRoute
   '/_app/postar': typeof AppPostarRoute
   '/_app/ranking': typeof AppRankingRoute
+  '/_app/seja-vendedor': typeof AppSejaVendedorRoute
   '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
@@ -445,9 +470,11 @@ export interface FileRoutesById {
   '/_app/admin/novo': typeof AppAdminNovoRoute
   '/_app/admin/planos': typeof AppAdminPlanosRoute
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
+  '/_app/admin/vendedores': typeof AppAdminVendedoresRoute
   '/_app/admin/video': typeof AppAdminVideoRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
+  '/_app/loja/$slug': typeof AppLojaSlugRoute
   '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
@@ -483,6 +510,7 @@ export interface FileRouteTypes {
     | '/pontos'
     | '/postar'
     | '/ranking'
+    | '/seja-vendedor'
     | '/videos'
     | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
@@ -497,9 +525,11 @@ export interface FileRouteTypes {
     | '/admin/novo'
     | '/admin/planos'
     | '/admin/usuarios'
+    | '/admin/vendedores'
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/loja/$slug'
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
@@ -531,6 +561,7 @@ export interface FileRouteTypes {
     | '/pontos'
     | '/postar'
     | '/ranking'
+    | '/seja-vendedor'
     | '/videos'
     | '/'
     | '/.mcp/invoke-tool/$tool'
@@ -546,9 +577,11 @@ export interface FileRouteTypes {
     | '/admin/novo'
     | '/admin/planos'
     | '/admin/usuarios'
+    | '/admin/vendedores'
     | '/admin/video'
     | '/categoria/$slug'
     | '/conta/configuracoes'
+    | '/loja/$slug'
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
@@ -582,6 +615,7 @@ export interface FileRouteTypes {
     | '/_app/pontos'
     | '/_app/postar'
     | '/_app/ranking'
+    | '/_app/seja-vendedor'
     | '/_app/videos'
     | '/_app/'
     | '/.mcp/invoke-tool/$tool'
@@ -597,9 +631,11 @@ export interface FileRouteTypes {
     | '/_app/admin/novo'
     | '/_app/admin/planos'
     | '/_app/admin/usuarios'
+    | '/_app/admin/vendedores'
     | '/_app/admin/video'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
+    | '/_app/loja/$slug'
     | '/_app/mensagens/$conversationId'
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
@@ -699,6 +735,13 @@ declare module '@tanstack/react-router' {
       path: '/videos'
       fullPath: '/videos'
       preLoaderRoute: typeof AppVideosRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/seja-vendedor': {
+      id: '/_app/seja-vendedor'
+      path: '/seja-vendedor'
+      fullPath: '/seja-vendedor'
+      preLoaderRoute: typeof AppSejaVendedorRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/ranking': {
@@ -827,6 +870,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMensagensConversationIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/loja/$slug': {
+      id: '/_app/loja/$slug'
+      path: '/loja/$slug'
+      fullPath: '/loja/$slug'
+      preLoaderRoute: typeof AppLojaSlugRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/conta/configuracoes': {
       id: '/_app/conta/configuracoes'
       path: '/configuracoes'
@@ -846,6 +896,13 @@ declare module '@tanstack/react-router' {
       path: '/video'
       fullPath: '/admin/video'
       preLoaderRoute: typeof AppAdminVideoRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/vendedores': {
+      id: '/_app/admin/vendedores'
+      path: '/vendedores'
+      fullPath: '/admin/vendedores'
+      preLoaderRoute: typeof AppAdminVendedoresRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/usuarios': {
@@ -990,6 +1047,7 @@ interface AppAdminRouteChildren {
   AppAdminNovoRoute: typeof AppAdminNovoRoute
   AppAdminPlanosRoute: typeof AppAdminPlanosRoute
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
+  AppAdminVendedoresRoute: typeof AppAdminVendedoresRoute
   AppAdminVideoRoute: typeof AppAdminVideoRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
   AppAdminIntegracoesMlRoute: typeof AppAdminIntegracoesMlRoute
@@ -1009,6 +1067,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminNovoRoute: AppAdminNovoRoute,
   AppAdminPlanosRoute: AppAdminPlanosRoute,
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
+  AppAdminVendedoresRoute: AppAdminVendedoresRoute,
   AppAdminVideoRoute: AppAdminVideoRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppAdminIntegracoesMlRoute: AppAdminIntegracoesMlRoute,
@@ -1056,9 +1115,11 @@ interface AppRouteChildren {
   AppPontosRoute: typeof AppPontosRoute
   AppPostarRoute: typeof AppPostarRoute
   AppRankingRoute: typeof AppRankingRoute
+  AppSejaVendedorRoute: typeof AppSejaVendedorRoute
   AppVideosRoute: typeof AppVideosRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCategoriaSlugRoute: typeof AppCategoriaSlugRoute
+  AppLojaSlugRoute: typeof AppLojaSlugRoute
   AppMensagensConversationIdRoute: typeof AppMensagensConversationIdRoute
   AppPerfilUserIdRoute: typeof AppPerfilUserIdRouteWithChildren
   AppProdutoIdRoute: typeof AppProdutoIdRoute
@@ -1076,9 +1137,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppPontosRoute: AppPontosRoute,
   AppPostarRoute: AppPostarRoute,
   AppRankingRoute: AppRankingRoute,
+  AppSejaVendedorRoute: AppSejaVendedorRoute,
   AppVideosRoute: AppVideosRoute,
   AppIndexRoute: AppIndexRoute,
   AppCategoriaSlugRoute: AppCategoriaSlugRoute,
+  AppLojaSlugRoute: AppLojaSlugRoute,
   AppMensagensConversationIdRoute: AppMensagensConversationIdRoute,
   AppPerfilUserIdRoute: AppPerfilUserIdRouteWithChildren,
   AppProdutoIdRoute: AppProdutoIdRoute,
