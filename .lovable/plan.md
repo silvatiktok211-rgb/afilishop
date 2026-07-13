@@ -1,57 +1,48 @@
 
-## Plano de melhorias na Home, Produto, Planos e Redirecionamento
+## Refatoração da Área VIP — Fluxo guiado passo a passo
 
-### 1. Cronômetro "Oferta Relâmpago" dinâmico
-- Criar uma nova chave em `content_settings` chamada `flash_deal_config` com `{ enabled, mode: 'daily' | 'until', until_iso, label }`.
-- No admin (`/admin/conteudo`), adicionar seção para configurar:
-  - Se está ativo
-  - Modo: reinicia todo dia à meia-noite ou até uma data/hora específica
-  - Rótulo customizável (ex.: "Termina em", "Começa em")
-- Na home, o cronômetro passa a ler dessa config; se `enabled=false`, oculta a badge; se `mode=until` e a data expirou, oculta a seção.
+Toda a mudança fica **isolada em `src/components/VipAffiliateLinks.tsx`**. Nenhum servidor, tabela, migration, rota, hook ou outro componente é alterado. Todas as server functions atuais (`searchMLProducts`, `getMLProductDetail`, `fetchMLProduct`, `saveMLProduct`) continuam sendo usadas exatamente como estão.
 
-### 2. Categorias com imagens circulares + upload no admin
-- Trocar os quadrados de ícone por círculos com imagem cheia (fallback: ícone/inicial).
-- Em `/admin/categorias`, adicionar botão de upload de imagem para cada categoria (bucket `banners` reaproveitado, pasta `categories/`), salvando URL em `categories.icon`.
-- Ajustar `CategoryVisual` para estilo circular (`rounded-full aspect-square`).
+### Backup
+Antes de editar, crio uma cópia intacta em `src/components/VipAffiliateLinks.backup.tsx` (arquivo não importado por ninguém — serve apenas como snapshot para rollback rápido).
 
-### 3. Home: limpar topo
-- Remover a barra preta "Brand Hero" (AFILESHOP com badge "Conexão Segura").
-- Remover o widget de CEP (`MapPin`, `handleCepSubmit`, formulário).
-- Remover a caixa de "Explorar ofertas..." (busca extra da home; a busca do header permanece).
-- Manter a linha de tabs "Para você / Mais vendidos / Novidades / Casa".
+### Novo fluxo (dentro do mesmo card VIP)
+A barra "Buscar por nome" e o card de listagem seguem iguais. O que muda é o **dialog do produto**: vira um wizard de 4 etapas com o design AfiliShop.
 
-### 4. Feed diversificado a cada acesso
-- Buscar um pool maior (ex.: 120 produtos) e embaralhar client-side por sessão, com um seed que muda a cada visita (`sessionStorage`), de modo que o usuário não veja sempre a mesma ordem.
-- Manter ordenação por `priority_tier` como peso, mas com jitter (produtos VIP continuam no topo, mas variam entre si).
+```text
+[1] Detalhes
+    fotos grandes + título + preço + parcelamento + avaliação + descrição
+    → botão "Continuar"
 
-### 5. Modal de detalhes do plano
-- Ao clicar num card de plano em `/planos`, abrir `Dialog` com:
-  - Nome, preço, badge
-  - Descrição completa (`plan.description`)
-  - Lista de benefícios (`plan.features` — já existente)
-  - Botão "Assinar via WhatsApp" / Play Billing
-- O clique direto no botão "Assinar" continua funcionando (não abre modal).
+[2] Copiar link de compartilhamento
+    instrução clara + ilustração/diagrama do botão Compartilhar do ML
+    campo "Cole aqui o link" + botão "Importar"
+    (chama fetchMLProduct → preenche preview automaticamente)
 
-### 6. Cards de produto menores na home
-- Reduzir grid: usar `grid-cols-3` no mobile e `grid-cols-4/5` em telas maiores (hoje é `grid-cols-2`).
-- Ajustar `ProductCard` para um modo compacto (tipografia menor, botão menor) quando renderizado dentro da grid principal — via prop `compact` opcional.
+[3] Produto importado com sucesso
+    card resumo do produto salvo (foto, título, preço)
+    botão "Abrir Mercado Livre" (tenta deep link mercadolibre:// e cai para permalink https)
+    botão "Já gerei o link, continuar"
 
-### 7. Galeria de fotos/vídeos no produto
-- Ao clicar na imagem principal em `/produto/$id`, abrir `Dialog` com galeria (swipe) usando `product.images` + `image_url` + qualquer vídeo associado (campo `video_url` se existir; senão só imagens).
-- Miniaturas embaixo, seta esquerda/direita, contador (1/N).
+[4] Colar link de afiliado
+    instrução + input do link + botão "Publicar"
+    (chama saveMLProduct e finaliza — mesma lógica atual)
+```
 
-### 8. Tela de redirecionamento intermediária + espaço de anúncio
-- Criar componente `RedirectOverlay` que aparece ao clicar em "Comprar" (substitui/complementa `BuyButton`/`RedirectDialog`).
-- Mensagem elegante: "Estamos criptografando sua conexão e levando você com segurança à loja oficial…" com barra de progresso animada (~2.5s) e ícone de cadeado.
-- Área de anúncio abaixo da mensagem: renderiza só se `content_settings.redirect_ad` tiver `{ enabled: true, media_url, link_url }`; senão o espaço fica invisível (sem placeholder vazio).
-- Depois do delay, `window.open(url, '_blank')`.
-- Nova aba no admin em `/admin/conteudo` para configurar o anúncio (upload de imagem + link opcional).
+O caminho antigo (colar link direto no card externo) continua funcionando — o wizard é acionado só quando o usuário entra num resultado da busca.
 
 ### Detalhes técnicos
-- Não há migração de schema: tudo é armazenado em `content_settings` (chave→JSON) e `categories.icon` já suporta URL.
-- Bucket `banners` (público) será reutilizado para imagens de categoria e anúncio de redirect.
-- Nenhuma alteração em tabelas ou policies.
-- Componente novo: `src/components/RedirectOverlay.tsx`, `src/components/ProductGalleryDialog.tsx`, `src/components/PlanDetailDialog.tsx`.
-- Alterações principais: `src/routes/_app/index.tsx`, `src/routes/_app/planos.tsx`, `src/routes/_app/produto.$id.tsx`, `src/routes/_app/admin/categorias.tsx`, `src/routes/_app/admin/conteudo.tsx`, `src/components/ProductCard.tsx`, `src/components/BuyButton.tsx`.
+- Estado local `wizardStep: 'detail' | 'share' | 'imported' | 'affiliate'` dentro do dialog.
+- Reaproveita `fetchML` e `saveML` já importados; nenhuma nova server function.
+- Deep link: `window.location.href = 'mercadolibre://item/<MLB_ID>'` com fallback via `setTimeout` para `window.open(permalink)`. Se falhar, apenas abre o permalink.
+- Arquitetura preparada para "retomar publicação": adiciono um `useEffect` que persiste `wizardStep`, `pendingShareLink`, `pendingProductId` em `localStorage` chave `afilishop:vip-wizard:<userId>` (leitura pronta, retomada automática **não** é habilitada agora — apenas o storage). Isso deixa a base para futura recuperação sem implementar UI.
+- Skeleton loading, animações e tokens já usados no arquivo (`bg-[#FF6B00]`, `rounded-2xl`, `shadow-sm`) são mantidos.
+- Nada fora do arquivo VIP é tocado. Chat, marketplace, feed, produtos afiliados atuais, admin — tudo intacto.
 
-Confirma o plano para eu implementar tudo em sequência?
+### Arquivos afetados
+- `src/components/VipAffiliateLinks.backup.tsx` (novo, backup)
+- `src/components/VipAffiliateLinks.tsx` (refatoração isolada do dialog de detalhe)
+
+### Fora de escopo (conforme pedido)
+- Sistema de recuperação de progresso ativo — só a arquitetura de storage fica preparada.
+- Qualquer alteração fora da Área VIP.
