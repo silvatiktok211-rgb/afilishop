@@ -536,8 +536,8 @@ export function VipAffiliateLinks() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: detalhe do produto (visualização estilo página ML) */}
-      <Dialog open={!!selectedDetail} onOpenChange={(o) => { if (!o) setSelectedDetail(null); }}>
+      {/* Dialog: wizard passo-a-passo (detalhe → compartilhar → importado → afiliado) */}
+      <Dialog open={!!selectedDetail} onOpenChange={(o) => { if (!o) { setSelectedDetail(null); setWizardStep("detail"); setWizardShareLink(""); setWizardAffLink(""); } }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
           {loadingDetail || selectedDetail?.__loading ? (
             <div className="py-16 flex items-center justify-center text-muted-foreground">
@@ -547,106 +547,296 @@ export function VipAffiliateLinks() {
             <>
               <DialogHeader>
                 <DialogTitle className="text-base line-clamp-2 pr-6">{selectedDetail.title}</DialogTitle>
+                <DialogDescription className="sr-only">Fluxo guiado de cadastro do produto</DialogDescription>
               </DialogHeader>
 
-              {selectedDetail.pictures?.length > 0 && (
-                <div className="space-y-2">
-                  <div className="aspect-square bg-white rounded-xl overflow-hidden border flex items-center justify-center">
-                    <img
-                      src={selectedDetail.pictures[detailImgIdx] || selectedDetail.thumbnail}
-                      alt={selectedDetail.title}
-                      className="max-w-full max-h-full object-contain"
-                    />
-                  </div>
-                  {selectedDetail.pictures.length > 1 && (
-                    <div className="flex gap-1.5 overflow-x-auto pb-1">
-                      {selectedDetail.pictures.slice(0, 12).map((src: string, i: number) => (
-                        <button
-                          key={i}
-                          onClick={() => setDetailImgIdx(i)}
-                          className={`shrink-0 h-14 w-14 rounded-lg border-2 overflow-hidden bg-white ${i === detailImgIdx ? "border-[#FF6B00]" : "border-border"}`}
-                        >
-                          <img src={src} className="h-full w-full object-contain" />
-                        </button>
-                      ))}
+              {/* Indicador de etapas */}
+              <div className="flex items-center justify-between gap-1 mb-1">
+                {(["detail","share","imported","affiliate"] as const).map((s, i) => {
+                  const order = ["detail","share","imported","affiliate"] as const;
+                  const activeIdx = order.indexOf(wizardStep);
+                  const done = i < activeIdx;
+                  const active = i === activeIdx;
+                  return (
+                    <div key={s} className="flex items-center flex-1 last:flex-none">
+                      <div className={`h-6 w-6 rounded-full text-[10px] font-black grid place-items-center transition ${done ? "bg-green-500 text-white" : active ? "bg-[#FF6B00] text-white" : "bg-muted text-muted-foreground"}`}>
+                        {done ? <Check className="h-3 w-3" /> : i + 1}
+                      </div>
+                      {i < 3 && <div className={`h-0.5 flex-1 mx-1 rounded-full ${done ? "bg-green-500" : "bg-muted"}`} />}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* ETAPA 1 — DETALHES */}
+              {wizardStep === "detail" && (
+                <>
+                  {selectedDetail.pictures?.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="aspect-square bg-white rounded-xl overflow-hidden border flex items-center justify-center">
+                        <img
+                          src={selectedDetail.pictures[detailImgIdx] || selectedDetail.thumbnail}
+                          alt={selectedDetail.title}
+                          className="max-w-full max-h-full object-contain"
+                        />
+                      </div>
+                      {selectedDetail.pictures.length > 1 && (
+                        <div className="flex gap-1.5 overflow-x-auto pb-1">
+                          {selectedDetail.pictures.slice(0, 12).map((src: string, i: number) => (
+                            <button
+                              key={i}
+                              onClick={() => setDetailImgIdx(i)}
+                              className={`shrink-0 h-14 w-14 rounded-lg border-2 overflow-hidden bg-white ${i === detailImgIdx ? "border-[#FF6B00]" : "border-border"}`}
+                            >
+                              <img src={src} className="h-full w-full object-contain" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
+
+                  <div className="space-y-1">
+                    {selectedDetail.original_price && selectedDetail.original_price > selectedDetail.price && (
+                      <p className="text-xs text-muted-foreground line-through">
+                        {formatPrice(selectedDetail.original_price, selectedDetail.currency)}
+                      </p>
+                    )}
+                    <p className="text-2xl font-black text-[#FF6B00]">
+                      {formatPrice(selectedDetail.price, selectedDetail.currency)}
+                    </p>
+                    {selectedDetail.installments && (
+                      <p className="text-[11px] text-muted-foreground">
+                        em <strong>{selectedDetail.installments.quantity}x</strong> de {formatPrice(selectedDetail.installments.amount, selectedDetail.currency)}
+                        {selectedDetail.installments.rate === 0 ? " sem juros" : ""}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      {selectedDetail.free_shipping && (
+                        <span className="inline-flex items-center gap-1 text-green-600 font-semibold">
+                          <Truck className="h-3 w-3" /> Frete grátis
+                        </span>
+                      )}
+                      {selectedDetail.sold_quantity > 0 && (
+                        <span>{selectedDetail.sold_quantity}+ vendidos</span>
+                      )}
+                      {selectedDetail.rating != null && (
+                        <span className="inline-flex items-center gap-0.5">
+                          <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                          {Number(selectedDetail.rating).toFixed(1)}
+                          {selectedDetail.rating_count ? ` (${selectedDetail.rating_count})` : ""}
+                        </span>
+                      )}
+                      {selectedDetail.condition && (
+                        <span className="capitalize">{selectedDetail.condition === "new" ? "Novo" : selectedDetail.condition}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedDetail.description && (
+                    <div>
+                      <p className="text-xs font-bold mb-1">Descrição</p>
+                      <p className="text-xs text-muted-foreground whitespace-pre-line line-clamp-[8]">
+                        {selectedDetail.description}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 bg-background border-t">
+                    <Button
+                      className="w-full rounded-full bg-[#FF6B00] hover:bg-orange-600 font-bold"
+                      onClick={() => setWizardStep("share")}
+                    >
+                      Continuar <ArrowRight className="h-4 w-4 ml-1" />
+                    </Button>
+                  </div>
+                </>
               )}
 
-              <div className="space-y-1">
-                {selectedDetail.original_price && selectedDetail.original_price > selectedDetail.price && (
-                  <p className="text-xs text-muted-foreground line-through">
-                    {formatPrice(selectedDetail.original_price, selectedDetail.currency)}
-                  </p>
-                )}
-                <p className="text-2xl font-black text-[#FF6B00]">
-                  {formatPrice(selectedDetail.price, selectedDetail.currency)}
-                </p>
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  {selectedDetail.free_shipping && (
-                    <span className="inline-flex items-center gap-1 text-green-600 font-semibold">
-                      <Truck className="h-3 w-3" /> Frete grátis
-                    </span>
-                  )}
-                  {selectedDetail.sold_quantity > 0 && (
-                    <span>{selectedDetail.sold_quantity}+ vendidos</span>
-                  )}
-                  {selectedDetail.condition && (
-                    <span className="capitalize">{selectedDetail.condition === "new" ? "Novo" : selectedDetail.condition}</span>
-                  )}
-                </div>
-              </div>
-
-              {selectedDetail.attributes?.length > 0 && (
-                <div className="rounded-xl border bg-muted/30 p-3">
-                  <p className="text-xs font-bold mb-2">Características</p>
-                  <div className="grid grid-cols-1 gap-1 text-xs">
-                    {selectedDetail.attributes.slice(0, 8).map((a: any, i: number) => (
-                      <div key={i} className="flex justify-between gap-2 border-b border-border/40 py-1 last:border-0">
-                        <span className="text-muted-foreground">{a.name}</span>
-                        <span className="font-medium text-right">{a.value}</span>
+              {/* ETAPA 2 — COPIAR LINK DE COMPARTILHAMENTO */}
+              {wizardStep === "share" && (
+                <div className="space-y-3">
+                  <div className="rounded-2xl bg-orange-50 border border-orange-200 p-4 space-y-2">
+                    <p className="text-sm font-bold flex items-center gap-1 text-[#FF6B00]">
+                      <Copy className="h-4 w-4" /> Copie o link de compartilhamento
+                    </p>
+                    <ol className="text-xs text-zinc-700 space-y-1 list-decimal pl-5">
+                      <li>Vamos abrir o produto no Mercado Livre.</li>
+                      <li>Toque no ícone <strong>Compartilhar</strong> — fica logo abaixo do ícone de coração ❤️.</li>
+                      <li>Escolha <strong>Copiar link</strong>.</li>
+                      <li>Volte ao AfiliShop e cole abaixo.</li>
+                    </ol>
+                    {/* Ilustração simples do botão compartilhar */}
+                    <div className="mt-2 rounded-xl bg-white border p-3 flex items-center justify-center gap-6 text-[10px] text-muted-foreground">
+                      <div className="flex flex-col items-center gap-1">
+                        <div className="h-8 w-8 rounded-full bg-red-50 border grid place-items-center">❤️</div>
+                        <span>Favoritar</span>
                       </div>
-                    ))}
+                      <ArrowRight className="h-4 w-4 text-[#FF6B00] rotate-90" />
+                      <div className="flex flex-col items-center gap-1">
+                        <div className="h-8 w-8 rounded-full bg-orange-50 border-2 border-[#FF6B00] grid place-items-center animate-pulse">
+                          <ArrowRight className="h-4 w-4 -rotate-45 text-[#FF6B00]" />
+                        </div>
+                        <span className="font-bold text-[#FF6B00]">Compartilhar</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    className="w-full rounded-full"
+                    onClick={() => selectedDetail.permalink && window.open(selectedDetail.permalink, "_blank", "noopener")}
+                  >
+                    Abrir produto no Mercado Livre <ArrowRight className="h-4 w-4 ml-1" />
+                  </Button>
+
+                  <div>
+                    <Label className="text-xs font-bold flex items-center gap-1">
+                      <LinkIcon className="h-3 w-3" /> Cole aqui o link de compartilhamento
+                    </Label>
+                    <Input
+                      className="rounded-xl mt-1"
+                      placeholder="https://mercadolivre.com/..."
+                      value={wizardShareLink}
+                      onChange={(e) => setWizardShareLink(e.target.value)}
+                      disabled={wizardBusy}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="ghost" className="rounded-full" onClick={() => setWizardStep("detail")} disabled={wizardBusy}>
+                      <ChevronLeft className="h-4 w-4 mr-1" /> Voltar
+                    </Button>
+                    <Button
+                      className="rounded-full bg-[#FF6B00] hover:bg-orange-600 font-bold"
+                      disabled={wizardBusy || !wizardShareLink.trim()}
+                      onClick={async () => {
+                        setWizardBusy(true);
+                        try {
+                          const p: any = await fetchML({ data: { url: wizardShareLink.trim() } });
+                          setPreview(p);
+                          setWizardStep("imported");
+                          toast.success("Produto importado!");
+                        } catch (e: any) {
+                          toast.error(e.message || "Falha ao importar");
+                        } finally { setWizardBusy(false); }
+                      }}
+                    >
+                      {wizardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Importar <ArrowRight className="h-4 w-4 ml-1" /></>}
+                    </Button>
                   </div>
                 </div>
               )}
 
-              {selectedDetail.description && (
-                <div>
-                  <p className="text-xs font-bold mb-1">Descrição</p>
-                  <p className="text-xs text-muted-foreground whitespace-pre-line line-clamp-[12]">
-                    {selectedDetail.description}
-                  </p>
+              {/* ETAPA 3 — IMPORTADO COM SUCESSO */}
+              {wizardStep === "imported" && preview && (
+                <div className="space-y-3">
+                  <div className="rounded-2xl bg-green-50 border-2 border-green-300 p-4 text-center space-y-1">
+                    <div className="h-12 w-12 rounded-full bg-green-500 text-white grid place-items-center mx-auto">
+                      <Check className="h-6 w-6" />
+                    </div>
+                    <p className="text-sm font-black text-green-700">Produto importado com sucesso!</p>
+                  </div>
+
+                  <div className="rounded-xl border bg-white p-3 flex gap-3">
+                    {preview.thumbnail && <img src={preview.thumbnail} alt="" className="h-16 w-16 object-contain rounded-lg bg-white border" />}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold line-clamp-2">{preview.title}</p>
+                      <p className="text-sm font-black text-[#FF6B00]">{formatPrice(preview.current_price, "BRL")}</p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-zinc-700 space-y-1">
+                    <p className="font-bold">Próximo passo:</p>
+                    <p>Vamos abrir o Mercado Livre no mesmo produto. Entre na sua conta de <strong>Afiliado</strong>, gere o link de comissão e volte aqui para colar.</p>
+                  </div>
+
+                  <Button
+                    className="w-full rounded-full bg-[#FF6B00] hover:bg-orange-600 font-bold"
+                    onClick={() => {
+                      const id = preview?.ml_item_id || selectedDetail?.id;
+                      const permalink = preview?.permalink || selectedDetail?.permalink;
+                      // Tenta deep link do app oficial; cai para navegador
+                      if (id) {
+                        try { window.location.href = `mercadolibre://item/${id}`; } catch {}
+                      }
+                      setTimeout(() => {
+                        if (permalink) window.open(permalink, "_blank", "noopener");
+                      }, 350);
+                    }}
+                  >
+                    Abrir Mercado Livre <ArrowRight className="h-4 w-4 ml-1" />
+                  </Button>
+
+                  <Button
+                    variant="outline"
+                    className="w-full rounded-full"
+                    onClick={() => setWizardStep("affiliate")}
+                  >
+                    Já gerei o link, continuar
+                  </Button>
                 </div>
               )}
 
-              <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 bg-background border-t space-y-2">
-                <p className="text-[11px] text-center text-muted-foreground">
-                  Abra o produto no Mercado Livre, toque em <strong>Compartilhar</strong> e copie o link. Depois, cole no campo <strong>Link do produto</strong>.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    variant="outline"
-                    className="rounded-full"
-                    onClick={async () => {
-                      if (!selectedDetail.permalink) return;
-                      try {
-                        await navigator.clipboard.writeText(selectedDetail.permalink);
-                        toast.success("Link copiado! Cole no campo de link do produto.");
-                      } catch { toast.error("Não foi possível copiar"); }
-                    }}
-                  >
-                    <Copy className="h-4 w-4 mr-1" /> Copiar link
-                  </Button>
-                  <Button
-                    className="rounded-full bg-[#FF6B00] hover:bg-orange-600"
-                    onClick={() => selectedDetail.permalink && window.open(selectedDetail.permalink, "_blank", "noopener")}
-                  >
-                    Abrir no ML <ArrowRight className="h-4 w-4 ml-1" />
-                  </Button>
+              {/* ETAPA 4 — COLAR LINK DE AFILIADO E PUBLICAR */}
+              {wizardStep === "affiliate" && preview && (
+                <div className="space-y-3">
+                  <div className="rounded-xl border bg-white p-3 flex gap-3">
+                    {preview.thumbnail && <img src={preview.thumbnail} alt="" className="h-14 w-14 object-contain rounded-lg bg-white border" />}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold line-clamp-2">{preview.title}</p>
+                      <p className="text-xs font-black text-[#FF6B00]">{formatPrice(preview.current_price, "BRL")}</p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-bold flex items-center gap-1">
+                      <ShoppingBag className="h-3 w-3" /> Cole seu link de afiliado
+                    </Label>
+                    <Input
+                      className="rounded-xl border-orange-300 mt-1"
+                      placeholder="Cole seu link de comissão do Mercado Livre…"
+                      value={wizardAffLink}
+                      onChange={(e) => setWizardAffLink(e.target.value)}
+                      autoFocus
+                      disabled={wizardBusy}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="ghost" className="rounded-full" onClick={() => setWizardStep("imported")} disabled={wizardBusy}>
+                      <ChevronLeft className="h-4 w-4 mr-1" /> Voltar
+                    </Button>
+                    <Button
+                      className="rounded-full bg-green-600 hover:bg-green-700 font-bold"
+                      disabled={wizardBusy || !wizardAffLink.trim()}
+                      onClick={async () => {
+                        setWizardBusy(true);
+                        try {
+                          const taken = new Set(products.map((p) => p.slot_number));
+                          let slot = 1;
+                          while (taken.has(slot)) slot++;
+                          const payload = { ...preview, affiliate_link: wizardAffLink.trim(), original_affiliate_url: wizardAffLink.trim(), slot_number: slot };
+                          await saveML({ data: payload });
+                          toast.success("Produto publicado!");
+                          const { products: list } = await listML();
+                          setProducts(list || []);
+                          try { if (user?.id) window.localStorage.removeItem(`afilishop:vip-wizard:${user.id}`); } catch {}
+                          setPreview(null);
+                          setWizardShareLink("");
+                          setWizardAffLink("");
+                          setWizardStep("detail");
+                          setSelectedDetail(null);
+                        } catch (e: any) {
+                          toast.error(e.message || "Falha ao publicar");
+                        } finally { setWizardBusy(false); }
+                      }}
+                    >
+                      {wizardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Publicar <Check className="h-4 w-4 ml-1" /></>}
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           ) : null}
         </DialogContent>
