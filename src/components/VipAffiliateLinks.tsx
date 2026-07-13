@@ -86,6 +86,30 @@ export function VipAffiliateLinks() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailImgIdx, setDetailImgIdx] = useState(0);
 
+  // Wizard passo-a-passo (fluxo guiado dentro do dialog)
+  type WizardStep = "detail" | "share" | "imported" | "affiliate";
+  const [wizardStep, setWizardStep] = useState<WizardStep>("detail");
+  const [wizardShareLink, setWizardShareLink] = useState("");
+  const [wizardAffLink, setWizardAffLink] = useState("");
+  const [wizardBusy, setWizardBusy] = useState(false);
+
+  // Persistência simples (arquitetura pronta para retomada futura — não usada agora)
+  useEffect(() => {
+    if (!user?.id || !selectedDetail || selectedDetail.__loading) return;
+    try {
+      window.localStorage.setItem(
+        `afilishop:vip-wizard:${user.id}`,
+        JSON.stringify({
+          step: wizardStep,
+          productId: selectedDetail?.id,
+          shareLink: wizardShareLink,
+          affLink: wizardAffLink,
+          ts: Date.now(),
+        }),
+      );
+    } catch {}
+  }, [wizardStep, wizardShareLink, wizardAffLink, selectedDetail, user?.id]);
+
   const baseSlots = sub?.slots_total ?? 0;
   const extras = (sub as any)?.extra_slots ?? 0;
   const totalSlots = baseSlots + extras;
