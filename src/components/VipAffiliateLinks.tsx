@@ -371,6 +371,9 @@ export function VipAffiliateLinks() {
               setLoadingDetail(true);
               setDetailImgIdx(0);
               setSelectedDetail({ __loading: true });
+              setWizardStep("detail");
+              setWizardShareLink("");
+              setWizardAffLink("");
               try {
                 const d = await getMLDetail({ data: { id } });
                 setSelectedDetail(d);
