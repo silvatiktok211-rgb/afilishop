@@ -30,6 +30,33 @@ export const Route = createFileRoute("/_app/categoria/$slug")({
       return { products: [], name: slug };
     }
   },
+  head: ({ params, loaderData }) => {
+    const name = loaderData?.name || params.slug;
+    const url = `https://afilishop.lovable.app/categoria/${params.slug}`;
+    const title = `${name} — Ofertas em ${name} | AfiliShop`;
+    const desc = `Ofertas selecionadas em ${name}. Descontos, cupons e frete grátis nas melhores lojas.`;
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+      ],
+      links: [{ rel: "canonical", href: url }],
+      scripts: [{
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name,
+          url,
+          description: desc,
+        }),
+      }],
+    };
+  },
   component: CategoryPage,
 });
 
