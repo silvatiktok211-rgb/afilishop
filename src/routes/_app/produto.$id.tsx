@@ -480,12 +480,12 @@ function ProductPage() {
       />
       
       <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
-        <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
+        <h2 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
           Comentários e Avaliações
           <span className="text-sm font-normal text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
             {comments.length}
           </span>
-        </h3>
+        </h2>
 
         {user ? (
           <form onSubmit={handleCommentSubmit} className="mb-10 bg-muted/30 p-4 rounded-2xl border border-border">
