@@ -141,7 +141,7 @@ export function Layout() {
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
-                <img src={logo.content} alt="Logo" className="h-8 w-auto max-w-[130px] object-contain" />
+                <img src={logo.content} alt="AfiliShop Logo" className="h-8 w-auto max-w-[130px] object-contain" />
               ) : logo?.type === "video" ? (
                 <video src={logo.content} autoPlay muted loop playsInline className="h-8 w-auto rounded-lg" />
               ) : (
