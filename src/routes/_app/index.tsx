@@ -292,6 +292,7 @@ function HomePage() {
 
   return (
     <div className="px-3 py-3 space-y-5 max-w-7xl mx-auto pb-10 sm:px-4 sm:py-4">
+      <h1 className="sr-only">AfiliShop — Ofertas e produtos selecionados</h1>
       {/* System Alert */}
       {content.system_alert?.enabled && (
         <Alert
