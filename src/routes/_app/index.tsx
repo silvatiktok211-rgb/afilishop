@@ -94,11 +94,13 @@ export const Route = createFileRoute("/_app/")({
   head: () => ({
     meta: [
       { title: "AfiliShop — Ofertas e produtos selecionados" },
-      {
-        name: "description",
-        content: "Encontre produtos com as melhores ofertas de marketplaces parceiros.",
-      },
+      { name: "description", content: "Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas. Descontos, cupons e frete grátis todos os dias." },
+      { property: "og:title", content: "AfiliShop — Ofertas e produtos selecionados" },
+      { property: "og:description", content: "Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas." },
+      { property: "og:url", content: "https://afilishop.lovable.app/" },
+      { property: "og:type", content: "website" },
     ],
+    links: [{ rel: "canonical", href: "https://afilishop.lovable.app/" }],
   }),
   loader: async () => {
     try {
@@ -290,6 +292,7 @@ function HomePage() {
 
   return (
     <div className="px-3 py-3 space-y-5 max-w-7xl mx-auto pb-10 sm:px-4 sm:py-4">
+      <h1 className="sr-only">AfiliShop — Ofertas e produtos selecionados</h1>
       {/* System Alert */}
       {content.system_alert?.enabled && (
         <Alert
@@ -363,9 +366,9 @@ function HomePage() {
           className="relative overflow-hidden rounded-[28px] bg-zinc-950 p-5 text-white"
         >
           <div className="relative z-10">
-            <h3 className="text-lg font-display font-bold">
+            <h2 className="text-lg font-display font-bold">
               {content.welcome_message?.title || "Bem-vindo à Afile Shop!"}
-            </h3>
+            </h2>
             <p className="mt-1 text-sm text-zinc-400 max-w-[220px]">
               {content.welcome_message?.subtitle ||
                 "Crie sua conta agora para salvar favoritos e ganhar pontos."}

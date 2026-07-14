@@ -39,6 +39,68 @@ type Product = {
 };
 
 export const Route = createFileRoute("/_app/produto/$id")({
+  loader: async ({ params: { id } }) => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (!isUuid) return { seo: null };
+    try {
+      const { data } = await supabase
+        .from("products")
+        .select("id,title,description,price,currency,image_url")
+        .eq("id", id)
+        .maybeSingle();
+      return { seo: data };
+    } catch {
+      return { seo: null };
+    }
+  },
+  head: ({ params, loaderData }) => {
+    const p: any = loaderData?.seo;
+    const url = `https://afilishop.lovable.app/produto/${params.id}`;
+    if (!p) {
+      return {
+        meta: [
+          { title: "Produto — AfiliShop" },
+          { property: "og:url", content: url },
+        ],
+        links: [{ rel: "canonical", href: url }],
+      };
+    }
+    const title = `${p.title} — AfiliShop`;
+    const desc = (p.description ? String(p.description).replace(/\s+/g, " ").slice(0, 155) : `Confira ${p.title} com as melhores ofertas na AfiliShop.`);
+    const meta: any[] = [
+      { title },
+      { name: "description", content: desc },
+      { property: "og:title", content: p.title },
+      { property: "og:description", content: desc },
+      { property: "og:type", content: "product" },
+      { property: "og:url", content: url },
+    ];
+    if (p.image_url) {
+      meta.push({ property: "og:image", content: p.image_url });
+      meta.push({ name: "twitter:image", content: p.image_url });
+    }
+    const ld: any = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: p.title,
+      description: desc,
+      image: p.image_url ? [p.image_url] : undefined,
+    };
+    if (p.price) {
+      ld.offers = {
+        "@type": "Offer",
+        price: Number(p.price),
+        priceCurrency: p.currency || "BRL",
+        availability: "https://schema.org/InStock",
+        url,
+      };
+    }
+    return {
+      meta,
+      links: [{ rel: "canonical", href: url }],
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(ld) }],
+    };
+  },
   component: ProductPage,
 });
 
@@ -418,12 +480,12 @@ function ProductPage() {
       />
       
       <section className="px-4 py-8 border-t border-border mt-8 max-w-4xl mx-auto">
-        <h3 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
+        <h2 className="text-xl font-display font-bold mb-6 flex items-center gap-2">
           Comentários e Avaliações
           <span className="text-sm font-normal text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
             {comments.length}
           </span>
-        </h3>
+        </h2>
 
         {user ? (
           <form onSubmit={handleCommentSubmit} className="mb-10 bg-muted/30 p-4 rounded-2xl border border-border">

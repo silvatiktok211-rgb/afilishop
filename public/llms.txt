@@ -1,0 +1,21 @@
+# AfiliShop
+
+> Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas do Brasil. Descontos, cupons e frete grátis.
+
+AfiliShop é um marketplace de recomendações e ofertas afiliadas. Usuários navegam por categorias, comparam preços, favoritam produtos, seguem lojas e criadores, e assistem vídeos curtos sobre produtos.
+
+## Páginas
+
+- [Início](/): Vitrine principal com produtos em destaque e ofertas do dia
+- [Busca](/busca): Busca de produtos por palavra-chave
+- [Vídeos](/videos): Feed de vídeos curtos sobre produtos
+- [Lives](/lives): Transmissões ao vivo de vendedores
+- [Planos VIP](/planos): Assinaturas com benefícios exclusivos
+- [Seja vendedor](/seja-vendedor): Cadastro de vendedores no marketplace
+- [Ranking](/ranking): Ranking de criadores e vendedores
+- [Termos de uso](/termos): Termos e condições
+
+## Optional
+
+- [Login](/login)
+- [Cadastro](/cadastro)
