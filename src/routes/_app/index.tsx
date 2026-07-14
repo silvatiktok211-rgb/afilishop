@@ -94,11 +94,13 @@ export const Route = createFileRoute("/_app/")({
   head: () => ({
     meta: [
       { title: "AfiliShop — Ofertas e produtos selecionados" },
-      {
-        name: "description",
-        content: "Encontre produtos com as melhores ofertas de marketplaces parceiros.",
-      },
+      { name: "description", content: "Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas. Descontos, cupons e frete grátis todos os dias." },
+      { property: "og:title", content: "AfiliShop — Ofertas e produtos selecionados" },
+      { property: "og:description", content: "Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas." },
+      { property: "og:url", content: "https://afilishop.lovable.app/" },
+      { property: "og:type", content: "website" },
     ],
+    links: [{ rel: "canonical", href: "https://afilishop.lovable.app/" }],
   }),
   loader: async () => {
     try {
