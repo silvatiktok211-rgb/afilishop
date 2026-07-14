@@ -39,6 +39,68 @@ type Product = {
 };
 
 export const Route = createFileRoute("/_app/produto/$id")({
+  loader: async ({ params: { id } }) => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (!isUuid) return { seo: null };
+    try {
+      const { data } = await supabase
+        .from("products")
+        .select("id,title,description,price,currency,image_url")
+        .eq("id", id)
+        .maybeSingle();
+      return { seo: data };
+    } catch {
+      return { seo: null };
+    }
+  },
+  head: ({ params, loaderData }) => {
+    const p: any = loaderData?.seo;
+    const url = `https://afilishop.lovable.app/produto/${params.id}`;
+    if (!p) {
+      return {
+        meta: [
+          { title: "Produto — AfiliShop" },
+          { property: "og:url", content: url },
+        ],
+        links: [{ rel: "canonical", href: url }],
+      };
+    }
+    const title = `${p.title} — AfiliShop`;
+    const desc = (p.description ? String(p.description).replace(/\s+/g, " ").slice(0, 155) : `Confira ${p.title} com as melhores ofertas na AfiliShop.`);
+    const meta: any[] = [
+      { title },
+      { name: "description", content: desc },
+      { property: "og:title", content: p.title },
+      { property: "og:description", content: desc },
+      { property: "og:type", content: "product" },
+      { property: "og:url", content: url },
+    ];
+    if (p.image_url) {
+      meta.push({ property: "og:image", content: p.image_url });
+      meta.push({ name: "twitter:image", content: p.image_url });
+    }
+    const ld: any = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: p.title,
+      description: desc,
+      image: p.image_url ? [p.image_url] : undefined,
+    };
+    if (p.price) {
+      ld.offers = {
+        "@type": "Offer",
+        price: Number(p.price),
+        priceCurrency: p.currency || "BRL",
+        availability: "https://schema.org/InStock",
+        url,
+      };
+    }
+    return {
+      meta,
+      links: [{ rel: "canonical", href: url }],
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(ld) }],
+    };
+  },
   component: ProductPage,
 });
 
