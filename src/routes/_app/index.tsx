@@ -366,9 +366,9 @@ function HomePage() {
           className="relative overflow-hidden rounded-[28px] bg-zinc-950 p-5 text-white"
         >
           <div className="relative z-10">
-            <h3 className="text-lg font-display font-bold">
+            <h2 className="text-lg font-display font-bold">
               {content.welcome_message?.title || "Bem-vindo à Afile Shop!"}
-            </h3>
+            </h2>
             <p className="mt-1 text-sm text-zinc-400 max-w-[220px]">
               {content.welcome_message?.subtitle ||
                 "Crie sua conta agora para salvar favoritos e ganhar pontos."}
