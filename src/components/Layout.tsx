@@ -159,7 +159,7 @@ export function Layout() {
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar produtos..."
+                placeholder="Buscar produtos, categorias ou usuários..."
                 className="h-9 rounded-full bg-secondary pl-9 border-0 text-sm focus-visible:ring-1 focus-visible:ring-primary"
               />
             </form>
