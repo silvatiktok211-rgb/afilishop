@@ -156,8 +156,22 @@ export function VideoFeedItem({
       if (!error) {
         setLiked(true);
         setLikes((n) => n + 1);
+        setLikeBurst(true);
+        setTimeout(() => setLikeBurst(false), 550);
       }
     }
+  };
+
+  const toggleSave = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem("videos.saved");
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      const next = saved ? list.filter((id) => id !== video.id) : [...list, video.id];
+      localStorage.setItem("videos.saved", JSON.stringify(next));
+      setSaved(!saved);
+      toast.success(saved ? "Removido dos salvos" : "Vídeo salvo");
+    } catch {}
   };
 
   const share = async () => {
