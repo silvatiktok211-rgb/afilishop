@@ -1892,7 +1892,15 @@ export type Database = {
           user_id?: string | null
           video_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "video_shares_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       video_view_events: {
         Row: {
@@ -1922,7 +1930,15 @@ export type Database = {
           user_id?: string | null
           video_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "video_view_events_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       vip_affiliate_links: {
         Row: {
