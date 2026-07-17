@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCircle, Film, PlusSquare } from "lucide-react";
+import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCircle, Film, Plus } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
@@ -82,17 +82,27 @@ export function Layout() {
     if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });
   };
 
-  const navItem = (to: string, Icon: typeof Home, label: string, active: boolean) => (
+  const navItem = (to: string, Icon: typeof Home, label: string, active: boolean, featured = false) => (
     <Link
       key={to}
       to={to}
-      className={`group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors ${active ? "text-primary" : "text-muted-foreground"}`}
+      className={`group relative flex flex-1 flex-col items-center justify-end gap-1 pb-2 pt-1 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${active ? "text-primary" : "text-muted-foreground"}`}
     >
-      <span className={`flex h-9 w-12 items-center justify-center rounded-2xl transition-all ${active ? "bg-primary/10 animate-nav-pop" : "group-active:scale-90"}`}>
-        <Icon className="h-5 w-5" strokeWidth={active ? 2.6 : 2} />
+      <span
+        className={
+          featured
+            ? `-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-pop ring-4 ring-background transition-transform duration-200 ${active ? "animate-nav-pop scale-105" : "group-hover:-translate-y-0.5"}`
+            : `flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200 ${active ? "bg-primary/10 animate-nav-pop" : "group-hover:bg-secondary"}`
+        }
+      >
+        <Icon
+          className={featured ? "h-7 w-7" : "h-[22px] w-[22px]"}
+          strokeWidth={active || featured ? 2.45 : 1.9}
+          fill={active && !featured ? "currentColor" : "none"}
+        />
       </span>
-      <span className={active ? "font-semibold" : ""}>{label}</span>
-      {active && <span className="absolute -top-px h-0.5 w-8 rounded-full bg-primary" />}
+      <span className={`${featured ? "mt-0" : ""} ${active ? "font-black" : ""}`}>{label}</span>
+      {active && !featured && <span className="absolute top-1 h-1 w-1 rounded-full bg-primary" />}
     </Link>
   );
 
@@ -197,10 +207,10 @@ export function Layout() {
       {!hideOverlays && <PushPermissionPrompt />}
 
       {!hideOverlays && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 flex border-t border-border/70 bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)] shadow-soft md:hidden">
+        <nav className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[72px] items-end border-t border-border/70 bg-card/95 px-1 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-20px_oklch(0.18_0.02_260/0.35)] md:hidden">
           {navItem("/", Home, "Início", path === "/")}
           {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
-          {navItem("/postar", PlusSquare, "Postar", path.startsWith("/postar"))}
+          {navItem("/postar", Plus, "Postar", path.startsWith("/postar"), true)}
           {navItem("/planos", Crown, "VIP", path.startsWith("/planos"))}
           {navItem(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", path === "/conta" || path === "/login")}
         </nav>
