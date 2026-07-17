@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedItem";
 import { CommentsSheet } from "@/components/social/CommentsSheet";
-import { Loader2, Film, Search, Home, PlusSquare, Crown, User as UserIcon, Settings2 } from "lucide-react";
+import { Loader2, Film, Search, Home, Plus, Crown, User as UserIcon, Settings2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Sheet,
@@ -92,14 +92,26 @@ function VideosFeed() {
     if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });
   };
 
-  const navTab = (to: string, Icon: typeof Home, label: string, active: boolean) => (
+  const navTab = (to: string, Icon: typeof Home, label: string, active: boolean, featured = false) => (
     <Link
       key={to}
       to={to}
-      className={`flex flex-col items-center gap-0.5 px-2 text-[10px] transition-colors ${active ? "text-white" : "text-white/60"}`}
+      className={`group flex flex-1 flex-col items-center justify-end gap-1 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${active ? "text-white" : "text-white/60"}`}
     >
-      <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 2} />
-      <span>{label}</span>
+      <span
+        className={
+          featured
+            ? `-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-pop ring-4 ring-black transition-transform duration-200 ${active ? "animate-nav-pop scale-105" : "group-hover:-translate-y-0.5"}`
+            : `flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200 ${active ? "bg-white/15 animate-nav-pop" : "group-hover:bg-white/10"}`
+        }
+      >
+        <Icon
+          className={featured ? "h-7 w-7" : "h-[22px] w-[22px]"}
+          strokeWidth={active || featured ? 2.45 : 1.9}
+          fill={active && !featured ? "currentColor" : "none"}
+        />
+      </span>
+      <span className={active ? "font-black" : ""}>{label}</span>
     </Link>
   );
 
@@ -202,10 +214,10 @@ function VideosFeed() {
             className="w-full h-8 rounded-full bg-white/10 backdrop-blur border border-white/15 pl-8 pr-3 text-xs text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-white/30"
           />
         </form>
-        <nav className="flex items-center justify-around">
+        <nav className="flex min-h-[72px] items-end justify-around px-1 pb-[env(safe-area-inset-bottom)]">
           {navTab("/", Home, "Início", false)}
           {navTab("/videos", Film, "Vídeos", path.startsWith("/videos"))}
-          {navTab("/postar", PlusSquare, "Postar", false)}
+          {navTab("/postar", Plus, "Postar", false, true)}
           {navTab("/planos", Crown, "VIP", false)}
           {navTab(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", false)}
         </nav>
