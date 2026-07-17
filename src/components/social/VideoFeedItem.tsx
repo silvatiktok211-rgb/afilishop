@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music, Trash2 } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,6 +53,16 @@ export function VideoFeedItem({
   const { user, isAdmin } = useAuth();
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
+  const [likeBurst, setLikeBurst] = useState(false);
+  const [saved, setSaved] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const raw = localStorage.getItem("videos.saved");
+      return raw ? (JSON.parse(raw) as string[]).includes(video.id) : false;
+    } catch {
+      return false;
+    }
+  });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reason, setReason] = useState("");
@@ -146,8 +156,22 @@ export function VideoFeedItem({
       if (!error) {
         setLiked(true);
         setLikes((n) => n + 1);
+        setLikeBurst(true);
+        setTimeout(() => setLikeBurst(false), 550);
       }
     }
+  };
+
+  const toggleSave = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem("videos.saved");
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      const next = saved ? list.filter((id) => id !== video.id) : [...list, video.id];
+      localStorage.setItem("videos.saved", JSON.stringify(next));
+      setSaved(!saved);
+      toast.success(saved ? "Removido dos salvos" : "Vídeo salvo");
+    } catch {}
   };
 
   const share = async () => {
@@ -215,40 +239,89 @@ export function VideoFeedItem({
         </div>
       )}
 
-      {/* Right side action rail */}
-      <div className="absolute right-2.5 bottom-40 flex flex-col items-center gap-4 text-white">
+      {/* Right side action rail — TikTok style */}
+      <div className="absolute right-3 bottom-40 flex flex-col items-center gap-5 text-white">
         <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative">
-          <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500">
+          <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500 shadow-lg">
             {video.profile?.avatar_url && (
-              <img src={video.profile.avatar_url} className="h-full w-full object-cover" />
+              <img src={video.profile.avatar_url} className="h-full w-full object-cover" alt="" />
             )}
           </div>
           {user && user.id !== video.user_id && (
-            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-orange-500 flex items-center justify-center text-xs font-bold">
+            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-orange-500 flex items-center justify-center text-xs font-bold ring-2 ring-black/20">
               +
             </div>
           )}
         </Link>
-        <button onClick={toggleLike} className="flex flex-col items-center">
-          <Heart className={`h-9 w-9 drop-shadow-lg ${liked ? "fill-red-500 text-red-500" : "text-white"}`} />
-          <span className="text-xs font-semibold drop-shadow">{likes}</span>
+
+        <button
+          onClick={toggleLike}
+          className="flex flex-col items-center gap-1 group"
+          aria-label={liked ? "Descurtir" : "Curtir"}
+        >
+          <span
+            className={`h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105 ${
+              likeBurst ? "animate-[heartPulse_550ms_ease-out]" : ""
+            }`}
+          >
+            <Heart
+              className={`h-7 w-7 drop-shadow-lg transition-all duration-200 ${
+                liked ? "fill-red-500 text-red-500 scale-110" : "text-white"
+              }`}
+              strokeWidth={2.2}
+            />
+          </span>
+          <span className="text-xs font-semibold drop-shadow-md tabular-nums">{likes}</span>
         </button>
-        <button onClick={() => onOpenComments(video.id)} className="flex flex-col items-center">
-          <MessageCircle className="h-9 w-9 drop-shadow-lg" />
-          <span className="text-xs font-semibold drop-shadow">{video.comments_count}</span>
+
+        <button
+          onClick={() => onOpenComments(video.id)}
+          className="flex flex-col items-center gap-1 group"
+          aria-label="Comentários"
+        >
+          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
+            <MessageCircle className="h-7 w-7 drop-shadow-lg text-white" strokeWidth={2.2} />
+          </span>
+          <span className="text-xs font-semibold drop-shadow-md tabular-nums">{video.comments_count}</span>
         </button>
-        <button onClick={share} className="flex flex-col items-center">
-          <Share2 className="h-9 w-9 drop-shadow-lg" />
-          <span className="text-xs font-semibold drop-shadow">Share</span>
+
+        <button
+          onClick={toggleSave}
+          className="flex flex-col items-center gap-1 group"
+          aria-label={saved ? "Remover dos salvos" : "Salvar vídeo"}
+        >
+          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
+            <Bookmark
+              className={`h-7 w-7 drop-shadow-lg transition-all duration-200 ${
+                saved ? "fill-orange-400 text-orange-400 scale-110" : "text-white"
+              }`}
+              strokeWidth={2.2}
+            />
+          </span>
+          <span className="text-xs font-semibold drop-shadow-md">{saved ? "Salvo" : "Salvar"}</span>
         </button>
+
+        <button
+          onClick={share}
+          className="flex flex-col items-center gap-1 group"
+          aria-label="Compartilhar"
+        >
+          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
+            <Share2 className="h-7 w-7 drop-shadow-lg text-white" strokeWidth={2.2} />
+          </span>
+          <span className="text-xs font-semibold drop-shadow-md">Enviar</span>
+        </button>
+
         {canDelete && (
           <button
             onClick={() => setConfirmOpen(true)}
-            className="flex flex-col items-center"
+            className="flex flex-col items-center gap-1 group"
             aria-label="Excluir vídeo"
           >
-            <Trash2 className="h-9 w-9 drop-shadow-lg text-red-400" />
-            <span className="text-xs font-semibold drop-shadow">Excluir</span>
+            <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
+              <Trash2 className="h-7 w-7 drop-shadow-lg text-red-400" strokeWidth={2.2} />
+            </span>
+            <span className="text-xs font-semibold drop-shadow-md">Excluir</span>
           </button>
         )}
       </div>
