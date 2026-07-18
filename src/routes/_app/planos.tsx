@@ -21,6 +21,7 @@ import { activatePlayBillingPurchase } from "@/lib/srv/play-billing.functions";
 import { isAndroidTWA, PLAN_TO_SKU, purchaseSku } from "@/lib/play-billing";
 import { PlanDetailDialog } from "@/components/PlanDetailDialog";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
+import { VipAssistant } from "@/components/vip/VipAssistant";
 import { useVip } from "@/hooks/useVip";
 
 export const Route = createFileRoute("/_app/planos")({
