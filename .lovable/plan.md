@@ -1,124 +1,80 @@
-# Arquitetura IA AffiliShop V2.0 — Plano
+# Arquitetura IA AfiliShop V2.0 — Plano detalhado
 
-## Premissa
+Confirmado: usar **xAI Grok** como cérebro do Assistente VIP. A integração Groq Cloud (LLaMA) atual permanece intacta como fallback/legado.
 
-Nada do que já existe é removido. A nova experiência é uma **camada adicional** ativada na Área VIP, ao lado do fluxo atual de "colar link direto" (que continua intocado como fallback / modo manual).
+## Preservar (não mexer)
+- Fluxo manual de links ML, wizard de 4 etapas em `VipAffiliateLinks.tsx`
+- Sistema de slots VIP, marketplace, seller_applications, stores
+- Auth, RLS, migrações antigas, integração Supabase gerada
+- Bottom navigation, home premium, perfil premium, feed de vídeos
+- `src/lib/srv/ai.functions.ts` (Groq/Gemini para resolver URL ML) — mantém como está
+- FCM base em `src/lib/srv/fcm.server.ts`
+- Identidade visual e tokens de design
 
-## Observação importante antes de começar
+## Módulo 1 — Grok (xAI) como Assistente VIP oficial
 
-O prompt diz "A API do Grok já está integrada". No código atual (`src/lib/srv/ai.functions.ts`) o que está integrado é a **Groq Cloud** (Llama/Mixtral via `api.groq.com`), não a **Grok (xAI)**. São coisas diferentes.
+**Alterações em `src/lib/srv/assistant.functions.ts`:**
+- Trocar endpoint `api.groq.com` → `https://api.x.ai/v1/chat/completions`
+- Trocar model `llama-3.3-70b-versatile` → `grok-4-latest` (configurável)
+- Nova chave `xai_api_key` em `system_config.ai_keys` (mantém `groq_api_key` como fallback)
+- Function calling nativo do Grok: expõe ferramentas `search_ml_products`, `validate_ml_link`, `check_vip_slots`, `suggest_title_description`
+- Loop de tool-calls com `stopWhen` de 6 iterações
+- Rate limit por usuário: reaproveita `vip_ai_search_usage`
 
-**Assumo** que "Grok" no prompt = a IA que já está funcionando (Groq), e vou reutilizá-la como cérebro conversacional do Assistente VIP. Se você quiser realmente Grok (xAI), me avise antes de implementar — troco só o cliente HTTP, o resto do plano não muda.
+**Frontend `src/components/vip/VipAssistant.tsx`:**
+- Renderização de tool activity (buscando produto, validando link…)
+- Botão "Publicar link" quando a IA retorna produto validado → chama `createAffiliateLink` existente
+- Sem quebra visual; mesmo card já integrado em `/planos`
 
-## O que já existe e será preservado
+## Módulo 2 — Backend orquestrador
 
-- Fluxo atual da Área VIP (`src/components/VipAffiliateLinks.tsx`) com busca, wizard de 4 etapas e colar link — continua funcionando.
-- `searchMLProducts`, `fetchMLProduct`, `saveMLProduct`, `getMLProductDetail` em `src/lib/srv/ml.functions.ts` — reaproveitados como tools do backend.
-- `extractWithAI`, `aiStrategyChat`, `saveAiKeys`, `getAiKeys` em `src/lib/srv/ai.functions.ts` — reaproveitados.
-- Sistema de slots/planos (`useSubscription`), autenticação, RLS, Firebase FCM, notificações, layout, tokens de design (`#FF6B00`, `rounded-2xl`).
-- Publicação manual (colar link direto) — nunca bloqueada, mesmo sem slots de busca IA.
+**Novas server functions (arquivo `src/lib/srv/assistant-tools.functions.ts`):**
+- `toolSearchML(query)` → reusa `searchMLProducts` de `ml.functions.ts`
+- `toolResolveMLLink(url)` → reusa `resolveMLB` + `fetchMLProduct`
+- `toolCheckVipSlots(userId)` → conta `affiliate_links` vs tier
+- `toolStagePublication(payload)` → grava em `vip_pending_publications` (tabela já criada)
 
-## Módulo 1 — Assistente VIP (Groq como conversador)
+Todas com `requireSupabaseAuth`. Logs em `ai_notification_dispatch` para auditoria.
 
-Novo componente `src/components/vip/VipAssistant.tsx` renderizado **acima** do bloco atual "Meus Links de Afiliado", dentro da mesma aba VIP. O bloco atual continua abaixo como "modo manual".
+## Módulo 3 — NVIDIA Nemotron (fallback de raciocínio pesado)
 
-Fluxo conversacional em chat (bolha usuário laranja claro à direita, bolha assistente cinza à esquerda com avatar robô + badge VIP):
+- `src/lib/srv/ai-nemotron.server.ts` já existe como esqueleto
+- Ativar quando `NVIDIA_API_KEY` estiver presente
+- Uso: fallback quando Grok retorna erro/timeout, ou tarefas de análise longa (resumo de descrição, sugestão SEO)
+- Endpoint `https://integrate.api.nvidia.com/v1/chat/completions`, model `nvidia/llama-3.1-nemotron-70b-instruct`
+- Wrapper unificado `callReasoningModel({provider: 'grok' | 'nemotron', …})`
 
-1. Estado inicial: "👋 Olá! O que vamos publicar hoje?" + input "Digite o nome do produto".
-2. Usuário envia nome → chama `assistantSearch({ query })` no backend. O Groq **não** pesquisa; só interpreta a intenção e devolve mensagem curta. Backend executa `searchMLProducts` (já existente) e devolve até 5 cards.
-3. Cards renderizados no chat com imagem, título, preço, avaliação, vendas, loja, botão "Selecionar". Nada é publicado ainda. Ao selecionar, salvamos `pending_product_id` + `permalink` numa nova tabela `vip_pending_publications` (server-side, oculto do UI).
-4. Assistente responde: "Agora cole o link de afiliado que você gerou para esse produto no Mercado Livre." Campo com ícone de corrente + botão colar + aviso de segurança.
-5. Ao colar → `assistantValidateAffiliate({ pendingId, affiliateUrl })`: backend resolve o link (segue redirect de `mercadolivre.com/sec/...`, extrai MLB), compara com `pending_product_id`/permalink salvo. Se não bate: bloqueia, mensagem clara, **não consome slot**, **não publica**.
-6. Validado → backend chama `fetchMLProduct` (já existente) com o ID salvo para obter dados frescos, depois `saveMLProduct` com o link de afiliado. Checklist vertical vai marcando verde: Produto encontrado → Categoria identificada → Dados preparados → Pronto para publicar. Botão final "🚀 Publicar produto" confirma.
+## Módulo 4 — Firebase FCM inteligente
 
-Limites diários de busca IA (não afetam publicação manual):
+**Aproveita tabelas já criadas (`ai_notification_dispatch`, `ai_notification_feedback`):**
+- Nova função `dispatchSmartNotification(userId, event)` em `fcm.server.ts`
+- Grok decide: título, corpo, timing (agora vs agendar), agrupamento
+- Feedback loop: quando usuário abre/ignora, grava em `ai_notification_feedback` para tuning
+- Deduplicação por `event_hash` (resolve reclamação antiga de notificações duplicadas)
 
-| Plano | Buscas/dia |
-|---|---|
-| Gratuito | 3 |
-| Empreendedor | 10 |
-| Professional | 30 |
-| Dominante | 100 |
+## Segredos necessários
+- `XAI_API_KEY` (novo — via `add_secret`)
+- `NVIDIA_API_KEY` (opcional, Módulo 3)
+- `FIREBASE_SERVICE_ACCOUNT` (já configurado)
 
-Contador em nova tabela `vip_ai_search_usage(user_id, day, count)`. Ao atingir: mensagem "Limite diário atingido. Você ainda pode publicar colando o link direto abaixo." e o bloco manual continua ativo.
+## Arquivos que serão criados
+- `src/lib/srv/assistant-tools.functions.ts`
+- `src/lib/srv/grok.server.ts` (cliente xAI com function calling)
+- Migração: coluna `xai_api_key` em `system_config` (via update do JSON existente, sem nova tabela)
 
-## Módulo 2 — Backend / Tools
+## Arquivos modificados
+- `src/lib/srv/assistant.functions.ts` (Grok como default)
+- `src/lib/srv/ai-nemotron.server.ts` (ativar wrapper)
+- `src/lib/srv/fcm.server.ts` (adiciona `dispatchSmartNotification`)
+- `src/components/vip/VipAssistant.tsx` (tool activity + ação publicar)
+- `src/lib/server-functions.ts` (exportar novas server fns)
 
-Novo arquivo `src/lib/srv/assistant.functions.ts` com as tools que o assistente chama. **Toda** a lógica crítica fica aqui, nunca no LLM:
+## Ordem de execução
+1. Solicitar `XAI_API_KEY` via `add_secret`
+2. Criar `grok.server.ts` + `assistant-tools.functions.ts`
+3. Migrar assistant para Grok mantendo Groq como fallback
+4. Adicionar tool activity no frontend
+5. Wrapper Nemotron
+6. Smart FCM + dedup
 
-- `assistantSearch({ query })` — valida slot diário, chama `searchMLProducts`, retorna cards.
-- `assistantSelectProduct({ productId, permalink })` — cria linha em `vip_pending_publications`.
-- `assistantValidateAffiliate({ pendingId, affiliateUrl })` — resolve redirect, compara IDs, retorna ok/erro.
-- `assistantPublish({ pendingId, affiliateUrl })` — chama `fetchMLProduct` + `saveMLProduct`, apaga pending.
-- `assistantChat({ messages })` — thin wrapper sobre Groq com system prompt curto ("objetivo, poucos tokens, conduza para próxima etapa, nunca invente, nunca pesquise direto") e **sem** acesso a DB/APIs. Só devolve texto para transição de etapa.
-
-O componente controla o estado da máquina de etapas no cliente; o LLM só produz texto de UX. Isso mantém o consumo de tokens mínimo e evita alucinação.
-
-## Módulo 3 — NVIDIA Nemotron (estrutura preparada, não ativa)
-
-- Novo arquivo `src/lib/srv/ai-nemotron.server.ts` com cliente HTTP para `integrate.api.nvidia.com` lendo `NVIDIA_API_KEY` (usar `secrets--set_secret` quando você fornecer a chave; **não crio agora** — fica pronto para receber).
-- Funções esqueleto exportadas mas ainda não chamadas em nenhuma UI:
-  - `nemotronRecommendHome(userId)` — recebe features (histórico, cliques, favoritos, categorias) e devolve ranking sugerido.
-  - `nemotronRecommendNotification(userId)` — devolve `{ title, body, priority, reason, action }` estruturado.
-- Fluxo sempre **NVIDIA → Backend decide → FCM** (nunca IA envia direto). Backend aplica frequência anti-spam e aprende com abertura/clique (nova tabela `ai_notification_feedback`).
-- Nada muda visualmente até você ativar a chave e pedir para plugar em rotas específicas.
-
-## Módulo 4 — Firebase FCM
-
-Já existe integração (`src/routes/api/public/send-push.ts`, `src/lib/srv/fcm.server.ts`). Adiciono só:
-
-- `sendSmartNotification({ userId, payload, reason })` que registra em `ai_notification_dispatch` (para análise de abertura) e chama o pipeline FCM existente.
-- Nada de novo no client.
-
-## Banco de dados (nova migration)
-
-```text
-vip_pending_publications(id, user_id, ml_product_id, permalink, created_at)
-vip_ai_search_usage(user_id, day date, count int, PK(user_id, day))
-ai_notification_dispatch(id, user_id, payload jsonb, reason, sent_at, opened_at, clicked_at)
-ai_notification_feedback(id, user_id, dispatch_id, event, at)
-```
-
-Todas com RLS `auth.uid() = user_id`, GRANTs para `authenticated` + `service_role`, service_role escreve via server functions.
-
-## UX / UI da Área VIP
-
-Segue exatamente a referência:
-
-- Cabeçalho "Área VIP" com ícone de coroa laranja (já existe, mantém).
-- Dois cards de status lado a lado no topo (slots X/Y, plano válido até) — novo bloco visual, dados já vêm de `useSubscription`.
-- Bloco "Assistente VIP" com avatar robô + badge VIP laranja.
-- Chat com bolhas (usuário laranja claro à direita / assistente cinza à esquerda + avatar).
-- Cards de produto no chat com botão laranja "Selecionar" (borda laranja + check quando escolhido).
-- Campo "Cole seu link de afiliado" com ícone corrente + botão colar + aviso.
-- Checklist vertical de progresso com bolinhas verdes.
-- Botão final laranja full-width "🚀 Publicar produto" + aviso pequeno.
-- Bloco antigo "Meus Links de Afiliado" continua **abaixo** como modo manual.
-
-Tudo mobile-first, animações suaves, skeleton loading, tokens atuais.
-
-## Arquivos afetados
-
-Criados:
-- `src/components/vip/VipAssistant.tsx`
-- `src/components/vip/AssistantChat.tsx`, `ProductCard.tsx`, `AffiliateInput.tsx`, `ProgressChecklist.tsx`
-- `src/lib/srv/assistant.functions.ts`
-- `src/lib/srv/ai-nemotron.server.ts` (esqueleto)
-- Migration SQL com as 4 tabelas acima
-- Entradas em `src/lib/server-functions.ts` re-exportando as novas tools
-
-Modificados minimamente:
-- `src/routes/_app/planos.tsx` (renderizar `<VipAssistant/>` acima do bloco atual quando VIP)
-- `src/lib/srv/ai.functions.ts` (adicionar `assistantChat` reutilizando cliente Groq existente — não altero as funções atuais)
-
-Não tocados:
-- `VipAffiliateLinks.tsx`, `ml.functions.ts`, autenticação, layout global, feed, marketplace, admin, notificações existentes.
-
-## Fora de escopo desta etapa
-
-- Ativação real do Nemotron (só esqueleto até você fornecer `NVIDIA_API_KEY`).
-- Reorganização automática da home por IA.
-- Notificações inteligentes disparadas — só a estrutura de dispatch/feedback fica pronta.
-- Troca de Groq por Grok (xAI) — só se você confirmar.
-
-Aguardando aprovação para implementar.
+Aprova para eu executar?
