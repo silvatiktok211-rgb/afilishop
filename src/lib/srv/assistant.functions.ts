@@ -336,9 +336,11 @@ export const assistantPublish = createServerFn({ method: "POST" })
   });
 
 /**
- * Thin LLM wrapper: given the current wizard stage and optional user text,
- * returns a short assistant message. Reuses the Groq key stored in app_secrets.
- * Falls back to deterministic phrases if Groq is not configured.
+ * LLM wrapper para o Assistente VIP.
+ * Ordem de preferência:
+ *   1) xAI Grok (XAI_API_KEY env, model: grok-4-latest) — canal oficial
+ *   2) Groq Cloud (llama-3.3-70b-versatile) — fallback legado
+ *   3) Frases determinísticas
  */
 async function loadGroqKey(): Promise<string> {
   const admin = getAdmin();
@@ -348,6 +350,30 @@ async function loadGroqKey(): Promise<string> {
     .eq("key", "ai_keys")
     .maybeSingle();
   return ((data as any)?.value as any)?.groq_api_key ?? "";
+}
+
+type LLMProvider = { url: string; headers: Record<string, string>; model: string; name: "grok" | "groq" };
+
+async function resolveLLMProvider(): Promise<LLMProvider | null> {
+  const xaiKey = (process.env.XAI_API_KEY ?? "").trim();
+  if (xaiKey) {
+    return {
+      name: "grok",
+      url: "https://api.x.ai/v1/chat/completions",
+      headers: { Authorization: `Bearer ${xaiKey}`, "Content-Type": "application/json" },
+      model: "grok-4-latest",
+    };
+  }
+  const groqKey = await loadGroqKey();
+  if (groqKey) {
+    return {
+      name: "groq",
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+      model: "llama-3.3-70b-versatile",
+    };
+  }
+  return null;
 }
 
 const FALLBACK_MESSAGES: Record<string, string> = {
@@ -379,22 +405,22 @@ export const assistantChat = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data }) => {
-    const groqKey = await loadGroqKey();
-    if (!groqKey) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage] };
+    const provider = await resolveLLMProvider();
+    if (!provider) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
 
     const systemPrompt =
-      "Você é o Assistente VIP do AfiliShop. Fale em português brasileiro, seja curto (máx 2 frases), amigável, direto e objetivo. Nunca invente informações de produtos. Apenas conduza o usuário para a próxima etapa da publicação.";
+      "Você é o Assistente VIP do AfiliShop, um copiloto conversacional para afiliados do Mercado Livre. Fale em português brasileiro, curto (máx 2 frases), amigável, direto e objetivo. Nunca invente informações de produtos. Apenas conduza o usuário para a próxima etapa da publicação.";
     const userPrompt =
       `Estágio: ${data.stage}. Mensagem base sugerida: "${FALLBACK_MESSAGES[data.stage]}". ` +
       (data.context ? `Contexto adicional: ${data.context}.` : "") +
       " Reescreva de forma natural, mantendo o mesmo propósito.";
 
     try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const res = await fetch(provider.url, {
         method: "POST",
-        headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+        headers: provider.headers,
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: provider.model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
@@ -402,14 +428,14 @@ export const assistantChat = createServerFn({ method: "POST" })
           max_tokens: 200,
           temperature: 0.6,
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(12000),
       });
-      if (!res.ok) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage] };
+      if (!res.ok) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
       const json: any = await res.json();
       const content = json.choices?.[0]?.message?.content?.trim() ?? "";
-      return { ok: true as const, message: content || FALLBACK_MESSAGES[data.stage] };
+      return { ok: true as const, message: content || FALLBACK_MESSAGES[data.stage], provider: provider.name };
     } catch {
-      return { ok: true as const, message: FALLBACK_MESSAGES[data.stage] };
+      return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
     }
   });
 
