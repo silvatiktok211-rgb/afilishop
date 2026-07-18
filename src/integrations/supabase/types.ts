@@ -14,6 +14,68 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_notification_dispatch: {
+        Row: {
+          clicked_at: string | null
+          id: string
+          opened_at: string | null
+          payload: Json
+          reason: string | null
+          sent_at: string
+          user_id: string
+        }
+        Insert: {
+          clicked_at?: string | null
+          id?: string
+          opened_at?: string | null
+          payload: Json
+          reason?: string | null
+          sent_at?: string
+          user_id: string
+        }
+        Update: {
+          clicked_at?: string | null
+          id?: string
+          opened_at?: string | null
+          payload?: Json
+          reason?: string | null
+          sent_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      ai_notification_feedback: {
+        Row: {
+          at: string
+          dispatch_id: string | null
+          event: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          dispatch_id?: string | null
+          event: string
+          id?: string
+          user_id: string
+        }
+        Update: {
+          at?: string
+          dispatch_id?: string | null
+          event?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_notification_feedback_dispatch_id_fkey"
+            columns: ["dispatch_id"]
+            isOneToOne: false
+            referencedRelation: "ai_notification_dispatch"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_secrets: {
         Row: {
           key: string
@@ -1966,6 +2028,60 @@ export type Database = {
           slot_index?: number
           updated_at?: string
           url?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      vip_ai_search_usage: {
+        Row: {
+          count: number
+          day: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          count?: number
+          day?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          count?: number
+          day?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      vip_pending_publications: {
+        Row: {
+          created_at: string
+          id: string
+          ml_product_id: string
+          permalink: string | null
+          price: number | null
+          thumbnail: string | null
+          title: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          ml_product_id: string
+          permalink?: string | null
+          price?: number | null
+          thumbnail?: string | null
+          title?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ml_product_id?: string
+          permalink?: string | null
+          price?: number | null
+          thumbnail?: string | null
+          title?: string | null
           user_id?: string
         }
         Relationships: []

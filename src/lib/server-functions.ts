@@ -37,3 +37,11 @@ export {
   requestExtraSlots,
   getPremiumSettings,
 } from "@/lib/srv/premium.functions";
+export {
+  assistantGetUsage,
+  assistantSearch,
+  assistantSelectProduct,
+  assistantValidateAffiliate,
+  assistantPublish,
+  assistantChat,
+} from "@/lib/srv/assistant.functions";
