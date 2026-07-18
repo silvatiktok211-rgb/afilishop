@@ -72,7 +72,7 @@ export function VipAssistant() {
   useEffect(() => {
     (async () => {
       try {
-        const u: any = await getUsage({ data: undefined as any });
+        const u: any = await getUsage();
         setUsage({ used: u.used, limit: u.limit, remaining: u.remaining });
       } catch {}
       try {
