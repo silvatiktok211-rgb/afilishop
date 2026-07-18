@@ -149,6 +149,7 @@ function PlanosPage() {
           </div>
         </div>
         <div className="max-w-xl mx-auto px-4 py-4">
+          <VipAssistant />
           <VipAffiliateLinks />
         </div>
       </div>
