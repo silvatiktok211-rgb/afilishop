@@ -413,7 +413,7 @@ export const assistantPublish = createServerFn({ method: "POST" })
     const current = Number(item.price ?? 0);
     const original = item.original_price ? Number(item.original_price) : null;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
-    const description = (desc?.plain_text || desc?.text || "").slice(0, 5000);
+    const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
 
     // Find next free slot for this user (mirrors existing ml_products slot model)
     const { data: existing } = await admin
