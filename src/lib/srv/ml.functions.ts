@@ -139,13 +139,14 @@ export async function callML(path: string, init: RequestInit = {}, retried = fal
       },
     });
 
-    // If 401, try to refresh token once
-    if (res.status === 401 && !retried) {
+    // If the Mercado Livre token is expired/revoked, the API may return either
+    // 401 or a PolicyAgent 403. Refresh once before surfacing the error.
+    if ((res.status === 401 || res.status === 403) && !retried && cfg.refresh_token && cfg.client_id && cfg.client_secret) {
       try {
-        const newToken = await refreshTokenInternal();
+        await refreshTokenInternal();
         return callML(path, init, true);
       } catch (e) {
-        console.error("[callML] Refresh token failed, falling back to public call:", e);
+        console.error("[callML] Refresh token failed, falling back when possible:", e);
       }
     }
 
