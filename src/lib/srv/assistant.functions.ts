@@ -364,19 +364,46 @@ export const assistantPublish = createServerFn({ method: "POST" })
     // Fetch ML item details through the configured Mercado Livre integration.
     // Direct public calls now return 403 for many endpoints, so keep this on
     // the same authenticated path used by the search routine.
-    const mlbId = String(p.ml_product_id);
+    const affiliateResolved = await resolveAffiliateUrl(data.affiliateUrl);
+    const mlbId = affiliateResolved.mlbId && affiliateResolved.mlbId !== String(p.ml_product_id)
+      ? affiliateResolved.mlbId
+      : String(p.ml_product_id);
     const { callML } = await import("@/lib/srv/ml.functions");
     const [itemRes, descRes] = await Promise.all([
       callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
       callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
     ]);
-    if (!itemRes.ok) {
+    let item: any | null = null;
+    let desc: any | null = descRes.ok ? await descRes.json() : null;
+    if (itemRes.ok) {
+      item = await itemRes.json();
+    } else {
       const body = await itemRes.text().catch(() => "");
       console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
-      return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+      const catalogId = String(p.ml_product_id || "");
+      const catalogRes = /^MLB\d{6,15}$/i.test(catalogId) ? await callML(`/products/${catalogId}`) : null;
+      if (catalogRes?.ok) {
+        const product: any = await catalogRes.json();
+        const pictures = Array.isArray(product.pictures)
+          ? product.pictures.map((pic: any) => ({ secure_url: pic.secure_url || pic.url })).filter((pic: any) => pic.secure_url)
+          : [];
+        item = {
+          id: catalogId,
+          title: product.name || p.title || "Produto Mercado Livre",
+          description: summarizeCatalogAttributes(product),
+          price: Number(p.price ?? 0),
+          original_price: null,
+          pictures,
+          secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+          thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+          shipping: { free_shipping: false },
+          status: "active",
+          available_quantity: 1,
+        };
+      } else {
+        return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+      }
     }
-    const item: any = await itemRes.json();
-    const desc: any = descRes.ok ? await descRes.json() : null;
     const images: string[] = Array.isArray(item.pictures)
       ? item.pictures
           .map((pic: any) => String(pic.secure_url || pic.url || "").replace("http://", "https://"))
