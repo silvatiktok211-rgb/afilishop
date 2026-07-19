@@ -16,6 +16,7 @@ import { searchMLProducts, fetchMLProduct, saveMLProduct } from "@/lib/srv/ml.fu
 type AssistantSearchProduct = {
   id: string;
   title: string;
+  description?: string;
   price: number;
   original_price: number | null;
   thumbnail: string;
@@ -26,6 +27,21 @@ type AssistantSearchProduct = {
   rating_count: number | null;
   seller: string | null;
 };
+
+function summarizeCatalogAttributes(product: any): string {
+  const short = product?.short_description?.content || product?.description || "";
+  if (short) return String(short).slice(0, 220);
+  const attrs = Array.isArray(product?.attributes) ? product.attributes : [];
+  return attrs
+    .map((attr: any) => {
+      const name = attr?.name;
+      const value = attr?.value_name ?? (Array.isArray(attr?.values) ? attr.values.map((v: any) => v?.name).filter(Boolean).join(", ") : "");
+      return name && value ? `${name}: ${value}` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(" • ");
+}
 
 function getAdmin() {
   const url = process.env.SUPABASE_URL!;
@@ -103,21 +119,60 @@ function normalizeSearchProduct(it: any): AssistantSearchProduct {
   };
 }
 
+function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
+  const id = String(product.catalog_product_id || product.id || "");
+  const pictures = Array.isArray(product.pictures) ? product.pictures : [];
+  const thumbnail = String(product.main_picture?.secure_url || product.main_picture?.url || pictures[0]?.secure_url || pictures[0]?.url || "").replace("http://", "https://");
+  return {
+    id,
+    title: String(product.name || product.title || "Produto Mercado Livre"),
+    description: summarizeCatalogAttributes(product),
+    price: Number(product.price ?? 0),
+    original_price: product.original_price ? Number(product.original_price) : null,
+    thumbnail,
+    permalink: id ? `https://www.mercadolivre.com.br/p/${id}` : "",
+    free_shipping: Boolean(product.shipping?.free_shipping),
+    sold_quantity: Number(product.sold_quantity ?? 0),
+    rating: product.reviews?.rating_average ?? null,
+    rating_count: product.reviews?.total ?? null,
+    seller: null,
+  };
+}
+
 async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
   const { callML } = await import("@/lib/srv/ml.functions");
   const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=5`;
   const res = await callML(endpoint);
   const body = await res.text().catch(() => "");
   console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 2000) }));
-  if (!res.ok) return { ok: false, status: res.status, body };
   let json: any = null;
   try {
     json = body ? JSON.parse(body) : null;
   } catch {
     json = null;
   }
-  const results = Array.isArray(json?.results) ? json.results.slice(0, 5).map(normalizeSearchProduct) : [];
-  return { ok: true, results };
+  if (res.ok) {
+    const results = Array.isArray(json?.results) ? json.results.slice(0, 5).map(normalizeSearchProduct) : [];
+    if (results.length) return { ok: true, results };
+  }
+
+  // Mercado Livre changed the generic listing search and it can return 403 even
+  // with a valid app token. The official catalog search still supports q and
+  // returns public product pages (/p/MLB...), which is exactly what the assistant
+  // needs before asking the user for the affiliate link.
+  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=5`;
+  const catalogRes = await callML(catalogEndpoint);
+  const catalogBody = await catalogRes.text().catch(() => "");
+  console.log("[assistantSearch] ML_CATALOG_SEARCH", JSON.stringify({ query, endpoint: catalogEndpoint, status: catalogRes.status, body: catalogBody.slice(0, 2000) }));
+  if (!catalogRes.ok) return { ok: false, status: catalogRes.status, body: catalogBody || body };
+  let catalogJson: any = null;
+  try {
+    catalogJson = catalogBody ? JSON.parse(catalogBody) : null;
+  } catch {
+    catalogJson = null;
+  }
+  const catalogResults = Array.isArray(catalogJson?.results) ? catalogJson.results.slice(0, 5).map(normalizeCatalogSearchProduct) : [];
+  return { ok: true, results: catalogResults };
 }
 
 /** Get remaining daily searches for the current user. */
