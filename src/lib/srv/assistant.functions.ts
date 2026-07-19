@@ -13,6 +13,20 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import type { Database } from "@/integrations/supabase/types";
 import { searchMLProducts, fetchMLProduct, saveMLProduct } from "@/lib/srv/ml.functions";
 
+type AssistantSearchProduct = {
+  id: string;
+  title: string;
+  price: number;
+  original_price: number | null;
+  thumbnail: string;
+  permalink: string;
+  free_shipping: boolean;
+  sold_quantity: number;
+  rating: number | null;
+  rating_count: number | null;
+  seller: string | null;
+};
+
 function getAdmin() {
   const url = process.env.SUPABASE_URL!;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -72,6 +86,40 @@ async function incrementSearchUsage(userId: string) {
   return next;
 }
 
+function normalizeSearchProduct(it: any): AssistantSearchProduct {
+  const thumbnail = String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://");
+  return {
+    id: String(it.id ?? ""),
+    title: String(it.title ?? ""),
+    price: Number(it.price ?? 0),
+    original_price: it.original_price ? Number(it.original_price) : null,
+    thumbnail,
+    permalink: String(it.permalink ?? ""),
+    free_shipping: Boolean(it.shipping?.free_shipping ?? it.free_shipping),
+    sold_quantity: Number(it.sold_quantity ?? 0),
+    rating: it.reviews?.rating_average ?? it.rating ?? null,
+    rating_count: it.reviews?.total ?? it.rating_count ?? null,
+    seller: it.seller?.nickname ?? it.seller ?? null,
+  };
+}
+
+async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
+  const { callML } = await import("@/lib/srv/ml.functions");
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=5`;
+  const res = await callML(endpoint);
+  const body = await res.text().catch(() => "");
+  console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 2000) }));
+  if (!res.ok) return { ok: false, status: res.status, body };
+  let json: any = null;
+  try {
+    json = body ? JSON.parse(body) : null;
+  } catch {
+    json = null;
+  }
+  const results = Array.isArray(json?.results) ? json.results.slice(0, 5).map(normalizeSearchProduct) : [];
+  return { ok: true, results };
+}
+
 /** Get remaining daily searches for the current user. */
 export const assistantGetUsage = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
@@ -96,33 +144,20 @@ export const assistantSearch = createServerFn({ method: "POST" })
         usage,
       };
     }
-    // Use authenticated ML call (public search now returns 403 without app token)
-    const { callML } = await import("@/lib/srv/ml.functions");
-    const res = await callML(
-      `/sites/MLB/search?q=${encodeURIComponent(data.query)}&limit=5`,
-    );
-    if (!res.ok) {
-      return { ok: false as const, error: "ml_error", message: `Erro na busca (${res.status})`, usage };
+    const mlSearch = await searchMercadoLivreProducts(data.query);
+    if (!mlSearch.ok) {
+      return {
+        ok: false as const,
+        error: "ml_error",
+        message: "A busca do Mercado Livre precisa que a integração esteja conectada/renovada para chamar a API oficial. Peça ao administrador para reconectar e tente novamente.",
+        usage,
+      };
     }
-    const json: any = await res.json();
-    const results = Array.isArray(json.results) ? json.results.slice(0, 5) : [];
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
       ok: true as const,
-      results: results.map((it: any) => ({
-        id: String(it.id ?? ""),
-        title: String(it.title ?? ""),
-        price: Number(it.price ?? 0),
-        original_price: it.original_price ? Number(it.original_price) : null,
-        thumbnail: String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://"),
-        permalink: String(it.permalink ?? ""),
-        free_shipping: Boolean(it.shipping?.free_shipping),
-        sold_quantity: Number(it.sold_quantity ?? 0),
-        rating: it.reviews?.rating_average ?? null,
-        rating_count: it.reviews?.total ?? null,
-        seller: it.seller?.nickname ?? null,
-      })),
+      results: mlSearch.results,
       usage: nextUsage,
     };
   });
