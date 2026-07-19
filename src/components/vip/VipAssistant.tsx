@@ -14,6 +14,7 @@ import { toast } from "sonner";
 type SearchResult = {
   id: string;
   title: string;
+  description?: string;
   price: number;
   original_price: number | null;
   thumbnail: string;
@@ -314,7 +315,10 @@ export function VipAssistant() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold line-clamp-2 text-zinc-800">{p.title}</p>
-                        <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>
+                        {p.description && (
+                          <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5">{p.description}</p>
+                        )}
+                        {p.price > 0 && <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>}
                         <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-500">
                           {p.rating != null && (
                             <span className="inline-flex items-center gap-0.5">

@@ -13,6 +13,36 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import type { Database } from "@/integrations/supabase/types";
 import { searchMLProducts, fetchMLProduct, saveMLProduct } from "@/lib/srv/ml.functions";
 
+type AssistantSearchProduct = {
+  id: string;
+  title: string;
+  description?: string;
+  price: number;
+  original_price: number | null;
+  thumbnail: string;
+  permalink: string;
+  free_shipping: boolean;
+  sold_quantity: number;
+  rating: number | null;
+  rating_count: number | null;
+  seller: string | null;
+};
+
+function summarizeCatalogAttributes(product: any): string {
+  const short = product?.short_description?.content || product?.description || "";
+  if (short) return String(short).slice(0, 220);
+  const attrs = Array.isArray(product?.attributes) ? product.attributes : [];
+  return attrs
+    .map((attr: any) => {
+      const name = attr?.name;
+      const value = attr?.value_name ?? (Array.isArray(attr?.values) ? attr.values.map((v: any) => v?.name).filter(Boolean).join(", ") : "");
+      return name && value ? `${name}: ${value}` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(" • ");
+}
+
 function getAdmin() {
   const url = process.env.SUPABASE_URL!;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -72,6 +102,79 @@ async function incrementSearchUsage(userId: string) {
   return next;
 }
 
+function normalizeSearchProduct(it: any): AssistantSearchProduct {
+  const thumbnail = String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://");
+  return {
+    id: String(it.id ?? ""),
+    title: String(it.title ?? ""),
+    price: Number(it.price ?? 0),
+    original_price: it.original_price ? Number(it.original_price) : null,
+    thumbnail,
+    permalink: String(it.permalink ?? ""),
+    free_shipping: Boolean(it.shipping?.free_shipping ?? it.free_shipping),
+    sold_quantity: Number(it.sold_quantity ?? 0),
+    rating: it.reviews?.rating_average ?? it.rating ?? null,
+    rating_count: it.reviews?.total ?? it.rating_count ?? null,
+    seller: it.seller?.nickname ?? it.seller ?? null,
+  };
+}
+
+function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
+  const id = String(product.catalog_product_id || product.id || "");
+  const pictures = Array.isArray(product.pictures) ? product.pictures : [];
+  const thumbnail = String(product.main_picture?.secure_url || product.main_picture?.url || pictures[0]?.secure_url || pictures[0]?.url || "").replace("http://", "https://");
+  return {
+    id,
+    title: String(product.name || product.title || "Produto Mercado Livre"),
+    description: summarizeCatalogAttributes(product),
+    price: Number(product.price ?? 0),
+    original_price: product.original_price ? Number(product.original_price) : null,
+    thumbnail,
+    permalink: id ? `https://www.mercadolivre.com.br/p/${id}` : "",
+    free_shipping: Boolean(product.shipping?.free_shipping),
+    sold_quantity: Number(product.sold_quantity ?? 0),
+    rating: product.reviews?.rating_average ?? null,
+    rating_count: product.reviews?.total ?? null,
+    seller: null,
+  };
+}
+
+async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
+  const { callML } = await import("@/lib/srv/ml.functions");
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=5`;
+  const res = await callML(endpoint);
+  const body = await res.text().catch(() => "");
+  console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 2000) }));
+  let json: any = null;
+  try {
+    json = body ? JSON.parse(body) : null;
+  } catch {
+    json = null;
+  }
+  if (res.ok) {
+    const results = Array.isArray(json?.results) ? json.results.slice(0, 5).map(normalizeSearchProduct) : [];
+    if (results.length) return { ok: true, results };
+  }
+
+  // Mercado Livre changed the generic listing search and it can return 403 even
+  // with a valid app token. The official catalog search still supports q and
+  // returns public product pages (/p/MLB...), which is exactly what the assistant
+  // needs before asking the user for the affiliate link.
+  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=5`;
+  const catalogRes = await callML(catalogEndpoint);
+  const catalogBody = await catalogRes.text().catch(() => "");
+  console.log("[assistantSearch] ML_CATALOG_SEARCH", JSON.stringify({ query, endpoint: catalogEndpoint, status: catalogRes.status, body: catalogBody.slice(0, 2000) }));
+  if (!catalogRes.ok) return { ok: false, status: catalogRes.status, body: catalogBody || body };
+  let catalogJson: any = null;
+  try {
+    catalogJson = catalogBody ? JSON.parse(catalogBody) : null;
+  } catch {
+    catalogJson = null;
+  }
+  const catalogResults = Array.isArray(catalogJson?.results) ? catalogJson.results.slice(0, 5).map(normalizeCatalogSearchProduct) : [];
+  return { ok: true, results: catalogResults };
+}
+
 /** Get remaining daily searches for the current user. */
 export const assistantGetUsage = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
@@ -96,33 +199,20 @@ export const assistantSearch = createServerFn({ method: "POST" })
         usage,
       };
     }
-    // Use authenticated ML call (public search now returns 403 without app token)
-    const { callML } = await import("@/lib/srv/ml.functions");
-    const res = await callML(
-      `/sites/MLB/search?q=${encodeURIComponent(data.query)}&limit=5`,
-    );
-    if (!res.ok) {
-      return { ok: false as const, error: "ml_error", message: `Erro na busca (${res.status})`, usage };
+    const mlSearch = await searchMercadoLivreProducts(data.query);
+    if (!mlSearch.ok) {
+      return {
+        ok: false as const,
+        error: "ml_error",
+        message: "A busca do Mercado Livre precisa que a integração esteja conectada/renovada para chamar a API oficial. Peça ao administrador para reconectar e tente novamente.",
+        usage,
+      };
     }
-    const json: any = await res.json();
-    const results = Array.isArray(json.results) ? json.results.slice(0, 5) : [];
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
       ok: true as const,
-      results: results.map((it: any) => ({
-        id: String(it.id ?? ""),
-        title: String(it.title ?? ""),
-        price: Number(it.price ?? 0),
-        original_price: it.original_price ? Number(it.original_price) : null,
-        thumbnail: String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://"),
-        permalink: String(it.permalink ?? ""),
-        free_shipping: Boolean(it.shipping?.free_shipping),
-        sold_quantity: Number(it.sold_quantity ?? 0),
-        rating: it.reviews?.rating_average ?? null,
-        rating_count: it.reviews?.total ?? null,
-        seller: it.seller?.nickname ?? null,
-      })),
+      results: mlSearch.results,
       usage: nextUsage,
     };
   });
@@ -271,17 +361,49 @@ export const assistantPublish = createServerFn({ method: "POST" })
     }
     const p: any = pending;
 
-    // Fetch ML item details directly (public endpoint)
-    const mlbId = String(p.ml_product_id);
+    // Fetch ML item details through the configured Mercado Livre integration.
+    // Direct public calls now return 403 for many endpoints, so keep this on
+    // the same authenticated path used by the search routine.
+    const affiliateResolved = await resolveAffiliateUrl(data.affiliateUrl);
+    const mlbId = affiliateResolved.mlbId && affiliateResolved.mlbId !== String(p.ml_product_id)
+      ? affiliateResolved.mlbId
+      : String(p.ml_product_id);
+    const { callML } = await import("@/lib/srv/ml.functions");
     const [itemRes, descRes] = await Promise.all([
-      fetch(`https://api.mercadolibre.com/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
-      fetch(`https://api.mercadolibre.com/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
+      callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
+      callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
     ]);
-    if (!itemRes.ok) {
-      return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+    let item: any | null = null;
+    let desc: any | null = descRes.ok ? await descRes.json() : null;
+    if (itemRes.ok) {
+      item = await itemRes.json();
+    } else {
+      const body = await itemRes.text().catch(() => "");
+      console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
+      const catalogId = String(p.ml_product_id || "");
+      const catalogRes = /^MLB\d{6,15}$/i.test(catalogId) ? await callML(`/products/${catalogId}`) : null;
+      if (catalogRes?.ok) {
+        const product: any = await catalogRes.json();
+        const pictures = Array.isArray(product.pictures)
+          ? product.pictures.map((pic: any) => ({ secure_url: pic.secure_url || pic.url })).filter((pic: any) => pic.secure_url)
+          : [];
+        item = {
+          id: catalogId,
+          title: product.name || p.title || "Produto Mercado Livre",
+          description: summarizeCatalogAttributes(product),
+          price: Number(p.price ?? 0),
+          original_price: null,
+          pictures,
+          secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+          thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+          shipping: { free_shipping: false },
+          status: "active",
+          available_quantity: 1,
+        };
+      } else {
+        return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+      }
     }
-    const item: any = await itemRes.json();
-    const desc: any = descRes.ok ? await descRes.json() : null;
     const images: string[] = Array.isArray(item.pictures)
       ? item.pictures
           .map((pic: any) => String(pic.secure_url || pic.url || "").replace("http://", "https://"))
@@ -291,7 +413,7 @@ export const assistantPublish = createServerFn({ method: "POST" })
     const current = Number(item.price ?? 0);
     const original = item.original_price ? Number(item.original_price) : null;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
-    const description = (desc?.plain_text || desc?.text || "").slice(0, 5000);
+    const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
 
     // Find next free slot for this user (mirrors existing ml_products slot model)
     const { data: existing } = await admin
