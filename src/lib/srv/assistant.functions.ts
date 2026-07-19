@@ -96,10 +96,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
         usage,
       };
     }
-    // Use the existing server fn's business logic directly by re-implementing the request against ML
-    // (searchMLProducts is a server fn — we cannot invoke it as a JS fn here, so we call ML directly)
-    const url = `https://api.mercadolibre.com/sites/MLB/search?q=${encodeURIComponent(data.query)}&limit=5`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    // Use authenticated ML call (public search now returns 403 without app token)
+    const { callML } = await import("@/lib/srv/ml.functions");
+    const res = await callML(
+      `/sites/MLB/search?q=${encodeURIComponent(data.query)}&limit=5`,
+    );
     if (!res.ok) {
       return { ok: false as const, error: "ml_error", message: `Erro na busca (${res.status})`, usage };
     }

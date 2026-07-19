@@ -125,7 +125,7 @@ async function refreshTokenInternal() {
   return json.access_token as string;
 }
 
-async function callML(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+export async function callML(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
   const { cfg } = await loadConfig();
   
   // Try with authentication if available
