@@ -306,13 +306,18 @@ export const assistantPublish = createServerFn({ method: "POST" })
     }
     const p: any = pending;
 
-    // Fetch ML item details directly (public endpoint)
+    // Fetch ML item details through the configured Mercado Livre integration.
+    // Direct public calls now return 403 for many endpoints, so keep this on
+    // the same authenticated path used by the search routine.
     const mlbId = String(p.ml_product_id);
+    const { callML } = await import("@/lib/srv/ml.functions");
     const [itemRes, descRes] = await Promise.all([
-      fetch(`https://api.mercadolibre.com/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
-      fetch(`https://api.mercadolibre.com/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
+      callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
+      callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
     ]);
     if (!itemRes.ok) {
+      const body = await itemRes.text().catch(() => "");
+      console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
       return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
     }
     const item: any = await itemRes.json();
