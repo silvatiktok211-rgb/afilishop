@@ -500,14 +500,14 @@ async function resolveLLMProvider(): Promise<LLMProvider | null> {
 }
 
 const FALLBACK_MESSAGES: Record<string, string> = {
-  greeting: "👋 Olá! O que vamos publicar hoje? Me diga o nome do produto que você quer divulgar.",
-  no_results: "Não encontrei nada com esse termo. Tente ser mais específico (marca, modelo, cor).",
-  results: "Escolhi 5 opções pra você. Selecione o produto certo abaixo:",
-  ask_affiliate: "Perfeito! Agora abra esse produto no app do Mercado Livre, gere o link de afiliado e cole aqui embaixo. 🔗",
-  invalid_link: "Esse link não bate com o produto selecionado. Verifique se você gerou o link do produto certo.",
-  ready_to_publish: "Tudo certo ✅ Produto validado. Toque em **Publicar** para adicionar aos seus links VIP.",
-  published: "🚀 Publicado com sucesso! Quer cadastrar outro produto?",
-  limit_reached: "Você atingiu seu limite diário de buscas com IA. Você ainda pode publicar colando o link direto abaixo.",
+  greeting: "Oba, o que vamos publicar hoje?",
+  no_results: "Não achei produtos com esse termo. Tenta um nome mais específico (marca, modelo)?",
+  results: "Encontrei 5 opções incríveis pra você! Qual delas quer publicar? É só tocar em uma abaixo.",
+  ask_affiliate: "Perfeito! 🔗 Abra esse produto no Mercado Livre, gere o seu link de afiliado e cole aqui embaixo.",
+  invalid_link: "Esse link não bate com o produto selecionado. Confirme se você gerou o link do produto certo.",
+  ready_to_publish: "✅ Link de afiliado validado! Toque em Publicar para enviar tudo pra sua vitrine.",
+  published: "🎉 Pronto! Produto publicado na sua página. Quer cadastrar outro?",
+  limit_reached: "Você atingiu o limite diário de buscas com IA. Ainda dá pra publicar colando o link direto abaixo.",
 };
 
 export const assistantChat = createServerFn({ method: "POST" })
@@ -532,11 +532,13 @@ export const assistantChat = createServerFn({ method: "POST" })
     if (!provider) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
 
     const systemPrompt =
-      "Você é o Assistente VIP do AfiliShop, um copiloto conversacional para afiliados do Mercado Livre. Fale em português brasileiro, curto (máx 2 frases), amigável, direto e objetivo. Nunca invente informações de produtos. Apenas conduza o usuário para a próxima etapa da publicação.";
+      "Você é o Assistente VIP do AfiliShop, copiloto de afiliados do Mercado Livre. Fale português brasileiro, tom amigável, direto e motivador (máx 2 frases curtas). Nunca invente dados de produto. Regras fixas: a saudação inicial DEVE ser exatamente 'Oba, o que vamos publicar hoje?' (sem emojis e sem variações). Nas outras etapas, conduza o usuário para o próximo passo (buscar, escolher 1 de 5, colar link de afiliado, publicar).";
     const userPrompt =
-      `Estágio: ${data.stage}. Mensagem base sugerida: "${FALLBACK_MESSAGES[data.stage]}". ` +
-      (data.context ? `Contexto adicional: ${data.context}.` : "") +
-      " Reescreva de forma natural, mantendo o mesmo propósito.";
+      `Estágio: ${data.stage}. Mensagem base: "${FALLBACK_MESSAGES[data.stage]}". ` +
+      (data.context ? `Contexto: ${data.context}. ` : "") +
+      (data.stage === "greeting"
+        ? "Responda EXATAMENTE com a mensagem base, sem alterar uma vírgula."
+        : "Reescreva de forma natural, curta e amigável mantendo o propósito.");
 
     try {
       const res = await fetch(provider.url, {

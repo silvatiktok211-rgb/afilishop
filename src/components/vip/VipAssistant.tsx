@@ -78,9 +78,9 @@ export function VipAssistant() {
       } catch {}
       try {
         const r: any = await chat({ data: { stage: "greeting" } });
-        pushAssistant(r?.message || "👋 Olá! O que vamos publicar hoje?");
+        pushAssistant(r?.message || "Oba, o que vamos publicar hoje?");
       } catch {
-        pushAssistant("👋 Olá! O que vamos publicar hoje? Me diga o nome do produto.");
+        pushAssistant("Oba, o que vamos publicar hoje?");
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
