@@ -300,20 +300,48 @@ export const assistantSearch = createServerFn({ method: "POST" })
         usage,
       };
     }
-    const mlSearch = await searchMercadoLivreProducts(data.query);
-    if (!mlSearch.ok) {
+
+    // 1) Grok interpreta a intenção do usuário → query otimizada + termos a excluir
+    const intent = await interpretSearchIntent(data.query);
+    const queries = [intent.optimizedQuery, ...intent.alternatives, data.query].filter(
+      (q, i, arr) => q && arr.indexOf(q) === i,
+    );
+
+    // 2) Busca no ML e filtra até obter 5 válidos
+    let filtered: AssistantSearchProduct[] = [];
+    let lastError: { status: number; body: string } | null = null;
+    const seen = new Set<string>();
+    for (const q of queries) {
+      const r = await searchMercadoLivreProducts(q, 50);
+      if (!r.ok) {
+        lastError = { status: r.status, body: r.body };
+        continue;
+      }
+      const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
+      uniq.forEach((it) => seen.add(it.id));
+      const clean = filterByExcludeTerms(uniq, intent.excludeTerms);
+      filtered = filtered.concat(clean);
+      if (filtered.length >= 5) break;
+    }
+
+    if (!filtered.length) {
       return {
         ok: false as const,
         error: "ml_error",
-        message: "A busca do Mercado Livre precisa que a integração esteja conectada/renovada para chamar a API oficial. Peça ao administrador para reconectar e tente novamente.",
+        message: lastError
+          ? "A busca do Mercado Livre precisa que a integração esteja conectada/renovada. Peça ao administrador para reconectar e tente novamente."
+          : "Não encontrei produtos válidos para esse termo. Tente algo mais específico (marca, modelo).",
         usage,
       };
     }
+
+    const results = filtered.slice(0, 5);
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
       ok: true as const,
-      results: mlSearch.results,
+      results,
+      intent: { category: intent.category, optimizedQuery: intent.optimizedQuery, excludeTerms: intent.excludeTerms },
       usage: nextUsage,
     };
   });
