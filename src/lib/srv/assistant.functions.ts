@@ -139,12 +139,31 @@ function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
   };
 }
 
-async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
+function stripDiacritics(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function filterByExcludeTerms(
+  items: AssistantSearchProduct[],
+  excludeTerms: string[],
+): AssistantSearchProduct[] {
+  if (!excludeTerms.length) return items;
+  const norm = excludeTerms.map((t) => stripDiacritics(String(t).trim())).filter(Boolean);
+  return items.filter((it) => {
+    const title = stripDiacritics(it.title || "");
+    return !norm.some((term) => term && title.includes(term));
+  });
+}
+
+async function searchMercadoLivreProducts(
+  query: string,
+  limit = 50,
+): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
   const { callML } = await import("@/lib/srv/ml.functions");
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=5`;
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}`;
   const res = await callML(endpoint);
   const body = await res.text().catch(() => "");
-  console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 2000) }));
+  console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 500) }));
   let json: any = null;
   try {
     json = body ? JSON.parse(body) : null;
@@ -152,18 +171,14 @@ async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; re
     json = null;
   }
   if (res.ok) {
-    const results = Array.isArray(json?.results) ? json.results.slice(0, 5).map(normalizeSearchProduct) : [];
+    const results = Array.isArray(json?.results) ? json.results.map(normalizeSearchProduct) : [];
     if (results.length) return { ok: true, results };
   }
 
-  // Mercado Livre changed the generic listing search and it can return 403 even
-  // with a valid app token. The official catalog search still supports q and
-  // returns public product pages (/p/MLB...), which is exactly what the assistant
-  // needs before asking the user for the affiliate link.
-  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=5`;
+  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=${limit}`;
   const catalogRes = await callML(catalogEndpoint);
   const catalogBody = await catalogRes.text().catch(() => "");
-  console.log("[assistantSearch] ML_CATALOG_SEARCH", JSON.stringify({ query, endpoint: catalogEndpoint, status: catalogRes.status, body: catalogBody.slice(0, 2000) }));
+  console.log("[assistantSearch] ML_CATALOG_SEARCH", JSON.stringify({ query, endpoint: catalogEndpoint, status: catalogRes.status, body: catalogBody.slice(0, 500) }));
   if (!catalogRes.ok) return { ok: false, status: catalogRes.status, body: catalogBody || body };
   let catalogJson: any = null;
   try {
@@ -171,8 +186,94 @@ async function searchMercadoLivreProducts(query: string): Promise<{ ok: true; re
   } catch {
     catalogJson = null;
   }
-  const catalogResults = Array.isArray(catalogJson?.results) ? catalogJson.results.slice(0, 5).map(normalizeCatalogSearchProduct) : [];
+  const catalogResults = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
   return { ok: true, results: catalogResults };
+}
+
+type SearchIntent = {
+  category: string;
+  optimizedQuery: string;
+  excludeTerms: string[];
+  alternatives: string[];
+};
+
+/**
+ * Uses Grok/Groq to interpret user intent and produce an optimized ML query
+ * plus a list of accessory/related terms to exclude. Falls back to a naive
+ * pass-through when no LLM key is available.
+ */
+async function interpretSearchIntent(rawQuery: string): Promise<SearchIntent> {
+  const fallback: SearchIntent = {
+    category: rawQuery,
+    optimizedQuery: rawQuery,
+    excludeTerms: [
+      "capinha", "capa", "case", "película", "pelicula", "suporte",
+      "carregador", "cabo", "adaptador", "kit", "peça", "peca", "reposição",
+      "reposicao", "acessório", "acessorio", "refil", "brinde",
+    ],
+    alternatives: [],
+  };
+  const provider = await resolveLLMProviderSafe();
+  if (!provider) return fallback;
+
+  const system =
+    "Você interpreta a intenção de busca de um usuário do Mercado Livre. " +
+    "Retorne SOMENTE JSON válido (sem markdown, sem texto extra) com o formato: " +
+    `{"category":"...","optimizedQuery":"...","excludeTerms":["..."],"alternatives":["...","..."]}. ` +
+    "category = nome do produto principal (ex: Smartphone, Smart TV, Perfume). " +
+    "optimizedQuery = termos otimizados em português (2-5 palavras) que tragam o produto principal, evitando ambiguidade. " +
+    "excludeTerms = lista de palavras a remover: acessórios, peças, capas, películas, kits, refis, reposição, etc. relacionados ao produto. " +
+    "alternatives = 2 consultas alternativas caso a principal traga poucos resultados válidos.";
+  const user = `Usuário digitou: "${rawQuery}"`;
+
+  try {
+    const res = await fetch(provider.url, {
+      method: "POST",
+      headers: provider.headers,
+      body: JSON.stringify({
+        model: provider.model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        response_format: { type: "json_object" },
+        max_tokens: 400,
+        temperature: 0.2,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return fallback;
+    const json: any = await res.json();
+    const content: string = json.choices?.[0]?.message?.content?.trim() ?? "";
+    const parsed = JSON.parse(content);
+    const intent: SearchIntent = {
+      category: String(parsed.category || rawQuery),
+      optimizedQuery: String(parsed.optimizedQuery || rawQuery).trim() || rawQuery,
+      excludeTerms: Array.isArray(parsed.excludeTerms)
+        ? parsed.excludeTerms.map((s: any) => String(s)).filter(Boolean)
+        : fallback.excludeTerms,
+      alternatives: Array.isArray(parsed.alternatives)
+        ? parsed.alternatives.map((s: any) => String(s)).filter(Boolean).slice(0, 3)
+        : [],
+    };
+    // Union with default acessory terms so obvious noise is always filtered
+    const merged = new Set<string>([...intent.excludeTerms, ...fallback.excludeTerms]);
+    intent.excludeTerms = Array.from(merged);
+    console.log("[assistantSearch] INTENT", JSON.stringify(intent));
+    return intent;
+  } catch (e) {
+    console.log("[assistantSearch] INTENT_ERROR", String(e));
+    return fallback;
+  }
+}
+
+// Forward declaration wrapper to avoid TDZ issue if resolveLLMProvider is used before defined
+async function resolveLLMProviderSafe() {
+  try {
+    return await resolveLLMProvider();
+  } catch {
+    return null;
+  }
 }
 
 /** Get remaining daily searches for the current user. */
