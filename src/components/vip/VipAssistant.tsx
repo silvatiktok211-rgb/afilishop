@@ -295,9 +295,7 @@ export function VipAssistant() {
           if (m.role === "assistant") {
             return (
               <div key={m.id} className="flex items-end gap-2">
-                <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shrink-0">
-                  <Bot className="h-4 w-4 text-white" />
-                </div>
+                <AiAvatar url={avatarUrl} size="sm" />
                 <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-white border border-zinc-100 px-3 py-2 text-sm text-zinc-800 shadow-sm">
                   {m.text}
                 </div>
