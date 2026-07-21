@@ -568,6 +568,48 @@ function AdminSettings() {
             )}
           </div>
 
+          <div className="space-y-3 mb-6 pb-6 border-b">
+            <Label className="flex items-center gap-2 text-base">
+              <Bot className="h-4 w-4" /> Avatar do Assistente IA (VIP)
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Foto exibida no cabeçalho e nas mensagens do chat da IA. Recomendado quadrado (256x256+).
+              Se vazio, usa o ícone padrão.
+            </p>
+
+            <input
+              ref={aiAvatarRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleAiAvatarUpload(e.target.files[0])}
+            />
+
+            {aiAvatarUrl ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed p-4 bg-secondary/30 flex justify-center">
+                  <img src={aiAvatarUrl} alt="AI avatar" className="h-24 w-24 object-cover rounded-full shadow" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
+                    {uploadingAiAvatar ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar avatar
+                  </Button>
+                  <Button variant="destructive" onClick={() => setAiAvatarUrl("")}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Remover
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
+                {uploadingAiAvatar ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingAiAvatar ? "Enviando..." : "Upload do avatar da IA"}
+              </Button>
+            )}
+          </div>
+
+
+
 
           <div className="space-y-3 mb-6">
             <Label className="flex items-center gap-2 text-base">
