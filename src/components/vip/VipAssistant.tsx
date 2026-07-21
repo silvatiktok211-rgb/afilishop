@@ -270,9 +270,7 @@ export function VipAssistant() {
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-100 bg-gradient-to-r from-orange-50 to-white">
         <div className="relative">
-          <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shadow-md shadow-orange-500/30">
-            <Bot className="h-5 w-5 text-white" />
-          </div>
+          <AiAvatar url={avatarUrl} size="md" />
           <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-yellow-400 border-2 border-white flex items-center justify-center">
             <Crown className="h-2.5 w-2.5 text-white" />
           </span>
