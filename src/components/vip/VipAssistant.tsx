@@ -81,6 +81,18 @@ export function VipAssistant() {
     ready: false,
   });
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
+
+  useEffect(() => {
+    supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", "ai_assistant_avatar_url")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.value && typeof data.value === "string") setAvatarUrl(data.value);
+      });
+  }, []);
 
   const pushAssistant = (text: string) =>
     setMessages((m) => [...m, { id: uid(), role: "assistant", text }]);
