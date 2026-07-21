@@ -557,6 +557,35 @@ export function VipAssistant() {
               </div>
             );
           }
+          if (m.role === "options") {
+            return (
+              <div key={m.id} className="flex items-start gap-2">
+                <AiAvatar url={avatarUrl} size="sm" />
+                <div className="flex-1 grid grid-cols-2 gap-2">
+                  {m.options.map((opt) => {
+                    const chosen = m.chosen === opt.label;
+                    const disabled = !!m.chosen && !chosen;
+                    return (
+                      <button
+                        key={opt.label}
+                        disabled={disabled || loading}
+                        onClick={() => onOption(m.stepKey, opt)}
+                        className={`text-xs font-semibold px-3 py-2 rounded-xl border text-left transition ${
+                          chosen
+                            ? "bg-[#FF6B00] text-white border-[#FF6B00] shadow-md"
+                            : disabled
+                            ? "border-zinc-100 bg-white text-zinc-300 cursor-not-allowed"
+                            : "border-zinc-200 bg-white text-zinc-800 hover:border-[#FF6B00] hover:bg-orange-50"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
           // results
           return (
             <div key={m.id} className="flex items-start gap-2">
