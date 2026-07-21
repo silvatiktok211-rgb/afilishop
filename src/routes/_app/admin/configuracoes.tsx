@@ -37,16 +37,19 @@ function AdminSettings() {
   const [loginVisual, setLoginVisual] = useState<LoginVisual>({ mode: "logo", background_url: "" });
   const [splashVisual, setSplashVisual] = useState<SplashVisual>({ image_url: "", enabled: true });
   const [appIconUrl, setAppIconUrl] = useState<string>("");
+  const [aiAvatarUrl, setAiAvatarUrl] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSplash, setUploadingSplash] = useState(false);
   const [uploadingAppIcon, setUploadingAppIcon] = useState(false);
+  const [uploadingAiAvatar, setUploadingAiAvatar] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bgRef = useRef<HTMLInputElement>(null);
   const splashRef = useRef<HTMLInputElement>(null);
   const appIconRef = useRef<HTMLInputElement>(null);
+  const aiAvatarRef = useRef<HTMLInputElement>(null);
 
 
   // AI Keys state
@@ -95,6 +98,9 @@ function AdminSettings() {
 
       const { data: iconData } = await supabase.from("site_settings").select("*").eq("key", "app_icon_url").maybeSingle();
       if (iconData?.value) setAppIconUrl(iconData.value as string);
+
+      const { data: aiAvatarData } = await supabase.from("site_settings").select("*").eq("key", "ai_assistant_avatar_url").maybeSingle();
+      if (aiAvatarData?.value) setAiAvatarUrl(aiAvatarData.value as string);
 
 
       // Load AI keys status (masked)
@@ -161,6 +167,11 @@ function AdminSettings() {
         supabase.from("site_settings").upsert({
           key: "app_icon_url",
           value: appIconUrl,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "ai_assistant_avatar_url",
+          value: aiAvatarUrl,
           updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
 
@@ -266,6 +277,20 @@ function AdminSettings() {
       toast.success("Ícone do app enviado. Salve para aplicar.");
     } catch (e: any) { toast.error(e.message); }
     finally { setUploadingAppIcon(false); }
+  };
+
+  const handleAiAvatarUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Selecione uma imagem (PNG/JPG/WEBP).");
+      return;
+    }
+    setUploadingAiAvatar(true);
+    try {
+      const url = await uploadToFolder(file, "ai-avatar");
+      setAiAvatarUrl(url);
+      toast.success("Avatar da IA enviado. Salve para aplicar.");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingAiAvatar(false); }
   };
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
@@ -542,6 +567,48 @@ function AdminSettings() {
               </Button>
             )}
           </div>
+
+          <div className="space-y-3 mb-6 pb-6 border-b">
+            <Label className="flex items-center gap-2 text-base">
+              <Bot className="h-4 w-4" /> Avatar do Assistente IA (VIP)
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Foto exibida no cabeçalho e nas mensagens do chat da IA. Recomendado quadrado (256x256+).
+              Se vazio, usa o ícone padrão.
+            </p>
+
+            <input
+              ref={aiAvatarRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden"
+              onChange={e => e.target.files?.[0] && handleAiAvatarUpload(e.target.files[0])}
+            />
+
+            {aiAvatarUrl ? (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed p-4 bg-secondary/30 flex justify-center">
+                  <img src={aiAvatarUrl} alt="AI avatar" className="h-24 w-24 object-cover rounded-full shadow" />
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
+                    {uploadingAiAvatar ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Trocar avatar
+                  </Button>
+                  <Button variant="destructive" onClick={() => setAiAvatarUrl("")}>
+                    <Trash2 className="h-4 w-4 mr-2" /> Remover
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
+                {uploadingAiAvatar ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
+                {uploadingAiAvatar ? "Enviando..." : "Upload do avatar da IA"}
+              </Button>
+            )}
+          </div>
+
+
 
 
           <div className="space-y-3 mb-6">

@@ -10,6 +10,24 @@ import {
 } from "@/lib/server-functions";
 import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+
+function AiAvatar({ url, size = "md" }: { url: string; size?: "sm" | "md" }) {
+  const dim = size === "sm" ? "h-7 w-7" : "h-10 w-10";
+  const icon = size === "sm" ? "h-4 w-4" : "h-5 w-5";
+  if (url) {
+    return (
+      <div className={`${dim} rounded-full overflow-hidden shadow-md shadow-orange-500/30 shrink-0 bg-white`}>
+        <img src={url} alt="Assistente" className="h-full w-full object-cover" />
+      </div>
+    );
+  }
+  return (
+    <div className={`${dim} rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shadow-md shadow-orange-500/30 shrink-0`}>
+      <Bot className={`${icon} text-white`} />
+    </div>
+  );
+}
 
 type SearchResult = {
   id: string;
@@ -63,6 +81,18 @@ export function VipAssistant() {
     ready: false,
   });
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
+
+  useEffect(() => {
+    supabase
+      .from("site_settings")
+      .select("value")
+      .eq("key", "ai_assistant_avatar_url")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.value && typeof data.value === "string") setAvatarUrl(data.value);
+      });
+  }, []);
 
   const pushAssistant = (text: string) =>
     setMessages((m) => [...m, { id: uid(), role: "assistant", text }]);
@@ -240,9 +270,7 @@ export function VipAssistant() {
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-100 bg-gradient-to-r from-orange-50 to-white">
         <div className="relative">
-          <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shadow-md shadow-orange-500/30">
-            <Bot className="h-5 w-5 text-white" />
-          </div>
+          <AiAvatar url={avatarUrl} size="md" />
           <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-yellow-400 border-2 border-white flex items-center justify-center">
             <Crown className="h-2.5 w-2.5 text-white" />
           </span>
@@ -267,9 +295,7 @@ export function VipAssistant() {
           if (m.role === "assistant") {
             return (
               <div key={m.id} className="flex items-end gap-2">
-                <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shrink-0">
-                  <Bot className="h-4 w-4 text-white" />
-                </div>
+                <AiAvatar url={avatarUrl} size="sm" />
                 <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-white border border-zinc-100 px-3 py-2 text-sm text-zinc-800 shadow-sm">
                   {m.text}
                 </div>
@@ -288,9 +314,7 @@ export function VipAssistant() {
           // results
           return (
             <div key={m.id} className="flex items-start gap-2">
-              <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shrink-0">
-                <Bot className="h-4 w-4 text-white" />
-              </div>
+              <AiAvatar url={avatarUrl} size="sm" />
               <div className="flex-1 space-y-2">
                 {m.results.map((p) => {
                   const selected = m.selectedId === p.id;
