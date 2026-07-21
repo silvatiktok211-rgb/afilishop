@@ -279,6 +279,20 @@ function AdminSettings() {
     finally { setUploadingAppIcon(false); }
   };
 
+  const handleAiAvatarUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Selecione uma imagem (PNG/JPG/WEBP).");
+      return;
+    }
+    setUploadingAiAvatar(true);
+    try {
+      const url = await uploadToFolder(file, "ai-avatar");
+      setAiAvatarUrl(url);
+      toast.success("Avatar da IA enviado. Salve para aplicar.");
+    } catch (e: any) { toast.error(e.message); }
+    finally { setUploadingAiAvatar(false); }
+  };
+
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
 
 
