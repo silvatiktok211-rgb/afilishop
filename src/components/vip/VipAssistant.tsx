@@ -44,12 +44,211 @@ type SearchResult = {
   seller: string | null;
 };
 
+type OptionChoice = { label: string; add: string };
+type FlowStep = { key: string; prompt: string; options: OptionChoice[] };
+type CategoryFlow = { triggers: string[]; base: string; steps: FlowStep[] };
+
 type ChatMsg =
   | { id: string; role: "assistant"; text: string }
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "results"; results: SearchResult[]; selectedId?: string };
+  | { id: string; role: "results"; results: SearchResult[]; selectedId?: string }
+  | { id: string; role: "options"; question: string; options: OptionChoice[]; stepKey: string; chosen?: string };
 
-type Stage = "greeting" | "searching" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
+type Stage = "greeting" | "refining" | "searching" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
+
+const CATEGORY_FLOWS: CategoryFlow[] = [
+  {
+    triggers: ["celular", "celulares", "smartphone", "smartphones", "telefone"],
+    base: "smartphone",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Ótimo! Celular é sempre bom de vender. Qual marca você quer?",
+        options: [
+          { label: "Apple (iPhone)", add: "iPhone Apple" },
+          { label: "Samsung", add: "Samsung Galaxy" },
+          { label: "Motorola", add: "Motorola" },
+          { label: "Xiaomi", add: "Xiaomi Redmi" },
+          { label: "Qualquer marca", add: "" },
+        ],
+      },
+      {
+        key: "range",
+        prompt: "Perfeito! Qual faixa de preço/modelo?",
+        options: [
+          { label: "Básico (até R$ 1.500)", add: "básico" },
+          { label: "Intermediário (R$ 1.500 - 3.000)", add: "" },
+          { label: "Topo de linha (R$ 3.000+)", add: "pro ultra" },
+          { label: "Qualquer um", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["tv", "tvs", "televisao", "televisão", "smart tv"],
+    base: "smart tv",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Legal! TV é sempre sucesso. Qual marca você prefere?",
+        options: [
+          { label: "Samsung", add: "Samsung" },
+          { label: "LG", add: "LG" },
+          { label: "Sony", add: "Sony" },
+          { label: "TCL", add: "TCL" },
+          { label: "Philco", add: "Philco" },
+          { label: "Qualquer marca", add: "" },
+        ],
+      },
+      {
+        key: "size",
+        prompt: "Qual tamanho/tipo você quer?",
+        options: [
+          { label: "43\" - 50\"", add: "50 polegadas" },
+          { label: "55\" - 65\"", add: "55 polegadas" },
+          { label: "75\"+", add: "75 polegadas" },
+          { label: "OLED premium", add: "OLED" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["perfume", "perfumes"],
+    base: "perfume",
+    steps: [
+      {
+        key: "gender",
+        prompt: "Perfume é ótimo! Qual tipo?",
+        options: [
+          { label: "Masculino", add: "masculino" },
+          { label: "Feminino", add: "feminino" },
+          { label: "Unissex", add: "unissex" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "tier",
+        prompt: "Qual faixa de marca?",
+        options: [
+          { label: "Premium (Dior, Chanel, Guerlain)", add: "importado" },
+          { label: "Intermediária (Natura, Boticário)", add: "Natura Boticário" },
+          { label: "Popular (Avon, Eudora)", add: "Avon Eudora" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["notebook", "notebooks", "laptop"],
+    base: "notebook",
+    steps: [
+      {
+        key: "cpu",
+        prompt: "Notebook é sempre procurado! Qual processador?",
+        options: [
+          { label: "Intel i5", add: "Intel Core i5" },
+          { label: "Intel i7", add: "Intel Core i7" },
+          { label: "AMD Ryzen", add: "AMD Ryzen" },
+          { label: "Apple M-series", add: "MacBook M2" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "range",
+        prompt: "Qual faixa de preço?",
+        options: [
+          { label: "Até R$ 3.000", add: "" },
+          { label: "R$ 3.000 - 5.000", add: "" },
+          { label: "R$ 5.000 - 8.000", add: "gamer" },
+          { label: "Acima de R$ 8.000", add: "gamer RTX" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["fone", "fones", "headphone", "earphone"],
+    base: "fone de ouvido",
+    steps: [
+      {
+        key: "type",
+        prompt: "Qual tipo de fone?",
+        options: [
+          { label: "Over-ear", add: "over ear headphone" },
+          { label: "In-ear (intra-auricular)", add: "in-ear bluetooth" },
+          { label: "Gamer", add: "gamer" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "brand",
+        prompt: "Qual marca?",
+        options: [
+          { label: "Sony", add: "Sony" },
+          { label: "JBL", add: "JBL" },
+          { label: "Bose", add: "Bose" },
+          { label: "Apple", add: "AirPods" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["smartwatch", "relogio", "relógio", "watch"],
+    base: "smartwatch",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Qual marca de smartwatch?",
+        options: [
+          { label: "Apple Watch", add: "Apple Watch" },
+          { label: "Samsung Galaxy Watch", add: "Samsung Galaxy Watch" },
+          { label: "Garmin", add: "Garmin" },
+          { label: "Xiaomi", add: "Xiaomi" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["camera", "câmera", "cameras", "câmeras"],
+    base: "câmera",
+    steps: [
+      {
+        key: "type",
+        prompt: "Qual tipo de câmera?",
+        options: [
+          { label: "DSLR", add: "DSLR" },
+          { label: "Mirrorless", add: "mirrorless" },
+          { label: "Compacta", add: "compacta" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "brand",
+        prompt: "Qual marca?",
+        options: [
+          { label: "Canon", add: "Canon" },
+          { label: "Nikon", add: "Nikon" },
+          { label: "Sony", add: "Sony" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+];
+
+function matchFlow(raw: string): CategoryFlow | null {
+  const s = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  for (const f of CATEGORY_FLOWS) {
+    if (f.triggers.some((t) => s === t || s.startsWith(t + " ") || s === t + "s")) return f;
+  }
+  return null;
+}
 
 const brl = (n: number) =>
   Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
