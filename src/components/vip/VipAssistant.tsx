@@ -10,6 +10,24 @@ import {
 } from "@/lib/server-functions";
 import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+
+function AiAvatar({ url, size = "md" }: { url: string; size?: "sm" | "md" }) {
+  const dim = size === "sm" ? "h-7 w-7" : "h-10 w-10";
+  const icon = size === "sm" ? "h-4 w-4" : "h-5 w-5";
+  if (url) {
+    return (
+      <div className={`${dim} rounded-full overflow-hidden shadow-md shadow-orange-500/30 shrink-0 bg-white`}>
+        <img src={url} alt="Assistente" className="h-full w-full object-cover" />
+      </div>
+    );
+  }
+  return (
+    <div className={`${dim} rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shadow-md shadow-orange-500/30 shrink-0`}>
+      <Bot className={`${icon} text-white`} />
+    </div>
+  );
+}
 
 type SearchResult = {
   id: string;
