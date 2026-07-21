@@ -99,6 +99,9 @@ function AdminSettings() {
       const { data: iconData } = await supabase.from("site_settings").select("*").eq("key", "app_icon_url").maybeSingle();
       if (iconData?.value) setAppIconUrl(iconData.value as string);
 
+      const { data: aiAvatarData } = await supabase.from("site_settings").select("*").eq("key", "ai_assistant_avatar_url").maybeSingle();
+      if (aiAvatarData?.value) setAiAvatarUrl(aiAvatarData.value as string);
+
 
       // Load AI keys status (masked)
       try {
