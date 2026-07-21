@@ -168,6 +168,11 @@ function AdminSettings() {
           key: "app_icon_url",
           value: appIconUrl,
           updated_at: new Date().toISOString()
+        }, { onConflict: 'key' }),
+        supabase.from("site_settings").upsert({
+          key: "ai_assistant_avatar_url",
+          value: aiAvatarUrl,
+          updated_at: new Date().toISOString()
         }, { onConflict: 'key' })
 
       ]);
