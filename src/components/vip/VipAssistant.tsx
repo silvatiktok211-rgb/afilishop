@@ -745,7 +745,7 @@ export function VipAssistant() {
       )}
 
       {/* Search input (visible when awaiting product query) */}
-      {(stage === "greeting" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
+      {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
         <div className="p-3 border-t border-zinc-100 bg-white">
           <div className="relative">
             <input
