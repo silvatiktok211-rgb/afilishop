@@ -319,21 +319,20 @@ export function VipAssistant() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, stage]);
 
-  const onSearch = async () => {
-    const q = input.trim();
-    if (q.length < 2) return;
+  const [activeFlow, setActiveFlow] = useState<{ flow: CategoryFlow; stepIndex: number; parts: string[] } | null>(null);
+
+  const runSearch = async (queryText: string, displayLabel?: string) => {
     if (usage && usage.remaining <= 0) {
       const r: any = await chat({ data: { stage: "limit_reached" } });
       pushAssistant(r?.message);
       setStage("limit");
       return;
     }
-    pushUser(q);
-    setInput("");
+    if (displayLabel) pushUser(displayLabel);
     setStage("searching");
     setLoading(true);
     try {
-      const res: any = await search({ data: { query: q } });
+      const res: any = await search({ data: { query: queryText } });
       if (!res.ok) {
         if (res.error === "daily_limit_reached") {
           setStage("limit");
@@ -363,6 +362,54 @@ export function VipAssistant() {
       setLoading(false);
     }
   };
+
+  const askStep = (flow: CategoryFlow, stepIndex: number) => {
+    const step = flow.steps[stepIndex];
+    pushAssistant(step.prompt);
+    setMessages((m) => [
+      ...m,
+      { id: uid(), role: "options", question: step.prompt, options: step.options, stepKey: step.key },
+    ]);
+    setStage("refining");
+  };
+
+  const onSearch = async () => {
+    const q = input.trim();
+    if (q.length < 2) return;
+    pushUser(q);
+    setInput("");
+    const flow = matchFlow(q);
+    if (flow) {
+      setActiveFlow({ flow, stepIndex: 0, parts: [flow.base] });
+      askStep(flow, 0);
+      return;
+    }
+    await runSearch(q);
+  };
+
+  const onOption = async (stepKey: string, choice: OptionChoice) => {
+    if (!activeFlow) return;
+    // lock the previous options message
+    setMessages((m) =>
+      m.map((msg) =>
+        msg.role === "options" && msg.stepKey === stepKey && !msg.chosen
+          ? { ...msg, chosen: choice.label }
+          : msg,
+      ),
+    );
+    pushUser(choice.label);
+    const nextParts = choice.add ? [...activeFlow.parts, choice.add] : activeFlow.parts;
+    const nextIndex = activeFlow.stepIndex + 1;
+    if (nextIndex < activeFlow.flow.steps.length) {
+      setActiveFlow({ ...activeFlow, stepIndex: nextIndex, parts: nextParts });
+      askStep(activeFlow.flow, nextIndex);
+      return;
+    }
+    const finalQuery = nextParts.filter(Boolean).join(" ").trim();
+    setActiveFlow(null);
+    await runSearch(finalQuery);
+  };
+
 
   const onSelect = async (p: SearchResult) => {
     setLoading(true);
