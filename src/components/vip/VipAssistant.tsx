@@ -314,9 +314,7 @@ export function VipAssistant() {
           // results
           return (
             <div key={m.id} className="flex items-start gap-2">
-              <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#FF6B00] to-orange-500 flex items-center justify-center shrink-0">
-                <Bot className="h-4 w-4 text-white" />
-              </div>
+              <AiAvatar url={avatarUrl} size="sm" />
               <div className="flex-1 space-y-2">
                 {m.results.map((p) => {
                   const selected = m.selectedId === p.id;
