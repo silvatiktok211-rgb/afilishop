@@ -44,12 +44,211 @@ type SearchResult = {
   seller: string | null;
 };
 
+type OptionChoice = { label: string; add: string };
+type FlowStep = { key: string; prompt: string; options: OptionChoice[] };
+type CategoryFlow = { triggers: string[]; base: string; steps: FlowStep[] };
+
 type ChatMsg =
   | { id: string; role: "assistant"; text: string }
   | { id: string; role: "user"; text: string }
-  | { id: string; role: "results"; results: SearchResult[]; selectedId?: string };
+  | { id: string; role: "results"; results: SearchResult[]; selectedId?: string }
+  | { id: string; role: "options"; question: string; options: OptionChoice[]; stepKey: string; chosen?: string };
 
-type Stage = "greeting" | "searching" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
+type Stage = "greeting" | "refining" | "searching" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
+
+const CATEGORY_FLOWS: CategoryFlow[] = [
+  {
+    triggers: ["celular", "celulares", "smartphone", "smartphones", "telefone"],
+    base: "smartphone",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Ótimo! Celular é sempre bom de vender. Qual marca você quer?",
+        options: [
+          { label: "Apple (iPhone)", add: "iPhone Apple" },
+          { label: "Samsung", add: "Samsung Galaxy" },
+          { label: "Motorola", add: "Motorola" },
+          { label: "Xiaomi", add: "Xiaomi Redmi" },
+          { label: "Qualquer marca", add: "" },
+        ],
+      },
+      {
+        key: "range",
+        prompt: "Perfeito! Qual faixa de preço/modelo?",
+        options: [
+          { label: "Básico (até R$ 1.500)", add: "básico" },
+          { label: "Intermediário (R$ 1.500 - 3.000)", add: "" },
+          { label: "Topo de linha (R$ 3.000+)", add: "pro ultra" },
+          { label: "Qualquer um", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["tv", "tvs", "televisao", "televisão", "smart tv"],
+    base: "smart tv",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Legal! TV é sempre sucesso. Qual marca você prefere?",
+        options: [
+          { label: "Samsung", add: "Samsung" },
+          { label: "LG", add: "LG" },
+          { label: "Sony", add: "Sony" },
+          { label: "TCL", add: "TCL" },
+          { label: "Philco", add: "Philco" },
+          { label: "Qualquer marca", add: "" },
+        ],
+      },
+      {
+        key: "size",
+        prompt: "Qual tamanho/tipo você quer?",
+        options: [
+          { label: "43\" - 50\"", add: "50 polegadas" },
+          { label: "55\" - 65\"", add: "55 polegadas" },
+          { label: "75\"+", add: "75 polegadas" },
+          { label: "OLED premium", add: "OLED" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["perfume", "perfumes"],
+    base: "perfume",
+    steps: [
+      {
+        key: "gender",
+        prompt: "Perfume é ótimo! Qual tipo?",
+        options: [
+          { label: "Masculino", add: "masculino" },
+          { label: "Feminino", add: "feminino" },
+          { label: "Unissex", add: "unissex" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "tier",
+        prompt: "Qual faixa de marca?",
+        options: [
+          { label: "Premium (Dior, Chanel, Guerlain)", add: "importado" },
+          { label: "Intermediária (Natura, Boticário)", add: "Natura Boticário" },
+          { label: "Popular (Avon, Eudora)", add: "Avon Eudora" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["notebook", "notebooks", "laptop"],
+    base: "notebook",
+    steps: [
+      {
+        key: "cpu",
+        prompt: "Notebook é sempre procurado! Qual processador?",
+        options: [
+          { label: "Intel i5", add: "Intel Core i5" },
+          { label: "Intel i7", add: "Intel Core i7" },
+          { label: "AMD Ryzen", add: "AMD Ryzen" },
+          { label: "Apple M-series", add: "MacBook M2" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "range",
+        prompt: "Qual faixa de preço?",
+        options: [
+          { label: "Até R$ 3.000", add: "" },
+          { label: "R$ 3.000 - 5.000", add: "" },
+          { label: "R$ 5.000 - 8.000", add: "gamer" },
+          { label: "Acima de R$ 8.000", add: "gamer RTX" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["fone", "fones", "headphone", "earphone"],
+    base: "fone de ouvido",
+    steps: [
+      {
+        key: "type",
+        prompt: "Qual tipo de fone?",
+        options: [
+          { label: "Over-ear", add: "over ear headphone" },
+          { label: "In-ear (intra-auricular)", add: "in-ear bluetooth" },
+          { label: "Gamer", add: "gamer" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "brand",
+        prompt: "Qual marca?",
+        options: [
+          { label: "Sony", add: "Sony" },
+          { label: "JBL", add: "JBL" },
+          { label: "Bose", add: "Bose" },
+          { label: "Apple", add: "AirPods" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["smartwatch", "relogio", "relógio", "watch"],
+    base: "smartwatch",
+    steps: [
+      {
+        key: "brand",
+        prompt: "Qual marca de smartwatch?",
+        options: [
+          { label: "Apple Watch", add: "Apple Watch" },
+          { label: "Samsung Galaxy Watch", add: "Samsung Galaxy Watch" },
+          { label: "Garmin", add: "Garmin" },
+          { label: "Xiaomi", add: "Xiaomi" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+  {
+    triggers: ["camera", "câmera", "cameras", "câmeras"],
+    base: "câmera",
+    steps: [
+      {
+        key: "type",
+        prompt: "Qual tipo de câmera?",
+        options: [
+          { label: "DSLR", add: "DSLR" },
+          { label: "Mirrorless", add: "mirrorless" },
+          { label: "Compacta", add: "compacta" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+      {
+        key: "brand",
+        prompt: "Qual marca?",
+        options: [
+          { label: "Canon", add: "Canon" },
+          { label: "Nikon", add: "Nikon" },
+          { label: "Sony", add: "Sony" },
+          { label: "Qualquer", add: "" },
+        ],
+      },
+    ],
+  },
+];
+
+function matchFlow(raw: string): CategoryFlow | null {
+  const s = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  for (const f of CATEGORY_FLOWS) {
+    if (f.triggers.some((t) => s === t || s.startsWith(t + " ") || s === t + "s")) return f;
+  }
+  return null;
+}
 
 const brl = (n: number) =>
   Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -120,21 +319,20 @@ export function VipAssistant() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, stage]);
 
-  const onSearch = async () => {
-    const q = input.trim();
-    if (q.length < 2) return;
+  const [activeFlow, setActiveFlow] = useState<{ flow: CategoryFlow; stepIndex: number; parts: string[] } | null>(null);
+
+  const runSearch = async (queryText: string, displayLabel?: string) => {
     if (usage && usage.remaining <= 0) {
       const r: any = await chat({ data: { stage: "limit_reached" } });
       pushAssistant(r?.message);
       setStage("limit");
       return;
     }
-    pushUser(q);
-    setInput("");
+    if (displayLabel) pushUser(displayLabel);
     setStage("searching");
     setLoading(true);
     try {
-      const res: any = await search({ data: { query: q } });
+      const res: any = await search({ data: { query: queryText } });
       if (!res.ok) {
         if (res.error === "daily_limit_reached") {
           setStage("limit");
@@ -164,6 +362,54 @@ export function VipAssistant() {
       setLoading(false);
     }
   };
+
+  const askStep = (flow: CategoryFlow, stepIndex: number) => {
+    const step = flow.steps[stepIndex];
+    pushAssistant(step.prompt);
+    setMessages((m) => [
+      ...m,
+      { id: uid(), role: "options", question: step.prompt, options: step.options, stepKey: step.key },
+    ]);
+    setStage("refining");
+  };
+
+  const onSearch = async () => {
+    const q = input.trim();
+    if (q.length < 2) return;
+    pushUser(q);
+    setInput("");
+    const flow = matchFlow(q);
+    if (flow) {
+      setActiveFlow({ flow, stepIndex: 0, parts: [flow.base] });
+      askStep(flow, 0);
+      return;
+    }
+    await runSearch(q);
+  };
+
+  const onOption = async (stepKey: string, choice: OptionChoice) => {
+    if (!activeFlow) return;
+    // lock the previous options message
+    setMessages((m) =>
+      m.map((msg) =>
+        msg.role === "options" && msg.stepKey === stepKey && !msg.chosen
+          ? { ...msg, chosen: choice.label }
+          : msg,
+      ),
+    );
+    pushUser(choice.label);
+    const nextParts = choice.add ? [...activeFlow.parts, choice.add] : activeFlow.parts;
+    const nextIndex = activeFlow.stepIndex + 1;
+    if (nextIndex < activeFlow.flow.steps.length) {
+      setActiveFlow({ ...activeFlow, stepIndex: nextIndex, parts: nextParts });
+      askStep(activeFlow.flow, nextIndex);
+      return;
+    }
+    const finalQuery = nextParts.filter(Boolean).join(" ").trim();
+    setActiveFlow(null);
+    await runSearch(finalQuery);
+  };
+
 
   const onSelect = async (p: SearchResult) => {
     setLoading(true);
@@ -307,6 +553,35 @@ export function VipAssistant() {
               <div key={m.id} className="flex justify-end">
                 <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-orange-100 text-zinc-900 px-3 py-2 text-sm shadow-sm">
                   {m.text}
+                </div>
+              </div>
+            );
+          }
+          if (m.role === "options") {
+            return (
+              <div key={m.id} className="flex items-start gap-2">
+                <AiAvatar url={avatarUrl} size="sm" />
+                <div className="flex-1 grid grid-cols-2 gap-2">
+                  {m.options.map((opt) => {
+                    const chosen = m.chosen === opt.label;
+                    const disabled = !!m.chosen && !chosen;
+                    return (
+                      <button
+                        key={opt.label}
+                        disabled={disabled || loading}
+                        onClick={() => onOption(m.stepKey, opt)}
+                        className={`text-xs font-semibold px-3 py-2 rounded-xl border text-left transition ${
+                          chosen
+                            ? "bg-[#FF6B00] text-white border-[#FF6B00] shadow-md"
+                            : disabled
+                            ? "border-zinc-100 bg-white text-zinc-300 cursor-not-allowed"
+                            : "border-zinc-200 bg-white text-zinc-800 hover:border-[#FF6B00] hover:bg-orange-50"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -470,7 +745,7 @@ export function VipAssistant() {
       )}
 
       {/* Search input (visible when awaiting product query) */}
-      {(stage === "greeting" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
+      {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
         <div className="p-3 border-t border-zinc-100 bg-white">
           <div className="relative">
             <input
