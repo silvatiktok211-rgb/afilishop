@@ -438,6 +438,9 @@ export function VipAssistant() {
 
   const onSelect = async (p: SearchResult) => {
     setLoading(true);
+    setDetail(null);
+    setPhotoIdx(0);
+    setPreviewTab("fotos");
     try {
       const res: any = await selectProduct({
         data: {
@@ -451,15 +454,26 @@ export function VipAssistant() {
       if (!res.ok) throw new Error("Falha ao selecionar");
       setPendingId(res.pendingId);
       setSelectedProduct(p);
-      // Mark selected in results bubble
       setMessages((m) =>
         m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: p.id } : msg)),
       );
       pushUser(`Selecionei: ${p.title.slice(0, 60)}`);
       const r: any = await chat({ data: { stage: "ask_affiliate" } });
-      pushAssistant(r?.message || "Agora cole o link de afiliado desse produto.");
+      pushAssistant(r?.message || "Carreguei os dados do produto. Confira abaixo e cole o link de afiliado.");
       setStage("ask_affiliate");
       setChecklist((c) => ({ ...c, found: true }));
+      // Fetch full product detail (photos, description, reviews) — hidden permalink usage
+      setDetailLoading(true);
+      try {
+        const d: any = await fetchDetail({ data: { productId: p.id } });
+        if (d?.ok) {
+          setDetail(d);
+          setChecklist((c) => ({ ...c, category: true, prepared: true }));
+        }
+      } catch {}
+      finally {
+        setDetailLoading(false);
+      }
     } catch (e: any) {
       toast.error(e?.message || "Erro ao selecionar");
     } finally {
