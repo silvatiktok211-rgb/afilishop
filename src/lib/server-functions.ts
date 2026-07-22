@@ -41,6 +41,7 @@ export {
   assistantGetUsage,
   assistantSearch,
   assistantSelectProduct,
+  assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,
   assistantChat,
