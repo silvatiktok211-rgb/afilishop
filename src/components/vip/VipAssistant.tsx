@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useNavigate } from "@tanstack/react-router";
 import {
   assistantGetUsage,
   assistantSearch,
   assistantSelectProduct,
+  assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,
   assistantChat,
 } from "@/lib/server-functions";
-import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck } from "lucide-react";
+import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
