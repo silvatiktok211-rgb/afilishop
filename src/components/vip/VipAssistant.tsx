@@ -470,8 +470,9 @@ export function VipAssistant() {
           setDetail(d);
           setChecklist((c) => ({ ...c, category: true, prepared: true }));
         }
-      } catch {}
-      finally {
+      } catch {
+        // silent — assistant continues with basic card
+      } finally {
         setDetailLoading(false);
       }
     } catch (e: any) {
