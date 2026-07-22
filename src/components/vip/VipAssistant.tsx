@@ -706,6 +706,22 @@ export function VipAssistant() {
               <div className="flex-1 min-w-0">
                 <p className="text-[11px] font-semibold text-zinc-500">Selecionado</p>
                 <p className="text-xs font-medium line-clamp-1">{selectedProduct.title}</p>
+                {selectedProduct.permalink && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(selectedProduct.permalink);
+                        toast.success("Link público copiado!");
+                      } catch {
+                        toast.error("Copie manualmente.");
+                      }
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#FF6B00] hover:underline"
+                  >
+                    <Clipboard className="h-3 w-3" /> Copiar link público
+                  </button>
+                )}
               </div>
             </div>
           )}
