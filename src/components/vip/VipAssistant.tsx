@@ -700,30 +700,166 @@ export function VipAssistant() {
       {(stage === "ask_affiliate" || stage === "validating" || stage === "ready" || stage === "publishing") && (
         <div className="p-3 border-t border-zinc-100 bg-white space-y-2">
           {selectedProduct && (
-            <div className="flex items-center gap-2 rounded-xl bg-orange-50 border border-orange-100 p-2">
-              <div className="h-10 w-10 rounded-lg overflow-hidden bg-white shrink-0">
-                {selectedProduct.thumbnail && (
-                  <img src={selectedProduct.thumbnail} alt="" className="h-full w-full object-cover" />
+            <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden">
+              {/* Gallery */}
+              <div className="relative bg-zinc-50 aspect-square">
+                {detailLoading && !detail && (
+                  <div className="absolute inset-0 flex items-center justify-center text-zinc-400">
+                    <Loader2 className="h-6 w-6 animate-spin" />
+                  </div>
                 )}
+                {(() => {
+                  const imgs = detail?.images?.length ? detail.images : (selectedProduct.thumbnail ? [selectedProduct.thumbnail] : []);
+                  const currentImg = imgs[Math.min(photoIdx, Math.max(0, imgs.length - 1))];
+                  if (!currentImg) {
+                    return <div className="absolute inset-0 flex items-center justify-center text-zinc-300"><ImageIcon className="h-10 w-10" /></div>;
+                  }
+                  return (
+                    <>
+                      <img src={currentImg} alt={selectedProduct.title} className="absolute inset-0 h-full w-full object-contain" />
+                      {imgs.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setPhotoIdx((i) => (i - 1 + imgs.length) % imgs.length)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/90 hover:bg-white shadow flex items-center justify-center text-zinc-700"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPhotoIdx((i) => (i + 1) % imgs.length)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/90 hover:bg-white shadow flex items-center justify-center text-zinc-700"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
+                            {imgs.slice(0, 8).map((_, i) => (
+                              <span
+                                key={i}
+                                className={`h-1.5 rounded-full transition-all ${i === photoIdx ? "w-4 bg-[#FF6B00]" : "w-1.5 bg-white/80 border border-zinc-300"}`}
+                              />
+                            ))}
+                            {imgs.length > 8 && <span className="text-[9px] text-zinc-500 ml-1">+{imgs.length - 8}</span>}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[11px] font-semibold text-zinc-500">Selecionado</p>
-                <p className="text-xs font-medium line-clamp-1">{selectedProduct.title}</p>
-                {selectedProduct.permalink && (
+
+              {/* Title + price */}
+              <div className="px-3 py-2.5 border-b border-zinc-100">
+                <p className="text-sm font-semibold text-zinc-900 line-clamp-2">{detail?.title || selectedProduct.title}</p>
+                <div className="flex items-baseline gap-2 mt-1">
+                  {detail?.original_price && detail.original_price > (detail?.price ?? 0) && (
+                    <span className="text-xs text-zinc-400 line-through">{brl(detail.original_price)}</span>
+                  )}
+                  <span className="text-lg font-black text-[#FF6B00]">{brl(detail?.price ?? selectedProduct.price ?? 0)}</span>
+                  {detail?.discount && detail.discount > 0 ? (
+                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">-{detail.discount}%</span>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-500">
+                  {(detail?.rating_average ?? selectedProduct.rating) != null && (
+                    <span className="inline-flex items-center gap-0.5">
+                      <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
+                      {(detail?.rating_average ?? selectedProduct.rating ?? 0).toFixed(1)}
+                      {(detail?.rating_count ?? selectedProduct.rating_count) ? ` (${detail?.rating_count ?? selectedProduct.rating_count})` : ""}
+                    </span>
+                  )}
+                  {(detail?.free_shipping || selectedProduct.free_shipping) && (
+                    <span className="inline-flex items-center gap-0.5 text-emerald-600 font-semibold">
+                      <Truck className="h-3 w-3" /> Frete grátis
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Tabs */}
+              <div className="flex border-b border-zinc-100 text-xs font-semibold">
+                {([
+                  { k: "fotos", label: "Fotos", icon: ImageIcon, count: detail?.images.length ?? 0 },
+                  { k: "descricao", label: "Descrição", icon: FileText, count: 0 },
+                  { k: "comentarios", label: "Comentários", icon: MessageCircle, count: detail?.reviews.length ?? 0 },
+                ] as const).map((t) => (
                   <button
+                    key={t.k}
                     type="button"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(selectedProduct.permalink);
-                        toast.success("Link público copiado!");
-                      } catch {
-                        toast.error("Copie manualmente.");
-                      }
-                    }}
-                    className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#FF6B00] hover:underline"
+                    onClick={() => setPreviewTab(t.k)}
+                    className={`flex-1 py-2 inline-flex items-center justify-center gap-1 border-b-2 transition ${
+                      previewTab === t.k ? "border-[#FF6B00] text-[#FF6B00]" : "border-transparent text-zinc-500 hover:text-zinc-800"
+                    }`}
                   >
-                    <Clipboard className="h-3 w-3" /> Copiar link público
+                    <t.icon className="h-3.5 w-3.5" /> {t.label}
+                    {t.count > 0 && <span className="text-[9px] bg-zinc-100 rounded-full px-1.5 py-0.5">{t.count}</span>}
                   </button>
+                ))}
+              </div>
+
+              {/* Tab content */}
+              <div className="p-3 max-h-56 overflow-y-auto text-xs text-zinc-700">
+                {previewTab === "fotos" && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(detail?.images ?? []).map((src, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setPhotoIdx(i)}
+                        className={`aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
+                      >
+                        <img src={src} alt="" className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                    {!detail?.images.length && (
+                      <p className="col-span-4 text-center text-zinc-400 py-4">{detailLoading ? "Carregando fotos..." : "Sem fotos adicionais."}</p>
+                    )}
+                  </div>
+                )}
+                {previewTab === "descricao" && (
+                  <div className="space-y-2">
+                    {detailLoading && !detail && <p className="text-zinc-400">Carregando descrição...</p>}
+                    {detail?.description ? (
+                      <p className="whitespace-pre-wrap leading-relaxed">{detail.description}</p>
+                    ) : (
+                      !detailLoading && <p className="text-zinc-400">Sem descrição disponível.</p>
+                    )}
+                    {detail?.attributes && detail.attributes.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-zinc-100">
+                        <p className="font-semibold text-zinc-800 mb-1">Especificações</p>
+                        <dl className="grid grid-cols-1 gap-0.5">
+                          {detail.attributes.map((a, i) => (
+                            <div key={i} className="flex justify-between gap-2 border-b border-zinc-50 py-0.5">
+                              <dt className="text-zinc-500">{a.name}</dt>
+                              <dd className="text-zinc-800 font-medium text-right">{a.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {previewTab === "comentarios" && (
+                  <div className="space-y-2">
+                    {detailLoading && !detail && <p className="text-zinc-400">Carregando comentários...</p>}
+                    {detail?.reviews.length ? (
+                      detail.reviews.map((rv) => (
+                        <div key={rv.id} className="rounded-lg border border-zinc-100 p-2">
+                          <div className="flex items-center gap-1 mb-1">
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Star key={i} className={`h-3 w-3 ${i < rv.rating ? "text-yellow-500 fill-yellow-500" : "text-zinc-200"}`} />
+                            ))}
+                            {rv.date && <span className="text-[10px] text-zinc-400 ml-auto">{new Date(rv.date).toLocaleDateString("pt-BR")}</span>}
+                          </div>
+                          {rv.title && <p className="font-semibold text-zinc-800">{rv.title}</p>}
+                          {rv.content && <p className="text-zinc-600 mt-0.5">{rv.content}</p>}
+                        </div>
+                      ))
+                    ) : (
+                      !detailLoading && <p className="text-zinc-400 text-center py-3">Sem comentários deste produto no Mercado Livre.</p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
