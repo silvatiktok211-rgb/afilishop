@@ -385,6 +385,130 @@ export const assistantSelectProduct = createServerFn({ method: "POST" })
   });
 
 /**
+ * Fetch full ML product detail (pictures, description, price, reviews) for the
+ * rich preview shown in the assistant BEFORE the user pastes the affiliate link.
+ * Uses the authenticated ML integration; falls back to /products for catalog IDs.
+ */
+export const assistantFetchProductDetail = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ productId: z.string().trim().min(3).max(64) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { callML } = await import("@/lib/srv/ml.functions");
+    const id = data.productId;
+    const isCatalog = /^MLB\d{6,15}$/i.test(id) && id.length <= 12;
+    // Try item endpoint first (works for item IDs)
+    const [itemRes, descRes] = await Promise.all([
+      callML(`/items/${id}`, { signal: AbortSignal.timeout(12000) }),
+      callML(`/items/${id}/description`, { signal: AbortSignal.timeout(10000) }),
+    ]);
+    let item: any | null = null;
+    let description = "";
+    let attributes: Array<{ name: string; value: string }> = [];
+    if (itemRes.ok) {
+      item = await itemRes.json();
+      if (descRes.ok) {
+        const d = await descRes.json();
+        description = String(d?.plain_text || d?.text || "").slice(0, 5000);
+      }
+    } else if (isCatalog) {
+      const catRes = await callML(`/products/${id}`);
+      if (catRes.ok) {
+        const product: any = await catRes.json();
+        item = {
+          id,
+          title: product.name || "Produto Mercado Livre",
+          price: Number(product.buy_box_winner?.price ?? product.price ?? 0),
+          original_price: product.buy_box_winner?.original_price ?? null,
+          pictures: Array.isArray(product.pictures) ? product.pictures : [],
+          secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url,
+          thumbnail: product.main_picture?.secure_url || product.main_picture?.url,
+          shipping: { free_shipping: false },
+          available_quantity: 1,
+          status: "active",
+          attributes: product.attributes,
+        };
+        description = String(product?.short_description?.content || "").slice(0, 5000);
+      }
+    }
+    if (!item) {
+      return { ok: false as const, error: "not_found", message: "Não foi possível carregar o produto." };
+    }
+
+    const images: string[] = Array.isArray(item.pictures)
+      ? item.pictures
+          .map((pic: any) => String(pic.secure_url || pic.url || "").replace("http://", "https://"))
+          .filter(Boolean)
+      : [];
+    const thumbnail = String(item.secure_thumbnail || item.thumbnail || images[0] || "").replace("http://", "https://");
+    if (Array.isArray(item.attributes)) {
+      attributes = item.attributes
+        .map((a: any) => ({ name: String(a?.name ?? ""), value: String(a?.value_name ?? "") }))
+        .filter((a: any) => a.name && a.value)
+        .slice(0, 12);
+    }
+    if (!description && attributes.length) {
+      description = attributes.map((a) => `${a.name}: ${a.value}`).join(" • ");
+    }
+
+    // Try to fetch reviews (comments-like). Endpoint sometimes 404s.
+    let reviews: Array<{
+      id: string;
+      title: string;
+      content: string;
+      rating: number;
+      likes: number;
+      dislikes: number;
+      date: string;
+      reviewer: string | null;
+    }> = [];
+    let ratingAvg: number | null = null;
+    let ratingCount: number | null = null;
+    try {
+      const rRes = await callML(`/reviews/item/${id}?limit=20`, { signal: AbortSignal.timeout(8000) });
+      if (rRes.ok) {
+        const rJson: any = await rRes.json();
+        ratingAvg = rJson?.rating_average ?? null;
+        ratingCount = rJson?.paging?.total ?? null;
+        const list = Array.isArray(rJson?.reviews) ? rJson.reviews : [];
+        reviews = list.slice(0, 20).map((r: any) => ({
+          id: String(r?.id ?? Math.random()),
+          title: String(r?.title ?? ""),
+          content: String(r?.content ?? "").slice(0, 1000),
+          rating: Number(r?.rate ?? 0),
+          likes: Number(r?.likes ?? 0),
+          dislikes: Number(r?.dislikes ?? 0),
+          date: String(r?.date_created ?? ""),
+          reviewer: r?.reviewer_id ? String(r.reviewer_id) : null,
+        }));
+      }
+    } catch {}
+
+    const current = Number(item.price ?? 0);
+    const original = item.original_price ? Number(item.original_price) : null;
+    const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
+
+    return {
+      ok: true as const,
+      productId: id,
+      title: String(item.title ?? ""),
+      price: current,
+      original_price: original,
+      discount,
+      free_shipping: Boolean(item.shipping?.free_shipping),
+      available_quantity: Number(item.available_quantity ?? 0),
+      thumbnail,
+      images,
+      description,
+      attributes,
+      reviews,
+      rating_average: ratingAvg,
+      rating_count: ratingCount,
+    };
+  });
+
+/**
  * Resolve any ML share/affiliate URL to a canonical URL and try to extract MLB ID.
  * Follows redirects (up to 3 hops) manually so we can inspect Location headers,
  * including short links like mercadolivre.com/sec/... and mercadolivre.com/social/....
