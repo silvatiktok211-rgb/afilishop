@@ -524,16 +524,17 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "published" } });
       pushAssistant(r?.message || `🚀 Publicado no slot ${res.slot}!`);
-      toast.success("Produto publicado nos seus links VIP!");
+      toast.success("Produto publicado! Redirecionando para a Home...");
       setStage("done");
-      // Reset for a new round after a beat
       setTimeout(() => {
         setPendingId(null);
         setSelectedProduct(null);
+        setDetail(null);
         setAffiliate("");
         setChecklist({ found: false, category: false, prepared: false, ready: false });
         setStage("greeting");
-      }, 3500);
+        navigate({ to: "/" });
+      }, 1500);
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "publicação falhou"}`);
       setStage("ready");
