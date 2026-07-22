@@ -104,13 +104,16 @@ async function incrementSearchUsage(userId: string) {
 
 function normalizeSearchProduct(it: any): AssistantSearchProduct {
   const thumbnail = String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://");
+  const id = String(it.id ?? "");
+  const rawPermalink = String(it.permalink ?? "").replace("http://", "https://");
+  const permalink = rawPermalink || (id ? `https://produto.mercadolivre.com.br/${id.replace(/^MLB/, "MLB-")}` : "");
   return {
-    id: String(it.id ?? ""),
+    id,
     title: String(it.title ?? ""),
     price: Number(it.price ?? 0),
     original_price: it.original_price ? Number(it.original_price) : null,
     thumbnail,
-    permalink: String(it.permalink ?? ""),
+    permalink,
     free_shipping: Boolean(it.shipping?.free_shipping ?? it.free_shipping),
     sold_quantity: Number(it.sold_quantity ?? 0),
     rating: it.reviews?.rating_average ?? it.rating ?? null,
