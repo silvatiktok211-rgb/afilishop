@@ -594,52 +594,91 @@ export function VipAssistant() {
                 {m.results.map((p) => {
                   const selected = m.selectedId === p.id;
                   const disabled = !!m.selectedId && !selected;
+                  const copyPermalink = async (e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    if (!p.permalink) {
+                      toast.error("Link público indisponível para este produto.");
+                      return;
+                    }
+                    try {
+                      await navigator.clipboard.writeText(p.permalink);
+                      toast.success("Link público copiado! Cole no gerador de afiliado do Mercado Livre.");
+                    } catch {
+                      toast.error("Não foi possível copiar. Copie manualmente.");
+                    }
+                  };
                   return (
-                    <button
+                    <div
                       key={p.id}
-                      disabled={disabled || loading}
-                      onClick={() => onSelect(p)}
-                      className={`w-full flex gap-3 items-start p-2.5 rounded-2xl border bg-white text-left transition ${
+                      className={`w-full rounded-2xl border bg-white transition ${
                         selected
                           ? "border-[#FF6B00] shadow-md ring-2 ring-orange-200"
                           : disabled
-                          ? "border-zinc-100 opacity-40 cursor-not-allowed"
+                          ? "border-zinc-100 opacity-40"
                           : "border-zinc-200 hover:border-[#FF6B00]/60 hover:shadow-sm"
                       }`}
                     >
-                      <div className="h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
-                        {p.thumbnail && (
-                          <img src={p.thumbnail} alt="" className="h-full w-full object-cover" />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold line-clamp-2 text-zinc-800">{p.title}</p>
-                        {p.description && (
-                          <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5">{p.description}</p>
-                        )}
-                        {p.price > 0 && <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>}
-                        <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-500">
-                          {p.rating != null && (
-                            <span className="inline-flex items-center gap-0.5">
-                              <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
-                              {p.rating.toFixed(1)}
-                              {p.rating_count ? ` (${p.rating_count})` : ""}
-                            </span>
-                          )}
-                          {p.sold_quantity > 0 && <span>{p.sold_quantity}+ vendidos</span>}
-                          {p.free_shipping && (
-                            <span className="inline-flex items-center gap-0.5 text-emerald-600 font-semibold">
-                              <Truck className="h-3 w-3" /> Frete grátis
-                            </span>
+                      <button
+                        type="button"
+                        disabled={disabled || loading}
+                        onClick={() => onSelect(p)}
+                        className="w-full flex gap-3 items-start p-2.5 text-left disabled:cursor-not-allowed"
+                      >
+                        <div className="h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+                          {p.thumbnail && (
+                            <img src={p.thumbnail} alt="" className="h-full w-full object-cover" />
                           )}
                         </div>
-                      </div>
-                      {selected && (
-                        <div className="h-6 w-6 rounded-full bg-[#FF6B00] flex items-center justify-center shrink-0">
-                          <Check className="h-4 w-4 text-white" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold line-clamp-2 text-zinc-800">{p.title}</p>
+                          {p.description && (
+                            <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5">{p.description}</p>
+                          )}
+                          {p.price > 0 && <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>}
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-500">
+                            {p.rating != null && (
+                              <span className="inline-flex items-center gap-0.5">
+                                <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
+                                {p.rating.toFixed(1)}
+                                {p.rating_count ? ` (${p.rating_count})` : ""}
+                              </span>
+                            )}
+                            {p.sold_quantity > 0 && <span>{p.sold_quantity}+ vendidos</span>}
+                            {p.free_shipping && (
+                              <span className="inline-flex items-center gap-0.5 text-emerald-600 font-semibold">
+                                <Truck className="h-3 w-3" /> Frete grátis
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {selected && (
+                          <div className="h-6 w-6 rounded-full bg-[#FF6B00] flex items-center justify-center shrink-0">
+                            <Check className="h-4 w-4 text-white" />
+                          </div>
+                        )}
+                      </button>
+                      {p.permalink && (
+                        <div className="flex items-center gap-1.5 px-2.5 pb-2.5 -mt-1">
+                          <button
+                            type="button"
+                            onClick={copyPermalink}
+                            disabled={disabled}
+                            className="flex-1 inline-flex items-center justify-center gap-1 h-8 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-700 disabled:opacity-50"
+                          >
+                            <Clipboard className="h-3.5 w-3.5" /> Copiar link público
+                          </button>
+                          <a
+                            href={p.permalink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center justify-center h-8 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-[11px] font-semibold text-zinc-700"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                          </a>
                         </div>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
