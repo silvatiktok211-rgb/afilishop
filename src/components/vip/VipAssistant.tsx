@@ -259,10 +259,29 @@ function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+type ProductDetail = {
+  productId: string;
+  title: string;
+  price: number;
+  original_price: number | null;
+  discount: number;
+  free_shipping: boolean;
+  available_quantity: number;
+  thumbnail: string;
+  images: string[];
+  description: string;
+  attributes: Array<{ name: string; value: string }>;
+  reviews: Array<{ id: string; title: string; content: string; rating: number; likes: number; dislikes: number; date: string; reviewer: string | null }>;
+  rating_average: number | null;
+  rating_count: number | null;
+};
+
 export function VipAssistant() {
+  const navigate = useNavigate();
   const getUsage = useServerFn(assistantGetUsage);
   const search = useServerFn(assistantSearch);
   const selectProduct = useServerFn(assistantSelectProduct);
+  const fetchDetail = useServerFn(assistantFetchProductDetail);
   const validate = useServerFn(assistantValidateAffiliate);
   const publish = useServerFn(assistantPublish);
   const chat = useServerFn(assistantChat);
@@ -273,6 +292,10 @@ export function VipAssistant() {
   const [stage, setStage] = useState<Stage>("greeting");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<SearchResult | null>(null);
+  const [detail, setDetail] = useState<ProductDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [previewTab, setPreviewTab] = useState<"fotos" | "descricao" | "comentarios">("fotos");
+  const [photoIdx, setPhotoIdx] = useState(0);
   const [usage, setUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [checklist, setChecklist] = useState({
