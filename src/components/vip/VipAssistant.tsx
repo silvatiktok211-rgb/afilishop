@@ -820,9 +820,17 @@ export function VipAssistant() {
                         key={i}
                         type="button"
                         onClick={() => setPhotoIdx(i)}
-                        className={`aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
+                        className={`relative aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
                       >
                         <img src={src} alt="" className="h-full w-full object-cover" />
+                        {(() => {
+                          const shown = detail?.price ?? selectedProduct?.price ?? 0;
+                          return shown > 0 ? (
+                            <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[8px] font-bold text-center py-0.5 leading-tight">
+                              {brl(shown)}
+                            </span>
+                          ) : null;
+                        })()}
                       </button>
                     ))}
                     {!detail?.images.length && (
