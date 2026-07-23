@@ -378,7 +378,9 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "results" } });
       pushAssistant(r?.message || "Achei essas opções, escolha uma:");
-      setMessages((m) => [...m, { id: uid(), role: "results", results: res.results }]);
+      // Regra universal: só exibe produtos com foto + preço válidos
+      const clean = (res.results as SearchResult[]).filter((p) => p.price > 0 && !!p.thumbnail);
+      setMessages((m) => [...m, { id: uid(), role: "results", results: clean.length ? clean : res.results }]);
       setStage("results");
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "tente novamente"}`);
@@ -649,9 +651,14 @@ export function VipAssistant() {
                           : "border-zinc-200 hover:border-[#FF6B00]/60 hover:shadow-sm"
                       }`}
                     >
-                      <div className="h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+                      <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
                         {p.thumbnail && (
                           <img src={p.thumbnail} alt="" className="h-full w-full object-cover" />
+                        )}
+                        {p.price > 0 && (
+                          <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[9px] font-bold text-center py-0.5 leading-tight">
+                            {brl(p.price)}
+                          </span>
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -717,6 +724,14 @@ export function VipAssistant() {
                   return (
                     <>
                       <img src={currentImg} alt={selectedProduct.title} className="absolute inset-0 h-full w-full object-contain" />
+                      {(() => {
+                        const shown = detail?.price ?? selectedProduct.price ?? 0;
+                        return shown > 0 ? (
+                          <span className="absolute top-2 left-2 bg-[#FF6B00] text-white text-xs font-black px-2.5 py-1 rounded-full shadow-md">
+                            {brl(shown)}
+                          </span>
+                        ) : null;
+                      })()}
                       {imgs.length > 1 && (
                         <>
                           <button
@@ -807,9 +822,17 @@ export function VipAssistant() {
                         key={i}
                         type="button"
                         onClick={() => setPhotoIdx(i)}
-                        className={`aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
+                        className={`relative aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
                       >
                         <img src={src} alt="" className="h-full w-full object-cover" />
+                        {(() => {
+                          const shown = detail?.price ?? selectedProduct?.price ?? 0;
+                          return shown > 0 ? (
+                            <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[8px] font-bold text-center py-0.5 leading-tight">
+                              {brl(shown)}
+                            </span>
+                          ) : null;
+                        })()}
                       </button>
                     ))}
                     {!detail?.images.length && (
