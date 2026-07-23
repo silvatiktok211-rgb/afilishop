@@ -722,6 +722,14 @@ export function VipAssistant() {
                   return (
                     <>
                       <img src={currentImg} alt={selectedProduct.title} className="absolute inset-0 h-full w-full object-contain" />
+                      {(() => {
+                        const shown = detail?.price ?? selectedProduct.price ?? 0;
+                        return shown > 0 ? (
+                          <span className="absolute top-2 left-2 bg-[#FF6B00] text-white text-xs font-black px-2.5 py-1 rounded-full shadow-md">
+                            {brl(shown)}
+                          </span>
+                        ) : null;
+                      })()}
                       {imgs.length > 1 && (
                         <>
                           <button
