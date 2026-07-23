@@ -102,16 +102,49 @@ async function incrementSearchUsage(userId: string) {
   return next;
 }
 
+/**
+ * Extrai o preço atual de um item do Mercado Livre.
+ * A API pode retornar preço em:
+ *  - it.price (formato antigo)
+ *  - it.prices.prices[] com type=standard/promotion (formato novo)
+ *  - it.buy_box_winner.price (produtos de catálogo)
+ *  - it.price_from_installments (fallback)
+ */
+function extractMLPrice(it: any): { price: number; original_price: number | null } {
+  let price = Number(it?.price ?? 0);
+  let original = it?.original_price ? Number(it.original_price) : null;
+
+  if ((!price || price <= 0) && Array.isArray(it?.prices?.prices)) {
+    const arr = it.prices.prices as any[];
+    const promo = arr.find((p) => p?.type === "promotion" && Number(p?.amount) > 0);
+    const std = arr.find((p) => p?.type === "standard" && Number(p?.amount) > 0);
+    const anyP = arr.find((p) => Number(p?.amount) > 0);
+    const chosen = promo || std || anyP;
+    if (chosen) {
+      price = Number(chosen.amount);
+      if (promo && std && Number(std.amount) > price) original = Number(std.amount);
+    }
+  }
+
+  if ((!price || price <= 0) && it?.buy_box_winner?.price) {
+    price = Number(it.buy_box_winner.price);
+    if (it.buy_box_winner.original_price) original = Number(it.buy_box_winner.original_price);
+  }
+
+  return { price: price > 0 ? price : 0, original_price: original && original > 0 ? original : null };
+}
+
 function normalizeSearchProduct(it: any): AssistantSearchProduct {
   const thumbnail = String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://");
   const id = String(it.id ?? "");
   const rawPermalink = String(it.permalink ?? "").replace("http://", "https://");
   const permalink = rawPermalink || (id ? `https://produto.mercadolivre.com.br/${id.replace(/^MLB/, "MLB-")}` : "");
+  const { price, original_price } = extractMLPrice(it);
   return {
     id,
     title: String(it.title ?? ""),
-    price: Number(it.price ?? 0),
-    original_price: it.original_price ? Number(it.original_price) : null,
+    price,
+    original_price,
     thumbnail,
     permalink,
     free_shipping: Boolean(it.shipping?.free_shipping ?? it.free_shipping),
@@ -126,12 +159,13 @@ function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
   const id = String(product.catalog_product_id || product.id || "");
   const pictures = Array.isArray(product.pictures) ? product.pictures : [];
   const thumbnail = String(product.main_picture?.secure_url || product.main_picture?.url || pictures[0]?.secure_url || pictures[0]?.url || "").replace("http://", "https://");
+  const { price, original_price } = extractMLPrice(product);
   return {
     id,
     title: String(product.name || product.title || "Produto Mercado Livre"),
     description: summarizeCatalogAttributes(product),
-    price: Number(product.price ?? 0),
-    original_price: product.original_price ? Number(product.original_price) : null,
+    price,
+    original_price,
     thumbnail,
     permalink: id ? `https://www.mercadolivre.com.br/p/${id}` : "",
     free_shipping: Boolean(product.shipping?.free_shipping),
@@ -485,8 +519,9 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
       }
     } catch {}
 
-    const current = Number(item.price ?? 0);
-    const original = item.original_price ? Number(item.original_price) : null;
+    const priceInfo = extractMLPrice(item);
+    const current = priceInfo.price;
+    const original = priceInfo.original_price;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
 
     return {
