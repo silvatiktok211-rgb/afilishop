@@ -378,7 +378,9 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "results" } });
       pushAssistant(r?.message || "Achei essas opções, escolha uma:");
-      setMessages((m) => [...m, { id: uid(), role: "results", results: res.results }]);
+      // Regra universal: só exibe produtos com foto + preço válidos
+      const clean = (res.results as SearchResult[]).filter((p) => p.price > 0 && !!p.thumbnail);
+      setMessages((m) => [...m, { id: uid(), role: "results", results: clean.length ? clean : res.results }]);
       setStage("results");
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "tente novamente"}`);
