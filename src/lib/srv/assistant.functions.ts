@@ -519,8 +519,9 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
       }
     } catch {}
 
-    const current = Number(item.price ?? 0);
-    const original = item.original_price ? Number(item.original_price) : null;
+    const priceInfo = extractMLPrice(item);
+    const current = priceInfo.price;
+    const original = priceInfo.original_price;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
 
     return {
