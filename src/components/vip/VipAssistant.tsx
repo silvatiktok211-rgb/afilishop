@@ -844,7 +844,7 @@ export function VipAssistant() {
                         onClick={() => setPhotoIdx(i)}
                         className={`relative aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
                       >
-                        <img src={src} alt="" className="h-full w-full object-cover" />
+                        <img src={src} alt="" className="h-full w-full object-contain bg-white p-0.5" />
                         {(() => {
                           const shown = detail?.price ?? selectedProduct?.price ?? 0;
                           return shown > 0 ? (
