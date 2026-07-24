@@ -300,6 +300,8 @@ export function VipAssistant() {
   const [photoIdx, setPhotoIdx] = useState(0);
   const [usage, setUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lastPublished, setLastPublished] = useState<{ slot: number; title: string } | null>(null);
+  const [deletingLast, setDeletingLast] = useState(false);
   const [checklist, setChecklist] = useState({
     found: false,
     category: false,
