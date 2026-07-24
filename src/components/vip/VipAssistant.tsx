@@ -11,7 +11,7 @@ import {
   assistantChat,
   deleteMLProduct,
 } from "@/lib/server-functions";
-import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon } from "lucide-react";
+import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
