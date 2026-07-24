@@ -671,12 +671,12 @@ export function VipAssistant() {
                           : "border-zinc-200 hover:border-[#FF6B00]/60 hover:shadow-sm"
                       }`}
                     >
-                      <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+                      <div className="relative h-20 w-20 rounded-xl overflow-hidden bg-white border border-zinc-100 shrink-0">
                         {p.thumbnail && (
-                          <img src={p.thumbnail} alt="" className="h-full w-full object-cover" />
+                          <img src={p.thumbnail} alt="" className="h-full w-full object-contain p-1" />
                         )}
                         {p.price > 0 && (
-                          <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[9px] font-bold text-center py-0.5 leading-tight">
+                          <span className="absolute top-1 left-1 bg-[#FF6B00] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full shadow">
                             {brl(p.price)}
                           </span>
                         )}
