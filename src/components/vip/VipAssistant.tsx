@@ -981,6 +981,34 @@ export function VipAssistant() {
         </div>
       )}
 
+      {/* Ação pós-publicação: ver na home ou excluir */}
+      {lastPublished && (
+        <div className="p-3 border-t border-emerald-100 bg-emerald-50/70 space-y-2">
+          <p className="text-xs font-semibold text-emerald-800">
+            ✅ Publicado no slot {lastPublished.slot}: <span className="font-normal">{lastPublished.title}</span>
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="flex-1 h-9 rounded-lg bg-[#FF6B00] hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+            >
+              <Rocket className="h-3.5 w-3.5" /> Ver na Home
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteLast}
+              disabled={deletingLast}
+              className="flex-1 h-9 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-600 text-xs font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+            >
+              {deletingLast ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Excluir esta publicação
+            </button>
+          </div>
+        </div>
+      )}
+
+
       {/* Search input (visible when awaiting product query) */}
       {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
         <div className="p-3 border-t border-zinc-100 bg-white">
