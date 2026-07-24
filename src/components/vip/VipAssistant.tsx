@@ -9,8 +9,9 @@ import {
   assistantValidateAffiliate,
   assistantPublish,
   assistantChat,
+  deleteMLProduct,
 } from "@/lib/server-functions";
-import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon } from "lucide-react";
+import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -285,6 +286,7 @@ export function VipAssistant() {
   const validate = useServerFn(assistantValidateAffiliate);
   const publish = useServerFn(assistantPublish);
   const chat = useServerFn(assistantChat);
+  const delMl = useServerFn(deleteMLProduct);
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
@@ -298,6 +300,8 @@ export function VipAssistant() {
   const [photoIdx, setPhotoIdx] = useState(0);
   const [usage, setUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lastPublished, setLastPublished] = useState<{ slot: number; title: string } | null>(null);
+  const [deletingLast, setDeletingLast] = useState(false);
   const [checklist, setChecklist] = useState({
     found: false,
     category: false,
@@ -526,17 +530,15 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "published" } });
       pushAssistant(r?.message || `🚀 Publicado no slot ${res.slot}!`);
-      toast.success("Produto publicado! Redirecionando para a Home...");
+      toast.success("Produto publicado!");
+      setLastPublished({ slot: Number(res.slot), title: String(res.title || selectedProduct?.title || "Produto") });
       setStage("done");
-      setTimeout(() => {
-        setPendingId(null);
-        setSelectedProduct(null);
-        setDetail(null);
-        setAffiliate("");
-        setChecklist({ found: false, category: false, prepared: false, ready: false });
-        setStage("greeting");
-        navigate({ to: "/" });
-      }, 1500);
+      // Limpa estado para permitir novo cadastro; usuário pode desfazer via botão
+      setPendingId(null);
+      setSelectedProduct(null);
+      setDetail(null);
+      setAffiliate("");
+      setChecklist({ found: false, category: false, prepared: false, ready: false });
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "publicação falhou"}`);
       setStage("ready");
@@ -544,6 +546,24 @@ export function VipAssistant() {
       setLoading(false);
     }
   };
+
+  const onDeleteLast = async () => {
+    if (!lastPublished) return;
+    if (!confirm(`Excluir "${lastPublished.title}" da sua vitrine?`)) return;
+    setDeletingLast(true);
+    try {
+      await delMl({ data: { slot_number: lastPublished.slot } });
+      toast.success("Publicação removida.");
+      pushAssistant("Removi essa publicação da sua vitrine. Quer cadastrar outro produto?");
+      setLastPublished(null);
+    } catch (e: any) {
+      toast.error(e?.message || "Erro ao excluir");
+    } finally {
+      setDeletingLast(false);
+    }
+  };
+
+  const onGoHome = () => navigate({ to: "/" });
 
   const pasteFromClipboard = async () => {
     try {
@@ -651,12 +671,12 @@ export function VipAssistant() {
                           : "border-zinc-200 hover:border-[#FF6B00]/60 hover:shadow-sm"
                       }`}
                     >
-                      <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+                      <div className="relative h-20 w-20 rounded-xl overflow-hidden bg-white border border-zinc-100 shrink-0">
                         {p.thumbnail && (
-                          <img src={p.thumbnail} alt="" className="h-full w-full object-cover" />
+                          <img src={p.thumbnail} alt="" className="h-full w-full object-contain p-1" />
                         )}
                         {p.price > 0 && (
-                          <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[9px] font-bold text-center py-0.5 leading-tight">
+                          <span className="absolute top-1 left-1 bg-[#FF6B00] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full shadow">
                             {brl(p.price)}
                           </span>
                         )}
@@ -824,7 +844,7 @@ export function VipAssistant() {
                         onClick={() => setPhotoIdx(i)}
                         className={`relative aspect-square rounded-lg overflow-hidden border ${i === photoIdx ? "border-[#FF6B00] ring-1 ring-orange-200" : "border-zinc-200"}`}
                       >
-                        <img src={src} alt="" className="h-full w-full object-cover" />
+                        <img src={src} alt="" className="h-full w-full object-contain bg-white p-0.5" />
                         {(() => {
                           const shown = detail?.price ?? selectedProduct?.price ?? 0;
                           return shown > 0 ? (
@@ -960,6 +980,34 @@ export function VipAssistant() {
           </p>
         </div>
       )}
+
+      {/* Ação pós-publicação: ver na home ou excluir */}
+      {lastPublished && (
+        <div className="p-3 border-t border-emerald-100 bg-emerald-50/70 space-y-2">
+          <p className="text-xs font-semibold text-emerald-800">
+            ✅ Publicado no slot {lastPublished.slot}: <span className="font-normal">{lastPublished.title}</span>
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="flex-1 h-9 rounded-lg bg-[#FF6B00] hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
+            >
+              <Rocket className="h-3.5 w-3.5" /> Ver na Home
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteLast}
+              disabled={deletingLast}
+              className="flex-1 h-9 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-600 text-xs font-bold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+            >
+              {deletingLast ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              Excluir esta publicação
+            </button>
+          </div>
+        </div>
+      )}
+
 
       {/* Search input (visible when awaiting product query) */}
       {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
