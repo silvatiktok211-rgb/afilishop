@@ -530,17 +530,15 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "published" } });
       pushAssistant(r?.message || `🚀 Publicado no slot ${res.slot}!`);
-      toast.success("Produto publicado! Redirecionando para a Home...");
+      toast.success("Produto publicado!");
+      setLastPublished({ slot: Number(res.slot), title: String(res.title || selectedProduct?.title || "Produto") });
       setStage("done");
-      setTimeout(() => {
-        setPendingId(null);
-        setSelectedProduct(null);
-        setDetail(null);
-        setAffiliate("");
-        setChecklist({ found: false, category: false, prepared: false, ready: false });
-        setStage("greeting");
-        navigate({ to: "/" });
-      }, 1500);
+      // Limpa estado para permitir novo cadastro; usuário pode desfazer via botão
+      setPendingId(null);
+      setSelectedProduct(null);
+      setDetail(null);
+      setAffiliate("");
+      setChecklist({ found: false, category: false, prepared: false, ready: false });
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "publicação falhou"}`);
       setStage("ready");
@@ -548,6 +546,24 @@ export function VipAssistant() {
       setLoading(false);
     }
   };
+
+  const onDeleteLast = async () => {
+    if (!lastPublished) return;
+    if (!confirm(`Excluir "${lastPublished.title}" da sua vitrine?`)) return;
+    setDeletingLast(true);
+    try {
+      await delMl({ data: { slot_number: lastPublished.slot } });
+      toast.success("Publicação removida.");
+      pushAssistant("Removi essa publicação da sua vitrine. Quer cadastrar outro produto?");
+      setLastPublished(null);
+    } catch (e: any) {
+      toast.error(e?.message || "Erro ao excluir");
+    } finally {
+      setDeletingLast(false);
+    }
+  };
+
+  const onGoHome = () => navigate({ to: "/" });
 
   const pasteFromClipboard = async () => {
     try {
