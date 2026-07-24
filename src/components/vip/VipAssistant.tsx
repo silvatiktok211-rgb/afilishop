@@ -286,6 +286,7 @@ export function VipAssistant() {
   const validate = useServerFn(assistantValidateAffiliate);
   const publish = useServerFn(assistantPublish);
   const chat = useServerFn(assistantChat);
+  const delMl = useServerFn(deleteMLProduct);
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
