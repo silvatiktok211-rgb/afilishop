@@ -701,10 +701,14 @@ export const assistantPublish = createServerFn({ method: "POST" })
           .filter(Boolean)
       : [];
     const thumbnail = String(item.secure_thumbnail || item.thumbnail || images[0] || "").replace("http://", "https://");
-    const current = Number(item.price ?? 0);
-    const original = item.original_price ? Number(item.original_price) : null;
+    const priceInfo = extractMLPrice(item);
+    let current = priceInfo.price;
+    let original = priceInfo.original_price;
+    // Fallback final: preço da seleção pendente se a API não devolveu nada
+    if (!current || current <= 0) current = Number(p.price ?? 0);
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
+    console.log("[assistantPublish] PRICE_RESOLVED", JSON.stringify({ mlbId, current, original, source: priceInfo.price > 0 ? "ml" : "pending" }));
 
     // Find next free slot for this user (mirrors existing ml_products slot model)
     const { data: existing } = await admin
