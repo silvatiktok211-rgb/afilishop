@@ -678,12 +678,13 @@ export const assistantPublish = createServerFn({ method: "POST" })
         const pictures = Array.isArray(product.pictures)
           ? product.pictures.map((pic: any) => ({ secure_url: pic.secure_url || pic.url })).filter((pic: any) => pic.secure_url)
           : [];
+        const catPrice = extractMLPrice(product);
         item = {
           id: catalogId,
           title: product.name || p.title || "Produto Mercado Livre",
           description: summarizeCatalogAttributes(product),
-          price: Number(p.price ?? 0),
-          original_price: null,
+          price: catPrice.price || Number(p.price ?? 0),
+          original_price: catPrice.original_price,
           pictures,
           secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
           thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
