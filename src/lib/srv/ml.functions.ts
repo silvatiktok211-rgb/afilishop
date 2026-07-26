@@ -181,6 +181,50 @@ function upgradeImg(url: string | null | undefined): string {
   return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
 }
 
+function extractMLPrice(source: any): { current: number; original: number | null } {
+  const toNumber = (value: any) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  let current = toNumber(source?.price);
+  let original = toNumber(source?.original_price) || null;
+
+  const saleAmount = toNumber(source?.sale_price?.amount ?? source?.sale_price?.price);
+  if (!current && saleAmount) current = saleAmount;
+  const regularAmount = toNumber(source?.sale_price?.regular_amount ?? source?.regular_amount);
+  if (!original && regularAmount && regularAmount > current) original = regularAmount;
+
+  if ((!current || current <= 0) && Array.isArray(source?.prices?.prices)) {
+    const prices = source.prices.prices as any[];
+    const promo = prices.find((p) => p?.type === "promotion" && toNumber(p?.amount));
+    const standard = prices.find((p) => p?.type === "standard" && toNumber(p?.amount));
+    const anyPrice = prices.find((p) => toNumber(p?.amount));
+    const chosen = promo || standard || anyPrice;
+    if (chosen) current = toNumber(chosen.amount);
+    const standardAmount = toNumber(standard?.amount);
+    if (!original && promo && standardAmount > current) original = standardAmount;
+  }
+
+  const winner = source?.buy_box_winner ?? source?.winner ?? source?.best_price;
+  if ((!current || current <= 0) && winner) {
+    const winnerPrice = extractMLPrice(winner);
+    current = winnerPrice.current;
+    if (!original) original = winnerPrice.original;
+  }
+
+  const minPrice = toNumber(source?.price_range?.min?.amount ?? source?.price_range?.minimum_price ?? source?.minimum_price);
+  if (!current && minPrice) current = minPrice;
+
+  if (!current && source?.installments) {
+    const amount = toNumber(source.installments.amount);
+    const quantity = Number(source.installments.quantity ?? 0);
+    if (amount && quantity > 1) current = Number((amount * quantity).toFixed(2));
+  }
+
+  return { current: current > 0 ? current : 0, original: original && original > 0 ? original : null };
+}
+
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
   const match = value.match(/MLB-?(\d{6,15})/i);
@@ -802,6 +846,7 @@ function summarizeMLAttributes(source: any): string {
 
 function buildItemFromCatalogProduct(product: any, itemId: string, originalInput: string) {
   const winner = product?.buy_box_winner ?? {};
+  const priceInfo = extractMLPrice(product);
   const pictures = Array.isArray(product?.pictures)
     ? product.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
     : Array.isArray(product?.images)
@@ -812,8 +857,8 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
     id: itemId,
     title: product?.name || product?.title || winner?.title || "Produto Mercado Livre",
     description: product?.description || summarizeMLAttributes(product),
-    price: Number(winner?.price ?? product?.price ?? 0),
-    original_price: winner?.original_price ? Number(winner.original_price) : null,
+    price: priceInfo.current,
+    original_price: priceInfo.original,
     currency_id: winner?.currency_id ?? product?.currency_id ?? "BRL",
     pictures,
     secure_thumbnail: thumbnail,
@@ -839,12 +884,13 @@ function pickCatalogOffer(catalogItems: any, preferredItemIds: string[]): any | 
 function buildItemFromCatalogOffer(product: any, offer: any, originalInput: string) {
   const offerItemId = normalizeMLB(offer?.item_id) || normalizeMLB(offer?.id) || "";
   const base = buildItemFromCatalogProduct(product, offerItemId, originalInput);
+  const offerPrice = extractMLPrice(offer);
   return {
     ...base,
     id: offerItemId || base.id,
     title: product?.name || product?.title || offer?.title || base.title,
-    price: Number(offer?.price ?? base.price ?? 0),
-    original_price: offer?.original_price ? Number(offer.original_price) : base.original_price,
+    price: offerPrice.current || base.price,
+    original_price: offerPrice.original || base.original_price,
     currency_id: offer?.currency_id ?? base.currency_id ?? "BRL",
     shipping: { free_shipping: Boolean(offer?.shipping?.free_shipping ?? base.shipping?.free_shipping) },
     category_id: offer?.category_id ?? base.category_id ?? product?.domain_id ?? null,
@@ -881,6 +927,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
   const userProduct: any = userProductRes.json;
   const offers: any = offersRes.ok ? offersRes.json : null;
   const offer = pickCatalogOffer(offers, [fallbackItemId]);
+  const offerPrice = extractMLPrice(offer);
   const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
@@ -890,8 +937,8 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
     id: offer?.item_id || fallbackItemId,
     title: userProduct.name || userProduct.family_name || "Produto Mercado Livre",
     description: (desc?.plain_text || desc?.text || summarizeMLAttributes(userProduct)).slice(0, 5000),
-    price: Number(offer?.price ?? 0),
-    original_price: offer?.original_price ? Number(offer.original_price) : null,
+    price: offerPrice.current,
+    original_price: offerPrice.original,
     currency_id: offer?.currency_id ?? "BRL",
     pictures,
     secure_thumbnail: userProduct.thumbnail?.secure_url || userProduct.thumbnail?.url || pictures[0]?.secure_url || "",
@@ -902,6 +949,40 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
     available_quantity: Number(offer?.available_quantity ?? 1),
     permalink: originalInput,
   };
+}
+
+async function hydrateSearchResult(item: any): Promise<any> {
+  const priceInfo = extractMLPrice(item);
+  const hasUsableImage = Boolean(item?.thumbnail || item?.secure_thumbnail);
+  if (priceInfo.current > 0 && hasUsableImage) return item;
+
+  const id = normalizeMLB(item?.id) || String(item?.id || "");
+  if (!id) return item;
+  try {
+    const [detailRes, pricesRes] = await Promise.all([
+      callML(`/items/${id}`, { signal: AbortSignal.timeout(9000) }),
+      callML(`/items/${id}/prices`, { signal: AbortSignal.timeout(7000) }),
+    ]);
+    if (!detailRes.ok) return item;
+    const detail: any = await detailRes.json();
+    if (pricesRes.ok) detail.prices = await pricesRes.json().catch(() => detail.prices);
+    return { ...item, ...detail, reviews: item.reviews ?? detail.reviews };
+  } catch {
+    return item;
+  }
+}
+
+function scoreMLSearchResult(item: any): number {
+  const priceInfo = extractMLPrice(item);
+  let score = 0;
+  if (priceInfo.current > 0) score += 120;
+  if (item?.thumbnail || item?.secure_thumbnail || (Array.isArray(item?.pictures) && item.pictures.length)) score += 80;
+  if (item?.shipping?.free_shipping) score += 12;
+  score += Math.min(Number(item?.sold_quantity ?? 0) / 100, 30);
+  score += Math.min(Number(item?.reviews?.total ?? 0) / 50, 20);
+  score += Math.max(0, Number(item?.reviews?.rating_average ?? 0) - 4) * 10;
+  if (String(item?.condition || "").toLowerCase() === "new") score += 8;
+  return score;
 }
 
 // ---- server functions ----
@@ -1127,7 +1208,11 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       throw new Error(`Não foi possível importar este produto do Mercado Livre. Todos os formatos conhecidos foram testados para ${chosen}.`);
     }
 
-    const descRes = item.description ? null : await callMLJsonLogged(`/items/${resolvedItemId}/description`);
+    const [descRes, pricesRes] = await Promise.all([
+      item.description ? Promise.resolve(null) : callMLJsonLogged(`/items/${resolvedItemId}/description`),
+      callMLJsonLogged(`/items/${resolvedItemId}/prices`),
+    ]);
+    if (pricesRes.ok) item.prices = pricesRes.json;
     const desc: any = descRes?.ok ? descRes.json : null;
 
     // Extract clean description without affiliate data
@@ -1142,8 +1227,9 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
       : [];
     const thumbnail = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || "";
-    const current = Number(item.price ?? 0);
-    const original = item.original_price ? Number(item.original_price) : null;
+    const priceInfo = extractMLPrice(item);
+    const current = priceInfo.current;
+    const original = priceInfo.original;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const freeShipping = Boolean(item.shipping?.free_shipping);
 
@@ -1257,11 +1343,16 @@ export const syncAllMLPrices = createServerFn({ method: "POST" })
     let failed = 0;
     for (const p of (list as any[]) || []) {
       try {
-        const res = await callML(`/items/${p.ml_item_id}`);
+        const [res, pricesRes] = await Promise.all([
+          callML(`/items/${p.ml_item_id}`),
+          callML(`/items/${p.ml_item_id}/prices`),
+        ]);
         if (!res.ok) { failed++; continue; }
         const item: any = await res.json();
-        const current = Number(item.price ?? 0);
-        const original = item.original_price ? Number(item.original_price) : null;
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
+        const priceInfo = extractMLPrice(item);
+        const current = priceInfo.current;
+        const original = priceInfo.original;
         const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
         await admin
           .from("ml_products")
@@ -1297,13 +1388,16 @@ export const getMLEnrichment = createServerFn({ method: "POST" })
     const mlbId = await resolveMLB(data.input);
     if (!mlbId) return { ok: false as const, error: "MLB id não encontrado" };
     try {
-      const [itemRes, descRes] = await Promise.all([
+      const [itemRes, descRes, pricesRes] = await Promise.all([
         callML(`/items/${mlbId}`),
         callML(`/items/${mlbId}/description`),
+        callML(`/items/${mlbId}/prices`),
       ]);
       if (!itemRes.ok) return { ok: false as const, error: `HTTP ${itemRes.status}` };
       const item: any = await itemRes.json();
+      if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
       const desc: any = descRes.ok ? await descRes.json() : null;
+      const priceInfo = extractMLPrice(item);
 
       const pictures: string[] = Array.isArray(item.pictures)
         ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
@@ -1325,8 +1419,8 @@ export const getMLEnrichment = createServerFn({ method: "POST" })
         ok: true as const,
         ml_item_id: item.id as string,
         title: item.title as string,
-        price: Number(item.price ?? 0),
-        original_price: item.original_price ? Number(item.original_price) : null,
+        price: priceInfo.current,
+        original_price: priceInfo.original,
         currency: item.currency_id ?? "BRL",
         pictures,
         thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
@@ -1368,20 +1462,23 @@ export const backfillMLProducts = createServerFn({ method: "POST" })
       try {
         const mlbId = await resolveMLB(candidate);
         if (!mlbId) { failed++; continue; }
-        const [itemRes, descRes] = await Promise.all([
+        const [itemRes, descRes, pricesRes] = await Promise.all([
           callML(`/items/${mlbId}`),
           callML(`/items/${mlbId}/description`),
+          callML(`/items/${mlbId}/prices`),
         ]);
         if (!itemRes.ok) { failed++; continue; }
         const item: any = await itemRes.json();
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
         const desc: any = descRes.ok ? await descRes.json() : null;
 
         const images: string[] = Array.isArray(item.pictures)
           ? item.pictures.map((pic: any) => upgradeImg(pic.secure_url || pic.url)).filter(Boolean)
           : [];
         const thumb = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || p.image_url;
-        const current = Number(item.price ?? 0);
-        const original = item.original_price ? Number(item.original_price) : null;
+        const priceInfo = extractMLPrice(item);
+        const current = priceInfo.current;
+        const original = priceInfo.original;
         const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
         const path = await fetchCategoryPath(item.category_id);
         const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
@@ -1433,16 +1530,25 @@ export const searchMLProducts = createServerFn({ method: "POST" })
     const res = await callML(url);
     if (!res.ok) throw new Error(`Falha na busca (${res.status})`);
     const json: any = await res.json();
-    const results = Array.isArray(json.results) ? json.results : [];
+    const rawResults = Array.isArray(json.results) ? json.results : [];
+    const hydrated = await Promise.all(rawResults.slice(0, Math.max(limit, 20)).map((it: any) => hydrateSearchResult(it)));
+    const results = hydrated
+      .map((it: any) => ({ item: it, priceInfo: extractMLPrice(it), score: scoreMLSearchResult(it) }))
+      .filter(({ item, priceInfo }: any) => {
+        const image = item.thumbnail || item.secure_thumbnail || (Array.isArray(item.pictures) && item.pictures[0]?.secure_url);
+        return priceInfo.current > 0 && Boolean(image) && String(item.title || "").trim().length > 3;
+      })
+      .sort((a: any, b: any) => b.score - a.score)
+      .slice(0, limit);
     return {
       total: Number(json.paging?.total ?? results.length),
-      results: results.map((it: any) => ({
+      results: results.map(({ item: it, priceInfo }: any) => ({
         id: it.id as string,
         title: it.title as string,
-        price: Number(it.price ?? 0),
-        original_price: it.original_price ? Number(it.original_price) : null,
+        price: priceInfo.current,
+        original_price: priceInfo.original,
         currency: it.currency_id ?? "BRL",
-        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail) || "",
+        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail || it.pictures?.[0]?.secure_url || it.pictures?.[0]?.url) || "",
         permalink: it.permalink as string,
         free_shipping: Boolean(it.shipping?.free_shipping),
         sold_quantity: Number(it.sold_quantity ?? 0),
@@ -1461,13 +1567,16 @@ export const getMLProductDetail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await requireAdminOrVip(context.userId);
     const mlbId = normalizeMLB(data.id) || data.id.toUpperCase();
-    const [itemRes, descRes] = await Promise.all([
+    const [itemRes, descRes, pricesRes] = await Promise.all([
       callML(`/items/${mlbId}`),
       callML(`/items/${mlbId}/description`),
+      callML(`/items/${mlbId}/prices`),
     ]);
     if (!itemRes.ok) throw new Error(`HTTP ${itemRes.status}`);
     const item: any = await itemRes.json();
+    if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
     const desc: any = descRes.ok ? await descRes.json() : null;
+    const priceInfo = extractMLPrice(item);
     const pictures: string[] = Array.isArray(item.pictures)
       ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
       : [];
@@ -1480,8 +1589,8 @@ export const getMLProductDetail = createServerFn({ method: "POST" })
     return {
       id: item.id as string,
       title: item.title as string,
-      price: Number(item.price ?? 0),
-      original_price: item.original_price ? Number(item.original_price) : null,
+      price: priceInfo.current,
+      original_price: priceInfo.original,
       currency: item.currency_id ?? "BRL",
       pictures,
       thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
