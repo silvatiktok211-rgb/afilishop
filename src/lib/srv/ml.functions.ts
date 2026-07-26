@@ -1530,16 +1530,25 @@ export const searchMLProducts = createServerFn({ method: "POST" })
     const res = await callML(url);
     if (!res.ok) throw new Error(`Falha na busca (${res.status})`);
     const json: any = await res.json();
-    const results = Array.isArray(json.results) ? json.results : [];
+    const rawResults = Array.isArray(json.results) ? json.results : [];
+    const hydrated = await Promise.all(rawResults.slice(0, Math.max(limit, 20)).map((it: any) => hydrateSearchResult(it)));
+    const results = hydrated
+      .map((it: any) => ({ item: it, priceInfo: extractMLPrice(it), score: scoreMLSearchResult(it) }))
+      .filter(({ item, priceInfo }: any) => {
+        const image = item.thumbnail || item.secure_thumbnail || (Array.isArray(item.pictures) && item.pictures[0]?.secure_url);
+        return priceInfo.current > 0 && Boolean(image) && String(item.title || "").trim().length > 3;
+      })
+      .sort((a: any, b: any) => b.score - a.score)
+      .slice(0, limit);
     return {
       total: Number(json.paging?.total ?? results.length),
-      results: results.map((it: any) => ({
+      results: results.map(({ item: it, priceInfo }: any) => ({
         id: it.id as string,
         title: it.title as string,
-        price: Number(it.price ?? 0),
-        original_price: it.original_price ? Number(it.original_price) : null,
+        price: priceInfo.current,
+        original_price: priceInfo.original,
         currency: it.currency_id ?? "BRL",
-        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail) || "",
+        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail || it.pictures?.[0]?.secure_url || it.pictures?.[0]?.url) || "",
         permalink: it.permalink as string,
         free_shipping: Boolean(it.shipping?.free_shipping),
         sold_quantity: Number(it.sold_quantity ?? 0),
