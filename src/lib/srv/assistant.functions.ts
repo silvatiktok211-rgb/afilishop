@@ -466,9 +466,25 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
       const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
       uniq.forEach((it) => seen.add(it.id));
-      const clean = filterByExcludeTerms(uniq, intent.excludeTerms);
+      const clean = filterByExcludeTerms(uniq, intent.excludeTerms)
+        .filter(isValidSearchProduct)
+        .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
       filtered = filtered.concat(clean);
       if (filtered.length >= 5) break;
+    }
+
+    // Relax only the ranking/query terms if needed, but never relax foto + preço.
+    if (filtered.length < 5) {
+      for (const q of queries) {
+        const r = await searchMercadoLivreProducts(`${q} mais vendido`, 50);
+        if (!r.ok) continue;
+        const clean = filterByExcludeTerms(r.results, intent.excludeTerms)
+          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it))
+          .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+        clean.forEach((it) => seen.add(it.id));
+        filtered = filtered.concat(clean);
+        if (filtered.length >= 5) break;
+      }
     }
 
     if (!filtered.length) {
@@ -482,7 +498,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    const results = filtered.slice(0, 5);
+    const results = filtered.sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a)).slice(0, 5);
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
