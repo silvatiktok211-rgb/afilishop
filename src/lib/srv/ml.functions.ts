@@ -846,6 +846,7 @@ function summarizeMLAttributes(source: any): string {
 
 function buildItemFromCatalogProduct(product: any, itemId: string, originalInput: string) {
   const winner = product?.buy_box_winner ?? {};
+  const priceInfo = extractMLPrice(product);
   const pictures = Array.isArray(product?.pictures)
     ? product.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
     : Array.isArray(product?.images)
@@ -856,8 +857,8 @@ function buildItemFromCatalogProduct(product: any, itemId: string, originalInput
     id: itemId,
     title: product?.name || product?.title || winner?.title || "Produto Mercado Livre",
     description: product?.description || summarizeMLAttributes(product),
-    price: Number(winner?.price ?? product?.price ?? 0),
-    original_price: winner?.original_price ? Number(winner.original_price) : null,
+    price: priceInfo.current,
+    original_price: priceInfo.original,
     currency_id: winner?.currency_id ?? product?.currency_id ?? "BRL",
     pictures,
     secure_thumbnail: thumbnail,
@@ -883,12 +884,13 @@ function pickCatalogOffer(catalogItems: any, preferredItemIds: string[]): any | 
 function buildItemFromCatalogOffer(product: any, offer: any, originalInput: string) {
   const offerItemId = normalizeMLB(offer?.item_id) || normalizeMLB(offer?.id) || "";
   const base = buildItemFromCatalogProduct(product, offerItemId, originalInput);
+  const offerPrice = extractMLPrice(offer);
   return {
     ...base,
     id: offerItemId || base.id,
     title: product?.name || product?.title || offer?.title || base.title,
-    price: Number(offer?.price ?? base.price ?? 0),
-    original_price: offer?.original_price ? Number(offer.original_price) : base.original_price,
+    price: offerPrice.current || base.price,
+    original_price: offerPrice.original || base.original_price,
     currency_id: offer?.currency_id ?? base.currency_id ?? "BRL",
     shipping: { free_shipping: Boolean(offer?.shipping?.free_shipping ?? base.shipping?.free_shipping) },
     category_id: offer?.category_id ?? base.category_id ?? product?.domain_id ?? null,
@@ -925,6 +927,7 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
   const userProduct: any = userProductRes.json;
   const offers: any = offersRes.ok ? offersRes.json : null;
   const offer = pickCatalogOffer(offers, [fallbackItemId]);
+  const offerPrice = extractMLPrice(offer);
   const desc: any = descRes.ok ? descRes.json : null;
   const pictures = Array.isArray(userProduct.pictures)
     ? userProduct.pictures.map((p: any) => ({ secure_url: p.secure_url || p.url })).filter((p: any) => p.secure_url)
@@ -934,8 +937,8 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
     id: offer?.item_id || fallbackItemId,
     title: userProduct.name || userProduct.family_name || "Produto Mercado Livre",
     description: (desc?.plain_text || desc?.text || summarizeMLAttributes(userProduct)).slice(0, 5000),
-    price: Number(offer?.price ?? 0),
-    original_price: offer?.original_price ? Number(offer.original_price) : null,
+    price: offerPrice.current,
+    original_price: offerPrice.original,
     currency_id: offer?.currency_id ?? "BRL",
     pictures,
     secure_thumbnail: userProduct.thumbnail?.secure_url || userProduct.thumbnail?.url || pictures[0]?.secure_url || "",
@@ -1171,7 +1174,11 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       throw new Error(`Não foi possível importar este produto do Mercado Livre. Todos os formatos conhecidos foram testados para ${chosen}.`);
     }
 
-    const descRes = item.description ? null : await callMLJsonLogged(`/items/${resolvedItemId}/description`);
+    const [descRes, pricesRes] = await Promise.all([
+      item.description ? Promise.resolve(null) : callMLJsonLogged(`/items/${resolvedItemId}/description`),
+      callMLJsonLogged(`/items/${resolvedItemId}/prices`),
+    ]);
+    if (pricesRes.ok) item.prices = pricesRes.json;
     const desc: any = descRes?.ok ? descRes.json : null;
 
     // Extract clean description without affiliate data
@@ -1186,8 +1193,9 @@ export const fetchMLProduct = createServerFn({ method: "POST" })
       ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
       : [];
     const thumbnail = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || "";
-    const current = Number(item.price ?? 0);
-    const original = item.original_price ? Number(item.original_price) : null;
+    const priceInfo = extractMLPrice(item);
+    const current = priceInfo.current;
+    const original = priceInfo.original;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const freeShipping = Boolean(item.shipping?.free_shipping);
 
