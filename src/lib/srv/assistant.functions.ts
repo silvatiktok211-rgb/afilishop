@@ -111,31 +111,65 @@ async function incrementSearchUsage(userId: string) {
  *  - it.price_from_installments (fallback)
  */
 function extractMLPrice(it: any): { price: number; original_price: number | null } {
-  let price = Number(it?.price ?? 0);
-  let original = it?.original_price ? Number(it.original_price) : null;
+  const toNumber = (value: any) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  let price = toNumber(it?.price);
+  let original = toNumber(it?.original_price) || null;
+
+  const saleAmount = toNumber(it?.sale_price?.amount ?? it?.sale_price?.price);
+  if (!price && saleAmount) price = saleAmount;
+  const regularAmount = toNumber(it?.sale_price?.regular_amount ?? it?.regular_amount);
+  if (!original && regularAmount && regularAmount > price) original = regularAmount;
 
   if ((!price || price <= 0) && Array.isArray(it?.prices?.prices)) {
     const arr = it.prices.prices as any[];
-    const promo = arr.find((p) => p?.type === "promotion" && Number(p?.amount) > 0);
-    const std = arr.find((p) => p?.type === "standard" && Number(p?.amount) > 0);
-    const anyP = arr.find((p) => Number(p?.amount) > 0);
+    const promo = arr.find((p) => p?.type === "promotion" && toNumber(p?.amount));
+    const std = arr.find((p) => p?.type === "standard" && toNumber(p?.amount));
+    const anyP = arr.find((p) => toNumber(p?.amount));
     const chosen = promo || std || anyP;
     if (chosen) {
-      price = Number(chosen.amount);
-      if (promo && std && Number(std.amount) > price) original = Number(std.amount);
+      price = toNumber(chosen.amount);
+      const stdAmount = toNumber(std?.amount);
+      if (promo && stdAmount > price) original = stdAmount;
     }
   }
 
-  if ((!price || price <= 0) && it?.buy_box_winner?.price) {
-    price = Number(it.buy_box_winner.price);
-    if (it.buy_box_winner.original_price) original = Number(it.buy_box_winner.original_price);
+  const winner = it?.buy_box_winner ?? it?.winner ?? it?.best_price;
+  if ((!price || price <= 0) && winner) {
+    const winnerPrice = extractMLPrice({
+      price: winner.price,
+      original_price: winner.original_price,
+      sale_price: winner.sale_price,
+      prices: winner.prices,
+      installments: winner.installments,
+    });
+    price = winnerPrice.price;
+    if (!original) original = winnerPrice.original_price;
+  }
+
+  const minPrice = toNumber(it?.price_range?.min?.amount ?? it?.price_range?.minimum_price ?? it?.minimum_price);
+  if (!price && minPrice) price = minPrice;
+
+  if (!price && it?.installments) {
+    const amount = toNumber(it.installments.amount);
+    const quantity = Number(it.installments.quantity ?? 0);
+    if (amount && quantity > 1) price = Number((amount * quantity).toFixed(2));
   }
 
   return { price: price > 0 ? price : 0, original_price: original && original > 0 ? original : null };
 }
 
+function upgradeMLImage(url: string | null | undefined): string {
+  return String(url || "")
+    .replace("http://", "https://")
+    .replace(/-I\.(jpg|jpeg|png|webp)$/i, "-O.$1");
+}
+
 function normalizeSearchProduct(it: any): AssistantSearchProduct {
-  const thumbnail = String(it.thumbnail || it.secure_thumbnail || "").replace("http://", "https://");
+  const thumbnail = upgradeMLImage(it.thumbnail || it.secure_thumbnail || it.pictures?.[0]?.secure_url || it.pictures?.[0]?.url);
   const id = String(it.id ?? "");
   const rawPermalink = String(it.permalink ?? "").replace("http://", "https://");
   const permalink = rawPermalink || (id ? `https://produto.mercadolivre.com.br/${id.replace(/^MLB/, "MLB-")}` : "");
@@ -158,7 +192,7 @@ function normalizeSearchProduct(it: any): AssistantSearchProduct {
 function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
   const id = String(product.catalog_product_id || product.id || "");
   const pictures = Array.isArray(product.pictures) ? product.pictures : [];
-  const thumbnail = String(product.main_picture?.secure_url || product.main_picture?.url || pictures[0]?.secure_url || pictures[0]?.url || "").replace("http://", "https://");
+  const thumbnail = upgradeMLImage(product.main_picture?.secure_url || product.main_picture?.url || pictures[0]?.secure_url || pictures[0]?.url);
   const { price, original_price } = extractMLPrice(product);
   return {
     id,
@@ -192,6 +226,82 @@ function filterByExcludeTerms(
   });
 }
 
+function isValidSearchProduct(product: AssistantSearchProduct) {
+  return Boolean(product.id && product.title && product.thumbnail && product.price > 0);
+}
+
+function scoreSearchProduct(product: AssistantSearchProduct) {
+  let score = 0;
+  if (product.price > 0) score += 1000;
+  if (product.thumbnail) score += 500;
+  if (product.free_shipping) score += 80;
+  score += Math.min(300, Math.max(0, product.sold_quantity || 0) / 10);
+  if (product.rating) score += Math.round(product.rating * 20);
+  if (product.rating_count) score += Math.min(200, product.rating_count);
+  return score;
+}
+
+async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
+  if (isValidSearchProduct(product)) return product;
+  const { callML } = await import("@/lib/srv/ml.functions");
+
+  const itemId = /^MLB\d{6,15}$/i.test(product.id) ? product.id.toUpperCase() : "";
+  if (itemId) {
+    try {
+      const [itemRes, pricesRes] = await Promise.all([
+        callML(`/items/${itemId}`, { signal: AbortSignal.timeout(10000) }),
+        callML(`/items/${itemId}/prices`, { signal: AbortSignal.timeout(8000) }),
+      ]);
+      if (itemRes.ok) {
+        const item: any = await itemRes.json();
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
+        const normalized = normalizeSearchProduct(item);
+        return {
+          ...product,
+          ...normalized,
+          id: normalized.id || product.id,
+          permalink: normalized.permalink || product.permalink,
+          title: normalized.title || product.title,
+          thumbnail: normalized.thumbnail || product.thumbnail,
+        };
+      }
+    } catch (error) {
+      console.log("[assistantSearch] HYDRATE_ITEM_ERROR", JSON.stringify({ id: product.id, error: String(error) }));
+    }
+  }
+
+  try {
+    const catalogRes = await callML(`/products/${product.id}`, { signal: AbortSignal.timeout(10000) });
+    if (catalogRes.ok) {
+      const catalog: any = await catalogRes.json();
+      const offersRes = await callML(`/products/${product.id}/items`, { signal: AbortSignal.timeout(10000) });
+      const offers: any = offersRes.ok ? await offersRes.json().catch(() => null) : null;
+      const offer = Array.isArray(offers?.results)
+        ? offers.results.find((item: any) => extractMLPrice(item).price > 0) || offers.results[0]
+        : null;
+      const hydrated = normalizeCatalogSearchProduct({ ...catalog, buy_box_winner: offer || catalog.buy_box_winner });
+      if (offer?.item_id || offer?.id) hydrated.id = String(offer.item_id || offer.id);
+      return {
+        ...product,
+        ...hydrated,
+        title: hydrated.title || product.title,
+        thumbnail: hydrated.thumbnail || product.thumbnail,
+        permalink: offer?.permalink || hydrated.permalink || product.permalink,
+      };
+    }
+  } catch (error) {
+    console.log("[assistantSearch] HYDRATE_CATALOG_ERROR", JSON.stringify({ id: product.id, error: String(error) }));
+  }
+
+  return product;
+}
+
+async function hydrateSearchProducts(products: AssistantSearchProduct[]) {
+  const candidates = products.slice(0, 24);
+  const hydrated = await Promise.all(candidates.map((product) => hydrateSearchProduct(product)));
+  return hydrated.concat(products.slice(candidates.length));
+}
+
 async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
@@ -208,7 +318,7 @@ async function searchMercadoLivreProducts(
     json = null;
   }
   if (res.ok) {
-    const results = Array.isArray(json?.results) ? json.results.map(normalizeSearchProduct) : [];
+    const results = Array.isArray(json?.results) ? await hydrateSearchProducts(json.results.map(normalizeSearchProduct)) : [];
     if (results.length) return { ok: true, results };
   }
 
@@ -223,7 +333,7 @@ async function searchMercadoLivreProducts(
   } catch {
     catalogJson = null;
   }
-  const catalogResults = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
+  const catalogResults = Array.isArray(catalogJson?.results) ? await hydrateSearchProducts(catalogJson.results.map(normalizeCatalogSearchProduct)) : [];
   return { ok: true, results: catalogResults };
 }
 
