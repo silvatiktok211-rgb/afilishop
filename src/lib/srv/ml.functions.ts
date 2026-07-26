@@ -951,6 +951,40 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
   };
 }
 
+async function hydrateSearchResult(item: any): Promise<any> {
+  const priceInfo = extractMLPrice(item);
+  const hasUsableImage = Boolean(item?.thumbnail || item?.secure_thumbnail);
+  if (priceInfo.current > 0 && hasUsableImage) return item;
+
+  const id = normalizeMLB(item?.id) || String(item?.id || "");
+  if (!id) return item;
+  try {
+    const [detailRes, pricesRes] = await Promise.all([
+      callML(`/items/${id}`, { signal: AbortSignal.timeout(9000) }),
+      callML(`/items/${id}/prices`, { signal: AbortSignal.timeout(7000) }),
+    ]);
+    if (!detailRes.ok) return item;
+    const detail: any = await detailRes.json();
+    if (pricesRes.ok) detail.prices = await pricesRes.json().catch(() => detail.prices);
+    return { ...item, ...detail, reviews: item.reviews ?? detail.reviews };
+  } catch {
+    return item;
+  }
+}
+
+function scoreMLSearchResult(item: any): number {
+  const priceInfo = extractMLPrice(item);
+  let score = 0;
+  if (priceInfo.current > 0) score += 120;
+  if (item?.thumbnail || item?.secure_thumbnail || (Array.isArray(item?.pictures) && item.pictures.length)) score += 80;
+  if (item?.shipping?.free_shipping) score += 12;
+  score += Math.min(Number(item?.sold_quantity ?? 0) / 100, 30);
+  score += Math.min(Number(item?.reviews?.total ?? 0) / 50, 20);
+  score += Math.max(0, Number(item?.reviews?.rating_average ?? 0) - 4) * 10;
+  if (String(item?.condition || "").toLowerCase() === "new") score += 8;
+  return score;
+}
+
 // ---- server functions ----
 
 export const saveMLConfig = createServerFn({ method: "POST" })
