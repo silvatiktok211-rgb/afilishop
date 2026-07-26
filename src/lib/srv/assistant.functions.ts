@@ -559,15 +559,17 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
     const id = data.productId;
     const isCatalog = /^MLB\d{6,15}$/i.test(id) && id.length <= 12;
     // Try item endpoint first (works for item IDs)
-    const [itemRes, descRes] = await Promise.all([
+    const [itemRes, descRes, pricesRes] = await Promise.all([
       callML(`/items/${id}`, { signal: AbortSignal.timeout(12000) }),
       callML(`/items/${id}/description`, { signal: AbortSignal.timeout(10000) }),
+      callML(`/items/${id}/prices`, { signal: AbortSignal.timeout(8000) }),
     ]);
     let item: any | null = null;
     let description = "";
     let attributes: Array<{ name: string; value: string }> = [];
     if (itemRes.ok) {
       item = await itemRes.json();
+      if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
       if (descRes.ok) {
         const d = await descRes.json();
         description = String(d?.plain_text || d?.text || "").slice(0, 5000);
