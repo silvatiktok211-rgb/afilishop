@@ -181,6 +181,50 @@ function upgradeImg(url: string | null | undefined): string {
   return url.replace(/-I\.(jpg|jpeg|png|webp)/i, "-O.$1");
 }
 
+function extractMLPrice(source: any): { current: number; original: number | null } {
+  const toNumber = (value: any) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  let current = toNumber(source?.price);
+  let original = toNumber(source?.original_price) || null;
+
+  const saleAmount = toNumber(source?.sale_price?.amount ?? source?.sale_price?.price);
+  if (!current && saleAmount) current = saleAmount;
+  const regularAmount = toNumber(source?.sale_price?.regular_amount ?? source?.regular_amount);
+  if (!original && regularAmount && regularAmount > current) original = regularAmount;
+
+  if ((!current || current <= 0) && Array.isArray(source?.prices?.prices)) {
+    const prices = source.prices.prices as any[];
+    const promo = prices.find((p) => p?.type === "promotion" && toNumber(p?.amount));
+    const standard = prices.find((p) => p?.type === "standard" && toNumber(p?.amount));
+    const anyPrice = prices.find((p) => toNumber(p?.amount));
+    const chosen = promo || standard || anyPrice;
+    if (chosen) current = toNumber(chosen.amount);
+    const standardAmount = toNumber(standard?.amount);
+    if (!original && promo && standardAmount > current) original = standardAmount;
+  }
+
+  const winner = source?.buy_box_winner ?? source?.winner ?? source?.best_price;
+  if ((!current || current <= 0) && winner) {
+    const winnerPrice = extractMLPrice(winner);
+    current = winnerPrice.current;
+    if (!original) original = winnerPrice.original;
+  }
+
+  const minPrice = toNumber(source?.price_range?.min?.amount ?? source?.price_range?.minimum_price ?? source?.minimum_price);
+  if (!current && minPrice) current = minPrice;
+
+  if (!current && source?.installments) {
+    const amount = toNumber(source.installments.amount);
+    const quantity = Number(source.installments.quantity ?? 0);
+    if (amount && quantity > 1) current = Number((amount * quantity).toFixed(2));
+  }
+
+  return { current: current > 0 ? current : 0, original: original && original > 0 ? original : null };
+}
+
 function normalizeMLB(value: string | null | undefined): string | null {
   if (!value) return null;
   const match = value.match(/MLB-?(\d{6,15})/i);
