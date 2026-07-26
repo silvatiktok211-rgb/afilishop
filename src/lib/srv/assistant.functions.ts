@@ -788,14 +788,16 @@ export const assistantPublish = createServerFn({ method: "POST" })
       ? affiliateResolved.mlbId
       : String(p.ml_product_id);
     const { callML } = await import("@/lib/srv/ml.functions");
-    const [itemRes, descRes] = await Promise.all([
+    const [itemRes, descRes, pricesRes] = await Promise.all([
       callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
       callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
+      callML(`/items/${mlbId}/prices`, { signal: AbortSignal.timeout(8000) }),
     ]);
     let item: any | null = null;
     let desc: any | null = descRes.ok ? await descRes.json() : null;
     if (itemRes.ok) {
       item = await itemRes.json();
+      if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
     } else {
       const body = await itemRes.text().catch(() => "");
       console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
@@ -835,6 +837,13 @@ export const assistantPublish = createServerFn({ method: "POST" })
     let original = priceInfo.original_price;
     // Fallback final: preço da seleção pendente se a API não devolveu nada
     if (!current || current <= 0) current = Number(p.price ?? 0);
+    if (!current || current <= 0) {
+      return {
+        ok: false as const,
+        error: "price_missing",
+        message: "Não consegui confirmar o preço desse produto na API do Mercado Livre. Escolha outro resultado com preço visível.",
+      };
+    }
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
     console.log("[assistantPublish] PRICE_RESOLVED", JSON.stringify({ mlbId, current, original, source: priceInfo.price > 0 ? "ml" : "pending" }));
