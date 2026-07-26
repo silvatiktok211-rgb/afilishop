@@ -1309,11 +1309,16 @@ export const syncAllMLPrices = createServerFn({ method: "POST" })
     let failed = 0;
     for (const p of (list as any[]) || []) {
       try {
-        const res = await callML(`/items/${p.ml_item_id}`);
+        const [res, pricesRes] = await Promise.all([
+          callML(`/items/${p.ml_item_id}`),
+          callML(`/items/${p.ml_item_id}/prices`),
+        ]);
         if (!res.ok) { failed++; continue; }
         const item: any = await res.json();
-        const current = Number(item.price ?? 0);
-        const original = item.original_price ? Number(item.original_price) : null;
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
+        const priceInfo = extractMLPrice(item);
+        const current = priceInfo.current;
+        const original = priceInfo.original;
         const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
         await admin
           .from("ml_products")
@@ -1349,13 +1354,16 @@ export const getMLEnrichment = createServerFn({ method: "POST" })
     const mlbId = await resolveMLB(data.input);
     if (!mlbId) return { ok: false as const, error: "MLB id não encontrado" };
     try {
-      const [itemRes, descRes] = await Promise.all([
+      const [itemRes, descRes, pricesRes] = await Promise.all([
         callML(`/items/${mlbId}`),
         callML(`/items/${mlbId}/description`),
+        callML(`/items/${mlbId}/prices`),
       ]);
       if (!itemRes.ok) return { ok: false as const, error: `HTTP ${itemRes.status}` };
       const item: any = await itemRes.json();
+      if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
       const desc: any = descRes.ok ? await descRes.json() : null;
+      const priceInfo = extractMLPrice(item);
 
       const pictures: string[] = Array.isArray(item.pictures)
         ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
@@ -1377,8 +1385,8 @@ export const getMLEnrichment = createServerFn({ method: "POST" })
         ok: true as const,
         ml_item_id: item.id as string,
         title: item.title as string,
-        price: Number(item.price ?? 0),
-        original_price: item.original_price ? Number(item.original_price) : null,
+        price: priceInfo.current,
+        original_price: priceInfo.original,
         currency: item.currency_id ?? "BRL",
         pictures,
         thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
@@ -1420,20 +1428,23 @@ export const backfillMLProducts = createServerFn({ method: "POST" })
       try {
         const mlbId = await resolveMLB(candidate);
         if (!mlbId) { failed++; continue; }
-        const [itemRes, descRes] = await Promise.all([
+        const [itemRes, descRes, pricesRes] = await Promise.all([
           callML(`/items/${mlbId}`),
           callML(`/items/${mlbId}/description`),
+          callML(`/items/${mlbId}/prices`),
         ]);
         if (!itemRes.ok) { failed++; continue; }
         const item: any = await itemRes.json();
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
         const desc: any = descRes.ok ? await descRes.json() : null;
 
         const images: string[] = Array.isArray(item.pictures)
           ? item.pictures.map((pic: any) => upgradeImg(pic.secure_url || pic.url)).filter(Boolean)
           : [];
         const thumb = upgradeImg(item.secure_thumbnail || item.thumbnail) || images[0] || p.image_url;
-        const current = Number(item.price ?? 0);
-        const original = item.original_price ? Number(item.original_price) : null;
+        const priceInfo = extractMLPrice(item);
+        const current = priceInfo.current;
+        const original = priceInfo.original;
         const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
         const path = await fetchCategoryPath(item.category_id);
         const localCategoryId = await mapMLCategoryToLocal(admin as any, path);
@@ -1513,13 +1524,16 @@ export const getMLProductDetail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await requireAdminOrVip(context.userId);
     const mlbId = normalizeMLB(data.id) || data.id.toUpperCase();
-    const [itemRes, descRes] = await Promise.all([
+    const [itemRes, descRes, pricesRes] = await Promise.all([
       callML(`/items/${mlbId}`),
       callML(`/items/${mlbId}/description`),
+      callML(`/items/${mlbId}/prices`),
     ]);
     if (!itemRes.ok) throw new Error(`HTTP ${itemRes.status}`);
     const item: any = await itemRes.json();
+    if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
     const desc: any = descRes.ok ? await descRes.json() : null;
+    const priceInfo = extractMLPrice(item);
     const pictures: string[] = Array.isArray(item.pictures)
       ? item.pictures.map((p: any) => upgradeImg(p.secure_url || p.url)).filter(Boolean)
       : [];
@@ -1532,8 +1546,8 @@ export const getMLProductDetail = createServerFn({ method: "POST" })
     return {
       id: item.id as string,
       title: item.title as string,
-      price: Number(item.price ?? 0),
-      original_price: item.original_price ? Number(item.original_price) : null,
+      price: priceInfo.current,
+      original_price: priceInfo.original,
       currency: item.currency_id ?? "BRL",
       pictures,
       thumbnail: upgradeImg(item.secure_thumbnail || item.thumbnail) || pictures[0] || "",
