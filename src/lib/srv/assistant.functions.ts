@@ -235,10 +235,121 @@ function scoreSearchProduct(product: AssistantSearchProduct) {
   if (product.price > 0) score += 1000;
   if (product.thumbnail) score += 500;
   if (product.free_shipping) score += 80;
-  score += Math.min(300, Math.max(0, product.sold_quantity || 0) / 10);
-  if (product.rating) score += Math.round(product.rating * 20);
-  if (product.rating_count) score += Math.min(200, product.rating_count);
+  // Sales weight (high potential of conversion): up to 400 points
+  score += Math.min(400, Math.log10(Math.max(1, product.sold_quantity || 0)) * 100);
+  // Rating average: strong signal
+  if (product.rating) score += Math.round(product.rating * 40);
+  // Number of reviews: trust signal, capped
+  if (product.rating_count) score += Math.min(250, Math.log10(product.rating_count) * 80);
+  // Slight penalty for very low review counts (baixa confiabilidade)
+  if ((product.rating_count ?? 0) < 5) score -= 60;
   return score;
+}
+
+/**
+ * Fetch the last N product IDs already shown to this user across all searches
+ * (last 30 days). Used to avoid repetition and enable rotation between users.
+ */
+async function getRecentlyShown(userId: string, limit = 300): Promise<Set<string>> {
+  try {
+    const admin = getAdmin();
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data } = await admin
+      .from("vip_ai_search_history" as any)
+      .select("ml_product_id")
+      .eq("user_id", userId)
+      .gte("shown_at", since)
+      .order("shown_at", { ascending: false })
+      .limit(limit);
+    return new Set(((data as any[]) || []).map((r) => String(r.ml_product_id)));
+  } catch {
+    return new Set();
+  }
+}
+
+async function recordShownProducts(userId: string, productIds: string[]) {
+  if (!productIds.length) return;
+  try {
+    const admin = getAdmin();
+    const now = new Date().toISOString();
+    const rows = productIds.map((id) => ({ user_id: userId, ml_product_id: id, shown_at: now }));
+    await admin.from("vip_ai_search_history" as any).insert(rows);
+    // Best-effort cleanup: cap per user to ~500 rows.
+    // (Non-blocking; ignore errors.)
+    admin.rpc as any; // no rpc; rely on periodic cleanup elsewhere
+  } catch {
+    /* ignore */
+  }
+}
+
+// Deterministic-ish shuffle seeded by userId so each user gets a different
+// permutation of equally-good products (diversificação inteligente).
+function seededShuffle<T>(arr: T[], seed: string): T[] {
+  const out = arr.slice();
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (Math.imul(31, h) + seed.charCodeAt(i)) | 0;
+  h = (h ^ Date.now()) >>> 0; // add time entropy → true rotation across searches
+  const rnd = () => {
+    h = (Math.imul(1664525, h) + 1013904223) >>> 0;
+    return h / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Enforce brand/seller diversity: no more than 2 products from the same seller
+ * in the top 5. Shuffle within score tiers so equally-good products rotate.
+ */
+function diversifyTopResults(
+  products: AssistantSearchProduct[],
+  userId: string,
+  desiredCount = 5,
+): AssistantSearchProduct[] {
+  // Group into score tiers (buckets of 150 pts) so we can shuffle equals
+  const sorted = products.slice().sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+  const tiers: AssistantSearchProduct[][] = [];
+  let currentTier: AssistantSearchProduct[] = [];
+  let currentBase = Infinity;
+  for (const p of sorted) {
+    const s = scoreSearchProduct(p);
+    if (currentBase - s > 150) {
+      if (currentTier.length) tiers.push(currentTier);
+      currentTier = [p];
+      currentBase = s;
+    } else {
+      currentTier.push(p);
+    }
+  }
+  if (currentTier.length) tiers.push(currentTier);
+
+  const shuffled = tiers.flatMap((tier) => seededShuffle(tier, userId));
+
+  const perSeller = new Map<string, number>();
+  const result: AssistantSearchProduct[] = [];
+  const overflow: AssistantSearchProduct[] = [];
+  for (const p of shuffled) {
+    const key = (p.seller || "unknown").toLowerCase();
+    const count = perSeller.get(key) ?? 0;
+    if (count >= 2 && result.length < desiredCount) {
+      overflow.push(p);
+      continue;
+    }
+    result.push(p);
+    perSeller.set(key, count + 1);
+    if (result.length >= desiredCount) break;
+  }
+  // Fill up if the diversity rule left us short
+  if (result.length < desiredCount) {
+    for (const p of overflow) {
+      if (result.length >= desiredCount) break;
+      result.push(p);
+    }
+  }
+  return result.slice(0, desiredCount);
 }
 
 async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
@@ -364,13 +475,15 @@ async function interpretSearchIntent(rawQuery: string): Promise<SearchIntent> {
   if (!provider) return fallback;
 
   const system =
-    "Você interpreta a intenção de busca de um usuário do Mercado Livre. " +
-    "Retorne SOMENTE JSON válido (sem markdown, sem texto extra) com o formato: " +
+    "Você é o motor de busca inteligente do Painel VIP AfiliShop para o Mercado Livre. Sua missão é transformar a busca do usuário em uma consulta CIRÚRGICA que retorne SOMENTE o produto principal, nunca acessórios/peças/componentes. " +
+    "Retorne SOMENTE JSON válido (sem markdown) no formato: " +
     `{"category":"...","optimizedQuery":"...","excludeTerms":["..."],"alternatives":["...","..."]}. ` +
-    "category = nome do produto principal (ex: Smartphone, Smart TV, Perfume). " +
-    "optimizedQuery = termos otimizados em português (2-5 palavras) que tragam o produto principal, evitando ambiguidade. " +
-    "excludeTerms = lista de palavras a remover: acessórios, peças, capas, películas, kits, refis, reposição, etc. relacionados ao produto. " +
-    "alternatives = 2 consultas alternativas caso a principal traga poucos resultados válidos.";
+    "REGRAS OBRIGATÓRIAS: " +
+    "1) category = nome oficial e mais específico do produto (ex: 'Smart TV', 'Smartphone', 'Perfume Masculino', 'Geladeira'). " +
+    "2) optimizedQuery = 2 a 5 palavras em pt-BR, foco no produto principal + marca/modelo/tamanho quando existirem, sem palavras genéricas. " +
+    "3) excludeTerms = LISTA AGRESSIVA de acessórios, peças, componentes, kits, reposição, refis, brindes, adaptadores, capas, películas, suportes, cabos, filtros — TUDO que NÃO seja o produto principal (ex: para 'TV' → controle, cabo hdmi, antena, suporte, rack; para 'Geladeira' → filtro, prateleira, borracha, puxador; para 'Perfume' → creme, sabonete, shampoo, hidratante, kit; para 'Celular' → capinha, película, carregador, cabo, fone). " +
+    "4) alternatives = 2 variações caso a principal traga poucos itens de qualidade (ex: incluir 'mais vendido', variar marca). " +
+    "PRIORIZE sempre produtos com muitas vendas, alta avaliação e boa reputação. NUNCA misture o produto principal com seus acessórios.";
   const user = `Usuário digitou: "${rawQuery}"`;
 
   try {
@@ -454,8 +567,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
       (q, i, arr) => q && arr.indexOf(q) === i,
     );
 
-    // 2) Busca no ML e filtra até obter 5 válidos
-    let filtered: AssistantSearchProduct[] = [];
+    // 1.5) Histórico do usuário — nunca repetir os mesmos produtos
+    const recentlyShown = await getRecentlyShown(context.userId);
+
+    // 2) Busca no ML, hidrata e filtra até obter um pool grande de produtos válidos
+    const pool: AssistantSearchProduct[] = [];
     let lastError: { status: number; body: string } | null = null;
     const seen = new Set<string>();
     for (const q of queries) {
@@ -466,28 +582,25 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
       const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
       uniq.forEach((it) => seen.add(it.id));
-      const clean = filterByExcludeTerms(uniq, intent.excludeTerms)
-        .filter(isValidSearchProduct)
-        .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
-      filtered = filtered.concat(clean);
-      if (filtered.length >= 5) break;
+      const clean = filterByExcludeTerms(uniq, intent.excludeTerms).filter(isValidSearchProduct);
+      pool.push(...clean);
+      if (pool.length >= 25) break;
     }
 
-    // Relax only the ranking/query terms if needed, but never relax foto + preço.
-    if (filtered.length < 5) {
+    // Fallback: relaxar só o termo (foto + preço continuam obrigatórios)
+    if (pool.length < 8) {
       for (const q of queries) {
         const r = await searchMercadoLivreProducts(`${q} mais vendido`, 50);
         if (!r.ok) continue;
         const clean = filterByExcludeTerms(r.results, intent.excludeTerms)
-          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it))
-          .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it));
         clean.forEach((it) => seen.add(it.id));
-        filtered = filtered.concat(clean);
-        if (filtered.length >= 5) break;
+        pool.push(...clean);
+        if (pool.length >= 25) break;
       }
     }
 
-    if (!filtered.length) {
+    if (!pool.length) {
       return {
         ok: false as const,
         error: "ml_error",
@@ -498,7 +611,16 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    const results = filtered.sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a)).slice(0, 5);
+    // 3) Filtrar o que o usuário já viu recentemente; se sobrar pouco, aceitar repetidos
+    const fresh = pool.filter((it) => !recentlyShown.has(it.id));
+    const workingPool = fresh.length >= 5 ? fresh : pool;
+
+    // 4) Diversificação + rotação (seeded shuffle por usuário + limite por vendedor)
+    const results = diversifyTopResults(workingPool, context.userId, 5);
+
+    // 5) Registrar histórico para futura rotação
+    await recordShownProducts(context.userId, results.map((r) => r.id));
+
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
