@@ -2032,6 +2032,27 @@ export type Database = {
         }
         Relationships: []
       }
+      vip_ai_search_history: {
+        Row: {
+          id: string
+          ml_product_id: string
+          shown_at: string
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          ml_product_id: string
+          shown_at?: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          ml_product_id?: string
+          shown_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       vip_ai_search_usage: {
         Row: {
           count: number
