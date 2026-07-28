@@ -475,13 +475,15 @@ async function interpretSearchIntent(rawQuery: string): Promise<SearchIntent> {
   if (!provider) return fallback;
 
   const system =
-    "Você interpreta a intenção de busca de um usuário do Mercado Livre. " +
-    "Retorne SOMENTE JSON válido (sem markdown, sem texto extra) com o formato: " +
+    "Você é o motor de busca inteligente do Painel VIP AfiliShop para o Mercado Livre. Sua missão é transformar a busca do usuário em uma consulta CIRÚRGICA que retorne SOMENTE o produto principal, nunca acessórios/peças/componentes. " +
+    "Retorne SOMENTE JSON válido (sem markdown) no formato: " +
     `{"category":"...","optimizedQuery":"...","excludeTerms":["..."],"alternatives":["...","..."]}. ` +
-    "category = nome do produto principal (ex: Smartphone, Smart TV, Perfume). " +
-    "optimizedQuery = termos otimizados em português (2-5 palavras) que tragam o produto principal, evitando ambiguidade. " +
-    "excludeTerms = lista de palavras a remover: acessórios, peças, capas, películas, kits, refis, reposição, etc. relacionados ao produto. " +
-    "alternatives = 2 consultas alternativas caso a principal traga poucos resultados válidos.";
+    "REGRAS OBRIGATÓRIAS: " +
+    "1) category = nome oficial e mais específico do produto (ex: 'Smart TV', 'Smartphone', 'Perfume Masculino', 'Geladeira'). " +
+    "2) optimizedQuery = 2 a 5 palavras em pt-BR, foco no produto principal + marca/modelo/tamanho quando existirem, sem palavras genéricas. " +
+    "3) excludeTerms = LISTA AGRESSIVA de acessórios, peças, componentes, kits, reposição, refis, brindes, adaptadores, capas, películas, suportes, cabos, filtros — TUDO que NÃO seja o produto principal (ex: para 'TV' → controle, cabo hdmi, antena, suporte, rack; para 'Geladeira' → filtro, prateleira, borracha, puxador; para 'Perfume' → creme, sabonete, shampoo, hidratante, kit; para 'Celular' → capinha, película, carregador, cabo, fone). " +
+    "4) alternatives = 2 variações caso a principal traga poucos itens de qualidade (ex: incluir 'mais vendido', variar marca). " +
+    "PRIORIZE sempre produtos com muitas vendas, alta avaliação e boa reputação. NUNCA misture o produto principal com seus acessórios.";
   const user = `Usuário digitou: "${rawQuery}"`;
 
   try {
