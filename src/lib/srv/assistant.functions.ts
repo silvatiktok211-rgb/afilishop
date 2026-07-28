@@ -565,8 +565,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
       (q, i, arr) => q && arr.indexOf(q) === i,
     );
 
-    // 2) Busca no ML e filtra até obter 5 válidos
-    let filtered: AssistantSearchProduct[] = [];
+    // 1.5) Histórico do usuário — nunca repetir os mesmos produtos
+    const recentlyShown = await getRecentlyShown(context.userId);
+
+    // 2) Busca no ML, hidrata e filtra até obter um pool grande de produtos válidos
+    const pool: AssistantSearchProduct[] = [];
     let lastError: { status: number; body: string } | null = null;
     const seen = new Set<string>();
     for (const q of queries) {
@@ -577,28 +580,25 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
       const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
       uniq.forEach((it) => seen.add(it.id));
-      const clean = filterByExcludeTerms(uniq, intent.excludeTerms)
-        .filter(isValidSearchProduct)
-        .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
-      filtered = filtered.concat(clean);
-      if (filtered.length >= 5) break;
+      const clean = filterByExcludeTerms(uniq, intent.excludeTerms).filter(isValidSearchProduct);
+      pool.push(...clean);
+      if (pool.length >= 25) break;
     }
 
-    // Relax only the ranking/query terms if needed, but never relax foto + preço.
-    if (filtered.length < 5) {
+    // Fallback: relaxar só o termo (foto + preço continuam obrigatórios)
+    if (pool.length < 8) {
       for (const q of queries) {
         const r = await searchMercadoLivreProducts(`${q} mais vendido`, 50);
         if (!r.ok) continue;
         const clean = filterByExcludeTerms(r.results, intent.excludeTerms)
-          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it))
-          .sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it));
         clean.forEach((it) => seen.add(it.id));
-        filtered = filtered.concat(clean);
-        if (filtered.length >= 5) break;
+        pool.push(...clean);
+        if (pool.length >= 25) break;
       }
     }
 
-    if (!filtered.length) {
+    if (!pool.length) {
       return {
         ok: false as const,
         error: "ml_error",
@@ -609,7 +609,16 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    const results = filtered.sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a)).slice(0, 5);
+    // 3) Filtrar o que o usuário já viu recentemente; se sobrar pouco, aceitar repetidos
+    const fresh = pool.filter((it) => !recentlyShown.has(it.id));
+    const workingPool = fresh.length >= 5 ? fresh : pool;
+
+    // 4) Diversificação + rotação (seeded shuffle por usuário + limite por vendedor)
+    const results = diversifyTopResults(workingPool, context.userId, 5);
+
+    // 5) Registrar histórico para futura rotação
+    await recordShownProducts(context.userId, results.map((r) => r.id));
+
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
