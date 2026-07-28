@@ -235,10 +235,121 @@ function scoreSearchProduct(product: AssistantSearchProduct) {
   if (product.price > 0) score += 1000;
   if (product.thumbnail) score += 500;
   if (product.free_shipping) score += 80;
-  score += Math.min(300, Math.max(0, product.sold_quantity || 0) / 10);
-  if (product.rating) score += Math.round(product.rating * 20);
-  if (product.rating_count) score += Math.min(200, product.rating_count);
+  // Sales weight (high potential of conversion): up to 400 points
+  score += Math.min(400, Math.log10(Math.max(1, product.sold_quantity || 0)) * 100);
+  // Rating average: strong signal
+  if (product.rating) score += Math.round(product.rating * 40);
+  // Number of reviews: trust signal, capped
+  if (product.rating_count) score += Math.min(250, Math.log10(product.rating_count) * 80);
+  // Slight penalty for very low review counts (baixa confiabilidade)
+  if ((product.rating_count ?? 0) < 5) score -= 60;
   return score;
+}
+
+/**
+ * Fetch the last N product IDs already shown to this user across all searches
+ * (last 30 days). Used to avoid repetition and enable rotation between users.
+ */
+async function getRecentlyShown(userId: string, limit = 300): Promise<Set<string>> {
+  try {
+    const admin = getAdmin();
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data } = await admin
+      .from("vip_ai_search_history" as any)
+      .select("ml_product_id")
+      .eq("user_id", userId)
+      .gte("shown_at", since)
+      .order("shown_at", { ascending: false })
+      .limit(limit);
+    return new Set(((data as any[]) || []).map((r) => String(r.ml_product_id)));
+  } catch {
+    return new Set();
+  }
+}
+
+async function recordShownProducts(userId: string, productIds: string[]) {
+  if (!productIds.length) return;
+  try {
+    const admin = getAdmin();
+    const now = new Date().toISOString();
+    const rows = productIds.map((id) => ({ user_id: userId, ml_product_id: id, shown_at: now }));
+    await admin.from("vip_ai_search_history" as any).insert(rows);
+    // Best-effort cleanup: cap per user to ~500 rows.
+    // (Non-blocking; ignore errors.)
+    admin.rpc as any; // no rpc; rely on periodic cleanup elsewhere
+  } catch {
+    /* ignore */
+  }
+}
+
+// Deterministic-ish shuffle seeded by userId so each user gets a different
+// permutation of equally-good products (diversificação inteligente).
+function seededShuffle<T>(arr: T[], seed: string): T[] {
+  const out = arr.slice();
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (Math.imul(31, h) + seed.charCodeAt(i)) | 0;
+  h = (h ^ Date.now()) >>> 0; // add time entropy → true rotation across searches
+  const rnd = () => {
+    h = (Math.imul(1664525, h) + 1013904223) >>> 0;
+    return h / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Enforce brand/seller diversity: no more than 2 products from the same seller
+ * in the top 5. Shuffle within score tiers so equally-good products rotate.
+ */
+function diversifyTopResults(
+  products: AssistantSearchProduct[],
+  userId: string,
+  desiredCount = 5,
+): AssistantSearchProduct[] {
+  // Group into score tiers (buckets of 150 pts) so we can shuffle equals
+  const sorted = products.slice().sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+  const tiers: AssistantSearchProduct[][] = [];
+  let currentTier: AssistantSearchProduct[] = [];
+  let currentBase = Infinity;
+  for (const p of sorted) {
+    const s = scoreSearchProduct(p);
+    if (currentBase - s > 150) {
+      if (currentTier.length) tiers.push(currentTier);
+      currentTier = [p];
+      currentBase = s;
+    } else {
+      currentTier.push(p);
+    }
+  }
+  if (currentTier.length) tiers.push(currentTier);
+
+  const shuffled = tiers.flatMap((tier) => seededShuffle(tier, userId));
+
+  const perSeller = new Map<string, number>();
+  const result: AssistantSearchProduct[] = [];
+  const overflow: AssistantSearchProduct[] = [];
+  for (const p of shuffled) {
+    const key = (p.seller || "unknown").toLowerCase();
+    const count = perSeller.get(key) ?? 0;
+    if (count >= 2 && result.length < desiredCount) {
+      overflow.push(p);
+      continue;
+    }
+    result.push(p);
+    perSeller.set(key, count + 1);
+    if (result.length >= desiredCount) break;
+  }
+  // Fill up if the diversity rule left us short
+  if (result.length < desiredCount) {
+    for (const p of overflow) {
+      if (result.length >= desiredCount) break;
+      result.push(p);
+    }
+  }
+  return result.slice(0, desiredCount);
 }
 
 async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
