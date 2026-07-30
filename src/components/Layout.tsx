@@ -3,6 +3,7 @@ import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCirc
 import { useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
+import { useSettings } from "@/hooks/useSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
