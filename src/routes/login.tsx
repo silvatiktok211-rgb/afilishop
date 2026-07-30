@@ -76,8 +76,9 @@ function LoginPage() {
     setLoading(true);
     try {
       const result = await lovable.auth.signInWithOAuth(provider as any, {
-        redirect_uri: window.location.origin,
+        redirect_uri: next ? `${window.location.origin}${next}` : window.location.origin,
       });
+
       if (result.error) throw new Error(result.error.message || `Erro com ${provider}`);
       if (result.redirected) return;
     } catch (err: any) {
