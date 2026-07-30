@@ -16,42 +16,25 @@ export function Layout() {
   const navigate = useNavigate();
   const { user, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
-  const [settings, setSettings] = useState<Record<string, any>>({});
+  // Shared cache: one request for the whole app instead of one per component.
+  const { settings, refresh: refreshSettings } = useSettings();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const logo = settings.site_logo;
   const whatsapp = settings.whatsapp_config as { number?: string; enabled?: boolean } | undefined;
 
   useEffect(() => {
-    let isMounted = true;
-    const loadSettings = async () => {
-      try {
-        const { data, error } = await supabase.from("site_settings").select("*");
-        if (error) {
-          console.error("Layout: Error loading settings:", error);
-          return;
-        }
-        if (isMounted && data) {
-          const s: Record<string, any> = {};
-          data.forEach(item => { s[item.key] = item.value; });
-          setSettings(s);
-        }
-      } catch (err) {
-        console.error("Layout: Exception loading settings:", err);
-      }
-    };
-    loadSettings();
-
-    const channel = supabase.channel('site_settings_changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, () => {
-        loadSettings();
+    const channel = supabase
+      .channel("site_settings_changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "site_settings" }, () => {
+        void refreshSettings();
       })
       .subscribe();
 
     return () => {
-      isMounted = false;
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [refreshSettings]);
+
 
   // Apply custom app icon (favicon / apple-touch-icon / manifest icons) at runtime
   useEffect(() => {
