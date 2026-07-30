@@ -13,6 +13,7 @@ import { detectStore } from "@/lib/store-detector";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { usePoints } from "@/hooks/usePoints";
+import { loadShared } from "@/lib/shared-store";
 
 type RedirectAd = { enabled?: boolean; media_url?: string; link_url?: string; alt?: string };
 
