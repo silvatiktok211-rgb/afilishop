@@ -96,9 +96,12 @@ function ComunidadePage() {
       )
       .subscribe();
     // touch last_seen periodically
-    const tick = () => Promise.resolve(supabase.rpc("touch_last_seen")).catch(() => {});
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      return Promise.resolve(supabase.rpc("touch_last_seen")).catch(() => {});
+    };
     tick();
-    const id = setInterval(tick, 45_000);
+    const id = setInterval(tick, 60_000);
     return () => {
       supabase.removeChannel(channel);
       clearInterval(id);
