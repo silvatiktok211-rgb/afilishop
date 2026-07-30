@@ -1,24 +1,24 @@
-import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useSharedResource } from "@/lib/shared-store";
+
+export const SITE_SETTINGS_KEY = "site_settings";
+
+const EMPTY: Record<string, any> = {};
 
 export function useSettings() {
-  const [settings, setSettings] = useState<Record<string, any>>({});
-  const [loading, setLoading] = useState(true);
+  const { data: settings, loading, refresh } = useSharedResource<Record<string, any>>(
+    SITE_SETTINGS_KEY,
+    async () => {
+      const { data, error } = await supabase.from("site_settings").select("*");
+      if (error) throw error;
+      const s: Record<string, any> = {};
+      (data ?? []).forEach((item: any) => {
+        s[item.key] = item.value;
+      });
+      return s;
+    },
+    { ttl: 300_000, fallback: EMPTY },
+  );
 
-  useEffect(() => {
-    let isMounted = true;
-    async function load() {
-      const { data } = await supabase.from("site_settings").select("*");
-      if (data && isMounted) {
-        const s: Record<string, any> = {};
-        data.forEach(item => { s[item.key] = item.value; });
-        setSettings(s);
-      }
-      if (isMounted) setLoading(false);
-    }
-    load();
-    return () => { isMounted = false; };
-  }, []);
-
-  return { settings, loading };
+  return { settings, loading, refresh };
 }

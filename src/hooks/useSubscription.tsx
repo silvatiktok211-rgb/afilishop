@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useSharedResource } from "@/lib/shared-store";
 
 export type Plan = {
   id: string;
@@ -24,44 +24,42 @@ export type Subscription = {
   expires_at: string | null;
 };
 
+type SubState = { sub: Subscription | null; plan: Plan | null };
+const EMPTY_SUB: SubState = { sub: null, plan: null };
+
 export function useSubscription() {
   const { user } = useAuth();
-  const [sub, setSub] = useState<Subscription | null>(null);
-  const [plan, setPlan] = useState<Plan | null>(null);
-  const [loading, setLoading] = useState(true);
+  const key = user ? `subscription:${user.id}` : null;
 
-  const load = useCallback(async () => {
-    if (!user) {
-      setSub(null);
-      setPlan(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const { data: s } = await supabase
-      .from("user_subscriptions")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
-    if (s) {
-      setSub(s as any);
+  // Shared cache: several components on the same screen reuse one request.
+  const { data, loading, refresh } = useSharedResource<SubState>(
+    key,
+    async () => {
+      const { data: s } = await supabase
+        .from("user_subscriptions")
+        .select("*")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+      if (!s) return EMPTY_SUB;
       const { data: p } = await supabase
         .from("subscription_plans")
         .select("*")
-        .eq("id", s.plan_id)
+        .eq("id", (s as any).plan_id)
         .maybeSingle();
-      if (p) setPlan({ ...(p as any), benefits: (p as any).benefits || [] });
-    }
-    setLoading(false);
-  }, [user]);
+      return {
+        sub: s as any as Subscription,
+        plan: p ? ({ ...(p as any), benefits: (p as any).benefits || [] } as Plan) : null,
+      };
+    },
+    { ttl: 120_000, fallback: EMPTY_SUB },
+  );
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
+  const sub = data.sub;
+  const plan = data.plan;
   const slotsLeft = sub ? Math.max(sub.slots_total - sub.slots_used, 0) : 0;
-  return { sub, plan, slotsLeft, loading, reload: load };
+  return { sub, plan, slotsLeft, loading, reload: refresh };
 }
+
 
 export const TIER_LABELS: Record<number, { label: string; color: string; ring: string }> = {
   0: { label: "Free", color: "bg-zinc-200 text-zinc-700", ring: "" },
