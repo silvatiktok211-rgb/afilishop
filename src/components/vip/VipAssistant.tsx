@@ -750,6 +750,24 @@ export function VipAssistant() {
       {/* Affiliate input (visible after selection) */}
       {(stage === "ask_affiliate" || stage === "validating" || stage === "ready" || stage === "publishing") && (
         <div className="p-3 border-t border-zinc-100 bg-white space-y-2">
+          {selectedProduct && stage !== "publishing" && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={backToResults}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-zinc-700 hover:border-[#FF6B00] hover:text-[#FF6B00] transition"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Voltar aos resultados
+              </button>
+              <button
+                type="button"
+                onClick={newSearch}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-zinc-700 hover:border-[#FF6B00] hover:text-[#FF6B00] transition"
+              >
+                Nova busca
+              </button>
+            </div>
+          )}
           {selectedProduct && (
             <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden">
               {/* Gallery */}
