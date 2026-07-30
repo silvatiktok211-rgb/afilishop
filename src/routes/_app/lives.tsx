@@ -89,7 +89,10 @@ function LivesPage() {
       await refreshLives();
       setLoading(false);
     })();
-    const it = setInterval(refreshLives, 15000);
+    const it = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void refreshLives();
+    }, 15000);
     return () => clearInterval(it);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
