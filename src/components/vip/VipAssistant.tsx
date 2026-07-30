@@ -442,6 +442,30 @@ export function VipAssistant() {
   };
 
 
+  // Volta para a lista de resultados (desfaz a seleção acidental de um produto)
+  const backToResults = () => {
+    setSelectedProduct(null);
+    setDetail(null);
+    setDetailLoading(false);
+    setPendingId(null);
+    setAffiliate("");
+    setPhotoIdx(0);
+    setPreviewTab("fotos");
+    setChecklist({ found: false, category: false, prepared: false, ready: false });
+    setMessages((m) =>
+      m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: undefined } : msg)),
+    );
+    setStage("results");
+  };
+
+  const newSearch = () => {
+    backToResults();
+    setMessages([]);
+    setInput("");
+    setStage("greeting");
+    pushAssistant("Oba, o que vamos publicar hoje?");
+  };
+
   const onSelect = async (p: SearchResult) => {
     setLoading(true);
     setDetail(null);
