@@ -12,7 +12,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLoginConfig } from "@/hooks/useVisualConfig";
 
+function safeNext(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // only same-origin relative paths
+  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
+  return value;
+}
+
 export const Route = createFileRoute("/login")({
+  validateSearch: (s: Record<string, unknown>) => ({ next: safeNext(s.next) }),
   head: () => ({ meta: [{ title: "Entrar — AfiliShop" }] }),
   component: LoginPage,
 });
@@ -24,6 +32,7 @@ const schema = z.object({
 
 function LoginPage() {
   const navigate = useNavigate();
+  const { next } = Route.useSearch();
   const { config } = useLoginConfig();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,9 +44,14 @@ function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && user && profile) {
+      if (next) {
+        window.location.href = next;
+        return;
+      }
       navigate({ to: getDashboardRoute() });
     }
-  }, [user, profile, authLoading, getDashboardRoute, navigate]);
+  }, [user, profile, authLoading, getDashboardRoute, navigate, next]);
+
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
