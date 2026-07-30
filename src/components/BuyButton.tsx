@@ -25,15 +25,23 @@ export function BuyButton({ href, label = "Comprar agora", productId }: { href: 
   const store = detectStore(href);
 
   useEffect(() => {
-    supabase
-      .from("content_settings")
-      .select("value")
-      .eq("key", "redirect_ad")
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.value) setAd(data.value as RedirectAd);
-      });
+    // Shared cache so multiple buy buttons on a page share one request.
+    void loadShared<RedirectAd | null>(
+      "content_settings:redirect_ad",
+      async () => {
+        const { data } = await supabase
+          .from("content_settings")
+          .select("value")
+          .eq("key", "redirect_ad")
+          .maybeSingle();
+        return (data?.value as RedirectAd) ?? null;
+      },
+      300_000,
+    )
+      .then((value) => setAd(value))
+      .catch(() => undefined);
   }, []);
+
 
   const showAd = !!(ad?.enabled && ad.media_url);
   const delay = showAd ? 2500 : 1200;
