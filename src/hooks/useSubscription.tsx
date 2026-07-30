@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useSharedResource } from "@/lib/shared-store";
 
 export type Plan = {
   id: string;
