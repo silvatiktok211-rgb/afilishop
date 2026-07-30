@@ -38,7 +38,7 @@ export function PremiumProductsSection() {
         if (uids.length) {
           const { data: profs } = await supabase
             .from("profiles")
-            .select("id,display_name,avatar_url,username")
+            .select("id,display_name,avatar_url")
             .in("id", uids);
           const m = new Map((profs || []).map((p: any) => [p.id, p]));
           list.forEach((p) => { if (p.user_id) p.profile = m.get(p.user_id) || null; });
