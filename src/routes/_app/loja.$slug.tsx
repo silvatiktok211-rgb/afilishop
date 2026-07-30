@@ -18,8 +18,8 @@ type Store = {
   banner_url: string | null;
   description: string | null;
   policy: string | null;
-  contact_email: string | null;
-  contact_phone: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   rating_avg: number;
   rating_count: number;
   is_verified: boolean;
