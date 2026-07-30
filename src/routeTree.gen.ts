@@ -57,6 +57,7 @@ import { Route as AppAdminBannersRouteImport } from './routes/_app/admin/banners
 import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy'
 import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
 import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
@@ -306,6 +307,11 @@ const Char91DotmcpChar93InvokeToolToolRoute =
     path: '/.mcp/invoke-tool/$tool',
     getParentRoute: () => rootRouteImport,
   } as any)
+const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
+  id: '/.lovable/oauth/consent',
+  path: '/.lovable/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
   id: '/api/public/hooks/ml-refresh',
   path: '/api/public/hooks/ml-refresh',
@@ -357,6 +363,7 @@ export interface FileRoutesByFullPath {
   '/ranking': typeof AppRankingRoute
   '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -410,6 +417,7 @@ export interface FileRoutesByTo {
   '/seja-vendedor': typeof AppSejaVendedorRoute
   '/videos': typeof AppVideosRoute
   '/': typeof AppIndexRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -466,6 +474,7 @@ export interface FileRoutesById {
   '/_app/seja-vendedor': typeof AppSejaVendedorRoute
   '/_app/videos': typeof AppVideosRoute
   '/_app/': typeof AppIndexRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/_app/admin/ai-strategy': typeof AppAdminAiStrategyRoute
   '/_app/admin/anatomy': typeof AppAdminAnatomyRoute
@@ -522,6 +531,7 @@ export interface FileRouteTypes {
     | '/ranking'
     | '/seja-vendedor'
     | '/videos'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
@@ -575,6 +585,7 @@ export interface FileRouteTypes {
     | '/seja-vendedor'
     | '/videos'
     | '/'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/admin/ai-strategy'
     | '/admin/anatomy'
@@ -630,6 +641,7 @@ export interface FileRouteTypes {
     | '/_app/seja-vendedor'
     | '/_app/videos'
     | '/_app/'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/_app/admin/ai-strategy'
     | '/_app/admin/anatomy'
@@ -673,6 +685,7 @@ export interface RootRouteChildren {
   TermosRoute: typeof TermosRoute
   Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
@@ -1016,6 +1029,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.lovable/oauth/consent': {
+      id: '/.lovable/oauth/consent'
+      path: '/.lovable/oauth/consent'
+      fullPath: '/.lovable/oauth/consent'
+      preLoaderRoute: typeof DotlovableOauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/ml-refresh': {
       id: '/api/public/hooks/ml-refresh'
       path: '/api/public/hooks/ml-refresh'
@@ -1183,6 +1203,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,

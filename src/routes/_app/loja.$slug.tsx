@@ -18,8 +18,8 @@ type Store = {
   banner_url: string | null;
   description: string | null;
   policy: string | null;
-  contact_email: string | null;
-  contact_phone: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
   rating_avg: number;
   rating_count: number;
   is_verified: boolean;
@@ -45,9 +45,16 @@ function StorePage() {
   useEffect(() => {
     void (async () => {
       setLoading(true);
+      // Contact fields are restricted to signed-in users, so only request them
+      // when there is an active session.
+      const { data: sessionData } = await supabase.auth.getSession();
+      const isAuthed = !!sessionData.session;
+      const publicCols =
+        "id,owner_id,name,slug,logo_url,banner_url,description,policy,rating_avg,rating_count,is_verified,is_active";
+      const cols = isAuthed ? `${publicCols},contact_email,contact_phone` : publicCols;
       const { data: s } = await (supabase as any)
         .from("stores")
-        .select("*")
+        .select(cols)
         .eq("slug", slug)
         .eq("is_active", true)
         .maybeSingle();
@@ -56,6 +63,7 @@ function StorePage() {
         return;
       }
       setStore(s as Store);
+
 
       const [{ data: p }, { count: fc }, { count: vc }] = await Promise.all([
         supabase

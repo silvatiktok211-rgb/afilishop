@@ -1,0 +1,1 @@
+GRANT SELECT (policy, rating_avg, rating_count, is_verified) ON public.stores TO anon;
