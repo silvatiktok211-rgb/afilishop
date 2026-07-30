@@ -104,12 +104,20 @@ function AdminDashboard() {
       setRows([]);
     }
   };
-  useEffect(() => { 
+  useEffect(() => {
     load();
     loadSlots();
-    const interval = setInterval(() => { load(); loadSlots(); }, 30000); // Auto refresh every 30s
+    // Refresh less aggressively and only while the tab is visible: this screen
+    // aggregates the whole clicks table and was hitting the database every 30s
+    // even in background tabs.
+    const interval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      load();
+      loadSlots();
+    }, 120000);
     return () => clearInterval(interval);
   }, []);
+
 
   const onDelete = async (id: string) => {
     if (!confirm("Remover este produto?")) return;
