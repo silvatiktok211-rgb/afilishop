@@ -78,15 +78,26 @@ export function PremiumProductsSection() {
             const img = p.thumbnail || (Array.isArray(p.images) && p.images[0]) || "";
             const dn = p.profile?.username || p.profile?.display_name || "afiliado";
             return (
-              <motion.a
+              <motion.button
                 key={p.id}
-                href={p.original_affiliate_url || p.affiliate_link}
-                target="_blank"
-                rel="noopener noreferrer sponsored"
+                type="button"
+                onClick={() => {
+                  setSeed({
+                    mlItemId: p.ml_item_id,
+                    title: p.title,
+                    thumbnail: img || null,
+                    price: p.current_price,
+                    originalPrice: p.original_price,
+                    discount: p.discount_percentage,
+                    buyUrl: p.original_affiliate_url || p.affiliate_link,
+                    productId: p.id,
+                  });
+                  setOpen(true);
+                }}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.04 }}
-                className="group w-[168px] shrink-0 snap-start rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
+                className="group text-left w-[168px] shrink-0 snap-start rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
               >
                 <div className="relative aspect-square bg-muted">
                   <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-yellow-100 text-yellow-800 px-1.5 py-0.5 text-[9px] font-black">
