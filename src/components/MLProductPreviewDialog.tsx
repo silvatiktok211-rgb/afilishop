@@ -92,16 +92,24 @@ export function MLProductPreviewDialog({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pb-4">
-          <h2 className="text-[15px] font-semibold leading-snug text-foreground">{title}</h2>
+          <DialogTitle className="text-[15px] font-semibold leading-snug text-foreground">
+            {title}
+          </DialogTitle>
 
-          <div className="mt-2">
-            {original && original > price ? (
-              <span className="block text-xs text-muted-foreground line-through">
-                {formatPrice(original, "BRL")}
-              </span>
-            ) : null}
-            <span className="text-2xl font-black text-primary">{formatPrice(price, "BRL")}</span>
-          </div>
+          {price > 0 ? (
+            <div className="mt-2">
+              {original && original > price ? (
+                <span className="block text-xs text-muted-foreground line-through">
+                  {formatPrice(original, "BRL")}
+                </span>
+              ) : null}
+              <span className="text-2xl font-black text-primary">{formatPrice(price, "BRL")}</span>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm font-semibold text-muted-foreground">
+              Preço atualizado no Mercado Livre
+            </p>
+          )}
 
           <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
             {detail?.rating_average ? (
