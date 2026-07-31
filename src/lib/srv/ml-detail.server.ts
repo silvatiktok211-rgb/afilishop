@@ -102,7 +102,7 @@ export async function fetchPublicMLDetail(
     : [];
 
   if (!description && attributes.length) {
-    description = attributes.map((a) => `${a.name}: ${a.value}`).join(" • ");
+    description = attributes.map((a: { name: string; value: string }) => `${a.name}: ${a.value}`).join(" • ");
   }
 
   let reviews: MLPublicDetail["reviews"] = [];
