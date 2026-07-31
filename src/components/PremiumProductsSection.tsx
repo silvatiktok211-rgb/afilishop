@@ -5,6 +5,7 @@ import { Crown, Heart, Star, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
+import { MLProductPreviewDialog, type MLPreviewSeed } from "@/components/MLProductPreviewDialog";
 
 type PremiumProd = {
   id: string;
@@ -23,6 +24,8 @@ type PremiumProd = {
 
 export function PremiumProductsSection() {
   const [items, setItems] = useState<PremiumProd[] | null>(null);
+  const [seed, setSeed] = useState<MLPreviewSeed | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -78,27 +81,40 @@ export function PremiumProductsSection() {
             const img = p.thumbnail || (Array.isArray(p.images) && p.images[0]) || "";
             const dn = p.profile?.username || p.profile?.display_name || "afiliado";
             return (
-              <motion.a
+              <motion.button
                 key={p.id}
-                href={p.original_affiliate_url || p.affiliate_link}
-                target="_blank"
-                rel="noopener noreferrer sponsored"
+                type="button"
+                onClick={() => {
+                  setSeed({
+                    mlItemId: p.ml_item_id,
+                    title: p.title,
+                    thumbnail: img || null,
+                    price: p.current_price,
+                    originalPrice: p.original_price,
+                    discount: p.discount_percentage,
+                    buyUrl: p.original_affiliate_url || p.affiliate_link,
+                    productId: p.id,
+                  });
+                  setOpen(true);
+                }}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.04 }}
-                className="group w-[168px] shrink-0 snap-start rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
+                className="group text-left w-[168px] shrink-0 snap-start rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
               >
                 <div className="relative aspect-square bg-muted">
                   <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-yellow-100 text-yellow-800 px-1.5 py-0.5 text-[9px] font-black">
                     <Crown className="h-2.5 w-2.5" fill="currentColor" /> IP
                   </span>
-                  <button
-                    onClick={(e) => { e.preventDefault(); }}
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     aria-label="Favoritar"
                     className="absolute top-1.5 right-1.5 z-10 grid h-7 w-7 place-items-center rounded-full bg-white/90 backdrop-blur shadow-sm hover:bg-white transition"
                   >
                     <Heart className="h-3.5 w-3.5 text-zinc-500" />
-                  </button>
+                  </span>
                   {img ? (
                     <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform duration-300" />
                   ) : null}
@@ -134,11 +150,13 @@ export function PremiumProductsSection() {
                     <BadgeCheck className="h-3 w-3 text-primary shrink-0" fill="currentColor" stroke="white" />
                   </div>
                 </div>
-              </motion.a>
+              </motion.button>
             );
           })}
         </div>
       )}
+
+      <MLProductPreviewDialog seed={seed} open={open} onOpenChange={setOpen} />
     </section>
   );
 }
