@@ -116,6 +116,7 @@ export const Route = createFileRoute("/_app/")({
         supabase
           .from("banners")
           .select("id,type,media_url,title,subtitle,link_url")
+          .eq("is_active", true)
           .order("sort_order", { ascending: true }),
       ]);
 
