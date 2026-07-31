@@ -5,6 +5,7 @@ import { Crown, Heart, Star, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
+import { MLProductPreviewDialog, type MLPreviewSeed } from "@/components/MLProductPreviewDialog";
 
 type PremiumProd = {
   id: string;
