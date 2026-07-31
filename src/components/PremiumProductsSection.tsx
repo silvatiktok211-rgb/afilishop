@@ -106,13 +106,15 @@ export function PremiumProductsSection() {
                   <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-yellow-100 text-yellow-800 px-1.5 py-0.5 text-[9px] font-black">
                     <Crown className="h-2.5 w-2.5" fill="currentColor" /> IP
                   </span>
-                  <button
-                    onClick={(e) => { e.preventDefault(); }}
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     aria-label="Favoritar"
                     className="absolute top-1.5 right-1.5 z-10 grid h-7 w-7 place-items-center rounded-full bg-white/90 backdrop-blur shadow-sm hover:bg-white transition"
                   >
                     <Heart className="h-3.5 w-3.5 text-zinc-500" />
-                  </button>
+                  </span>
                   {img ? (
                     <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform duration-300" />
                   ) : null}
