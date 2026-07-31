@@ -145,11 +145,13 @@ export function PremiumProductsSection() {
                     <BadgeCheck className="h-3 w-3 text-primary shrink-0" fill="currentColor" stroke="white" />
                   </div>
                 </div>
-              </motion.a>
+              </motion.button>
             );
           })}
         </div>
       )}
+
+      <MLProductPreviewDialog seed={seed} open={open} onOpenChange={setOpen} />
     </section>
   );
 }
