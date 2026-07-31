@@ -24,6 +24,8 @@ type PremiumProd = {
 
 export function PremiumProductsSection() {
   const [items, setItems] = useState<PremiumProd[] | null>(null);
+  const [seed, setSeed] = useState<MLPreviewSeed | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     (async () => {
