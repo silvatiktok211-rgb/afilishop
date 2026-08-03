@@ -204,26 +204,62 @@ export function VideoFeedItem({
     } catch {}
   };
 
-  const handleDelete = async () => {
-    if (needsReason && !reason.trim()) {
-      toast.error("Informe o motivo da exclusão");
-      return;
+  const removeStorageFile = async () => {
+    try {
+      const marker = "/storage/v1/object/public/videos/";
+      const idx = video.video_url.indexOf(marker);
+      if (idx === -1) return;
+      const path = decodeURIComponent(video.video_url.slice(idx + marker.length).split("?")[0]);
+      if (path) await supabase.storage.from("videos").remove([path]);
+    } catch {
+      /* best effort */
     }
+  };
+
+  const runDelete = async (reasonText?: string) => {
     setDeleting(true);
+    let ip: string | undefined;
+    if (reasonText) {
+      try {
+        const r = await fetch("https://api.ipify.org?format=json");
+        ip = (await r.json())?.ip;
+      } catch {
+        /* ip is optional */
+      }
+    }
+    await removeStorageFile();
     const { error } = await supabase.rpc("admin_delete_video", {
       _video_id: video.id,
-      _reason: needsReason ? reason.trim() : undefined,
+      _reason: reasonText ?? undefined,
+      _ip: ip ?? undefined,
     });
     setDeleting(false);
     if (error) {
       toast.error(error.message || "Falha ao excluir vídeo");
       return;
     }
-    toast.success("Vídeo excluído");
-    setConfirmOpen(false);
-    setReason("");
+    if (reasonText) {
+      toast.success("Vídeo removido com sucesso e o usuário foi notificado");
+      setModOpen(false);
+      setReasonChoice(MODERATION_REASONS[0]);
+      setReasonOther("");
+    } else {
+      toast.success("Vídeo excluído");
+      setConfirmOpen(false);
+    }
     onDeleted?.(video.id);
   };
+
+  const handleDelete = () => runDelete();
+
+  const handleModerate = () => {
+    if (!finalReason) {
+      toast.error("Informe o motivo da remoção");
+      return;
+    }
+    void runDelete(finalReason);
+  };
+
 
   return (
     <div className="relative h-full w-full snap-start snap-always bg-black flex items-center justify-center overflow-hidden">
