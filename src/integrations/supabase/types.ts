@@ -1932,6 +1932,39 @@ export type Database = {
           },
         ]
       }
+      video_moderation_logs: {
+        Row: {
+          admin_id: string
+          admin_name: string | null
+          created_at: string
+          id: string
+          ip_address: string | null
+          owner_id: string
+          reason: string
+          video_id: string
+        }
+        Insert: {
+          admin_id: string
+          admin_name?: string | null
+          created_at?: string
+          id?: string
+          ip_address?: string | null
+          owner_id: string
+          reason: string
+          video_id: string
+        }
+        Update: {
+          admin_id?: string
+          admin_name?: string | null
+          created_at?: string
+          id?: string
+          ip_address?: string | null
+          owner_id?: string
+          reason?: string
+          video_id?: string
+        }
+        Relationships: []
+      }
       video_shares: {
         Row: {
           channel: string
@@ -2130,7 +2163,7 @@ export type Database = {
         Returns: undefined
       }
       admin_delete_video: {
-        Args: { _reason?: string; _video_id: string }
+        Args: { _ip?: string; _reason?: string; _video_id: string }
         Returns: undefined
       }
       block_user: { Args: { target_user_id: string }; Returns: undefined }

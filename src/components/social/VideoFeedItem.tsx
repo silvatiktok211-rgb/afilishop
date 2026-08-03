@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark, ShieldAlert } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,17 @@ import { FollowButton } from "./FollowButton";
 import { ProductMiniCard } from "./ProductMiniCard";
 import { toast } from "sonner";
 import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
+
+const MODERATION_REASONS = [
+  "Violação das diretrizes da comunidade",
+  "Conteúdo impróprio",
+  "Spam",
+  "Direitos autorais",
+  "Informação falsa",
+  "Assédio ou discurso de ódio",
+  "Outro",
+] as const;
+
 
 export type SocialVideo = {
   id: string;
@@ -64,13 +75,17 @@ export function VideoFeedItem({
     }
   });
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [modOpen, setModOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [reasonChoice, setReasonChoice] = useState<string>(MODERATION_REASONS[0]);
+  const [reasonOther, setReasonOther] = useState("");
   const [speed, setSpeed] = useState(1);
   const SPEEDS = [1, 1.5, 2, 3];
   const isOwner = !!user && user.id === video.user_id;
-  const canDelete = !!user && (isOwner || isAdmin);
-  const needsReason = !!user && isAdmin && !isOwner;
+  const canDelete = !!user && isOwner;
+  const canModerate = !!user && !!isAdmin && !isOwner;
+  const finalReason = reasonChoice === "Outro" ? reasonOther.trim() : reasonChoice;
+
 
   const maxProgressRef = useRef(0);
   const reportedRef = useRef(false);
@@ -189,26 +204,62 @@ export function VideoFeedItem({
     } catch {}
   };
 
-  const handleDelete = async () => {
-    if (needsReason && !reason.trim()) {
-      toast.error("Informe o motivo da exclusão");
-      return;
+  const removeStorageFile = async () => {
+    try {
+      const marker = "/storage/v1/object/public/videos/";
+      const idx = video.video_url.indexOf(marker);
+      if (idx === -1) return;
+      const path = decodeURIComponent(video.video_url.slice(idx + marker.length).split("?")[0]);
+      if (path) await supabase.storage.from("videos").remove([path]);
+    } catch {
+      /* best effort */
     }
+  };
+
+  const runDelete = async (reasonText?: string) => {
     setDeleting(true);
+    let ip: string | undefined;
+    if (reasonText) {
+      try {
+        const r = await fetch("https://api.ipify.org?format=json");
+        ip = (await r.json())?.ip;
+      } catch {
+        /* ip is optional */
+      }
+    }
+    await removeStorageFile();
     const { error } = await supabase.rpc("admin_delete_video", {
       _video_id: video.id,
-      _reason: needsReason ? reason.trim() : undefined,
+      _reason: reasonText ?? undefined,
+      _ip: ip ?? undefined,
     });
     setDeleting(false);
     if (error) {
       toast.error(error.message || "Falha ao excluir vídeo");
       return;
     }
-    toast.success("Vídeo excluído");
-    setConfirmOpen(false);
-    setReason("");
+    if (reasonText) {
+      toast.success("Vídeo removido com sucesso e o usuário foi notificado");
+      setModOpen(false);
+      setReasonChoice(MODERATION_REASONS[0]);
+      setReasonOther("");
+    } else {
+      toast.success("Vídeo excluído");
+      setConfirmOpen(false);
+    }
     onDeleted?.(video.id);
   };
+
+  const handleDelete = () => runDelete();
+
+  const handleModerate = () => {
+    if (!finalReason) {
+      toast.error("Informe o motivo da remoção");
+      return;
+    }
+    void runDelete(finalReason);
+  };
+
 
   return (
     <div className="relative h-full w-full snap-start snap-always bg-black flex items-center justify-center overflow-hidden">
@@ -324,35 +375,96 @@ export function VideoFeedItem({
             <span className="text-xs font-semibold drop-shadow-md">Excluir</span>
           </button>
         )}
+
+        {canModerate && (
+          <button
+            onClick={() => setModOpen(true)}
+            className="flex flex-col items-center gap-1 group"
+            aria-label="Remover por moderação"
+          >
+            <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
+              <ShieldAlert className="h-7 w-7 drop-shadow-lg text-amber-400" strokeWidth={2.2} />
+            </span>
+            <span className="text-[10px] font-semibold drop-shadow-md text-center leading-tight">
+              Remover por
+              <br />
+              moderação
+            </span>
+          </button>
+        )}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={(o) => { setConfirmOpen(o); if (!o) setReason(""); }}>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir vídeo?</AlertDialogTitle>
             <AlertDialogDescription>
-              {needsReason
-                ? "Informe o motivo da remoção. O usuário será notificado."
-                : "Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente."}
+              Esta ação não pode ser desfeita. O vídeo será removido do feed permanentemente.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {needsReason && (
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Ex: Conteúdo inadequado, viola as regras..."
-              rows={3}
-              maxLength={500}
-            />
-          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting || (needsReason && !reason.trim())}>
+            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
               {deleting ? "Excluindo..." : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog open={modOpen} onOpenChange={(o) => !deleting && setModOpen(o)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover por moderação</AlertDialogTitle>
+            <AlertDialogDescription>
+              Selecione o motivo da remoção. O dono do vídeo será notificado automaticamente e a ação
+              ficará registrada.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="space-y-2 max-h-[46vh] overflow-y-auto">
+            {MODERATION_REASONS.map((r) => (
+              <label
+                key={r}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer transition-colors ${
+                  reasonChoice === r ? "border-primary bg-primary/5 font-semibold" : "border-border"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={`mod-reason-${video.id}`}
+                  className="accent-current"
+                  checked={reasonChoice === r}
+                  onChange={() => setReasonChoice(r)}
+                />
+                {r}
+              </label>
+            ))}
+            {reasonChoice === "Outro" && (
+              <Textarea
+                value={reasonOther}
+                onChange={(e) => setReasonOther(e.target.value)}
+                placeholder="Descreva o motivo da remoção"
+                rows={3}
+                maxLength={500}
+              />
+            )}
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleModerate();
+              }}
+              disabled={deleting || !finalReason}
+            >
+              {deleting ? "Removendo..." : "Remover vídeo"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
 
       {/* Bottom overlay */}
       <div className="absolute bottom-[88px] left-0 right-0 px-4 pb-2 pt-6 bg-gradient-to-t from-black/85 via-black/40 to-transparent text-white space-y-2.5">
