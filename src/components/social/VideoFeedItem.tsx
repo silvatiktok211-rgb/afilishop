@@ -75,13 +75,17 @@ export function VideoFeedItem({
     }
   });
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [modOpen, setModOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [reasonChoice, setReasonChoice] = useState<string>(MODERATION_REASONS[0]);
+  const [reasonOther, setReasonOther] = useState("");
   const [speed, setSpeed] = useState(1);
   const SPEEDS = [1, 1.5, 2, 3];
   const isOwner = !!user && user.id === video.user_id;
-  const canDelete = !!user && (isOwner || isAdmin);
-  const needsReason = !!user && isAdmin && !isOwner;
+  const canDelete = !!user && isOwner;
+  const canModerate = !!user && !!isAdmin && !isOwner;
+  const finalReason = reasonChoice === "Outro" ? reasonOther.trim() : reasonChoice;
+
 
   const maxProgressRef = useRef(0);
   const reportedRef = useRef(false);
