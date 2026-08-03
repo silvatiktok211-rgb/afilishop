@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark, ShieldAlert } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,17 @@ import { FollowButton } from "./FollowButton";
 import { ProductMiniCard } from "./ProductMiniCard";
 import { toast } from "sonner";
 import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
+
+const MODERATION_REASONS = [
+  "Violação das diretrizes da comunidade",
+  "Conteúdo impróprio",
+  "Spam",
+  "Direitos autorais",
+  "Informação falsa",
+  "Assédio ou discurso de ódio",
+  "Outro",
+] as const;
+
 
 export type SocialVideo = {
   id: string;
