@@ -46,3 +46,12 @@ export {
   assistantPublish,
   assistantChat,
 } from "@/lib/srv/assistant.functions";
+export {
+  runSeoAgent,
+  runTrendsAgent,
+  runModerationAgent,
+  runRecommendationsAgent,
+  listAiSuggestions,
+  reviewAiSuggestion,
+} from "@/lib/srv/ai-director.functions";
+

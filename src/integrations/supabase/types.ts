@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_agent_runs: {
+        Row: {
+          agent: string
+          created_at: string
+          duration_ms: number | null
+          error: string | null
+          id: string
+          items_analyzed: number
+          model: string | null
+          run_by: string | null
+          suggestions_created: number
+        }
+        Insert: {
+          agent: string
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          items_analyzed?: number
+          model?: string | null
+          run_by?: string | null
+          suggestions_created?: number
+        }
+        Update: {
+          agent?: string
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          items_analyzed?: number
+          model?: string | null
+          run_by?: string | null
+          suggestions_created?: number
+        }
+        Relationships: []
+      }
       ai_notification_dispatch: {
         Row: {
           clicked_at: string | null
@@ -75,6 +111,75 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ai_suggestions: {
+        Row: {
+          agent: string
+          applied_at: string | null
+          apply_error: string | null
+          auto_apply: boolean
+          created_at: string
+          current_value: Json
+          entity_id: string | null
+          entity_label: string | null
+          entity_type: string
+          id: string
+          issues: Json
+          level: number
+          needs_approval: boolean
+          reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          sales_potential: string | null
+          seo_score: number | null
+          status: string
+          suggested_value: Json
+        }
+        Insert: {
+          agent: string
+          applied_at?: string | null
+          apply_error?: string | null
+          auto_apply?: boolean
+          created_at?: string
+          current_value?: Json
+          entity_id?: string | null
+          entity_label?: string | null
+          entity_type: string
+          id?: string
+          issues?: Json
+          level?: number
+          needs_approval?: boolean
+          reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sales_potential?: string | null
+          seo_score?: number | null
+          status?: string
+          suggested_value?: Json
+        }
+        Update: {
+          agent?: string
+          applied_at?: string | null
+          apply_error?: string | null
+          auto_apply?: boolean
+          created_at?: string
+          current_value?: Json
+          entity_id?: string | null
+          entity_label?: string | null
+          entity_type?: string
+          id?: string
+          issues?: Json
+          level?: number
+          needs_approval?: boolean
+          reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sales_potential?: string | null
+          seo_score?: number | null
+          status?: string
+          suggested_value?: Json
+        }
+        Relationships: []
       }
       app_secrets: {
         Row: {
