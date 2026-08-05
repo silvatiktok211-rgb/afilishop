@@ -37,33 +37,57 @@ async function assertAdmin(supabase: any, userId: string) {
 
 type Provider = { url: string; headers: Record<string, string>; model: string; name: string };
 
-async function resolveProvider(): Promise<Provider | null> {
+async function resolveProviders(): Promise<Provider[]> {
+  const list: Provider[] = [];
+
   const xai = (process.env.XAI_API_KEY ?? "").trim();
   if (xai) {
-    return {
+    list.push({
       name: "grok",
       url: "https://api.x.ai/v1/chat/completions",
       headers: { Authorization: `Bearer ${xai}`, "Content-Type": "application/json" },
       model: "grok-4-latest",
-    };
+    });
   }
-  const admin = getAdmin();
-  const { data } = await admin
-    .from("app_secrets" as any)
-    .select("value")
-    .eq("key", "ai_keys")
-    .maybeSingle();
-  const groq = ((data as any)?.value as any)?.groq_api_key ?? "";
-  if (groq) {
-    return {
-      name: "groq",
-      url: "https://api.groq.com/openai/v1/chat/completions",
-      headers: { Authorization: `Bearer ${groq}`, "Content-Type": "application/json" },
-      model: "llama-3.3-70b-versatile",
-    };
+
+  try {
+    const admin = getAdmin();
+    const { data } = await admin
+      .from("app_secrets" as any)
+      .select("value")
+      .eq("key", "ai_keys")
+      .maybeSingle();
+    const groq = ((data as any)?.value as any)?.groq_api_key ?? "";
+    if (groq) {
+      list.push({
+        name: "groq",
+        url: "https://api.groq.com/openai/v1/chat/completions",
+        headers: { Authorization: `Bearer ${groq}`, "Content-Type": "application/json" },
+        model: "llama-3.3-70b-versatile",
+      });
+    }
+  } catch {
+    /* segue para o fallback */
   }
-  return null;
+
+  // Fallback sempre disponível: gateway de IA da plataforma
+  const lovable = (process.env.LOVABLE_API_KEY ?? "").trim();
+  if (lovable) {
+    list.push({
+      name: "lovable",
+      url: "https://ai.gateway.lovable.dev/v1/chat/completions",
+      headers: { Authorization: `Bearer ${lovable}`, "Content-Type": "application/json" },
+      model: "google/gemini-3-flash-preview",
+    });
+  }
+
+  return list;
 }
+
+async function resolveProvider(): Promise<Provider | null> {
+  return (await resolveProviders())[0] ?? null;
+}
+
 
 const DIRECTOR_SYSTEM = `Você é a IA Oficial da AfiliShop, Diretora de Inteligência da plataforma.
 Sua missão: aumentar vendas, conversão, tempo de permanência, qualidade dos anúncios e SEO no Google.
