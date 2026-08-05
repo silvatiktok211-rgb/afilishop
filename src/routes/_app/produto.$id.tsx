@@ -264,43 +264,8 @@ function ProductPage() {
   return (
     <>
       <article className="px-4 py-4 md:grid md:grid-cols-2 md:gap-8">
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              const i = gallery.findIndex((g) => g === selectedImage);
-              setGalleryIndex(i >= 0 ? i : 0);
-              setGalleryOpen(true);
-            }}
-            className="relative overflow-hidden rounded-3xl bg-white aspect-square flex items-center justify-center shadow-sm border border-border group"
-            aria-label="Ampliar galeria"
-          >
-            {selectedImage ? (
-              <img src={selectedImage} alt={product.title} className="h-full w-full object-contain p-4" />
-            ) : (
-              <ImageIcon className="h-16 w-16 text-muted-foreground" />
-            )}
-            <span className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 group-hover:opacity-100 transition-opacity">
-              <Maximize2 className="h-3 w-3" /> Ver galeria
-            </span>
-          </button>
+        <ProductMediaCarousel media={gallery} title={product.title} />
 
-          {gallery.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-              {gallery.map((img, i) => (
-                <button
-                  key={i}
-                  onClick={() => setSelectedImage(img)}
-                  className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
-                    selectedImage === img ? "border-primary shadow-md" : "border-transparent bg-muted/50"
-                  }`}
-                >
-                  <img src={img} alt={`${product.title} ${i + 1}`} className="h-full w-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
 
         <div className="mt-4 md:mt-0">
           {product.category && (
