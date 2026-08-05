@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ImageIcon, ExternalLink, ShieldCheck, Star, ThumbsUp, Trash2, Pin, CreditCard, Package, CheckCircle2, Send, Maximize2 } from "lucide-react";
+import { Heart, ExternalLink, ShieldCheck, CreditCard, Package, CheckCircle2, Send } from "lucide-react";
 import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,20 +12,14 @@ import { TrustBadges } from "@/components/TrustBadges";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
-import { ProductGalleryDialog, type GalleryMedia } from "@/components/ProductGalleryDialog";
+import { ProductMediaCarousel } from "@/components/product/ProductMediaCarousel";
+import { ProductSocial } from "@/components/product/ProductSocial";
 import {
   trackProductDetailView,
   getProductMLEnrichment,
-  addProductComment,
-  listProductComments,
-  promoteProductComment,
-  deleteProductComment,
 } from "@/lib/product-detail.functions";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+
 
 type Offer = { id: string; store: string; url: string; price: number | null; currency: string };
 
