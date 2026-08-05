@@ -128,8 +128,8 @@ function ProductPage() {
 	        prod.affiliate_url = ml.affiliate_link;
 	      }
 	      setProduct(prod ?? null);
-      if (prod?.image_url) setSelectedImage(prod.image_url);
       setOffers((o as Offer[]) ?? []);
+
       setHistory(((h as { price: number }[]) ?? []).map((r) => Number(r.price)));
     })();
   }, [id]);
@@ -172,12 +172,8 @@ function ProductPage() {
     return Array.from(new Set(all.filter((img): img is string => typeof img === "string" && img.length > 0)));
   }, [enrich, product]);
 
-  useEffect(() => {
-    if (!product || gallery.length === 0) return;
-    if (!selectedImage || !gallery.includes(selectedImage)) {
-      setSelectedImage(gallery[0]);
-    }
-  }, [gallery, product, selectedImage]);
+
+
 
   if (product === undefined) {
     return (
