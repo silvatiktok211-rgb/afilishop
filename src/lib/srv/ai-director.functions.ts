@@ -106,7 +106,7 @@ NÍVEIS DE AÇÃO: 1 correção de português · 2 melhoria de título · 3 melh
 
 Responda SEMPRE apenas com JSON válido, sem texto fora do JSON e sem blocos de código.`;
 
-async function callLLM(userPrompt: string, provider: Provider): Promise<any> {
+async function callOne(userPrompt: string, provider: Provider): Promise<any> {
   const res = await fetch(provider.url, {
     method: "POST",
     headers: provider.headers,
@@ -133,6 +133,22 @@ async function callLLM(userPrompt: string, provider: Provider): Promise<any> {
     throw new Error("A IA retornou um JSON inválido.");
   }
 }
+
+/** Tenta o provedor escolhido e, em caso de falha (403, cota, etc.), os demais. */
+async function callLLM(userPrompt: string, provider: Provider): Promise<any> {
+  const all = await resolveProviders();
+  const ordered = [provider, ...all.filter((p) => p.name !== provider.name)];
+  let lastError: unknown = null;
+  for (const p of ordered) {
+    try {
+      return await callOne(userPrompt, p);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Falha ao consultar a IA.");
+}
+
 
 async function logRun(row: {
   agent: string;
