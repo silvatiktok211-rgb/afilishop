@@ -103,82 +103,16 @@ function ProductPage() {
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [history, setHistory] = useState<number[]>([]);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [comments, setComments] = useState<any[]>([]);
-  const [commentText, setCommentText] = useState("");
-  const [rating, setRating] = useState(5);
-  const [submitting, setSubmitting] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const [galleryIndex, setGalleryIndex] = useState(0);
-  
+
   const { isFavorite, toggle } = useFavorites();
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
   const track = useServerFn(trackProductDetailView);
   const enrichFn = useServerFn(getProductMLEnrichment);
-  const submitComment = useServerFn(addProductComment);
-  const fetchComments = useServerFn(listProductComments);
-  const pinComment = useServerFn(promoteProductComment);
-  const removeComment = useServerFn(deleteProductComment);
   const [enrich, setEnrich] = useState<any | null>(null);
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
-  const loadComments = async () => {
-    if (!isUuid) return;
-    try {
-      const res = await fetchComments({ data: { productId: id } });
-      setComments(res.comments || []);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  useEffect(() => {
-    loadComments();
-  }, [id]);
-
-  const handleCommentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) {
-      toast.error("Faça login para comentar");
-      return;
-    }
-    if (!commentText.trim()) return;
-    setSubmitting(true);
-    try {
-      await submitComment({ data: { productId: id, content: commentText, rating } });
-      setCommentText("");
-      setRating(5);
-      loadComments();
-      toast.success("Comentário enviado");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao enviar");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handlePromote = async (commentId: string, currentStatus: boolean) => {
-    try {
-      await pinComment({ data: { commentId, promote: !currentStatus } });
-      loadComments();
-      toast.success(currentStatus ? "Destaque removido" : "Comentário destacado");
-    } catch (err) {
-      toast.error("Erro ao alterar destaque");
-    }
-  };
-
-  const handleDeleteComment = async (commentId: string) => {
-    if (!confirm("Deseja apagar este comentário?")) return;
-    try {
-      await removeComment({ data: { commentId } });
-      loadComments();
-      toast.success("Comentário apagado");
-    } catch (err) {
-      toast.error("Erro ao apagar");
-    }
-  };
 
 	  useEffect(() => {
 	    if (!isUuid) { setProduct(null); return; }
