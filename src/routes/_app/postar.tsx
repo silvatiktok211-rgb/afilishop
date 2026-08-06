@@ -346,7 +346,10 @@ function PostarPage() {
               ))}
             </div>
           )}
-          <p className="px-1 text-xs text-muted-foreground">Você só pode divulgar produtos vinculados à sua própria conta.</p>
+          {linkedProduct && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setLinkedProduct(null)} className="h-auto px-1 py-0.5 text-xs text-destructive">Remover produto vinculado</Button>
+          )}
+          <p className="px-1 text-xs text-muted-foreground">Vincular produto é opcional. Só é possível divulgar produtos da sua própria conta.</p>
 
         </section>
 
