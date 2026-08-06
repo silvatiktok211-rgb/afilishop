@@ -208,11 +208,11 @@ function PostarPage() {
         user_id: user.id,
         video_url: publicVideo.publicUrl,
         description: fullDescription,
-        product_id: linkedProduct.source === "catalog" ? linkedProduct.id : null,
-        product_external_url: linkedProduct.affiliate_url,
-        product_title: linkedProduct.title || title.trim() || null,
-        product_image: linkedProduct.image_url,
-        product_price: linkedProduct.price ? Number(linkedProduct.price) : null,
+        product_id: linkedProduct?.source === "catalog" ? linkedProduct.id : null,
+        product_external_url: linkedProduct?.affiliate_url ?? null,
+        product_title: linkedProduct ? linkedProduct.title || title.trim() || null : null,
+        product_image: linkedProduct?.image_url ?? null,
+        product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
       });
       if (insertError) throw insertError;
 
