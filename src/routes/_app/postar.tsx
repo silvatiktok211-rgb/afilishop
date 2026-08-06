@@ -325,7 +325,7 @@ function PostarPage() {
           <FieldRow icon={Hash} label="Hashtags" hint={hashtags || "Ex: #promoção #achadinhos #ofertas"}>
             <Input value={hashtags} onChange={(event) => setHashtags(event.target.value)} placeholder="Ex: #promoção #achadinhos #ofertas" className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm font-medium text-primary shadow-none focus-visible:ring-0" />
           </FieldRow>
-          <FieldRow icon={ShoppingBag} label="Produto vinculado (obrigatório)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
+          <FieldRow icon={ShoppingBag} label="Produto vinculado (opcional)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
             {linkedProduct && <span className="mt-0.5 block text-xs font-semibold text-primary">R$ {Number(linkedProduct.price || 0).toFixed(2)}</span>}
           </FieldRow>
           {productPickerOpen && (
