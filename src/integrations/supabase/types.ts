@@ -1749,6 +1749,7 @@ export type Database = {
           product_image: string | null
           product_price: number | null
           product_title: string | null
+          shares_count: number
           thumbnail_url: string | null
           updated_at: string
           user_id: string
@@ -1768,6 +1769,7 @@ export type Database = {
           product_image?: string | null
           product_price?: number | null
           product_title?: string | null
+          shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
           user_id: string
@@ -1787,6 +1789,7 @@ export type Database = {
           product_image?: string | null
           product_price?: number | null
           product_title?: string | null
+          shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
           user_id?: string
@@ -2407,6 +2410,15 @@ export type Database = {
       }
       admin_delete_video: {
         Args: { _ip?: string; _reason?: string; _video_id: string }
+        Returns: undefined
+      }
+      admin_set_video_metrics: {
+        Args: {
+          _likes: number
+          _shares: number
+          _video_id: string
+          _views: number
+        }
         Returns: undefined
       }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
