@@ -50,7 +50,11 @@ type Product = {
   title: string;
   price: number | string | null;
   image_url: string | null;
+  /** "catalog" = produto próprio na AfiliShop, "vip" = slot de afiliado VIP do usuário */
+  source: "catalog" | "vip";
+  affiliate_url: string | null;
 };
+
 
 type FieldRowProps = {
   icon: React.ElementType;
