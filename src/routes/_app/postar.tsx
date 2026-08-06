@@ -117,14 +117,43 @@ function PostarPage() {
 
   useEffect(() => {
     if (!user) return;
-    supabase
-      .from("products")
-      .select("id,title,price,image_url")
-      .eq("created_by", user.id)
-      .order("created_at", { ascending: false })
-      .limit(30)
-      .then(({ data }) => setMyProducts((data || []) as Product[]));
+    // Somente produtos do próprio usuário: catálogo criado por ele + slots VIP dele.
+    void (async () => {
+      const [catalog, vip] = await Promise.all([
+        supabase
+          .from("products")
+          .select("id,title,price,image_url,affiliate_url")
+          .eq("created_by", user.id)
+          .order("created_at", { ascending: false })
+          .limit(30),
+        supabase
+          .from("ml_products")
+          .select("id,title,current_price,thumbnail,affiliate_link")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
+
+      const catalogItems: Product[] = (catalog.data || []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        price: p.price,
+        image_url: p.image_url,
+        source: "catalog",
+        affiliate_url: p.affiliate_url,
+      }));
+      const vipItems: Product[] = (vip.data || []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        price: p.current_price,
+        image_url: p.thumbnail,
+        source: "vip",
+        affiliate_url: p.affiliate_link,
+      }));
+      setMyProducts([...vipItems, ...catalogItems]);
+    })();
   }, [user]);
+
 
   useEffect(() => {
     return () => {
