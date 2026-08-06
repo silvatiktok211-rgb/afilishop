@@ -189,7 +189,7 @@ function PostarPage() {
 
   const submit = async () => {
     if (!file || !user) return toast.error("Selecione um vídeo");
-    if (!linkedProduct) return toast.error("Vincule um produto seu para publicar");
+
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "mp4";
