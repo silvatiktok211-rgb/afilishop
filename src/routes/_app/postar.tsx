@@ -1,34 +1,115 @@
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState, useEffect, useRef } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  CircleHelp,
+  FileText,
+  Film,
+  Globe2,
+  Hash,
+  Link2,
+  Loader2,
+  MessageSquare,
+  Play,
+  Radio,
+  Rocket,
+  Share2,
+  ShoppingBag,
+  Trash2,
+  Type,
+  Upload,
+  Video,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useVip } from "@/hooks/useVip";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Crown, Upload, Film, Loader2, X, ArrowLeft, Play, Link2, ChevronRight } from "lucide-react";
-import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
 
 export const Route = createFileRoute("/_app/postar")({
   component: PostarPage,
+  head: () => ({
+    meta: [
+      { title: "Criar publicação | AfiliShop" },
+      { name: "description", content: "Crie uma publicação em vídeo para compartilhar produtos na AfiliShop." },
+      { property: "og:title", content: "Criar publicação | AfiliShop" },
+      { property: "og:description", content: "Compartilhe um vídeo e conecte produtos da AfiliShop." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
 });
+
+type Product = {
+  id: string;
+  title: string;
+  price: number | string | null;
+  image_url: string | null;
+};
+
+type FieldRowProps = {
+  icon: React.ElementType;
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+  onClick?: () => void;
+};
+
+function FieldRow({ icon: Icon, label, hint, children, onClick }: FieldRowProps) {
+  const content = (
+    <>
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+        <Icon className="h-5 w-5" strokeWidth={2.1} />
+      </span>
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block text-sm font-semibold text-foreground">{label}</span>
+        {hint && <span className="block truncate text-sm text-muted-foreground">{hint}</span>}
+        {children}
+      </span>
+      {onClick && <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />}
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={onClick}
+        className="h-auto w-full justify-start gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left hover:border-primary/40 hover:bg-accent"
+      >
+        {content}
+      </Button>
+    );
+  }
+
+  return <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-3 py-2.5">{content}</div>;
+}
 
 function PostarPage() {
   const { user, loading: authLoading } = useAuth();
   const { isVip, loading: vipLoading } = useVip();
   const navigate = useNavigate();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [duration, setDuration] = useState<string>("0:00");
+  const [duration, setDuration] = useState("0:00");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [hashtags, setHashtags] = useState("#afiliado #promoção #oferta #achadinhos");
+  const [hashtags, setHashtags] = useState("#promoção #achadinhos #ofertas");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
-  const [linkedProduct, setLinkedProduct] = useState<any>(null);
-  const [myProducts, setMyProducts] = useState<any[]>([]);
+  const [linkedProduct, setLinkedProduct] = useState<Product | null>(null);
+  const [myProducts, setMyProducts] = useState<Product[]>([]);
+  const [allowComments, setAllowComments] = useState(true);
+  const [allowShares, setAllowShares] = useState(true);
+  const [showLikes, setShowLikes] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -38,65 +119,40 @@ function PostarPage() {
       .eq("created_by", user.id)
       .order("created_at", { ascending: false })
       .limit(30)
-      .then(({ data }) => setMyProducts(data || []));
+      .then(({ data }) => setMyProducts((data || []) as Product[]));
   }, [user]);
 
-  if (authLoading || vipLoading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview);
+    };
+  }, [preview]);
 
-  if (!user) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <Film className="h-16 w-16 text-primary" />
-        <h2 className="text-xl font-bold">Entre para postar vídeos</h2>
-        <Link to="/login" className="rounded-full bg-primary px-6 py-2 text-white font-semibold">
-          Entrar
-        </Link>
-      </div>
-    );
-  }
+  const onPick = (nextFile: File | null) => {
+    if (!nextFile) return;
+    if (!nextFile.type.startsWith("video/")) return toast.error("Selecione um vídeo");
+    if (nextFile.size > 100 * 1024 * 1024) return toast.error("Máximo 100MB");
 
-  if (!isVip) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-4 p-6 text-center bg-gradient-to-b from-white to-orange-50">
-        <div className="h-20 w-20 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-xl shadow-orange-500/40">
-          <Crown className="h-10 w-10 text-white" />
-        </div>
-        <h2 className="text-2xl font-black tracking-tight">Função exclusiva VIP</h2>
-        <p className="text-sm text-muted-foreground max-w-xs">
-          Apenas usuários VIP podem postar vídeos e divulgar produtos no feed.
-        </p>
-        <Link
-          to="/planos"
-          className="rounded-full bg-gradient-to-r from-orange-500 to-orange-600 px-8 py-3 text-white font-bold shadow-lg shadow-orange-500/40 hover:scale-105 transition-transform"
-        >
-          Ver planos VIP
-        </Link>
-      </div>
-    );
-  }
-
-  const onPick = (f: File | null) => {
-    if (!f) return;
-    if (!f.type.startsWith("video/")) return toast.error("Selecione um vídeo");
-    if (f.size > 100 * 1024 * 1024) return toast.error("Máximo 100MB");
-    setFile(f);
-    const url = URL.createObjectURL(f);
+    if (preview) URL.revokeObjectURL(preview);
+    const url = URL.createObjectURL(nextFile);
+    setFile(nextFile);
     setPreview(url);
 
-    // get duration
-    const v = document.createElement("video");
-    v.preload = "metadata";
-    v.onloadedmetadata = () => {
-      const s = Math.round(v.duration);
-      setDuration(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const seconds = Math.round(video.duration);
+      setDuration(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
     };
-    v.src = url;
+    video.src = url;
+  };
+
+  const clearVideo = () => {
+    if (preview) URL.revokeObjectURL(preview);
+    setFile(null);
+    setPreview(null);
+    setDuration("0:00");
+    if (inputRef.current) inputRef.current.value = "";
   };
 
   const submit = async () => {
@@ -106,245 +162,187 @@ function PostarPage() {
       const ext = file.name.split(".").pop() || "mp4";
       const path = `${user.id}/${Date.now()}.${ext}`;
       setProgress(20);
-      const { error: upErr } = await supabase.storage.from("videos").upload(path, file, {
+      const { error: uploadError } = await supabase.storage.from("videos").upload(path, file, {
         cacheControl: "3600",
         upsert: false,
       });
-      if (upErr) throw upErr;
+      if (uploadError) throw uploadError;
+
       setProgress(70);
-      const { data: pub } = supabase.storage.from("videos").getPublicUrl(path);
-      const fullDesc = [description.trim(), hashtags.trim()].filter(Boolean).join("\n\n");
-      const { error: insErr } = await supabase.from("social_videos").insert({
+      const { data: publicVideo } = supabase.storage.from("videos").getPublicUrl(path);
+      const fullDescription = [description.trim(), hashtags.trim()].filter(Boolean).join("\n\n");
+      const { error: insertError } = await supabase.from("social_videos").insert({
         user_id: user.id,
-        video_url: pub.publicUrl,
-        description: fullDesc,
+        video_url: publicVideo.publicUrl,
+        description: fullDescription,
         product_title: linkedProduct?.title || title.trim() || null,
         product_image: linkedProduct?.image_url || null,
         product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
       });
-      if (insErr) throw insErr;
+      if (insertError) throw insertError;
+
       setProgress(100);
       toast.success("Vídeo publicado!");
       navigate({ to: "/videos" });
-    } catch (e: any) {
-      toast.error(e.message || "Erro ao publicar");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Erro ao publicar");
     } finally {
       setUploading(false);
     }
   };
 
-  const fileSize = file ? `${(file.size / (1024 * 1024)).toFixed(1)}MB` : "";
+  if (authLoading || vipLoading) {
+    return <div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+  }
+
+  if (!user) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-6 text-center">
+        <Film className="h-16 w-16 text-primary" />
+        <h1 className="text-xl font-bold">Entre para postar vídeos</h1>
+        <Button asChild className="rounded-full px-6"><Link to="/login">Entrar</Link></Button>
+      </div>
+    );
+  }
+
+  if (!isVip) {
+    return (
+      <div className="flex min-h-[70vh] flex-col items-center justify-center gap-4 bg-accent/40 p-6 text-center">
+        <div className="grid h-20 w-20 place-items-center rounded-full bg-gradient-primary shadow-pop"><CrownIcon /></div>
+        <h1 className="text-2xl font-black tracking-tight">Função exclusiva VIP</h1>
+        <p className="max-w-xs text-sm text-muted-foreground">Apenas usuários VIP podem postar vídeos e divulgar produtos no feed.</p>
+        <Button asChild className="rounded-full px-8"><Link to="/planos">Ver planos VIP</Link></Button>
+      </div>
+    );
+  }
+
+  const fileSize = file ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : "";
+  const resetField = () => setProductPickerOpen(false);
 
   return (
-    <div className="min-h-screen bg-white pb-32">
-      {/* Top bar */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-zinc-100">
-        <div className="max-w-xl mx-auto px-4 h-14 flex items-center gap-3">
-          <button
-            onClick={() => navigate({ to: "/" })}
-            className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-zinc-100"
-          >
+    <div className="min-h-screen bg-background pb-28">
+      <header className="sticky top-0 z-30 border-b border-border/70 bg-background/95 backdrop-blur-xl">
+        <div className="mx-auto flex h-[72px] max-w-2xl items-center gap-3 px-4 sm:px-6">
+          <Button type="button" variant="ghost" size="icon" onClick={() => navigate({ to: "/" })} className="h-10 w-10 shrink-0 rounded-full">
             <ArrowLeft className="h-5 w-5" />
-          </button>
-          <h1 className="text-lg font-bold flex-1">Postar</h1>
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xl font-bold tracking-tight">Criar publicação</h1>
+            <p className="truncate text-sm text-muted-foreground">Compartilhe seu vídeo ou faça uma live e ganhe mais alcance!</p>
+          </div>
+          <Button type="button" variant="outline" onClick={() => toast.info("Seus rascunhos aparecerão aqui.")} className="shrink-0 rounded-full px-3 text-sm font-semibold sm:px-4">
+            <FileText className="h-4 w-4" /> <span className="hidden sm:inline">Rascunhos</span>
+          </Button>
         </div>
-        {/* Vídeo / Live segmented tabs */}
-        <div className="max-w-xl mx-auto px-4 pb-3 flex gap-2">
-          <button
-            className="flex-1 h-10 rounded-full bg-primary text-white font-bold text-sm shadow-sm"
-            aria-current="page"
-          >
-            Vídeo
-          </button>
-          <Link
-            to="/lives"
-            className="flex-1 h-10 rounded-full bg-zinc-100 text-zinc-700 font-bold text-sm flex items-center justify-center gap-1.5 hover:bg-zinc-200"
-          >
-            <span className="relative inline-flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-70" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
-            </span>
-            Live
-          </Link>
+        <div className="mx-auto grid max-w-2xl grid-cols-2 gap-3 px-4 pb-3 sm:px-6">
+          <Button type="button" aria-current="page" className="h-16 justify-start rounded-2xl bg-gradient-primary px-4 text-left text-primary-foreground shadow-pop hover:opacity-95 sm:px-6">
+            <Video className="h-6 w-6 shrink-0" />
+            <span><strong className="block text-base">Vídeo</strong><small className="block text-xs font-medium opacity-90">Grave ou envie um vídeo</small></span>
+          </Button>
+          <Button asChild type="button" variant="secondary" className="h-16 justify-start rounded-2xl px-4 text-left sm:px-6">
+            <Link to="/lives">
+              <span className="grid h-6 w-6 shrink-0 place-items-center text-destructive"><Radio className="h-6 w-6" /></span>
+              <span><strong className="block text-base">Live</strong><small className="block text-xs font-medium text-muted-foreground">Transmita ao vivo</small></span>
+            </Link>
+          </Button>
         </div>
-      </div>
+      </header>
 
-
-      <div className="max-w-xl mx-auto p-4 space-y-4">
-        {/* Video area */}
-        <div className="relative rounded-3xl border-2 border-dashed border-primary/40 bg-orange-50/40 p-3">
+      <main className="mx-auto max-w-2xl space-y-5 px-4 py-5 sm:px-6">
+        <section className="rounded-[22px] border-2 border-dashed border-primary/45 bg-accent/20 p-3 sm:p-4">
           {!preview ? (
-            <button
-              onClick={() => inputRef.current?.click()}
-              className="w-full aspect-[4/5] rounded-2xl bg-white flex flex-col items-center justify-center gap-3 text-primary hover:bg-orange-50/60 transition"
-            >
-              <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-                <Upload className="h-7 w-7" />
-              </div>
-              <p className="font-bold">Selecionar vídeo</p>
-              <p className="text-xs text-muted-foreground">MP4 vertical · até 100MB</p>
-            </button>
+            <Button type="button" variant="ghost" onClick={() => inputRef.current?.click()} className="h-[292px] w-full flex-col gap-3 rounded-2xl bg-card text-primary hover:bg-accent/60 sm:h-[320px]">
+              <span className="grid h-20 w-20 place-items-center rounded-full bg-primary/10 shadow-pop/20"><Upload className="h-9 w-9" strokeWidth={2.2} /></span>
+              <span className="text-base font-bold text-foreground">Toque para selecionar um vídeo</span>
+              <span className="text-sm font-medium text-muted-foreground">MP4 <span className="text-primary">•</span> Vertical <span className="text-primary">•</span> até 100 MB</span>
+            </Button>
           ) : (
-            <div className="relative">
-              <video
-                src={preview}
-                controls
-                className="w-full aspect-[4/5] rounded-2xl bg-black object-contain"
-              />
-              <button
-                onClick={() => {
-                  setFile(null);
-                  setPreview(null);
-                }}
-                className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center"
-              >
-                <X className="h-4 w-4" />
-              </button>
-              <div className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/60 text-white text-[11px] px-2 py-0.5 font-medium">
-                <Play className="h-3 w-3 fill-white" /> {duration}
-              </div>
-              <div className="absolute bottom-3 right-3 rounded-full bg-black/60 text-white text-[11px] px-2 py-0.5 font-medium">
-                {fileSize}
+            <div className="rounded-2xl bg-card p-3">
+              <div className="grid grid-cols-[112px_minmax(0,1fr)_auto] items-center gap-3">
+                <div className="relative aspect-video overflow-hidden rounded-xl bg-foreground">
+                  <video src={preview} muted playsInline className="h-full w-full object-cover" />
+                  <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-background"><Play className="h-2.5 w-2.5 fill-current" />{duration}</span>
+                </div>
+                <div className="min-w-0 text-left">
+                  <p className="truncate text-sm font-semibold text-foreground">{file?.name}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{fileSize}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button type="button" variant="ghost" size="icon" onClick={() => inputRef.current?.click()} className="h-9 w-9 rounded-full" aria-label="Trocar vídeo"><Upload className="h-4 w-4" /></Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={clearVideo} className="h-9 w-9 rounded-full text-destructive hover:bg-destructive/10" aria-label="Remover vídeo"><Trash2 className="h-4 w-4" /></Button>
+                </div>
               </div>
             </div>
           )}
+          <input ref={inputRef} type="file" accept="video/*" className="hidden" onChange={(event) => onPick(event.target.files?.[0] || null)} />
+        </section>
 
-          {preview && (
-            <button
-              onClick={() => inputRef.current?.click()}
-              className="mt-3 w-full h-11 rounded-full bg-primary text-white font-bold text-sm hover:bg-orange-600 active:scale-[0.98] transition"
-            >
-              Trocar vídeo
-            </button>
+        <section className="space-y-2">
+          <h2 className="px-1 text-lg font-bold">Informações do vídeo</h2>
+          <FieldRow icon={Type} label="Título" hint={`${title.length}/100`}>
+            <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} placeholder="Digite um título chamativo..." className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
+          </FieldRow>
+          <FieldRow icon={FileText} label="Descrição" hint={`${description.length}/500`}>
+            <Textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} rows={1} placeholder="Fale sobre o seu vídeo..." className="mt-0.5 min-h-7 resize-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0" />
+          </FieldRow>
+          <FieldRow icon={Hash} label="Hashtags" hint={hashtags || "Ex: #promoção #achadinhos #ofertas"}>
+            <Input value={hashtags} onChange={(event) => setHashtags(event.target.value)} placeholder="Ex: #promoção #achadinhos #ofertas" className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm font-medium text-primary shadow-none focus-visible:ring-0" />
+          </FieldRow>
+          <FieldRow icon={ShoppingBag} label="Adicionar produto da AfiliShop" hint={linkedProduct?.title || "Vincule produtos e aumente suas comissões"} onClick={() => setProductPickerOpen((value) => !value)}>
+            {linkedProduct && <span className="mt-0.5 block text-xs font-semibold text-primary">R$ {Number(linkedProduct.price || 0).toFixed(2)}</span>}
+          </FieldRow>
+          {productPickerOpen && (
+            <div className="rounded-xl border border-border bg-card p-2 shadow-card">
+              {myProducts.length === 0 ? <p className="p-4 text-center text-sm text-muted-foreground">Nenhum produto cadastrado.</p> : myProducts.map((product) => (
+                <Button key={product.id} type="button" variant="ghost" onClick={() => { setLinkedProduct(product); resetField(); }} className="h-auto w-full justify-start gap-3 rounded-lg p-2 text-left hover:bg-accent">
+                  <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-accent">{product.image_url && <img src={product.image_url} alt="" className="h-full w-full object-contain" />}</span>
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{product.title}</span><span className="block text-xs font-bold text-primary">R$ {Number(product.price || 0).toFixed(2)}</span></span>
+                </Button>
+              ))}
+            </div>
           )}
-        </div>
+          <FieldRow icon={Link2} label="Link de afiliado (opcional)" hint="Cole seu link de afiliado aqui" onClick={() => toast.info("O link de afiliado será adicionado ao produto vinculado.")} />
+        </section>
 
-        <input
-          ref={inputRef}
-          type="file"
-          accept="video/*"
-          className="hidden"
-          onChange={(e) => onPick(e.target.files?.[0] || null)}
-        />
-
-        {/* Title */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-3">
-          <label className="text-xs font-semibold text-zinc-500">
-            Título <span className="text-zinc-400 font-normal">(opcional)</span>
-          </label>
-          <Input
-            placeholder="Unboxing desse produto incrível 😍"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="border-0 px-0 h-9 mt-0.5 text-sm focus-visible:ring-0 shadow-none"
-          />
-        </div>
-
-        {/* Description */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-3">
-          <label className="text-xs font-semibold text-zinc-500">Descrição</label>
-          <Textarea
-            placeholder="Produto de alta qualidade e com ótimo custo benefício! Super recomendo 🔥"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            maxLength={500}
-            className="border-0 px-0 mt-0.5 text-sm resize-none focus-visible:ring-0 shadow-none"
-          />
-        </div>
-
-        {/* Hashtags */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-3">
-          <label className="text-xs font-semibold text-zinc-500">Hashtags</label>
-          <Input
-            value={hashtags}
-            onChange={(e) => setHashtags(e.target.value)}
-            className="border-0 px-0 h-9 mt-0.5 text-sm text-primary font-medium focus-visible:ring-0 shadow-none"
-          />
-        </div>
-
-        {/* Linked product */}
-        <button
-          onClick={() => setProductPickerOpen((v) => !v)}
-          className="w-full rounded-2xl border border-zinc-200 bg-white p-3 flex items-center gap-3 text-left hover:border-primary/40 transition"
-        >
-          <div className="h-12 w-12 shrink-0 rounded-xl bg-orange-50 overflow-hidden flex items-center justify-center">
-            {linkedProduct?.image_url ? (
-              <img src={linkedProduct.image_url} className="h-full w-full object-cover" />
-            ) : (
-              <Link2 className="h-5 w-5 text-primary" />
-            )}
+        <section className="space-y-2">
+          <div className="flex items-center gap-2 px-1"><h2 className="text-lg font-bold">Configurações</h2><CircleHelp className="h-4 w-4 text-muted-foreground" /></div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="rounded-xl border border-border bg-card p-3"><Globe2 className="h-5 w-5" /><p className="mt-2 text-sm font-semibold">Público</p><p className="text-xs font-semibold text-primary">Todos</p></div>
+            <SettingToggle icon={MessageSquare} label="Permitir comentários" checked={allowComments} onCheckedChange={setAllowComments} />
+            <SettingToggle icon={Share2} label="Permitir compartilhamentos" checked={allowShares} onCheckedChange={setAllowShares} />
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-zinc-500">Vincular produto</p>
-            {linkedProduct ? (
-              <>
-                <p className="text-sm font-medium truncate">{linkedProduct.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  R$ {Number(linkedProduct.price || 0).toFixed(2)}
-                </p>
-              </>
-            ) : (
-              <p className="text-sm text-zinc-400">Selecione um dos seus produtos</p>
-            )}
-          </div>
-          <span className="text-primary text-xs font-bold">
-            {linkedProduct ? "Alterar" : <ChevronRight className="h-4 w-4" />}
-          </span>
-        </button>
+          <SettingToggle icon={Rocket} label="Mostrar curtidas" description="Exibir o número de curtidas no seu vídeo" checked={showLikes} onCheckedChange={setShowLikes} highlighted />
+        </section>
 
-        {productPickerOpen && (
-          <div className="rounded-2xl border border-zinc-200 bg-white p-2 max-h-72 overflow-y-auto space-y-1 animate-fade-in">
-            {myProducts.length === 0 && (
-              <p className="text-xs text-center text-muted-foreground p-4">
-                Nenhum produto cadastrado.
-              </p>
-            )}
-            {myProducts.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => {
-                  setLinkedProduct(p);
-                  setProductPickerOpen(false);
-                }}
-                className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-orange-50 transition text-left"
-              >
-                <div className="h-10 w-10 rounded-lg bg-zinc-100 overflow-hidden shrink-0">
-                  {p.image_url && <img src={p.image_url} className="h-full w-full object-cover" />}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{p.title}</p>
-                  <p className="text-xs text-primary font-bold">
-                    R$ {Number(p.price || 0).toFixed(2)}
-                  </p>
-                </div>
-              </button>
-            ))}
+        <section className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+          <div className="grid grid-cols-[minmax(0,1fr)_150px] items-center gap-4">
+            <div><h2 className="text-base font-bold">Pré-visualização</h2><p className="mt-1 text-sm text-muted-foreground">Veja como seu vídeo aparecerá no feed</p></div>
+            <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-foreground">
+              {preview ? <video src={preview} muted playsInline className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-primary"><Film className="h-8 w-8" /></div>}
+              <div className="absolute inset-x-2 bottom-2"><p className="truncate text-xs font-bold text-background">{title || "Título do seu vídeo"}</p><p className="truncate text-[10px] text-background/80">@seuusuario</p></div>
+              {showLikes && <span className="absolute right-2 top-2 rounded-full bg-foreground/70 px-2 py-1 text-[10px] font-semibold text-background">♥ 256</span>}
+            </div>
           </div>
-        )}
-      </div>
+        </section>
+      </main>
 
-      {/* Sticky publish */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-zinc-100 pb-[env(safe-area-inset-bottom)]">
-        <div className="max-w-xl mx-auto p-4 space-y-2">
-          <Button
-            onClick={submit}
-            disabled={!file || uploading}
-            className="w-full h-12 text-base font-bold rounded-full bg-primary hover:bg-orange-600 shadow-lg shadow-orange-500/30"
-          >
-            {uploading ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin mr-2" /> Publicando... {progress}%
-              </>
-            ) : (
-              "Publicar vídeo"
-            )}
-          </Button>
-          <p className="text-[11px] text-center text-muted-foreground">
-            Seu vídeo ficará visível para todos
-          </p>
-        </div>
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border/70 bg-background/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur-xl">
+        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
       </div>
     </div>
   );
+}
+
+function SettingToggle({ icon: Icon, label, description, checked, onCheckedChange, highlighted = false }: { icon: React.ElementType; label: string; description?: string; checked: boolean; onCheckedChange: (value: boolean) => void; highlighted?: boolean }) {
+  return (
+    <div className={`flex items-center gap-3 rounded-xl border bg-card p-3 ${highlighted ? "border-primary/25 bg-accent/30" : "border-border"}`}>
+      <Icon className="h-5 w-5 shrink-0 text-foreground" />
+      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-foreground">{label}</p>{description && <p className="text-xs text-muted-foreground">{description}</p>}</div>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} aria-label={label} />
+    </div>
+  );
+}
+
+function CrownIcon() {
+  return <span className="text-3xl" aria-hidden="true">♛</span>;
 }

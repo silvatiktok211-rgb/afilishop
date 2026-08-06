@@ -99,7 +99,8 @@ export function Layout() {
 
   const isVideos = path.startsWith("/videos");
   const isChatDetail = /^\/mensagens\/[^/]+/.test(path);
-  const hideOverlays = isVideos || isChatDetail;
+  const isPostar = path.startsWith("/postar");
+  const hideOverlays = isVideos || isChatDetail || isPostar;
 
   return (
     <div className={`min-h-screen bg-background ${isVideos || isChatDetail ? "" : "pb-20 md:pb-0"}`}>
