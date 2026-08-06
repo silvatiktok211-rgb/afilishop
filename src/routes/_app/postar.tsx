@@ -190,6 +190,7 @@ function PostarPage() {
 
   const submit = async () => {
     if (!file || !user) return toast.error("Selecione um vídeo");
+    if (!linkedProduct) return toast.error("Vincule um produto seu para publicar");
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "mp4";
@@ -208,10 +209,14 @@ function PostarPage() {
         user_id: user.id,
         video_url: publicVideo.publicUrl,
         description: fullDescription,
-        product_title: linkedProduct?.title || title.trim() || null,
-        product_image: linkedProduct?.image_url || null,
-        product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
+        product_id: linkedProduct.source === "catalog" ? linkedProduct.id : null,
+        product_external_url: linkedProduct.affiliate_url,
+        product_title: linkedProduct.title || title.trim() || null,
+        product_image: linkedProduct.image_url,
+        product_price: linkedProduct.price ? Number(linkedProduct.price) : null,
       });
+      if (insertError) throw insertError;
+
       if (insertError) throw insertError;
 
       setProgress(100);
