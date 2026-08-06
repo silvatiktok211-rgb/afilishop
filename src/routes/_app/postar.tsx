@@ -56,7 +56,7 @@ type FieldRowProps = {
   icon: React.ElementType;
   label: string;
   hint?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   onClick?: () => void;
 };
 
