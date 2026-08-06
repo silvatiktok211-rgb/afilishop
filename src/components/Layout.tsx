@@ -99,10 +99,11 @@ export function Layout() {
 
   const isVideos = path.startsWith("/videos");
   const isChatDetail = /^\/mensagens\/[^/]+/.test(path);
-  const hideOverlays = isVideos || isChatDetail;
+  const isPostar = path.startsWith("/postar");
+  const hideOverlays = isVideos || isChatDetail || isPostar;
 
   return (
-    <div className={`min-h-screen bg-background ${isVideos || isChatDetail ? "" : "pb-20 md:pb-0"}`}>
+    <div className={`min-h-screen bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}>
 
       {canManageProducts && !hideOverlays && (
         <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
