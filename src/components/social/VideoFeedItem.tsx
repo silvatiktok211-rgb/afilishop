@@ -66,7 +66,7 @@ export function VideoFeedItem({
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
   const [likeBurst, setLikeBurst] = useState(false);
-  const [shares, setShares] = useState(0);
+  const [shares, setShares] = useState((video as any).shares_count ?? 0);
   const [saved, setSaved] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
