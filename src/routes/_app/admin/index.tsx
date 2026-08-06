@@ -193,6 +193,13 @@ function AdminDashboard() {
           <p className="font-bold">Banners</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Home Rotativa</p>
         </Link>
+        <Link to="/admin/videos-metricas" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <BarChart3 className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Métricas de Vídeos</p>
+          <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Meus vídeos</p>
+        </Link>
         <Link to="/admin/conteudo" className="group p-4 rounded-2xl border bg-card hover:border-primary/50 transition-all shadow-sm">
           <div className="h-10 w-10 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Type className="h-6 w-6" />

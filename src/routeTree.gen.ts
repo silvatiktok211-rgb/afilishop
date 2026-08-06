@@ -42,6 +42,7 @@ import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/me
 import { Route as AppLojaSlugRouteImport } from './routes/_app/loja.$slug'
 import { Route as AppContaConfiguracoesRouteImport } from './routes/_app/conta/configuracoes'
 import { Route as AppCategoriaSlugRouteImport } from './routes/_app/categoria.$slug'
+import { Route as AppAdminVideosMetricasRouteImport } from './routes/_app/admin/videos-metricas'
 import { Route as AppAdminVideoRouteImport } from './routes/_app/admin/video'
 import { Route as AppAdminVendedoresRouteImport } from './routes/_app/admin/vendedores'
 import { Route as AppAdminUsuariosRouteImport } from './routes/_app/admin/usuarios'
@@ -232,6 +233,11 @@ const AppCategoriaSlugRoute = AppCategoriaSlugRouteImport.update({
   path: '/categoria/$slug',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminVideosMetricasRoute = AppAdminVideosMetricasRouteImport.update({
+  id: '/videos-metricas',
+  path: '/videos-metricas',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminVideoRoute = AppAdminVideoRouteImport.update({
   id: '/video',
   path: '/video',
@@ -386,6 +392,7 @@ export interface FileRoutesByFullPath {
   '/admin/usuarios': typeof AppAdminUsuariosRoute
   '/admin/vendedores': typeof AppAdminVendedoresRoute
   '/admin/video': typeof AppAdminVideoRoute
+  '/admin/videos-metricas': typeof AppAdminVideosMetricasRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/loja/$slug': typeof AppLojaSlugRoute
@@ -441,6 +448,7 @@ export interface FileRoutesByTo {
   '/admin/usuarios': typeof AppAdminUsuariosRoute
   '/admin/vendedores': typeof AppAdminVendedoresRoute
   '/admin/video': typeof AppAdminVideoRoute
+  '/admin/videos-metricas': typeof AppAdminVideosMetricasRoute
   '/categoria/$slug': typeof AppCategoriaSlugRoute
   '/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/loja/$slug': typeof AppLojaSlugRoute
@@ -499,6 +507,7 @@ export interface FileRoutesById {
   '/_app/admin/usuarios': typeof AppAdminUsuariosRoute
   '/_app/admin/vendedores': typeof AppAdminVendedoresRoute
   '/_app/admin/video': typeof AppAdminVideoRoute
+  '/_app/admin/videos-metricas': typeof AppAdminVideosMetricasRoute
   '/_app/categoria/$slug': typeof AppCategoriaSlugRoute
   '/_app/conta/configuracoes': typeof AppContaConfiguracoesRoute
   '/_app/loja/$slug': typeof AppLojaSlugRoute
@@ -557,6 +566,7 @@ export interface FileRouteTypes {
     | '/admin/usuarios'
     | '/admin/vendedores'
     | '/admin/video'
+    | '/admin/videos-metricas'
     | '/categoria/$slug'
     | '/conta/configuracoes'
     | '/loja/$slug'
@@ -612,6 +622,7 @@ export interface FileRouteTypes {
     | '/admin/usuarios'
     | '/admin/vendedores'
     | '/admin/video'
+    | '/admin/videos-metricas'
     | '/categoria/$slug'
     | '/conta/configuracoes'
     | '/loja/$slug'
@@ -669,6 +680,7 @@ export interface FileRouteTypes {
     | '/_app/admin/usuarios'
     | '/_app/admin/vendedores'
     | '/_app/admin/video'
+    | '/_app/admin/videos-metricas'
     | '/_app/categoria/$slug'
     | '/_app/conta/configuracoes'
     | '/_app/loja/$slug'
@@ -936,6 +948,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriaSlugRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/videos-metricas': {
+      id: '/_app/admin/videos-metricas'
+      path: '/videos-metricas'
+      fullPath: '/admin/videos-metricas'
+      preLoaderRoute: typeof AppAdminVideosMetricasRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/video': {
       id: '/_app/admin/video'
       path: '/video'
@@ -1109,6 +1128,7 @@ interface AppAdminRouteChildren {
   AppAdminUsuariosRoute: typeof AppAdminUsuariosRoute
   AppAdminVendedoresRoute: typeof AppAdminVendedoresRoute
   AppAdminVideoRoute: typeof AppAdminVideoRoute
+  AppAdminVideosMetricasRoute: typeof AppAdminVideosMetricasRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
   AppAdminIntegracoesMlRoute: typeof AppAdminIntegracoesMlRoute
   AppAdminProdutoIdRoute: typeof AppAdminProdutoIdRoute
@@ -1130,6 +1150,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminUsuariosRoute: AppAdminUsuariosRoute,
   AppAdminVendedoresRoute: AppAdminVendedoresRoute,
   AppAdminVideoRoute: AppAdminVideoRoute,
+  AppAdminVideosMetricasRoute: AppAdminVideosMetricasRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppAdminIntegracoesMlRoute: AppAdminIntegracoesMlRoute,
   AppAdminProdutoIdRoute: AppAdminProdutoIdRoute,

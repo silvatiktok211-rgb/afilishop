@@ -189,7 +189,7 @@ function PostarPage() {
 
   const submit = async () => {
     if (!file || !user) return toast.error("Selecione um vídeo");
-    if (!linkedProduct) return toast.error("Vincule um produto seu para publicar");
+
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "mp4";
@@ -208,11 +208,11 @@ function PostarPage() {
         user_id: user.id,
         video_url: publicVideo.publicUrl,
         description: fullDescription,
-        product_id: linkedProduct.source === "catalog" ? linkedProduct.id : null,
-        product_external_url: linkedProduct.affiliate_url,
-        product_title: linkedProduct.title || title.trim() || null,
-        product_image: linkedProduct.image_url,
-        product_price: linkedProduct.price ? Number(linkedProduct.price) : null,
+        product_id: linkedProduct?.source === "catalog" ? linkedProduct.id : null,
+        product_external_url: linkedProduct?.affiliate_url ?? null,
+        product_title: linkedProduct ? linkedProduct.title || title.trim() || null : null,
+        product_image: linkedProduct?.image_url ?? null,
+        product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
       });
       if (insertError) throw insertError;
 
@@ -325,7 +325,7 @@ function PostarPage() {
           <FieldRow icon={Hash} label="Hashtags" hint={hashtags || "Ex: #promoção #achadinhos #ofertas"}>
             <Input value={hashtags} onChange={(event) => setHashtags(event.target.value)} placeholder="Ex: #promoção #achadinhos #ofertas" className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm font-medium text-primary shadow-none focus-visible:ring-0" />
           </FieldRow>
-          <FieldRow icon={ShoppingBag} label="Produto vinculado (obrigatório)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
+          <FieldRow icon={ShoppingBag} label="Produto vinculado (opcional)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
             {linkedProduct && <span className="mt-0.5 block text-xs font-semibold text-primary">R$ {Number(linkedProduct.price || 0).toFixed(2)}</span>}
           </FieldRow>
           {productPickerOpen && (
@@ -346,7 +346,10 @@ function PostarPage() {
               ))}
             </div>
           )}
-          <p className="px-1 text-xs text-muted-foreground">Você só pode divulgar produtos vinculados à sua própria conta.</p>
+          {linkedProduct && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setLinkedProduct(null)} className="h-auto px-1 py-0.5 text-xs text-destructive">Remover produto vinculado</Button>
+          )}
+          <p className="px-1 text-xs text-muted-foreground">Vincular produto é opcional. Só é possível divulgar produtos da sua própria conta.</p>
 
         </section>
 
@@ -373,7 +376,7 @@ function PostarPage() {
       </main>
 
       <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border/70 bg-background/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur-xl">
-        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || !linkedProduct || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
+        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
       </div>
     </div>
   );
