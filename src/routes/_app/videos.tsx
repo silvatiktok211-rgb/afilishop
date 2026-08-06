@@ -1,9 +1,11 @@
 import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { VideoFeedItem, type SocialVideo } from "@/components/social/VideoFeedItem";
 import { CommentsSheet } from "@/components/social/CommentsSheet";
-import { Loader2, Film, Search, Home, Plus, Crown, User as UserIcon, Settings2 } from "lucide-react";
+import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
+import { Loader2, Film, Home, Plus, Crown, User as UserIcon, Settings2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Sheet,
@@ -29,7 +31,8 @@ function VideosFeed() {
   const [loading, setLoading] = useState(true);
   const [activeIdx, setActiveIdx] = useState(0);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<FeedTab>("para-voce");
+  const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
   const [autoScroll, setAutoScroll] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
     const v = localStorage.getItem(AUTOSCROLL_KEY);
@@ -65,6 +68,38 @@ function VideosFeed() {
     })();
   }, []);
 
+  // Criadores seguidos (usado apenas para filtrar a aba "Seguindo")
+  useEffect(() => {
+    if (!user) {
+      setFollowingIds(new Set());
+      return;
+    }
+    supabase
+      .from("user_follows")
+      .select("following_id")
+      .eq("follower_id", user.id)
+      .then(({ data }) => setFollowingIds(new Set((data || []).map((r: any) => r.following_id))));
+  }, [user]);
+
+  const filtered = useMemo(() => {
+    switch (tab) {
+      case "seguindo":
+        return videos.filter((v) => followingIds.has(v.user_id));
+      case "produtos":
+        return videos.filter((v) => v.product_id || v.product_external_url);
+      case "promocoes":
+        return videos.filter((v) => v.product_price != null);
+      default:
+        return videos;
+    }
+  }, [videos, tab, followingIds]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+    itemRefs.current = [];
+    containerRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
+
   useEffect(() => {
     if (!containerRef.current) return;
     const obs = new IntersectionObserver(
@@ -80,29 +115,34 @@ function VideosFeed() {
     );
     itemRefs.current.forEach((el) => el && obs.observe(el));
     return () => obs.disconnect();
-  }, [videos]);
+  }, [filtered]);
 
   const goToNext = () => {
     const next = itemRefs.current[activeIdx + 1];
     if (next) next.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const onSearch = (e: FormEvent) => {
-    e.preventDefault();
-    if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });
+  const onTab = (t: FeedTab) => {
+    if (t === "lives") {
+      navigate({ to: "/lives" });
+      return;
+    }
+    setTab(t);
   };
 
   const navTab = (to: string, Icon: typeof Home, label: string, active: boolean, featured = false) => (
     <Link
       key={to}
       to={to}
-      className={`group flex flex-1 flex-col items-center justify-end gap-1 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${active ? "text-white" : "text-white/60"}`}
+      className={`group relative flex flex-1 flex-col items-center justify-end gap-1 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${active ? "text-primary" : "text-white/60"}`}
     >
-      <span
+      <motion.span
+        whileTap={{ scale: 0.88 }}
+        transition={{ type: "spring", stiffness: 500, damping: 20 }}
         className={
           featured
-            ? `-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-pop ring-4 ring-black transition-transform duration-200 ${active ? "animate-nav-pop scale-105" : "group-hover:-translate-y-0.5"}`
-            : `flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200 ${active ? "bg-white/15 animate-nav-pop" : "group-hover:bg-white/10"}`
+            ? `-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-pop ring-4 ring-black`
+            : `flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200 ${active ? "bg-primary/15" : "group-hover:bg-white/10"}`
         }
       >
         <Icon
@@ -110,72 +150,78 @@ function VideosFeed() {
           strokeWidth={active || featured ? 2.45 : 1.9}
           fill={active && !featured ? "currentColor" : "none"}
         />
-      </span>
+      </motion.span>
       <span className={active ? "font-black" : ""}>{label}</span>
+      {active && !featured && (
+        <motion.span
+          layoutId="videos-bottom-nav"
+          transition={{ type: "spring", stiffness: 480, damping: 34 }}
+          className="absolute -bottom-0.5 h-[3px] w-7 rounded-full bg-primary"
+        />
+      )}
     </Link>
   );
 
   return (
     <div className="fixed inset-0 z-30 bg-black">
       {loading ? (
-        <div className="h-full flex items-center justify-center text-white">
+        <div className="flex h-full items-center justify-center text-white">
           <Loader2 className="h-8 w-8 animate-spin" />
         </div>
-      ) : videos.length === 0 ? (
-        <div className="h-full flex flex-col items-center justify-center text-white gap-4">
-          <Film className="h-16 w-16 text-orange-500" />
-          <h2 className="text-xl font-bold">Nenhum vídeo ainda</h2>
-          <p className="text-sm text-white/60">Seja o primeiro a postar!</p>
+      ) : filtered.length === 0 ? (
+        <div className="flex h-full flex-col items-center justify-center gap-4 text-white">
+          <Film className="h-16 w-16 text-primary" />
+          <h2 className="text-xl font-bold">Nenhum vídeo por aqui</h2>
+          <p className="text-sm text-white/60">Tente outra categoria ou publique o primeiro!</p>
         </div>
       ) : (
         <div
           ref={containerRef}
-          className="h-full overflow-y-auto snap-y snap-mandatory"
+          className="h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
           style={{ scrollSnapType: "y mandatory" }}
         >
-          {videos.map((v, i) => (
+          {filtered.map((v, i) => (
             <div
               key={v.id}
               data-idx={i}
               ref={(el) => {
                 itemRefs.current[i] = el;
               }}
-              className="h-full w-full snap-start"
+              className="w-full snap-start"
               style={{ height: "100dvh" }}
             >
-              <VideoFeedItem
-                video={v}
-                isActive={i === activeIdx}
-                autoScroll={autoScroll}
-                onEnded={goToNext}
-                onOpenComments={setCommentsFor}
-                onDeleted={(id) => setVideos((prev) => prev.filter((x) => x.id !== id))}
-              />
+              {/* Renderiza apenas a janela ativa (± 1) para manter 60 FPS */}
+              {Math.abs(i - activeIdx) <= 1 ? (
+                <VideoFeedItem
+                  video={v}
+                  isActive={i === activeIdx}
+                  autoScroll={autoScroll}
+                  onEnded={goToNext}
+                  onOpenComments={setCommentsFor}
+                  onDeleted={(id) => setVideos((prev) => prev.filter((x) => x.id !== id))}
+                />
+              ) : (
+                <div className="h-full w-full bg-black" />
+              )}
             </div>
           ))}
         </div>
       )}
 
-      {/* LIVE badge — top left */}
-      <Link
-        to="/lives"
-        className="absolute top-3 left-3 z-50 group flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-3 py-1 text-[11px] font-black text-black shadow-lg shadow-amber-500/40 border border-amber-200/60 animate-[pulse_2.4s_ease-in-out_infinite]"
-        aria-label="Ver lives"
-      >
-        <span className="relative inline-flex h-1.5 w-1.5">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-600 opacity-80" />
-          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-600" />
-        </span>
-        LIVE
-      </Link>
+      {/* Pré-carregamento do próximo vídeo */}
+      {filtered[activeIdx + 1] && (
+        <link rel="prefetch" as="video" href={filtered[activeIdx + 1].video_url} />
+      )}
 
-      {/* Settings button */}
-      <div className="absolute top-3 right-3 z-50">
+      <VideoTopBar tab={tab} onTab={onTab} />
+
+      {/* Configurações do feed */}
+      <div className="absolute right-3 top-[calc(env(safe-area-inset-top)+96px)] z-50">
         <Sheet>
           <SheetTrigger asChild>
             <button
               aria-label="Configurações"
-              className="h-9 w-9 rounded-full bg-black/40 backdrop-blur text-white flex items-center justify-center border border-white/15"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white backdrop-blur"
             >
               <Settings2 className="h-4 w-4" />
             </button>
@@ -184,7 +230,7 @@ function VideosFeed() {
             <SheetHeader>
               <SheetTitle>Configurações do feed</SheetTitle>
             </SheetHeader>
-            <div className="py-4 space-y-4">
+            <div className="space-y-4 py-4">
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
                   <Label className="text-sm font-semibold">Rolagem automática</Label>
@@ -202,19 +248,9 @@ function VideosFeed() {
         </Sheet>
       </div>
 
-
-      {/* Bottom bar: search + nav */}
-      <div className="absolute bottom-0 inset-x-0 z-40 px-3 pt-2 pb-3 bg-gradient-to-t from-black via-black/85 to-transparent">
-        <form onSubmit={onSearch} className="relative mb-2 mx-auto max-w-md">
-          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/60" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar"
-            className="w-full h-8 rounded-full bg-white/10 backdrop-blur border border-white/15 pl-8 pr-3 text-xs text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-white/30"
-          />
-        </form>
-        <nav className="flex min-h-[72px] items-end justify-around px-1 pb-[env(safe-area-inset-bottom)]">
+      {/* Barra inferior */}
+      <div className="absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black via-black/85 to-transparent px-3 pb-2 pt-3">
+        <nav className="flex min-h-[68px] items-end justify-around px-1 pb-[env(safe-area-inset-bottom)]">
           {navTab("/", Home, "Início", false)}
           {navTab("/videos", Film, "Vídeos", path.startsWith("/videos"))}
           {navTab("/postar", Plus, "Postar", false, true)}
