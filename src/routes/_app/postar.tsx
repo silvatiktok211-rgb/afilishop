@@ -376,7 +376,7 @@ function PostarPage() {
       </main>
 
       <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border/70 bg-background/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur-xl">
-        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || !linkedProduct || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
+        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
       </div>
     </div>
   );
