@@ -416,8 +416,9 @@ export function VideoFeedItem({
             <AlertDialogTitle>Remover por moderação</AlertDialogTitle>
             <AlertDialogDescription>
               Selecione o motivo da remoção. O dono do vídeo será notificado automaticamente e a ação
-              ficará registrada.
+              ficará registrada. Esta exclusão é permanente e não poderá ser desfeita.
             </AlertDialogDescription>
+
           </AlertDialogHeader>
 
           <div className="space-y-2 max-h-[46vh] overflow-y-auto">
