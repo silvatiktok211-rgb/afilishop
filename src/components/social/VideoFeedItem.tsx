@@ -88,6 +88,7 @@ export function VideoFeedItem({
   const canModerate = !!user && !!isAdmin && !isOwner;
   const finalReason = reasonChoice === "Outro" ? reasonOther.trim() : reasonChoice;
   const hashtags = (video.description?.match(/#[\p{L}0-9_]+/gu) ?? []).slice(0, 5);
+  const caption = (video.description ?? "").replace(/#[\p{L}0-9_]+/gu, "").replace(/\s+/g, " ").trim();
 
 
   const maxProgressRef = useRef(0);
@@ -476,9 +477,7 @@ export function VideoFeedItem({
           </Link>
           <FollowButton targetUserId={video.user_id} size="sm" />
         </div>
-        {video.description && (
-          <p className="max-w-[78%] text-sm leading-snug line-clamp-2">{video.description}</p>
-        )}
+        {caption && <p className="max-w-[78%] text-sm leading-snug line-clamp-2">{caption}</p>}
         {hashtags.length > 0 && (
           <p className="max-w-[78%] truncate text-xs font-semibold text-primary">{hashtags.join(" ")}</p>
         )}
