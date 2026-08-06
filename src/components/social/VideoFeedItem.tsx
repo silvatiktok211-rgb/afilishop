@@ -62,7 +62,7 @@ export function VideoFeedItem({
   onDeleted?: (id: string) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isEditor } = useAuth();
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
   const [likeBurst, setLikeBurst] = useState(false);
@@ -85,7 +85,7 @@ export function VideoFeedItem({
   const SPEEDS = [1, 1.5, 2, 3];
   const isOwner = !!user && user.id === video.user_id;
   const canDelete = !!user && isOwner;
-  const canModerate = !!user && !!isAdmin && !isOwner;
+  const canModerate = !!user && (isAdmin || isEditor) && !isOwner;
   const finalReason = reasonChoice === "Outro" ? reasonOther.trim() : reasonChoice;
   const hashtags = (video.description?.match(/#[\p{L}0-9_]+/gu) ?? []).slice(0, 5);
   const caption = (video.description ?? "").replace(/#[\p{L}0-9_]+/gu, "").replace(/\s+/g, " ").trim();
