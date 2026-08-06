@@ -52,12 +52,14 @@ export function MLProductsSection() {
   };
 
   return (
-    <section className="px-4 mt-6">
-      <div className="flex items-center gap-2 mb-3">
-        <ShoppingBag className="h-5 w-5 text-yellow-500" />
-        <h2 className="text-lg font-display font-bold">Ofertas Premium · Mercado Livre</h2>
+    <section className="px-3 mt-6">
+      <div className="flex items-end justify-between mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <ShoppingBag className="h-4 w-4 text-yellow-500 shrink-0" />
+          <h2 className="truncate text-base sm:text-lg font-display font-black">Ofertas Premium · Mercado Livre</h2>
+        </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+      <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-3 px-3 pb-2 snap-x snap-mandatory">
         {items.map((p) => {
           const img = p.thumbnail || (Array.isArray(p.images) && p.images[0]) || "";
           return (
@@ -65,34 +67,32 @@ export function MLProductsSection() {
               key={p.id}
               type="button"
               onClick={() => openPreview(p)}
-              className="group text-left rounded-2xl bg-card border shadow-sm hover:shadow-md transition overflow-hidden flex flex-col"
+              className="group text-left w-[148px] shrink-0 snap-start rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col"
             >
               <div className="relative aspect-square bg-muted">
                 {img ? (
-                  <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-contain p-2" />
+                  <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-contain p-2.5 group-hover:scale-105 transition-transform duration-300" />
                 ) : null}
                 {(p.discount_percentage ?? 0) > 0 && (
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#FF6B00] text-white text-[10px] font-black">
+                  <span className="absolute bottom-1.5 left-1.5 rounded-md bg-primary text-primary-foreground text-[10px] font-black px-1.5 py-0.5">
                     -{p.discount_percentage}%
                   </span>
                 )}
               </div>
               <div className="p-2.5 flex-1 flex flex-col">
-                <p className="text-xs font-medium line-clamp-2 mb-1.5 group-hover:text-[#FF6B00]">{p.title}</p>
-                <div className="mt-auto">
+                <p className="text-[12px] font-semibold line-clamp-2 min-h-[32px] group-hover:text-primary">{p.title}</p>
+                <div className="mt-1">
+                  <p className="text-[15px] font-black text-primary leading-tight">{formatPrice(p.current_price, "BRL")}</p>
                   {p.original_price && p.original_price > p.current_price && (
                     <p className="text-[10px] text-muted-foreground line-through">{formatPrice(p.original_price, "BRL")}</p>
                   )}
-                  <p className="text-sm font-black text-[#FF6B00]">{formatPrice(p.current_price, "BRL")}</p>
-                </div>
-                <div className="mt-2 text-center text-[11px] font-bold rounded-full bg-[#FF6B00] text-white py-1 group-hover:bg-orange-600">
-                  Ver produto
                 </div>
               </div>
             </button>
           );
         })}
       </div>
+
 
       <MLProductPreviewDialog seed={seed} open={open} onOpenChange={setOpen} />
     </section>
