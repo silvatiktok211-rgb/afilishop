@@ -222,37 +222,36 @@ export function VideoFeedItem({
   };
 
   const runDelete = async (reasonText?: string) => {
+    if (deleting) return;
     setDeleting(true);
-    let ip: string | undefined;
-    if (reasonText) {
-      try {
-        const r = await fetch("https://api.ipify.org?format=json");
-        ip = (await r.json())?.ip;
-      } catch {
-        /* ip is optional */
+    try {
+      const { error } = await supabase.rpc("admin_delete_video", {
+        _video_id: video.id,
+        _reason: reasonText ?? undefined,
+        _ip: undefined,
+      });
+      if (error) throw error;
+
+      // O registro precisa ser removido primeiro. A limpeza do arquivo é
+      // secundária e não pode bloquear a exclusão por admin/moderação.
+      void removeStorageFile();
+
+      if (reasonText) {
+        toast.success("Vídeo removido com sucesso e o usuário foi notificado");
+        setModOpen(false);
+        setReasonChoice(MODERATION_REASONS[0]);
+        setReasonOther("");
+      } else {
+        toast.success("Vídeo excluído");
+        setConfirmOpen(false);
       }
+      onDeleted?.(video.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Falha ao excluir vídeo";
+      toast.error(message);
+    } finally {
+      setDeleting(false);
     }
-    await removeStorageFile();
-    const { error } = await supabase.rpc("admin_delete_video", {
-      _video_id: video.id,
-      _reason: reasonText ?? undefined,
-      _ip: ip ?? undefined,
-    });
-    setDeleting(false);
-    if (error) {
-      toast.error(error.message || "Falha ao excluir vídeo");
-      return;
-    }
-    if (reasonText) {
-      toast.success("Vídeo removido com sucesso e o usuário foi notificado");
-      setModOpen(false);
-      setReasonChoice(MODERATION_REASONS[0]);
-      setReasonOther("");
-    } else {
-      toast.success("Vídeo excluído");
-      setConfirmOpen(false);
-    }
-    onDeleted?.(video.id);
   };
 
   const handleDelete = () => runDelete();
@@ -296,7 +295,7 @@ export function VideoFeedItem({
       )}
 
       {/* Coluna de ações à direita */}
-      <div className="absolute right-2.5 bottom-[190px] z-20 flex flex-col items-center gap-4 text-white">
+      <div className="absolute right-2.5 bottom-[190px] z-30 flex flex-col items-center gap-4 text-white">
         <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative mb-1">
           <div className="h-12 w-12 overflow-hidden rounded-full bg-primary shadow-lg ring-2 ring-white">
             {video.profile?.avatar_url && (
@@ -403,7 +402,13 @@ export function VideoFeedItem({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting}>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDelete();
+              }}
+              disabled={deleting}
+            >
               {deleting ? "Excluindo..." : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>
