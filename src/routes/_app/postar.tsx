@@ -8,7 +8,6 @@ import {
   Film,
   Globe2,
   Hash,
-  Link2,
   Loader2,
   MessageSquare,
   Play,
@@ -50,7 +49,11 @@ type Product = {
   title: string;
   price: number | string | null;
   image_url: string | null;
+  /** "catalog" = produto próprio na AfiliShop, "vip" = slot de afiliado VIP do usuário */
+  source: "catalog" | "vip";
+  affiliate_url: string | null;
 };
+
 
 type FieldRowProps = {
   icon: React.ElementType;
@@ -113,14 +116,43 @@ function PostarPage() {
 
   useEffect(() => {
     if (!user) return;
-    supabase
-      .from("products")
-      .select("id,title,price,image_url")
-      .eq("created_by", user.id)
-      .order("created_at", { ascending: false })
-      .limit(30)
-      .then(({ data }) => setMyProducts((data || []) as Product[]));
+    // Somente produtos do próprio usuário: catálogo criado por ele + slots VIP dele.
+    void (async () => {
+      const [catalog, vip] = await Promise.all([
+        supabase
+          .from("products")
+          .select("id,title,price,image_url,affiliate_url")
+          .eq("created_by", user.id)
+          .order("created_at", { ascending: false })
+          .limit(30),
+        supabase
+          .from("ml_products")
+          .select("id,title,current_price,thumbnail,affiliate_link")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
+
+      const catalogItems: Product[] = (catalog.data || []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        price: p.price,
+        image_url: p.image_url,
+        source: "catalog",
+        affiliate_url: p.affiliate_url,
+      }));
+      const vipItems: Product[] = (vip.data || []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        price: p.current_price,
+        image_url: p.thumbnail,
+        source: "vip",
+        affiliate_url: p.affiliate_link,
+      }));
+      setMyProducts([...vipItems, ...catalogItems]);
+    })();
   }, [user]);
+
 
   useEffect(() => {
     return () => {
@@ -157,6 +189,7 @@ function PostarPage() {
 
   const submit = async () => {
     if (!file || !user) return toast.error("Selecione um vídeo");
+    if (!linkedProduct) return toast.error("Vincule um produto seu para publicar");
     setUploading(true);
     try {
       const ext = file.name.split(".").pop() || "mp4";
@@ -175,10 +208,14 @@ function PostarPage() {
         user_id: user.id,
         video_url: publicVideo.publicUrl,
         description: fullDescription,
-        product_title: linkedProduct?.title || title.trim() || null,
-        product_image: linkedProduct?.image_url || null,
-        product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
+        product_id: linkedProduct.source === "catalog" ? linkedProduct.id : null,
+        product_external_url: linkedProduct.affiliate_url,
+        product_title: linkedProduct.title || title.trim() || null,
+        product_image: linkedProduct.image_url,
+        product_price: linkedProduct.price ? Number(linkedProduct.price) : null,
       });
+      if (insertError) throw insertError;
+
       if (insertError) throw insertError;
 
       setProgress(100);
@@ -288,20 +325,29 @@ function PostarPage() {
           <FieldRow icon={Hash} label="Hashtags" hint={hashtags || "Ex: #promoção #achadinhos #ofertas"}>
             <Input value={hashtags} onChange={(event) => setHashtags(event.target.value)} placeholder="Ex: #promoção #achadinhos #ofertas" className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm font-medium text-primary shadow-none focus-visible:ring-0" />
           </FieldRow>
-          <FieldRow icon={ShoppingBag} label="Adicionar produto da AfiliShop" hint={linkedProduct?.title || "Vincule produtos e aumente suas comissões"} onClick={() => setProductPickerOpen((value) => !value)}>
+          <FieldRow icon={ShoppingBag} label="Produto vinculado (obrigatório)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
             {linkedProduct && <span className="mt-0.5 block text-xs font-semibold text-primary">R$ {Number(linkedProduct.price || 0).toFixed(2)}</span>}
           </FieldRow>
           {productPickerOpen && (
             <div className="rounded-xl border border-border bg-card p-2 shadow-card">
-              {myProducts.length === 0 ? <p className="p-4 text-center text-sm text-muted-foreground">Nenhum produto cadastrado.</p> : myProducts.map((product) => (
-                <Button key={product.id} type="button" variant="ghost" onClick={() => { setLinkedProduct(product); resetField(); }} className="h-auto w-full justify-start gap-3 rounded-lg p-2 text-left hover:bg-accent">
+              {myProducts.length === 0 ? (
+                <div className="p-4 text-center text-sm text-muted-foreground">
+                  <p>Você ainda não tem produtos próprios.</p>
+                  <Button asChild variant="link" className="mt-1 h-auto p-0 text-primary"><Link to="/planos">Adicionar produtos nos seus slots VIP</Link></Button>
+                </div>
+              ) : myProducts.map((product) => (
+                <Button key={`${product.source}-${product.id}`} type="button" variant="ghost" onClick={() => { setLinkedProduct(product); resetField(); }} className="h-auto w-full justify-start gap-3 rounded-lg p-2 text-left hover:bg-accent">
                   <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-accent">{product.image_url && <img src={product.image_url} alt="" className="h-full w-full object-contain" />}</span>
-                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{product.title}</span><span className="block text-xs font-bold text-primary">R$ {Number(product.price || 0).toFixed(2)}</span></span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{product.title}</span>
+                    <span className="block text-xs font-bold text-primary">R$ {Number(product.price || 0).toFixed(2)} <span className="font-semibold text-muted-foreground">· {product.source === "vip" ? "Slot VIP" : "Catálogo"}</span></span>
+                  </span>
                 </Button>
               ))}
             </div>
           )}
-          <FieldRow icon={Link2} label="Link de afiliado (opcional)" hint="Cole seu link de afiliado aqui" onClick={() => toast.info("O link de afiliado será adicionado ao produto vinculado.")} />
+          <p className="px-1 text-xs text-muted-foreground">Você só pode divulgar produtos vinculados à sua própria conta.</p>
+
         </section>
 
         <section className="space-y-2">
@@ -327,7 +373,7 @@ function PostarPage() {
       </main>
 
       <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border/70 bg-background/95 px-4 pb-[env(safe-area-inset-bottom)] pt-3 backdrop-blur-xl">
-        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
+        <div className="mx-auto max-w-2xl"><Button onClick={submit} disabled={!file || !linkedProduct || uploading} className="h-14 w-full rounded-2xl bg-gradient-primary text-base font-bold text-primary-foreground shadow-pop hover:opacity-95">{uploading ? <><Loader2 className="h-5 w-5 animate-spin" /> Publicando... {progress}%</> : <><Rocket className="h-5 w-5" /> Publicar Agora</>}</Button><p className="mt-1.5 text-center text-[11px] text-muted-foreground">Seu vídeo será publicado no feed</p></div>
       </div>
     </div>
   );
