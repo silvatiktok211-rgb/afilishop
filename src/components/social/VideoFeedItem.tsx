@@ -290,109 +290,103 @@ export function VideoFeedItem({
         </div>
       )}
 
-      {/* Right side action rail — TikTok style */}
-      <div className="absolute right-3 bottom-40 flex flex-col items-center gap-5 text-white">
-        <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative">
-          <div className="h-12 w-12 rounded-full ring-2 ring-white overflow-hidden bg-orange-500 shadow-lg">
+      {/* Coluna de ações à direita */}
+      <div className="absolute right-2.5 bottom-[190px] z-20 flex flex-col items-center gap-4 text-white">
+        <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative mb-1">
+          <div className="h-12 w-12 overflow-hidden rounded-full bg-primary shadow-lg ring-2 ring-white">
             {video.profile?.avatar_url && (
               <img src={video.profile.avatar_url} className="h-full w-full object-cover" alt="" />
             )}
           </div>
           {user && user.id !== video.user_id && (
-            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-5 w-5 rounded-full bg-orange-500 flex items-center justify-center text-xs font-bold ring-2 ring-black/20">
-              +
-            </div>
+            <motion.span
+              whileTap={{ scale: 0.8 }}
+              className="absolute -bottom-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-black/30"
+            >
+              <UserPlus className="h-3 w-3" strokeWidth={3} />
+            </motion.span>
           )}
         </Link>
 
-        <button
+        <RailButton
+          label={String(likes)}
           onClick={toggleLike}
-          className="flex flex-col items-center gap-1 group"
-          aria-label={liked ? "Descurtir" : "Curtir"}
+          ariaLabel={liked ? "Descurtir" : "Curtir"}
+          animate={likeBurst ? { scale: [1, 1.35, 0.95, 1] } : undefined}
         >
-          <span
-            className={`h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105 ${
-              likeBurst ? "animate-[heartPulse_550ms_ease-out]" : ""
+          <Heart
+            className={`h-8 w-8 drop-shadow-lg transition-all duration-200 ${
+              liked ? "fill-red-500 text-red-500" : "text-white"
             }`}
-          >
-            <Heart
-              className={`h-7 w-7 drop-shadow-lg transition-all duration-200 ${
-                liked ? "fill-red-500 text-red-500 scale-110" : "text-white"
-              }`}
-              strokeWidth={2.2}
+            strokeWidth={2}
+          />
+          {likeBurst && (
+            <motion.span
+              initial={{ scale: 0.4, opacity: 0.7 }}
+              animate={{ scale: 2.2, opacity: 0 }}
+              transition={{ duration: 0.55, ease: "easeOut" }}
+              className="pointer-events-none absolute inset-0 rounded-full bg-red-500/40"
             />
-          </span>
-          <span className="text-xs font-semibold drop-shadow-md tabular-nums">{likes}</span>
-        </button>
+          )}
+        </RailButton>
 
-        <button
+        <RailButton
+          label={String(video.comments_count)}
           onClick={() => onOpenComments(video.id)}
-          className="flex flex-col items-center gap-1 group"
-          aria-label="Comentários"
+          ariaLabel="Comentários"
         >
-          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
-            <MessageCircle className="h-7 w-7 drop-shadow-lg text-white" strokeWidth={2.2} />
-          </span>
-          <span className="text-xs font-semibold drop-shadow-md tabular-nums">{video.comments_count}</span>
-        </button>
+          <MessageCircle className="h-8 w-8 text-white drop-shadow-lg" strokeWidth={2} />
+        </RailButton>
 
-        <button
-          onClick={toggleSave}
-          className="flex flex-col items-center gap-1 group"
-          aria-label={saved ? "Remover dos salvos" : "Salvar vídeo"}
-        >
-          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
-            <Bookmark
-              className={`h-7 w-7 drop-shadow-lg transition-all duration-200 ${
-                saved ? "fill-orange-400 text-orange-400 scale-110" : "text-white"
-              }`}
-              strokeWidth={2.2}
-            />
-          </span>
-          <span className="text-xs font-semibold drop-shadow-md">{saved ? "Salvo" : "Salvar"}</span>
-        </button>
-
-        <button
+        <RailButton
+          label={String(shares)}
           onClick={share}
-          className="flex flex-col items-center gap-1 group"
-          aria-label="Compartilhar"
+          ariaLabel="Compartilhar"
+          whileTapExtra={{ rotate: -14 }}
         >
-          <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
-            <Share2 className="h-7 w-7 drop-shadow-lg text-white" strokeWidth={2.2} />
-          </span>
-          <span className="text-xs font-semibold drop-shadow-md">Enviar</span>
-        </button>
+          <Share2 className="h-8 w-8 text-white drop-shadow-lg" strokeWidth={2} />
+        </RailButton>
+
+        <RailButton
+          label={saved ? "Salvo" : "Salvar"}
+          onClick={toggleSave}
+          ariaLabel={saved ? "Remover dos salvos" : "Salvar vídeo"}
+          animate={saved ? { y: [0, -6, 0] } : undefined}
+        >
+          <Bookmark
+            className={`h-8 w-8 drop-shadow-lg transition-all duration-200 ${
+              saved ? "fill-primary text-primary" : "text-white"
+            }`}
+            strokeWidth={2}
+          />
+        </RailButton>
+
+        {/* Miniatura do áudio */}
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
+          className="mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-full border-4 border-white/15 bg-black/60"
+        >
+          {video.profile?.avatar_url ? (
+            <img src={video.profile.avatar_url} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <Music2 className="h-4 w-4 text-white" />
+          )}
+        </motion.div>
 
         {canDelete && (
-          <button
-            onClick={() => setConfirmOpen(true)}
-            className="flex flex-col items-center gap-1 group"
-            aria-label="Excluir vídeo"
-          >
-            <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
-              <Trash2 className="h-7 w-7 drop-shadow-lg text-red-400" strokeWidth={2.2} />
-            </span>
-            <span className="text-xs font-semibold drop-shadow-md">Excluir</span>
-          </button>
+          <RailButton label="Excluir" onClick={() => setConfirmOpen(true)} ariaLabel="Excluir vídeo">
+            <Trash2 className="h-7 w-7 text-red-400 drop-shadow-lg" strokeWidth={2.2} />
+          </RailButton>
         )}
 
         {canModerate && (
-          <button
-            onClick={() => setModOpen(true)}
-            className="flex flex-col items-center gap-1 group"
-            aria-label="Remover por moderação"
-          >
-            <span className="h-12 w-12 rounded-full bg-black/25 backdrop-blur-sm flex items-center justify-center transition-transform duration-200 active:scale-90 group-hover:scale-105">
-              <ShieldAlert className="h-7 w-7 drop-shadow-lg text-amber-400" strokeWidth={2.2} />
-            </span>
-            <span className="text-[10px] font-semibold drop-shadow-md text-center leading-tight">
-              Remover por
-              <br />
-              moderação
-            </span>
-          </button>
+          <RailButton label="Moderar" onClick={() => setModOpen(true)} ariaLabel="Remover por moderação">
+            <ShieldAlert className="h-7 w-7 text-amber-400 drop-shadow-lg" strokeWidth={2.2} />
+          </RailButton>
         )}
       </div>
+
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
