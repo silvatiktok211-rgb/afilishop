@@ -326,20 +326,29 @@ function PostarPage() {
           <FieldRow icon={Hash} label="Hashtags" hint={hashtags || "Ex: #promoção #achadinhos #ofertas"}>
             <Input value={hashtags} onChange={(event) => setHashtags(event.target.value)} placeholder="Ex: #promoção #achadinhos #ofertas" className="mt-0.5 h-7 border-0 bg-transparent p-0 text-sm font-medium text-primary shadow-none focus-visible:ring-0" />
           </FieldRow>
-          <FieldRow icon={ShoppingBag} label="Adicionar produto da AfiliShop" hint={linkedProduct?.title || "Vincule produtos e aumente suas comissões"} onClick={() => setProductPickerOpen((value) => !value)}>
+          <FieldRow icon={ShoppingBag} label="Produto vinculado (obrigatório)" hint={linkedProduct?.title || "Selecione um produto seu (VIP ou catálogo)"} onClick={() => setProductPickerOpen((value) => !value)}>
             {linkedProduct && <span className="mt-0.5 block text-xs font-semibold text-primary">R$ {Number(linkedProduct.price || 0).toFixed(2)}</span>}
           </FieldRow>
           {productPickerOpen && (
             <div className="rounded-xl border border-border bg-card p-2 shadow-card">
-              {myProducts.length === 0 ? <p className="p-4 text-center text-sm text-muted-foreground">Nenhum produto cadastrado.</p> : myProducts.map((product) => (
-                <Button key={product.id} type="button" variant="ghost" onClick={() => { setLinkedProduct(product); resetField(); }} className="h-auto w-full justify-start gap-3 rounded-lg p-2 text-left hover:bg-accent">
+              {myProducts.length === 0 ? (
+                <div className="p-4 text-center text-sm text-muted-foreground">
+                  <p>Você ainda não tem produtos próprios.</p>
+                  <Button asChild variant="link" className="mt-1 h-auto p-0 text-primary"><Link to="/planos">Adicionar produtos nos seus slots VIP</Link></Button>
+                </div>
+              ) : myProducts.map((product) => (
+                <Button key={`${product.source}-${product.id}`} type="button" variant="ghost" onClick={() => { setLinkedProduct(product); resetField(); }} className="h-auto w-full justify-start gap-3 rounded-lg p-2 text-left hover:bg-accent">
                   <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-accent">{product.image_url && <img src={product.image_url} alt="" className="h-full w-full object-contain" />}</span>
-                  <span className="min-w-0"><span className="block truncate text-sm font-medium">{product.title}</span><span className="block text-xs font-bold text-primary">R$ {Number(product.price || 0).toFixed(2)}</span></span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{product.title}</span>
+                    <span className="block text-xs font-bold text-primary">R$ {Number(product.price || 0).toFixed(2)} <span className="font-semibold text-muted-foreground">· {product.source === "vip" ? "Slot VIP" : "Catálogo"}</span></span>
+                  </span>
                 </Button>
               ))}
             </div>
           )}
-          <FieldRow icon={Link2} label="Link de afiliado (opcional)" hint="Cole seu link de afiliado aqui" onClick={() => toast.info("O link de afiliado será adicionado ao produto vinculado.")} />
+          <p className="px-1 text-xs text-muted-foreground">Você só pode divulgar produtos vinculados à sua própria conta.</p>
+
         </section>
 
         <section className="space-y-2">
