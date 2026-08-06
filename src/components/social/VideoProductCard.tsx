@@ -178,12 +178,12 @@ export function VideoProductCard(product: VideoProduct) {
             </Tabs>
 
             <div className="mt-4 flex gap-2 pb-[env(safe-area-inset-bottom)]">
-              <Link
-                to={href}
+              <a
+                href={href}
                 className="flex flex-1 items-center justify-center rounded-full border border-border py-2.5 text-sm font-bold"
               >
                 Ver produto
-              </Link>
+              </a>
               {url ? (
                 <div className="flex-1">
                   <BuyButton href={url} productId={productId ?? undefined} />
