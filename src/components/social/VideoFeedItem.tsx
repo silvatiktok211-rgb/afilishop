@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music, Trash2, Bookmark, ShieldAlert } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music2, Trash2, Bookmark, ShieldAlert, UserPlus } from "lucide-react";
+import { motion, type TargetAndTransition } from "framer-motion";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { FollowButton } from "./FollowButton";
-import { ProductMiniCard } from "./ProductMiniCard";
+import { VideoProductCard } from "./VideoProductCard";
 import { toast } from "sonner";
 import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
 
@@ -65,6 +66,7 @@ export function VideoFeedItem({
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(video.likes_count);
   const [likeBurst, setLikeBurst] = useState(false);
+  const [shares, setShares] = useState(0);
   const [saved, setSaved] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -85,6 +87,7 @@ export function VideoFeedItem({
   const canDelete = !!user && isOwner;
   const canModerate = !!user && !!isAdmin && !isOwner;
   const finalReason = reasonChoice === "Outro" ? reasonOther.trim() : reasonChoice;
+  const hashtags = (video.description?.match(/#[\p{L}0-9_]+/gu) ?? []).slice(0, 5);
 
 
   const maxProgressRef = useRef(0);
@@ -200,6 +203,7 @@ export function VideoFeedItem({
         await navigator.clipboard.writeText(url);
         toast.success("Link copiado!");
       }
+      setShares((n) => n + 1);
       recordVideoShare({ data: { videoId: video.id, channel } }).catch(() => {});
     } catch {}
   };
@@ -460,34 +464,69 @@ export function VideoFeedItem({
       </AlertDialog>
 
 
-      {/* Bottom overlay */}
-      <div className="absolute bottom-[88px] left-0 right-0 px-4 pb-2 pt-6 bg-gradient-to-t from-black/85 via-black/40 to-transparent text-white space-y-2.5">
-        <div className="flex items-center gap-2">
+      {/* Informações do vídeo + card do produto */}
+      <div className="absolute bottom-[92px] left-0 right-0 z-20 space-y-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-3 pb-2 pt-8 text-white">
+        <div className="flex items-center gap-2 pr-20">
           <Link
             to="/perfil/$userId"
             params={{ userId: video.user_id }}
-            className="text-sm font-bold"
+            className="truncate text-sm font-black"
           >
             @{video.profile?.display_name || "criador"}
           </Link>
           <FollowButton targetUserId={video.user_id} size="sm" />
         </div>
         {video.description && (
-          <p className="text-sm leading-snug line-clamp-2 max-w-[80%]">{video.description}</p>
+          <p className="max-w-[78%] text-sm leading-snug line-clamp-2">{video.description}</p>
+        )}
+        {hashtags.length > 0 && (
+          <p className="max-w-[78%] truncate text-xs font-semibold text-primary">{hashtags.join(" ")}</p>
         )}
         <div className="flex items-center gap-1.5 text-xs opacity-80">
-          <Music className="h-3 w-3" /> Som original
+          <Music2 className="h-3 w-3" /> Som original
         </div>
-        <div className="pr-16">
-          <ProductMiniCard
+        <div className="pt-1">
+          <VideoProductCard
             image={video.product_image}
             title={video.product_title}
             price={video.product_price}
             url={video.product_external_url}
             productId={video.product_id}
+            description={video.description}
           />
         </div>
       </div>
     </div>
+  );
+}
+
+
+function RailButton({
+  children,
+  label,
+  onClick,
+  ariaLabel,
+  animate,
+  whileTapExtra,
+}: {
+  children: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  ariaLabel: string;
+  animate?: TargetAndTransition;
+  whileTapExtra?: TargetAndTransition;
+}) {
+  return (
+    <button onClick={onClick} aria-label={ariaLabel} className="flex flex-col items-center gap-1">
+      <motion.span
+        animate={animate}
+        whileTap={{ scale: 0.85, ...(whileTapExtra ?? {}) }}
+        transition={{ type: "spring", stiffness: 500, damping: 18 }}
+        className="relative grid h-12 w-12 place-items-center rounded-full bg-black/25 backdrop-blur-sm"
+      >
+        {children}
+      </motion.span>
+      <span className="text-[11px] font-bold tabular-nums drop-shadow-md">{label}</span>
+    </button>
   );
 }
