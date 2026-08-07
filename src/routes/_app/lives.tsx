@@ -16,8 +16,28 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/_app/lives")({
+  head: () => {
+    const url = "https://afilishop.lovable.app/lives";
+    const title = "Lives de compras ao vivo | AfiliShop";
+    const desc =
+      "Acompanhe transmissões ao vivo de criadores e vendedores mostrando ofertas em tempo real, com links de compra direto na live.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
   component: LivesPage,
 });
+
 
 const MIN_FOLLOWERS = 500;
 
