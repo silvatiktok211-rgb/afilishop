@@ -1,4 +1,32 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /conta
+Disallow: /mensagens
+Disallow: /notificacoes
+Disallow: /postar
+Disallow: /favoritos
+Disallow: /dashboard-vip
+Disallow: /reset-password
+Disallow: /recuperar-senha
+
+# AI assistants / answer engines
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
 
 Sitemap: https://afilishop.lovable.app/sitemap.xml
