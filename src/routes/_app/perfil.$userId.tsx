@@ -8,8 +8,27 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/perfil/$userId")({
+  head: ({ params }) => {
+    const url = `https://afilishop.lovable.app/perfil/${params.userId}`;
+    const title = "Perfil do criador — AfiliShop";
+    const desc = "Veja os vídeos, produtos recomendados e seguidores deste criador na AfiliShop.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "profile" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
   component: PublicProfile,
 });
+
 
 
 type Profile = {
