@@ -47,6 +47,12 @@ function VideosFeed() {
 
   useEffect(() => {
     (async () => {
+      // Avança métricas programadas (crescimento orgânico) antes de carregar o feed
+      try {
+        await (supabase as any).rpc("tick_video_auto_metrics");
+      } catch {
+        /* ignora falhas do crescimento automático */
+      }
       const { data } = await supabase
         .from("social_videos")
         .select("*")

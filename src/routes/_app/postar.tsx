@@ -163,7 +163,7 @@ function PostarPage() {
   const onPick = (nextFile: File | null) => {
     if (!nextFile) return;
     if (!nextFile.type.startsWith("video/")) return toast.error("Selecione um vídeo");
-    if (nextFile.size > 100 * 1024 * 1024) return toast.error("Máximo 100MB");
+    if (nextFile.size > 500 * 1024 * 1024) return toast.error("Máximo 500MB");
 
     if (preview) URL.revokeObjectURL(preview);
     const url = URL.createObjectURL(nextFile);
@@ -175,6 +175,10 @@ function PostarPage() {
     video.onloadedmetadata = () => {
       const seconds = Math.round(video.duration);
       setDuration(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+      const shortSide = Math.min(video.videoWidth, video.videoHeight);
+      if (shortSide && shortSide < 720) {
+        toast.warning("Vídeo abaixo de HD (720p). Exporte em 1080p ou 4K para melhor nitidez.");
+      }
     };
     video.src = url;
   };
@@ -196,7 +200,8 @@ function PostarPage() {
       const path = `${user.id}/${Date.now()}.${ext}`;
       setProgress(20);
       const { error: uploadError } = await supabase.storage.from("videos").upload(path, file, {
-        cacheControl: "3600",
+        contentType: file.type || "video/mp4",
+        cacheControl: "31536000",
         upsert: false,
       });
       if (uploadError) throw uploadError;
