@@ -2178,6 +2178,62 @@ export type Database = {
           },
         ]
       }
+      video_metric_goals: {
+        Row: {
+          created_at: string
+          duration_minutes: number
+          is_active: boolean
+          owner_id: string
+          start_likes: number
+          start_shares: number
+          start_views: number
+          started_at: string
+          target_likes: number
+          target_shares: number
+          target_views: number
+          updated_at: string
+          video_id: string
+        }
+        Insert: {
+          created_at?: string
+          duration_minutes?: number
+          is_active?: boolean
+          owner_id: string
+          start_likes?: number
+          start_shares?: number
+          start_views?: number
+          started_at?: string
+          target_likes?: number
+          target_shares?: number
+          target_views?: number
+          updated_at?: string
+          video_id: string
+        }
+        Update: {
+          created_at?: string
+          duration_minutes?: number
+          is_active?: boolean
+          owner_id?: string
+          start_likes?: number
+          start_shares?: number
+          start_views?: number
+          started_at?: string
+          target_likes?: number
+          target_shares?: number
+          target_views?: number
+          updated_at?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_metric_goals_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: true
+            referencedRelation: "social_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       video_moderation_logs: {
         Row: {
           admin_id: string
@@ -2479,7 +2535,18 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      set_video_metric_goal: {
+        Args: {
+          _duration_minutes: number
+          _target_likes: number
+          _target_shares: number
+          _target_views: number
+          _video_id: string
+        }
+        Returns: undefined
+      }
       start_conversation: { Args: { target_user_id: string }; Returns: string }
+      tick_video_auto_metrics: { Args: never; Returns: number }
       toggle_pin_conversation: {
         Args: { conv_id: string; pin: boolean }
         Returns: undefined
