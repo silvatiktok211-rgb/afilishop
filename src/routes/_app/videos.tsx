@@ -18,8 +18,40 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_app/videos")({
+  head: () => {
+    const url = "https://afilishop.lovable.app/videos";
+    const title = "Vídeos de produtos e ofertas | AfiliShop";
+    const desc =
+      "Assista vídeos curtos de criadores mostrando produtos reais, com link direto para a oferta. Descubra achados, cupons e promoções.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "CollectionPage",
+            name: title,
+            url,
+            description: desc,
+          }),
+        },
+      ],
+    };
+  },
   component: VideosFeed,
 });
+
 
 const AUTOSCROLL_KEY = "videos.autoscroll";
 

@@ -3,7 +3,25 @@ import { ArrowLeft, Shield, Lock, UserCheck, Scale, AlertTriangle } from "lucide
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/termos")({
-  head: () => ({ meta: [{ title: "Termos de Uso — AfiliShop" }] }),
+  head: () => {
+    const url = "https://afilishop.lovable.app/termos";
+    const title = "Termos de Uso — AfiliShop";
+    const desc = "Termos e condições de uso da AfiliShop: regras da vitrine de afiliados, contas de usuário, vídeos, lives e links de compra.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
+
   component: TermsPage,
 });
 

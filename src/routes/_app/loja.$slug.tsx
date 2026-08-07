@@ -6,8 +6,66 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/loja/$slug")({
+  loader: async ({ params: { slug } }) => {
+    try {
+      const { data } = await (supabase as any)
+        .from("stores")
+        .select("name,description,logo_url,banner_url,rating_avg,rating_count")
+        .eq("slug", slug)
+        .eq("is_active", true)
+        .maybeSingle();
+      return { seo: data ?? null };
+    } catch {
+      return { seo: null };
+    }
+  },
+  head: ({ params, loaderData }) => {
+    const s: any = (loaderData as any)?.seo;
+    const url = `https://afilishop.lovable.app/loja/${params.slug}`;
+    const name = s?.name || params.slug;
+    const title = `${name} — Loja na AfiliShop`;
+    const desc = s?.description
+      ? String(s.description).replace(/\s+/g, " ").slice(0, 155)
+      : `Conheça a loja ${name} na AfiliShop: produtos, ofertas e avaliações de compradores.`;
+    const image = s?.banner_url || s?.logo_url || null;
+    const meta: any[] = [
+      { title },
+      { name: "description", content: desc },
+      { property: "og:title", content: title },
+      { property: "og:description", content: desc },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: url },
+      { name: "twitter:title", content: title },
+      { name: "twitter:description", content: desc },
+    ];
+    if (image) {
+      meta.push({ property: "og:image", content: image });
+      meta.push({ name: "twitter:image", content: image });
+    }
+    const ld: any = {
+      "@context": "https://schema.org",
+      "@type": "Store",
+      name,
+      description: desc,
+      url,
+      image: image || undefined,
+    };
+    if (s?.rating_count > 0) {
+      ld.aggregateRating = {
+        "@type": "AggregateRating",
+        ratingValue: Number(s.rating_avg),
+        reviewCount: Number(s.rating_count),
+      };
+    }
+    return {
+      meta,
+      links: [{ rel: "canonical", href: url }],
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(ld) }],
+    };
+  },
   component: StorePage,
 });
+
 
 type Store = {
   id: string;

@@ -10,8 +10,26 @@ import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
 export const Route = createFileRoute("/dashboard-vip")({
+  head: () => {
+    const url = "https://afilishop.lovable.app/dashboard-vip";
+    const title = "Painel VIP — AfiliShop";
+    const desc = "Área VIP da AfiliShop: gerencie seus links de afiliado, acompanhe desempenho e publique produtos com o assistente inteligente.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { name: "robots", content: "noindex, follow" },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
   component: DashboardVip,
 });
+
 
 function DashboardVip() {
   const { user, isAdmin, loading } = useAuth();

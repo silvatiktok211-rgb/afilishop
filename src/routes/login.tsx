@@ -24,7 +24,25 @@ export const Route = createFileRoute("/login")({
     const next = safeNext(s.next);
     return next ? { next } : {};
   },
-  head: () => ({ meta: [{ title: "Entrar — AfiliShop" }] }),
+  head: () => {
+    const url = "https://afilishop.lovable.app/login";
+    const title = "Entrar — AfiliShop";
+    const desc = "Acesse sua conta AfiliShop para salvar favoritos, acompanhar ofertas, publicar vídeos e gerenciar seus links de afiliado.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
+
   component: LoginPage,
 });
 

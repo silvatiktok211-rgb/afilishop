@@ -19,8 +19,28 @@ import {
 } from "lucide-react";
 
 export const Route = createFileRoute("/_app/seja-vendedor")({
+  head: () => {
+    const url = "https://afilishop.lovable.app/seja-vendedor";
+    const title = "Seja vendedor na AfiliShop — cadastre sua loja";
+    const desc =
+      "Cadastre sua loja na AfiliShop e venda para milhares de compradores. Perfil de loja verificado, vídeos, lives e links de afiliado.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
   component: SellerApplicationPage,
 });
+
 
 type ApplicationStatus =
   | "submitted"

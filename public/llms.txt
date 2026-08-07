@@ -2,20 +2,30 @@
 
 > Vitrine de produtos afiliados com as melhores ofertas do Mercado Livre e principais lojas do Brasil. Descontos, cupons e frete grátis.
 
-AfiliShop é um marketplace de recomendações e ofertas afiliadas. Usuários navegam por categorias, comparam preços, favoritam produtos, seguem lojas e criadores, e assistem vídeos curtos sobre produtos.
+AfiliShop é um marketplace brasileiro de recomendações e ofertas afiliadas, em português (pt-BR). Usuários navegam por categorias, comparam preços, favoritam produtos, seguem lojas e criadores, assistem vídeos curtos e lives sobre produtos, e compram nas lojas parceiras (principalmente Mercado Livre) via links de afiliado.
+
+Site: https://afilishop.lovable.app
+Sitemap: https://afilishop.lovable.app/sitemap.xml
 
 ## Páginas
 
-- [Início](/): Vitrine principal com produtos em destaque e ofertas do dia
-- [Busca](/busca): Busca de produtos por palavra-chave
-- [Vídeos](/videos): Feed de vídeos curtos sobre produtos
-- [Lives](/lives): Transmissões ao vivo de vendedores
-- [Planos VIP](/planos): Assinaturas com benefícios exclusivos
-- [Seja vendedor](/seja-vendedor): Cadastro de vendedores no marketplace
-- [Ranking](/ranking): Ranking de criadores e vendedores
-- [Termos de uso](/termos): Termos e condições
+- [Início](https://afilishop.lovable.app/): Vitrine principal com produtos em destaque e ofertas do dia
+- [Busca](https://afilishop.lovable.app/busca): Busca de produtos por palavra-chave
+- [Vídeos](https://afilishop.lovable.app/videos): Feed de vídeos curtos sobre produtos com link de compra
+- [Lives](https://afilishop.lovable.app/lives): Transmissões ao vivo de criadores e vendedores
+- [Planos VIP](https://afilishop.lovable.app/planos): Assinaturas com benefícios exclusivos para afiliados
+- [Seja vendedor](https://afilishop.lovable.app/seja-vendedor): Cadastro de vendedores e lojas no marketplace
+- [Ranking](https://afilishop.lovable.app/ranking): Ranking de criadores e vendedores
+- [Termos de uso](https://afilishop.lovable.app/termos): Termos e condições
+
+## Estrutura de conteúdo
+
+- Páginas de produto: `/produto/{id}` — título, preço, fotos, descrição, avaliações e comentários de usuários
+- Páginas de categoria: `/categoria/{slug}` — coleção de produtos por categoria
+- Páginas de loja: `/loja/{slug}` — perfil da loja, avaliações e produtos
+- Perfis de criadores: `/perfil/{userId}`
 
 ## Optional
 
-- [Login](/login)
-- [Cadastro](/cadastro)
+- [Login](https://afilishop.lovable.app/login)
+- [Cadastro](https://afilishop.lovable.app/cadastro)
