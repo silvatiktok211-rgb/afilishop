@@ -273,7 +273,9 @@ export function VideoFeedItem({
         loop={!autoScroll}
         playsInline
         muted={false}
-        className="h-full w-full object-cover"
+        preload="auto"
+        disablePictureInPicture
+        className="h-full w-full object-contain"
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
           if (!v.duration || !isFinite(v.duration)) return;
