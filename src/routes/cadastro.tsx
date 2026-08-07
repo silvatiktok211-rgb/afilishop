@@ -11,7 +11,25 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/cadastro")({
-  head: () => ({ meta: [{ title: "Criar conta — AfiliShop" }] }),
+  head: () => {
+    const url = "https://afilishop.lovable.app/cadastro";
+    const title = "Criar conta — AfiliShop";
+    const desc = "Crie sua conta grátis na AfiliShop: salve favoritos, siga criadores, ganhe pontos e publique seus links de afiliado.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
+
   component: SignupPage,
 });
 
