@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BarChart3, Eye, Heart, Share2, Save, Loader2 } from "lucide-react";
+import { BarChart3, Eye, Heart, Share2, Save, Loader2, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -38,6 +38,13 @@ function AdminVideoMetrics() {
   const [rows, setRows] = useState<VideoRow[] | null>(null);
   const [draft, setDraft] = useState<Record<string, { v: string; l: string; s: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [goal, setGoal] = useState<Record<string, { v: string; l: string; s: string; m: string }>>({});
+  const [goalSavingId, setGoalSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Avança o crescimento automático programado antes de exibir os números
+    void (supabase as any).rpc("tick_video_auto_metrics");
+  }, []);
 
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -88,6 +95,25 @@ function AdminVideoMetrics() {
           : r,
       ),
     );
+  };
+
+  const scheduleGoal = async (row: VideoRow) => {
+    const g = goal[row.id];
+    if (!g) return;
+    setGoalSavingId(row.id);
+    const { error } = await (supabase as any).rpc("set_video_metric_goal", {
+      _video_id: row.id,
+      _target_views: Math.max(0, Number(g.v) || 0),
+      _target_likes: Math.max(0, Number(g.l) || 0),
+      _target_shares: Math.max(0, Number(g.s) || 0),
+      _duration_minutes: Math.max(1, Number(g.m) || 60),
+    });
+    setGoalSavingId(null);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Crescimento automático programado");
   };
 
   if (loading) return <div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>;
@@ -155,6 +181,66 @@ function AdminVideoMetrics() {
                   value={draft[row.id]?.s ?? "0"}
                   onChange={(s) => setDraft((p) => ({ ...p, [row.id]: { ...p[row.id], s } }))}
                 />
+              </div>
+
+              <div className="mt-4 rounded-lg border border-dashed bg-muted/30 p-3">
+                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-primary">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  Crescimento automático (natural)
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  <MetricField
+                    icon={<Eye className="h-3.5 w-3.5" />}
+                    label="Meta views"
+                    value={goal[row.id]?.v ?? ""}
+                    onChange={(v) =>
+                      setGoal((p) => ({ ...p, [row.id]: { ...(p[row.id] ?? { v: "", l: "", s: "", m: "60" }), v } }))
+                    }
+                  />
+                  <MetricField
+                    icon={<Heart className="h-3.5 w-3.5" />}
+                    label="Meta likes"
+                    value={goal[row.id]?.l ?? ""}
+                    onChange={(l) =>
+                      setGoal((p) => ({ ...p, [row.id]: { ...(p[row.id] ?? { v: "", l: "", s: "", m: "60" }), l } }))
+                    }
+                  />
+                  <MetricField
+                    icon={<Share2 className="h-3.5 w-3.5" />}
+                    label="Meta compart."
+                    value={goal[row.id]?.s ?? ""}
+                    onChange={(s) =>
+                      setGoal((p) => ({ ...p, [row.id]: { ...(p[row.id] ?? { v: "", l: "", s: "", m: "60" }), s } }))
+                    }
+                  />
+                  <MetricField
+                    icon={<TrendingUp className="h-3.5 w-3.5" />}
+                    label="Minutos"
+                    value={goal[row.id]?.m ?? "60"}
+                    onChange={(m) =>
+                      setGoal((p) => ({ ...p, [row.id]: { ...(p[row.id] ?? { v: "", l: "", s: "", m: "60" }), m } }))
+                    }
+                  />
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Os números sobem sozinhos e de forma orgânica (poucos no início, acelerando depois) até atingir a meta
+                  dentro do tempo definido.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-full"
+                  disabled={goalSavingId === row.id}
+                  onClick={() => scheduleGoal(row)}
+                >
+                  {goalSavingId === row.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <TrendingUp className="h-4 w-4" />
+                  )}
+                  Programar crescimento
+                </Button>
               </div>
 
               <Button
