@@ -6,9 +6,41 @@ import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/busca")({
+  head: () => {
+    const url = "https://afilishop.lovable.app/busca";
+    const title = "Buscar produtos e ofertas | AfiliShop";
+    const desc =
+      "Pesquise entre milhares de produtos afiliados do Mercado Livre e outras lojas. Compare preços, veja descontos, cupons e frete grátis.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: url },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+      ],
+      links: [{ rel: "canonical", href: url }],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "SearchResultsPage",
+            name: title,
+            url,
+            description: desc,
+          }),
+        },
+      ],
+    };
+  },
   validateSearch: z.object({ q: z.string().optional() }),
   loaderDeps: ({ search: { q } }) => ({ q }),
   loader: async ({ deps: { q } }) => {
+
     try {
       let qb = supabase
         .from("products")
