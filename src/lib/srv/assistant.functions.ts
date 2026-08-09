@@ -51,18 +51,16 @@ function getAdmin() {
   });
 }
 
-// Daily search limits per tier (0=Free, 1=Verificado, 2=PRO, 3=VIP/Dominante)
-const DAILY_LIMIT_BY_TIER: Record<number, number> = { 0: 3, 1: 10, 2: 30, 3: 100 };
+// Limites diários de IA por plano (0=Free, 1=Empreendedor, 2=Professional, 3=Dominante)
+const DAILY_LIMIT_BY_TIER: Record<number, number> = { 0: 5, 1: 30, 2: 100, 3: 300 };
 
+/** Tier efetivo validado pelo banco (considera expiração e cargos). */
 async function getUserTier(userId: string): Promise<number> {
   const admin = getAdmin();
-  const { data } = await admin
-    .from("user_subscriptions")
-    .select("tier")
-    .eq("user_id", userId)
-    .maybeSingle();
-  return Number((data as any)?.tier ?? 0);
+  const { data } = await admin.rpc("effective_tier" as any, { _user_id: userId } as any);
+  return Number((data as any) ?? 0);
 }
+
 
 function todayUTC(): string {
   return new Date().toISOString().slice(0, 10);
