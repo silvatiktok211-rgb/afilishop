@@ -82,14 +82,26 @@ export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
       );
     if (upsertErr) throw new Error(upsertErr.message);
 
-    // Audit log via plan_purchase_requests
-    await supabaseAdmin.from("plan_purchase_requests").insert({
-      user_id: userId,
-      plan_id: plan.id,
-      status: "approved",
-      resolved_at: new Date().toISOString(),
-      notes: `Google Play Billing | sku=${data.sku} | token=${data.purchaseToken}`,
-    });
+    // Registro da transação (histórico + renovação + auditoria)
+    await supabaseAdmin.from("subscription_transactions").upsert(
+      {
+        user_id: userId,
+        plan_id: plan.id,
+        provider: "google_play",
+        transaction_id: data.purchaseToken.slice(0, 64),
+        purchase_token: data.purchaseToken,
+        amount_brl: plan.price_brl,
+        currency: "BRL",
+        status: "active",
+        auto_renewing: true,
+        period_start: new Date().toISOString(),
+        period_end: expires,
+        last_validated_at: new Date().toISOString(),
+        raw: { sku: data.sku },
+      },
+      { onConflict: "provider,purchase_token" },
+    );
+
 
     // Welcome notification
     await supabaseAdmin.from("notifications").insert({
