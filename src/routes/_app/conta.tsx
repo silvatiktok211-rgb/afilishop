@@ -727,7 +727,10 @@ function AccountPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="px-2.5 pb-2.5"><PosicaoProduto productId={p.id} /></div>
+                      <div className="px-2.5 pb-2.5 space-y-1.5">
+                        <PosicaoProduto productId={p.id} />
+                        <BoostButton productId={p.id} />
+                      </div>
                     </Link>
                   ))}
                 </div>
