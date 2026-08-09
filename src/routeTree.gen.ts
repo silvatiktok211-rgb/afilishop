@@ -61,6 +61,7 @@ import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-s
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
+import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
 import { Route as AppPerfilUserIdSeguindoRouteImport } from './routes/_app/perfil.$userId.seguindo'
 import { Route as AppPerfilUserIdSeguidoresRouteImport } from './routes/_app/perfil.$userId.seguidores'
 import { Route as AppAdminProdutoIdRouteImport } from './routes/_app/admin/produto.$id'
@@ -329,6 +330,12 @@ const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
   path: '/api/public/hooks/ml-refresh',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicHooksExpireSubscriptionsRoute =
+  ApiPublicHooksExpireSubscriptionsRouteImport.update({
+    id: '/api/public/hooks/expire-subscriptions',
+    path: '/api/public/hooks/expire-subscriptions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppPerfilUserIdSeguindoRoute = AppPerfilUserIdSeguindoRouteImport.update({
   id: '/seguindo',
   path: '/seguindo',
@@ -406,6 +413,7 @@ export interface FileRoutesByFullPath {
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
+  '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesByTo {
@@ -462,6 +470,7 @@ export interface FileRoutesByTo {
   '/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
+  '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRoutesById {
@@ -521,6 +530,7 @@ export interface FileRoutesById {
   '/_app/admin/produto/$id': typeof AppAdminProdutoIdRoute
   '/_app/perfil/$userId/seguidores': typeof AppPerfilUserIdSeguidoresRoute
   '/_app/perfil/$userId/seguindo': typeof AppPerfilUserIdSeguindoRoute
+  '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
 }
 export interface FileRouteTypes {
@@ -580,6 +590,7 @@ export interface FileRouteTypes {
     | '/admin/produto/$id'
     | '/perfil/$userId/seguidores'
     | '/perfil/$userId/seguindo'
+    | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -636,6 +647,7 @@ export interface FileRouteTypes {
     | '/admin/produto/$id'
     | '/perfil/$userId/seguidores'
     | '/perfil/$userId/seguindo'
+    | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
   id:
     | '__root__'
@@ -694,6 +706,7 @@ export interface FileRouteTypes {
     | '/_app/admin/produto/$id'
     | '/_app/perfil/$userId/seguidores'
     | '/_app/perfil/$userId/seguindo'
+    | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
   fileRoutesById: FileRoutesById
 }
@@ -712,6 +725,7 @@ export interface RootRouteChildren {
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
+  ApiPublicHooksExpireSubscriptionsRoute: typeof ApiPublicHooksExpireSubscriptionsRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
 }
 
@@ -1081,6 +1095,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksMlRefreshRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/expire-subscriptions': {
+      id: '/api/public/hooks/expire-subscriptions'
+      path: '/api/public/hooks/expire-subscriptions'
+      fullPath: '/api/public/hooks/expire-subscriptions'
+      preLoaderRoute: typeof ApiPublicHooksExpireSubscriptionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/perfil/$userId/seguindo': {
       id: '/_app/perfil/$userId/seguindo'
       path: '/seguindo'
@@ -1248,6 +1269,8 @@ const rootRouteChildren: RootRouteChildren = {
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
+  ApiPublicHooksExpireSubscriptionsRoute:
+    ApiPublicHooksExpireSubscriptionsRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
 }
 export const routeTree = rootRouteImport
