@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EngagementCard } from "@/components/engagement/EngagementCard";
 import { StreakBar } from "@/components/engagement/StreakBar";
 import { PosicaoProduto } from "@/components/engagement/PosicaoProduto";
+import { BoostButton } from "@/components/BoostButton";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
