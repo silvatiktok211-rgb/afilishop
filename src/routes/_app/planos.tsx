@@ -23,6 +23,7 @@ import { PlanDetailDialog } from "@/components/PlanDetailDialog";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { VipAssistant } from "@/components/vip/VipAssistant";
 import { useVip } from "@/hooks/useVip";
+import { COMPARISON_ROWS, PLAN_META } from "@/lib/entitlements";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
