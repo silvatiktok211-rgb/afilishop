@@ -45,7 +45,7 @@ export const consumeFeature = createServerFn({ method: "POST" })
     const { supabase } = context;
     const { data: rows, error } = await supabase.rpc("consume_feature", {
       _feature_key: data.key,
-      _ref_id: data.refId ?? null,
+      _ref_id: data.refId,
     });
     if (error) throw new Error(error.message);
     const row = Array.isArray(rows) ? rows[0] : rows;
