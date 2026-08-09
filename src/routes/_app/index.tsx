@@ -102,7 +102,7 @@ export const Route = createFileRoute("/_app/")({
   }),
   loader: async () => {
     try {
-      const [pRes, cRes, contentRes, bRes] = await Promise.all([
+      const [pRes, cRes, contentRes, bRes, boostRes] = await Promise.all([
         supabase
           .from("products")
           .select(
@@ -118,17 +118,32 @@ export const Route = createFileRoute("/_app/")({
           .select("id,type,media_url,title,subtitle,link_url")
           .eq("is_active", true)
           .order("sort_order", { ascending: true }),
+        supabase
+          .from("product_boosts")
+          .select("product_id,weight")
+          .gt("ends_at", new Date().toISOString()),
       ]);
 
       const content: Record<string, any> = {};
       if (contentRes.data) contentRes.data.forEach((item) => { content[item.key] = item.value; });
+
+      // Boost real: soma peso à prioridade de exposição do produto.
+      const boostWeight = new Map<string, number>();
+      for (const b of (boostRes.data ?? []) as any[]) {
+        boostWeight.set(
+          b.product_id,
+          Math.max(boostWeight.get(b.product_id) ?? 0, Number(b.weight ?? 0)),
+        );
+      }
 
       const products = (pRes.data ?? []).map((item: any) => ({
         ...item,
         free_shipping: !!item.free_shipping,
         price: item.price ? Number(item.price) : 0,
         old_price: item.old_price ? Number(item.old_price) : null,
+        priority_tier: (item.priority_tier ?? 0) + (boostWeight.get(item.id) ?? 0),
       })) as (ProductCardData & { category_id?: string | null })[];
+
 
       return {
         products,
