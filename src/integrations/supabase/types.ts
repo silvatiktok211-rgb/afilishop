@@ -464,6 +464,42 @@ export type Database = {
           },
         ]
       }
+      feature_usage: {
+        Row: {
+          created_at: string
+          feature_key: string
+          id: string
+          last_used_at: string | null
+          period_start: string
+          ref_id: string | null
+          updated_at: string
+          used_count: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          feature_key: string
+          id?: string
+          last_used_at?: string | null
+          period_start: string
+          ref_id?: string | null
+          updated_at?: string
+          used_count?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          feature_key?: string
+          id?: string
+          last_used_at?: string | null
+          period_start?: string
+          ref_id?: string | null
+          updated_at?: string
+          used_count?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       home_slots: {
         Row: {
           created_at: string | null
@@ -1092,6 +1128,45 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_features: {
+        Row: {
+          created_at: string
+          description: string | null
+          is_active: boolean
+          key: string
+          limit_period: string | null
+          limit_value: number | null
+          min_tier: number
+          name: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          is_active?: boolean
+          key: string
+          limit_period?: string | null
+          limit_value?: number | null
+          min_tier?: number
+          name: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          is_active?: boolean
+          key?: string
+          limit_period?: string | null
+          limit_value?: number | null
+          min_tier?: number
+          name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       plan_purchase_requests: {
         Row: {
           created_at: string
@@ -1180,6 +1255,53 @@ export type Database = {
           recorded_at?: string
         }
         Relationships: []
+      }
+      product_boosts: {
+        Row: {
+          created_at: string
+          ends_at: string
+          id: string
+          kind: string
+          product_id: string
+          source: string
+          starts_at: string
+          updated_at: string
+          user_id: string
+          weight: number
+        }
+        Insert: {
+          created_at?: string
+          ends_at: string
+          id?: string
+          kind?: string
+          product_id: string
+          source?: string
+          starts_at?: string
+          updated_at?: string
+          user_id: string
+          weight?: number
+        }
+        Update: {
+          created_at?: string
+          ends_at?: string
+          id?: string
+          kind?: string
+          product_id?: string
+          source?: string
+          starts_at?: string
+          updated_at?: string
+          user_id?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_boosts_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       product_clicks: {
         Row: {
@@ -1905,6 +2027,74 @@ export type Database = {
         }
         Relationships: []
       }
+      subscription_transactions: {
+        Row: {
+          amount_brl: number
+          auto_renewing: boolean
+          cancelled_at: string | null
+          created_at: string
+          currency: string
+          id: string
+          last_validated_at: string | null
+          period_end: string | null
+          period_start: string | null
+          plan_id: string
+          provider: string
+          purchase_token: string | null
+          raw: Json
+          status: string
+          transaction_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_brl?: number
+          auto_renewing?: boolean
+          cancelled_at?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          last_validated_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_id: string
+          provider?: string
+          purchase_token?: string | null
+          raw?: Json
+          status?: string
+          transaction_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_brl?: number
+          auto_renewing?: boolean
+          cancelled_at?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          last_validated_at?: string | null
+          period_end?: string | null
+          period_start?: string | null
+          plan_id?: string
+          provider?: string
+          purchase_token?: string | null
+          raw?: Json
+          status?: string
+          transaction_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscription_transactions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_app_preferences: {
         Row: {
           created_at: string
@@ -2478,7 +2668,22 @@ export type Database = {
         Returns: undefined
       }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
+      boost_product: {
+        Args: { _kind?: string; _product_id: string }
+        Returns: string
+      }
+      consume_feature: {
+        Args: { _feature_key: string; _ref_id?: string }
+        Returns: {
+          allowed: boolean
+          limit_value: number
+          period_start: string
+          used: number
+        }[]
+      }
       delete_user_account: { Args: never; Returns: undefined }
+      effective_tier: { Args: { _user_id: string }; Returns: number }
+      expire_subscriptions: { Args: never; Returns: number }
       get_monthly_ranking: {
         Args: { _limit?: number; _mes: string }
         Returns: {
@@ -2511,6 +2716,10 @@ export type Database = {
           _roles: Database["public"]["Enums"]["app_role"][]
           _user_id: string
         }
+        Returns: boolean
+      }
+      has_feature: {
+        Args: { _feature_key: string; _user_id: string }
         Returns: boolean
       }
       has_min_followers: {
