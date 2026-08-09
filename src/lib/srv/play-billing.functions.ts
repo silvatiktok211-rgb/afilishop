@@ -43,17 +43,17 @@ export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
     if (planErr || !plan) throw new Error("Plano não encontrado");
 
     // De-dup: have we already processed this purchaseToken?
-    const { data: existing } = await supabaseAdmin
-      .from("plan_purchase_requests")
+    const { data: existingTx } = await supabaseAdmin
+      .from("subscription_transactions")
       .select("id, status")
-      .eq("user_id", userId)
-      .eq("plan_id", plan.id)
-      .ilike("notes", `%${data.purchaseToken}%`)
+      .eq("provider", "google_play")
+      .eq("purchase_token", data.purchaseToken)
       .maybeSingle();
 
-    if (existing && existing.status === "approved") {
+    if (existingTx && existingTx.status === "active") {
       return { ok: true, alreadyProcessed: true };
     }
+
 
     // Current sub (preserve slots_used)
     const { data: currentSub } = await supabaseAdmin
