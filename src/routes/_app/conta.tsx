@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EngagementCard } from "@/components/engagement/EngagementCard";
 import { StreakBar } from "@/components/engagement/StreakBar";
 import { PosicaoProduto } from "@/components/engagement/PosicaoProduto";
+import { BoostButton } from "@/components/BoostButton";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -727,7 +728,10 @@ function AccountPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="px-2.5 pb-2.5"><PosicaoProduto productId={p.id} /></div>
+                      <div className="px-2.5 pb-2.5 space-y-1.5">
+                        <PosicaoProduto productId={p.id} />
+                        <BoostButton productId={p.id} />
+                      </div>
                     </Link>
                   ))}
                 </div>

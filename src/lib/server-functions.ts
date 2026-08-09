@@ -18,6 +18,11 @@ export {
 } from "@/lib/srv/ml-oauth.functions";
 export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts, searchMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
 export { awardPoints } from "@/lib/srv/points.functions";
+export {
+  getMyEntitlements,
+  consumeFeature,
+  boostProduct,
+} from "@/lib/srv/entitlements.functions";
 export { trackProductView } from "@/lib/srv/tracking.functions";
 export { getMLEnrichment } from "@/lib/srv/ml.functions";
 export { addComment, listComments, promoteComment, deleteComment } from "@/lib/srv/comments.functions";

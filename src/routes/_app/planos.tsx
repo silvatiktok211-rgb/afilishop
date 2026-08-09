@@ -23,6 +23,7 @@ import { PlanDetailDialog } from "@/components/PlanDetailDialog";
 import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { VipAssistant } from "@/components/vip/VipAssistant";
 import { useVip } from "@/hooks/useVip";
+import { COMPARISON_ROWS, PLAN_META } from "@/lib/entitlements";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
@@ -226,20 +227,23 @@ function PlanosPage() {
           <h3 className="text-base font-bold mb-3">Planos</h3>
           <div className="space-y-3">
             {paidPlans.map((p) => {
-              const isPopular = popularPlan?.id === p.id;
+              const isPopular = p.tier === 2;
               const isCurrent = sub?.plan_id === p.id;
+              const meta = PLAN_META[p.tier];
               const monthly = p.price_brl;
               return (
                 <div
                   key={p.id}
                   onClick={() => setDetailPlan(p)}
                   className={`relative rounded-2xl border bg-white p-4 cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-lg ${
-                    isPopular ? "border-primary/40 shadow-lg shadow-orange-500/10" : "border-zinc-200"
+                    isPopular
+                      ? "border-primary/50 shadow-lg shadow-orange-500/10"
+                      : "border-zinc-200"
                   }`}
                 >
                   {isPopular && (
                     <span className="absolute -top-2 right-4 rounded-full bg-primary text-white text-[10px] font-bold px-2.5 py-0.5">
-                      Mais popular
+                      ⭐ Melhor custo-benefício
                     </span>
                   )}
                   {isCurrent && (
@@ -247,17 +251,22 @@ function PlanosPage() {
                       Ativo
                     </span>
                   )}
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-zinc-500">{p.name}</p>
-                      <p className="text-2xl font-black mt-0.5">
+                      <p className="text-sm font-bold text-zinc-800">
+                        {p.name}
+                        {p.tier === 3 && " 👑"}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">{meta?.tagline}</p>
+                      <p className="text-2xl font-black mt-1">
                         R$ {monthly.toFixed(2).replace(".", ",")}
-                        <span className="text-xs font-medium text-zinc-500">
-                          /{p.code.includes("year") || p.code.includes("anual") ? "ano" : "mês"}
-                        </span>
+                        <span className="text-xs font-medium text-zinc-500">/mês</span>
+                      </p>
+                      <p className="text-[11px] font-semibold text-zinc-600 mt-0.5">
+                        Até {p.slots} produtos ativos
                       </p>
                       <ul className="mt-2 space-y-1">
-                        {(p.benefits || []).slice(0, 2).map((b, i) => (
+                        {(p.benefits || []).slice(0, 3).map((b, i) => (
                           <li key={i} className="flex items-start gap-1.5 text-xs text-zinc-700">
                             <Check className="h-3.5 w-3.5 text-emerald-500 mt-0.5 shrink-0" />
                             <span>{b}</span>
@@ -305,6 +314,46 @@ function PlanosPage() {
               : "Pagamento via WhatsApp com o administrador."}
           </p>
         </div>
+
+        {/* Comparação de benefícios */}
+        <div>
+          <h3 className="text-base font-bold mb-3">Compare os planos</h3>
+          <div className="overflow-x-auto rounded-2xl border border-zinc-200">
+            <table className="w-full text-[11px]">
+              <thead className="bg-zinc-50">
+                <tr className="text-zinc-600">
+                  <th className="text-left font-semibold px-3 py-2">Recurso</th>
+                  <th className="font-semibold px-2 py-2">Grátis</th>
+                  <th className="font-semibold px-2 py-2">Empr.</th>
+                  <th className="font-semibold px-2 py-2 text-primary">Pro</th>
+                  <th className="font-semibold px-2 py-2">Domin.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON_ROWS.map((row) => (
+                  <tr key={row.label} className="border-t border-zinc-100">
+                    <td className="px-3 py-2 text-left text-zinc-700">{row.label}</td>
+                    {row.values.map((v, i) => (
+                      <td
+                        key={i}
+                        className={`px-2 py-2 text-center ${
+                          i === 2 ? "font-semibold text-primary" : "text-zinc-600"
+                        }`}
+                      >
+                        {v}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[10px] text-muted-foreground">
+            Todos os recursos listados são verificados pelo servidor de acordo com o seu plano
+            ativo.
+          </p>
+        </div>
+
       </div>
 
       <PlanDetailDialog
