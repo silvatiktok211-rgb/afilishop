@@ -349,6 +349,9 @@ export function VipAssistant() {
   }, [messages, stage]);
 
   const [activeFlow, setActiveFlow] = useState<{ flow: CategoryFlow; stepIndex: number; parts: string[] } | null>(null);
+  const [lastQuery, setLastQuery] = useState<string>("");
+  const [canExpand, setCanExpand] = useState(false);
+
 
   const runSearch = async (queryText: string, displayLabel?: string, expand = false) => {
     if (usage && usage.remaining <= 0) {
