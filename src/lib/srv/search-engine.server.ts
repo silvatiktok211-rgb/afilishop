@@ -1,0 +1,366 @@
+/**
+ * ENGINE UNIVERSAL DE RELEVÂNCIA DE PRODUTOS — AfiliShop x Mercado Livre
+ *
+ * Server-only. Nenhuma regra específica de categoria (TV, celular, notebook...).
+ * A engine:
+ *   1. interpreta a intenção da busca (LLM + fallback heurístico determinístico)
+ *   2. valida CADA candidato retornado pela API do Mercado Livre
+ *   3. elimina acessórios/peças quando o usuário quer o produto principal
+ *   4. valida marca, modelo e atributos dinâmicos
+ *   5. valida coerência de categoria/domínio usando os dados do próprio ML
+ *   6. deduplica
+ *   7. ranqueia: RELEVÂNCIA primeiro, QUALIDADE depois
+ *
+ * Nunca inventa produtos: só pontua e filtra o que a API devolveu.
+ */
+
+export type UniversalIntent = {
+  /** Objeto principal que o usuário quer comprar, no singular. Ex: "furadeira". */
+  productHead: string;
+  /** Sinônimos aceitáveis do objeto principal. Ex: ["parafusadeira"] */
+  headSynonyms: string[];
+  /** product = quer o item principal; accessory/part/kit = quer o acessório/peça/kit. */
+  intentType: "product" | "accessory" | "part" | "kit";
+  brand: string | null;
+  model: string | null;
+  /** Atributos dinâmicos extraídos da frase (voltagem, cor, tamanho, capacidade...). */
+  attributes: Array<{ key: string; value: string }>;
+  optimizedQuery: string;
+  alternatives: string[];
+  /** Dicas de ruído — usadas só no núcleo do título, nunca como blacklist cega. */
+  excludeHints: string[];
+};
+
+export type EngineCandidate = {
+  id: string;
+  title: string;
+  price: number;
+  thumbnail: string;
+  sold_quantity?: number;
+  rating?: number | null;
+  rating_count?: number | null;
+  seller?: string | null;
+  category_id?: string | null;
+  domain_id?: string | null;
+  catalog_product_id?: string | null;
+  attributes?: Array<{ id?: string; name?: string; value_name?: string | null }>;
+  [k: string]: unknown;
+};
+
+/* ------------------------------------------------------------------ */
+/* Texto                                                               */
+/* ------------------------------------------------------------------ */
+
+export function norm(s: unknown): string {
+  return String(s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9+/.\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Junta número+unidade ("16 gb" -> "16gb") para comparação tolerante. */
+function compact(s: string): string {
+  return norm(s).replace(/(\d)\s+(?=[a-z])/g, "$1").replace(/\s+/g, " ");
+}
+
+function tokens(s: string): string[] {
+  return norm(s).split(" ").filter(Boolean);
+}
+
+/** Palavras que indicam que o que vem DEPOIS é o produto-alvo, não o anunciado. */
+const RELATION_MARKERS =
+  /\b(para|pra|p\/|compativel|compativeis|compatibilidade|com suporte para|serve em|serve para)\b/;
+
+/**
+ * Núcleo do anúncio = trecho antes do primeiro marcador de relação.
+ * "Suporte para TV 55" -> "suporte"
+ * "Smart TV 55 com suporte" -> "smart tv 55 com suporte" (sem marcador antes do objeto)
+ */
+export function headSegment(title: string): string {
+  const n = norm(title);
+  const m = n.match(RELATION_MARKERS);
+  if (m && m.index !== undefined && m.index > 2) return n.slice(0, m.index).trim();
+  return n;
+}
+
+function containsPhrase(haystack: string, phrase: string): boolean {
+  const p = norm(phrase);
+  if (!p) return false;
+  const parts = p.split(" ").filter((t) => t.length > 1);
+  if (!parts.length) return false;
+  const hc = compact(haystack);
+  return parts.every((t) => hc.includes(compact(t)));
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Interpretação universal da intenção                              */
+/* ------------------------------------------------------------------ */
+
+type LLMCall = (system: string, user: string) => Promise<string | null>;
+
+const INTENT_SYSTEM =
+  "Você é o interpretador universal de intenção de compra do AfiliShop (catálogo Mercado Livre). " +
+  "Funciona para QUALQUER categoria: não invente regras específicas de TV, celular ou notebook. " +
+  "Responda SOMENTE JSON válido no formato: " +
+  '{"productHead":"...","headSynonyms":["..."],"intentType":"product|accessory|part|kit",' +
+  '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],' +
+  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."]}. ' +
+  "REGRAS: " +
+  "1) productHead = o OBJETO PRINCIPAL que o usuário quer comprar, no singular, em pt-BR (ex: 'furadeira', 'vestido', 'memoria ram', 'racao'). " +
+  "2) intentType = 'accessory' quando a busca é por algo PARA outro produto (ex: 'mochila para notebook' -> productHead='mochila', intentType='accessory'); " +
+  "'part' para peças/reposição; 'kit' para conjuntos; caso contrário 'product'. " +
+  "3) brand/model só quando explicitamente informados; senão null. " +
+  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. " +
+  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo. " +
+  "6) alternatives = até 2 reformulações fiéis à MESMA intenção (não troque o produto). " +
+  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca. " +
+  "Nunca amplie a intenção do usuário.";
+
+export async function interpretUniversalIntent(
+  rawQuery: string,
+  llm: LLMCall | null,
+): Promise<UniversalIntent> {
+  const fb = heuristicIntent(rawQuery);
+  if (!llm) return fb;
+  try {
+    const content = await llm(INTENT_SYSTEM, `Busca do usuário: "${rawQuery}"`);
+    if (!content) return fb;
+    const p = JSON.parse(content.replace(/^```(json)?|```$/g, "").trim());
+    const intentType = ["product", "accessory", "part", "kit"].includes(p.intentType)
+      ? p.intentType
+      : fb.intentType;
+    const attributes = Array.isArray(p.attributes)
+      ? p.attributes
+          .map((a: any) => ({ key: String(a?.key ?? ""), value: String(a?.value ?? "") }))
+          .filter((a: any) => a.value)
+      : fb.attributes;
+    return {
+      productHead: String(p.productHead || fb.productHead).trim() || fb.productHead,
+      headSynonyms: Array.isArray(p.headSynonyms)
+        ? p.headSynonyms.map((s: any) => String(s)).filter(Boolean).slice(0, 6)
+        : [],
+      intentType,
+      brand: p.brand ? String(p.brand) : fb.brand,
+      model: p.model ? String(p.model) : fb.model,
+      attributes: dedupeAttributes([...attributes, ...fb.attributes]),
+      optimizedQuery: String(p.optimizedQuery || fb.optimizedQuery).trim() || fb.optimizedQuery,
+      alternatives: Array.isArray(p.alternatives)
+        ? p.alternatives.map((s: any) => String(s)).filter(Boolean).slice(0, 2)
+        : [],
+      excludeHints: Array.isArray(p.excludeHints)
+        ? p.excludeHints.map((s: any) => String(s)).filter(Boolean).slice(0, 25)
+        : fb.excludeHints,
+    };
+  } catch {
+    return fb;
+  }
+}
+
+function dedupeAttributes(list: Array<{ key: string; value: string }>) {
+  const seen = new Set<string>();
+  const out: Array<{ key: string; value: string }> = [];
+  for (const a of list) {
+    const k = compact(a.value);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(a);
+  }
+  return out.slice(0, 8);
+}
+
+/** Fallback 100% determinístico — sem listas de categorias. */
+export function heuristicIntent(rawQuery: string): UniversalIntent {
+  const n = norm(rawQuery);
+  const marker = n.match(RELATION_MARKERS);
+  const headPart = marker && marker.index ? n.slice(0, marker.index).trim() : n;
+  const words = headPart.split(" ").filter(Boolean);
+  // Atributos: tokens que combinam número (+unidade) — universais.
+  const attrs = n
+    .split(" ")
+    .filter((t) => /\d/.test(t) && t.length <= 12)
+    .map((value) => ({ key: "spec", value }));
+  const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
+  return {
+    productHead: head,
+    headSynonyms: [],
+    intentType: marker ? "accessory" : /\bkit\b/.test(n) ? "kit" : "product",
+    brand: null,
+    model: null,
+    attributes: dedupeAttributes(attrs),
+    optimizedQuery: rawQuery.trim(),
+    alternatives: [],
+    excludeHints: [],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Validação candidato a candidato                                  */
+/* ------------------------------------------------------------------ */
+
+function attributeText(c: EngineCandidate): string {
+  const attrs = Array.isArray(c.attributes) ? c.attributes : [];
+  return attrs.map((a) => `${a?.name ?? ""} ${a?.value_name ?? ""}`).join(" ");
+}
+
+export type Evaluation = { accept: boolean; score: number; reason: string };
+
+export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): Evaluation {
+  const title = String(c.title || "");
+  if (!c.id || !title || !c.thumbnail || !(c.price > 0)) {
+    return { accept: false, score: 0, reason: "incompleto" };
+  }
+
+  const head = headSegment(title);
+  const full = `${title} ${attributeText(c)}`;
+  const heads = [intent.productHead, ...intent.headSynonyms].filter(Boolean);
+
+  // (a) O objeto principal precisa estar no NÚCLEO do anúncio.
+  const headInCore = heads.some((h) => containsPhrase(head, h));
+  const headAnywhere = heads.some((h) => containsPhrase(title, h));
+
+  if (intent.intentType === "product") {
+    // "Suporte para TV" → 'tv' só aparece depois de "para" → rejeitar.
+    if (!headInCore) return { accept: false, score: 0, reason: headAnywhere ? "acessorio" : "fora_da_intencao" };
+    // Ruído: só rejeita se a dica de ruído for o objeto principal do anúncio.
+    for (const hint of intent.excludeHints) {
+      const h = norm(hint);
+      if (!h) continue;
+      if (heads.some((x) => norm(x).includes(h) || h.includes(norm(x)))) continue;
+      if (head.startsWith(h) || new RegExp(`^(\\w+\\s){0,2}${h}\\b`).test(head)) {
+        return { accept: false, score: 0, reason: `ruido:${h}` };
+      }
+    }
+  } else if (!headInCore) {
+    return { accept: false, score: 0, reason: "acessorio_incorreto" };
+  }
+
+  // (b) Marca e modelo, quando o usuário informou, são obrigatórios.
+  if (intent.brand && !containsPhrase(full, intent.brand)) {
+    return { accept: false, score: 0, reason: "marca_incompativel" };
+  }
+  if (intent.model && !containsPhrase(full, intent.model)) {
+    return { accept: false, score: 0, reason: "modelo_incompativel" };
+  }
+
+  // (c) Atributos dinâmicos informados pelo usuário são obrigatórios.
+  let attrHits = 0;
+  for (const a of intent.attributes) {
+    if (containsPhrase(full, a.value)) attrHits++;
+    else return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
+  }
+
+  /* --------- Pontuação: RELEVÂNCIA primeiro, QUALIDADE depois -------- */
+  let score = 0;
+  score += 10000; // match do produto principal
+  if (norm(head).startsWith(norm(intent.productHead))) score += 2500; // head no início do título
+  if (intent.brand) score += 1500;
+  if (intent.model) score += 1500;
+  score += attrHits * 800;
+
+  // Qualidade (sempre inferior a qualquer ganho de relevância)
+  score += Math.min(300, Math.log10(Math.max(1, Number(c.sold_quantity) || 0)) * 90);
+  if (c.rating) score += Math.round(Number(c.rating) * 45);
+  if (c.rating_count) score += Math.min(220, Math.log10(Number(c.rating_count)) * 70);
+  if ((Number(c.rating_count) || 0) === 0) score -= 80;
+  if (title.length > 25) score += 40;
+
+  return { accept: true, score, reason: "ok" };
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Coerência de categoria (dinâmica, vinda do próprio ML)           */
+/* ------------------------------------------------------------------ */
+
+function dominant(values: Array<string | null | undefined>): { key: string | null; ratio: number } {
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const v of values) {
+    if (!v) continue;
+    total++;
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  if (!total) return { key: null, ratio: 0 };
+  let best: string | null = null;
+  let bestC = 0;
+  for (const [k, cnt] of counts) if (cnt > bestC) ((best = k), (bestC = cnt));
+  return { key: best, ratio: bestC / total };
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Deduplicação                                                     */
+/* ------------------------------------------------------------------ */
+
+function dedupeKey(c: EngineCandidate, intent: UniversalIntent): string {
+  if (c.catalog_product_id) return `cat:${c.catalog_product_id}`;
+  const t = norm(c.title).split(" ").filter((w) => w.length > 2).slice(0, 6).join(" ");
+  return `t:${t}|${norm(intent.brand ?? "")}|${norm(intent.model ?? "")}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Pipeline                                                          */
+/* ------------------------------------------------------------------ */
+
+export type EngineResult<T> = {
+  accepted: Array<T & { _score: number }>;
+  rejected: number;
+  stats: Record<string, number>;
+  domain: string | null;
+};
+
+export function runRelevanceEngine<T extends EngineCandidate>(
+  candidates: T[],
+  intent: UniversalIntent,
+): EngineResult<T> {
+  const stats: Record<string, number> = {};
+  const passed: Array<T & { _score: number }> = [];
+
+  for (const c of candidates) {
+    const ev = evaluateCandidate(c, intent);
+    stats[ev.reason] = (stats[ev.reason] ?? 0) + 1;
+    if (ev.accept) passed.push({ ...c, _score: ev.score });
+  }
+
+  // Coerência de categoria: domínio dominante entre os aprovados.
+  const dom = dominant(passed.map((p) => (p.domain_id as string) || (p.category_id as string)));
+  let coherent = passed;
+  if (dom.key && dom.ratio >= 0.35 && passed.length >= 4) {
+    const filtered = passed.filter((p) => {
+      const k = (p.domain_id as string) || (p.category_id as string) || null;
+      return !k || k === dom.key;
+    });
+    if (filtered.length >= 3) coherent = filtered;
+    stats["categoria_divergente"] = passed.length - coherent.length;
+  }
+
+  // Deduplicação
+  const seen = new Set<string>();
+  const unique: Array<T & { _score: number }> = [];
+  for (const p of coherent.sort((a, b) => b._score - a._score)) {
+    const k = dedupeKey(p, intent);
+    if (seen.has(k)) {
+      stats["duplicado"] = (stats["duplicado"] ?? 0) + 1;
+      continue;
+    }
+    seen.add(k);
+    unique.push(p);
+  }
+
+  return {
+    accepted: unique,
+    rejected: candidates.length - unique.length,
+    stats,
+    domain: dom.key,
+  };
+}
+
+/** Relaxa critérios de forma controlada — SOMENTE quando o usuário autoriza. */
+export function relaxIntent(intent: UniversalIntent): UniversalIntent {
+  return {
+    ...intent,
+    model: null,
+    attributes: intent.attributes.slice(0, 1),
+  };
+}
