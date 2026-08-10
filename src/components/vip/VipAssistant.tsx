@@ -349,8 +349,11 @@ export function VipAssistant() {
   }, [messages, stage]);
 
   const [activeFlow, setActiveFlow] = useState<{ flow: CategoryFlow; stepIndex: number; parts: string[] } | null>(null);
+  const [lastQuery, setLastQuery] = useState<string>("");
+  const [canExpand, setCanExpand] = useState(false);
 
-  const runSearch = async (queryText: string, displayLabel?: string) => {
+
+  const runSearch = async (queryText: string, displayLabel?: string, expand = false) => {
     if (usage && usage.remaining <= 0) {
       const r: any = await chat({ data: { stage: "limit_reached" } });
       pushAssistant(r?.message);
@@ -361,7 +364,7 @@ export function VipAssistant() {
     setStage("searching");
     setLoading(true);
     try {
-      const res: any = await search({ data: { query: queryText } });
+      const res: any = await search({ data: { query: queryText, expand } });
       if (!res.ok) {
         if (res.error === "daily_limit_reached") {
           setStage("limit");
@@ -374,17 +377,26 @@ export function VipAssistant() {
         return;
       }
       setUsage(res.usage);
-      if (!res.results?.length) {
+      // Regra universal: só exibe produtos com foto + preço válidos
+      const clean = ((res.results ?? []) as SearchResult[]).filter((p) => p.price > 0 && !!p.thumbnail);
+      if (!clean.length) {
         setStage("greeting");
-        const r: any = await chat({ data: { stage: "no_results" } });
-        pushAssistant(r?.message || "Não encontrei nada. Tente outro termo.");
+        setLastQuery(queryText);
+        pushAssistant(
+          res.message ||
+            "Não encontrei nada que corresponda exatamente à sua busca. Quer que eu amplie?",
+        );
+        if (!expand) setCanExpand(true);
         return;
       }
-      const r: any = await chat({ data: { stage: "results" } });
-      pushAssistant(r?.message || "Achei essas opções, escolha uma:");
-      // Regra universal: só exibe produtos com foto + preço válidos
-      const clean = (res.results as SearchResult[]).filter((p) => p.price > 0 && !!p.thumbnail);
-      setMessages((m) => [...m, { id: uid(), role: "results", results: clean.length ? clean : res.results }]);
+      if (res.message) pushAssistant(res.message);
+      else {
+        const r: any = await chat({ data: { stage: "results" } });
+        pushAssistant(r?.message || "Achei essas opções, escolha uma:");
+      }
+      setLastQuery(queryText);
+      setCanExpand(!expand && clean.length < 3);
+      setMessages((m) => [...m, { id: uid(), role: "results", results: clean }]);
       setStage("results");
     } catch (e: any) {
       pushAssistant(`Erro: ${e?.message || "tente novamente"}`);
@@ -393,6 +405,7 @@ export function VipAssistant() {
       setLoading(false);
     }
   };
+
 
   const askStep = (flow: CategoryFlow, stepIndex: number) => {
     const step = flow.steps[stepIndex];
@@ -1054,7 +1067,21 @@ export function VipAssistant() {
       {/* Search input (visible when awaiting product query) */}
       {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
         <div className="p-3 border-t border-zinc-100 bg-white">
+          {canExpand && lastQuery && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setCanExpand(false);
+                runSearch(lastQuery, "Pode ampliar a busca", true);
+              }}
+              className="mb-2 w-full rounded-full border border-primary/30 bg-primary/5 px-4 py-2 text-xs font-semibold text-primary disabled:opacity-50"
+            >
+              Ampliar busca (aceitar variações próximas)
+            </button>
+          )}
           <div className="relative">
+
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}

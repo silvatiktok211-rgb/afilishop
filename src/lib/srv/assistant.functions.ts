@@ -26,7 +26,13 @@ type AssistantSearchProduct = {
   rating: number | null;
   rating_count: number | null;
   seller: string | null;
+  /** Dados usados pela engine universal de relevância (opcionais). */
+  category_id?: string | null;
+  domain_id?: string | null;
+  catalog_product_id?: string | null;
+  attributes?: Array<{ id?: string; name?: string; value_name?: string | null }>;
 };
+
 
 function summarizeCatalogAttributes(product: any): string {
   const short = product?.short_description?.content || product?.description || "";
@@ -184,6 +190,10 @@ function normalizeSearchProduct(it: any): AssistantSearchProduct {
     rating: it.reviews?.rating_average ?? it.rating ?? null,
     rating_count: it.reviews?.total ?? it.rating_count ?? null,
     seller: it.seller?.nickname ?? it.seller ?? null,
+    category_id: it.category_id ?? null,
+    domain_id: it.domain_id ?? null,
+    catalog_product_id: it.catalog_product_id ?? null,
+    attributes: Array.isArray(it.attributes) ? it.attributes : [],
   };
 }
 
@@ -205,6 +215,11 @@ function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
     rating: product.reviews?.rating_average ?? null,
     rating_count: product.reviews?.total ?? null,
     seller: null,
+    category_id: product.category_id ?? null,
+    domain_id: product.domain_id ?? null,
+    catalog_product_id: product.catalog_product_id ?? product.id ?? null,
+    attributes: Array.isArray(product.attributes) ? product.attributes : [],
+
   };
 }
 
@@ -539,14 +554,50 @@ export const assistantGetUsage = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => getSearchUsage(context.userId));
 
+/** Generic JSON-mode LLM call used by the universal relevance engine. */
+async function llmJson(system: string, user: string): Promise<string | null> {
+  const provider = await resolveLLMProviderSafe();
+  if (!provider) return null;
+  try {
+    const res = await fetch(provider.url, {
+      method: "POST",
+      headers: provider.headers,
+      body: JSON.stringify({
+        model: provider.model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        response_format: { type: "json_object" },
+        max_tokens: 500,
+        temperature: 0.1,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    return json.choices?.[0]?.message?.content?.trim() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Search products via ML public API. Enforces daily quota by plan tier.
- * Returns up to 5 concise cards for the chat.
+ * BUSCA UNIVERSAL DE PRODUTOS — Mercado Livre.
+ * Funciona para qualquer categoria: a IA interpreta a intenção, o catálogo real
+ * do ML é consultado e cada candidato é validado pela engine de relevância.
+ * Precisão > quantidade: melhor devolver 2 corretos do que 50 aleatórios.
  */
 export const assistantSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ query: z.string().trim().min(2).max(120) }).parse(d),
+    z
+      .object({
+        query: z.string().trim().min(2).max(120),
+        /** Quando true, relaxa modelo/atributos secundários (usuário autorizou ampliar). */
+        expand: z.boolean().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const usage = await getSearchUsage(context.userId);
@@ -559,16 +610,20 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    // 1) Grok interpreta a intenção do usuário → query otimizada + termos a excluir
-    const intent = await interpretSearchIntent(data.query);
+    const engine = await import("@/lib/srv/search-engine.server");
+
+    // 1) Interpretação universal da intenção (sem regras por categoria)
+    let intent = await engine.interpretUniversalIntent(data.query, llmJson);
+    if (data.expand) intent = engine.relaxIntent(intent);
+    console.log("[assistantSearch] UNIVERSAL_INTENT", JSON.stringify(intent));
+
     const queries = [intent.optimizedQuery, ...intent.alternatives, data.query].filter(
       (q, i, arr) => q && arr.indexOf(q) === i,
     );
 
-    // 1.5) Histórico do usuário — nunca repetir os mesmos produtos
     const recentlyShown = await getRecentlyShown(context.userId);
 
-    // 2) Busca no ML, hidrata e filtra até obter um pool grande de produtos válidos
+    // 2) Consulta o catálogo REAL do ML (nada é inventado)
     const pool: AssistantSearchProduct[] = [];
     let lastError: { status: number; body: string } | null = null;
     const seen = new Set<string>();
@@ -580,22 +635,8 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
       const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
       uniq.forEach((it) => seen.add(it.id));
-      const clean = filterByExcludeTerms(uniq, intent.excludeTerms).filter(isValidSearchProduct);
-      pool.push(...clean);
-      if (pool.length >= 25) break;
-    }
-
-    // Fallback: relaxar só o termo (foto + preço continuam obrigatórios)
-    if (pool.length < 8) {
-      for (const q of queries) {
-        const r = await searchMercadoLivreProducts(`${q} mais vendido`, 50);
-        if (!r.ok) continue;
-        const clean = filterByExcludeTerms(r.results, intent.excludeTerms)
-          .filter((it) => it.id && !seen.has(it.id) && isValidSearchProduct(it));
-        clean.forEach((it) => seen.add(it.id));
-        pool.push(...clean);
-        if (pool.length >= 25) break;
-      }
+      pool.push(...uniq.filter(isValidSearchProduct));
+      if (pool.length >= 60) break;
     }
 
     if (!pool.length) {
@@ -609,25 +650,74 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    // 3) Filtrar o que o usuário já viu recentemente; se sobrar pouco, aceitar repetidos
-    const fresh = pool.filter((it) => !recentlyShown.has(it.id));
-    const workingPool = fresh.length >= 5 ? fresh : pool;
+    // 3) Validação rígida candidato a candidato
+    let engineOut = engine.runRelevanceEngine(pool, intent);
 
-    // 4) Diversificação + rotação (seeded shuffle por usuário + limite por vendedor)
-    const results = diversifyTopResults(workingPool, context.userId, 5);
+    // 3.1) Se a intenção era estrita demais, relaxa uma vez de forma controlada
+    let relaxed = false;
+    if (engineOut.accepted.length < 2 && !data.expand) {
+      const soft = engine.relaxIntent(intent);
+      const retry = engine.runRelevanceEngine(pool, soft);
+      if (retry.accepted.length > engineOut.accepted.length) {
+        engineOut = retry;
+        relaxed = true;
+      }
+    }
+    console.log(
+      "[assistantSearch] ENGINE",
+      JSON.stringify({ pool: pool.length, ok: engineOut.accepted.length, stats: engineOut.stats }),
+    );
 
-    // 5) Registrar histórico para futura rotação
+    if (!engineOut.accepted.length) {
+      await incrementSearchUsage(context.userId);
+      return {
+        ok: true as const,
+        results: [] as AssistantSearchProduct[],
+        precision: { pool: pool.length, matched: 0, relaxed, domain: engineOut.domain },
+        message:
+          `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
+          "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
+        intent: {
+          productHead: intent.productHead,
+          optimizedQuery: intent.optimizedQuery,
+          intentType: intent.intentType,
+        },
+        usage: { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) },
+      };
+    }
+
+    // 4) Rotação: evita repetir o que o usuário já viu, sem sacrificar precisão
+    const fresh = engineOut.accepted.filter((it) => !recentlyShown.has(it.id));
+    const workingPool = fresh.length >= 3 ? fresh : engineOut.accepted;
+
+    // 5) Máximo 5 — precisão acima de quantidade
+    const results = diversifyTopResults(workingPool, context.userId, 5).slice(0, 5);
+
     await recordShownProducts(context.userId, results.map((r) => r.id));
-
     await incrementSearchUsage(context.userId);
     const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
     return {
       ok: true as const,
       results,
-      intent: { category: intent.category, optimizedQuery: intent.optimizedQuery, excludeTerms: intent.excludeTerms },
+      precision: {
+        pool: pool.length,
+        matched: engineOut.accepted.length,
+        relaxed,
+        domain: engineOut.domain,
+      },
+      message:
+        results.length < 3
+          ? `Encontrei ${results.length} produto(s) que realmente correspondem à sua busca. Prefiro te mostrar poucos e certos. Quer que eu amplie?`
+          : undefined,
+      intent: {
+        productHead: intent.productHead,
+        optimizedQuery: intent.optimizedQuery,
+        intentType: intent.intentType,
+      },
       usage: nextUsage,
     };
   });
+
 
 /** Save the chosen product as pending; returns the pending row id. */
 export const assistantSelectProduct = createServerFn({ method: "POST" })
