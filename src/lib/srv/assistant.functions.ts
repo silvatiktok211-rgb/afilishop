@@ -26,7 +26,13 @@ type AssistantSearchProduct = {
   rating: number | null;
   rating_count: number | null;
   seller: string | null;
+  /** Dados usados pela engine universal de relevância (opcionais). */
+  category_id?: string | null;
+  domain_id?: string | null;
+  catalog_product_id?: string | null;
+  attributes?: Array<{ id?: string; name?: string; value_name?: string | null }>;
 };
+
 
 function summarizeCatalogAttributes(product: any): string {
   const short = product?.short_description?.content || product?.description || "";
