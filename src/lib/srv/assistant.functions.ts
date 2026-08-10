@@ -190,6 +190,10 @@ function normalizeSearchProduct(it: any): AssistantSearchProduct {
     rating: it.reviews?.rating_average ?? it.rating ?? null,
     rating_count: it.reviews?.total ?? it.rating_count ?? null,
     seller: it.seller?.nickname ?? it.seller ?? null,
+    category_id: it.category_id ?? null,
+    domain_id: it.domain_id ?? null,
+    catalog_product_id: it.catalog_product_id ?? null,
+    attributes: Array.isArray(it.attributes) ? it.attributes : [],
   };
 }
 
@@ -211,6 +215,11 @@ function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
     rating: product.reviews?.rating_average ?? null,
     rating_count: product.reviews?.total ?? null,
     seller: null,
+    category_id: product.category_id ?? null,
+    domain_id: product.domain_id ?? null,
+    catalog_product_id: product.catalog_product_id ?? product.id ?? null,
+    attributes: Array.isArray(product.attributes) ? product.attributes : [],
+
   };
 }
 
