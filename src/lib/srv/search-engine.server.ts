@@ -406,3 +406,26 @@ export function relaxIntent(intent: UniversalIntent): UniversalIntent {
     attributes: intent.attributes.slice(0, 1),
   };
 }
+
+/**
+ * Relaxamento GRADUAL (nunca pula de "iPhone 15 Pro Max 256GB azul" para "celular").
+ * Nível 0 = intenção original. Cada nível seguinte remove o critério menos essencial.
+ * Preço e productHead nunca são removidos automaticamente.
+ */
+export function relaxationLadder(intent: UniversalIntent): UniversalIntent[] {
+  const ladder: UniversalIntent[] = [intent];
+  // N1: mantém modelo e marca, remove o atributo menos específico (o último).
+  if (intent.attributes.length > 1) {
+    ladder.push({ ...intent, attributes: intent.attributes.slice(0, -1) });
+  }
+  // N2: mantém modelo e marca, sem atributos.
+  if (intent.attributes.length) {
+    ladder.push({ ...intent, attributes: [] });
+  }
+  // N3: mantém marca, sem modelo (família do produto).
+  if (intent.model) {
+    ladder.push({ ...intent, attributes: [], model: null });
+  }
+  return ladder;
+}
+
