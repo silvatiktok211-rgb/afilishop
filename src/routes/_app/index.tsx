@@ -184,8 +184,9 @@ function HomePage() {
     return out;
   }, [rawProducts, sessionSeed]);
 
-  const topCategories = categories.slice(0, 5);
-  const hasMoreCategories = categories.length > 5;
+  const topCategories = categories.slice(0, 12);
+  const hasMoreCategories = categories.length > 12;
+
 
   return (
     <div className="px-3 py-3 space-y-6 max-w-7xl mx-auto pb-10 sm:px-4 sm:py-4">
