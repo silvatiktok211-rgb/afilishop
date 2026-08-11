@@ -284,6 +284,16 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
     else return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
   }
 
+  // (d) Faixa de preço é restrição rígida quando o usuário informou.
+  if (intent.priceMax && c.price > intent.priceMax) {
+    return { accept: false, score: 0, reason: "acima_do_preco" };
+  }
+  if (intent.priceMin && c.price < intent.priceMin) {
+    return { accept: false, score: 0, reason: "abaixo_do_preco" };
+  }
+
+
+
   /* --------- Pontuação: RELEVÂNCIA primeiro, QUALIDADE depois -------- */
   let score = 0;
   score += 10000; // match do produto principal
