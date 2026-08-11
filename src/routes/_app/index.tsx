@@ -52,12 +52,13 @@ const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.te
 
 function CategoryVisual({ category }: { category: Category }) {
   if (isCategoryImage(category.icon)) {
-    return <img src={category.icon!} alt={category.name} className="h-10 w-10 object-cover rounded-xl" loading="lazy" />;
+    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
   }
   const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
-  if (option) return <option.Icon className="h-8 w-8 text-primary" />;
-  return <span className="text-2xl">{category.icon || category.name.slice(0, 1)}</span>;
+  if (option) return <option.Icon className="h-6 w-6 text-primary" />;
+  return <span className="text-lg">{category.icon || category.name.slice(0, 1)}</span>;
 }
+
 
 const SHORTCUTS = [
   { icon: Flame, title: "Mais vendidos", subtitle: "pelos Premium", to: "/busca", tint: "bg-orange-100 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400" },
