@@ -157,7 +157,10 @@ export async function interpretUniversalIntent(
       excludeHints: Array.isArray(p.excludeHints)
         ? p.excludeHints.map((s: any) => String(s)).filter(Boolean).slice(0, 25)
         : fb.excludeHints,
+      priceMin: Number.isFinite(Number(p.priceMin)) && Number(p.priceMin) > 0 ? Number(p.priceMin) : fb.priceMin,
+      priceMax: Number.isFinite(Number(p.priceMax)) && Number(p.priceMax) > 0 ? Number(p.priceMax) : fb.priceMax,
     };
+
   } catch {
     return fb;
   }
