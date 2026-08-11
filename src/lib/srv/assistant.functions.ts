@@ -625,19 +625,25 @@ export const assistantSearch = createServerFn({ method: "POST" })
 
     const recentlyShown = await getRecentlyShown(context.userId);
 
-    // 2) Consulta o catálogo REAL do ML (nada é inventado)
+    // 2) Consulta o catálogo REAL do ML (nada é inventado) — multi-query + paginação
     const pool: AssistantSearchProduct[] = [];
     let lastError: { status: number; body: string } | null = null;
     const seen = new Set<string>();
-    for (const q of queries) {
-      const r = await searchMercadoLivreProducts(q, 50);
-      if (!r.ok) {
-        lastError = { status: r.status, body: r.body };
-        continue;
+    const pages = [0, 50];
+    outer: for (const q of queries) {
+      for (const offset of pages) {
+        const r = await searchMercadoLivreProducts(q, 50, offset);
+        if (!r.ok) {
+          lastError = { status: r.status, body: r.body };
+          continue;
+        }
+        const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
+        uniq.forEach((it) => seen.add(it.id));
+        pool.push(...uniq.filter(isValidSearchProduct));
+        if (!uniq.length) break; // não há mais páginas úteis para esta query
+        if (pool.length >= 100) break outer;
       }
-      const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
-      uniq.forEach((it) => seen.add(it.id));
-      pool.push(...uniq.filter(isValidSearchProduct));
+      // Paginação só é necessária enquanto o conjunto de candidatos for pequeno
       if (pool.length >= 60) break;
     }
 
@@ -655,20 +661,32 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // 3) Validação rígida candidato a candidato
     let engineOut = engine.runRelevanceEngine(pool, intent);
 
-    // 3.1) Se a intenção era estrita demais, relaxa uma vez de forma controlada
+    // 3.1) Relaxamento GRADUAL (nível a nível) enquanto houver poucos válidos.
+    //      Marca, categoria e faixa de preço NUNCA são abandonadas.
     let relaxed = false;
-    if (engineOut.accepted.length < 2 && !data.expand) {
-      const soft = engine.relaxIntent(intent);
-      const retry = engine.runRelevanceEngine(pool, soft);
-      if (retry.accepted.length > engineOut.accepted.length) {
-        engineOut = retry;
-        relaxed = true;
+    let relaxLevel = 0;
+    if (engineOut.accepted.length < 3) {
+      const ladder = engine.relaxationLadder(intent);
+      for (let level = 1; level < ladder.length; level++) {
+        const retry = engine.runRelevanceEngine(pool, ladder[level]);
+        if (retry.accepted.length > engineOut.accepted.length) {
+          engineOut = retry;
+          relaxed = true;
+          relaxLevel = level;
+        }
+        if (engineOut.accepted.length >= 5) break;
       }
     }
     console.log(
       "[assistantSearch] ENGINE",
-      JSON.stringify({ pool: pool.length, ok: engineOut.accepted.length, stats: engineOut.stats }),
+      JSON.stringify({
+        pool: pool.length,
+        ok: engineOut.accepted.length,
+        relaxLevel,
+        stats: engineOut.stats,
+      }),
     );
+
 
     if (!engineOut.accepted.length) {
       await incrementSearchUsage(context.userId);
