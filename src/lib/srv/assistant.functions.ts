@@ -342,17 +342,29 @@ function diversifyTopResults(
   const shuffled = tiers.flatMap((tier) => seededShuffle(tier, userId));
 
   const perSeller = new Map<string, number>();
+  const perBrand = new Map<string, number>();
+  // Marca aproximada = primeira palavra significativa do título (universal, sem lista fixa)
+  const brandOf = (p: AssistantSearchProduct) =>
+    (p.title || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} ]+/gu, " ")
+      .split(" ")
+      .filter((w) => w.length > 2)[0] || "outros";
+
   const result: AssistantSearchProduct[] = [];
   const overflow: AssistantSearchProduct[] = [];
   for (const p of shuffled) {
     const key = (p.seller || "unknown").toLowerCase();
+    const brand = brandOf(p);
     const count = perSeller.get(key) ?? 0;
-    if (count >= 2 && result.length < desiredCount) {
+    const brandCount = perBrand.get(brand) ?? 0;
+    if ((count >= 2 || brandCount >= 2) && result.length < desiredCount) {
       overflow.push(p);
       continue;
     }
     result.push(p);
     perSeller.set(key, count + 1);
+    perBrand.set(brand, brandCount + 1);
     if (result.length >= desiredCount) break;
   }
   // Fill up if the diversity rule left us short
@@ -363,6 +375,7 @@ function diversifyTopResults(
     }
   }
   return result.slice(0, desiredCount);
+
 }
 
 async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
