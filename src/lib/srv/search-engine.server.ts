@@ -111,17 +111,19 @@ const INTENT_SYSTEM =
   "Responda SOMENTE JSON válido no formato: " +
   '{"productHead":"...","headSynonyms":["..."],"intentType":"product|accessory|part|kit",' +
   '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],' +
-  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."]}. ' +
+  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."],"priceMin":null,"priceMax":null}. ' +
   "REGRAS: " +
   "1) productHead = o OBJETO PRINCIPAL que o usuário quer comprar, no singular, em pt-BR (ex: 'furadeira', 'vestido', 'memoria ram', 'racao'). " +
   "2) intentType = 'accessory' quando a busca é por algo PARA outro produto (ex: 'mochila para notebook' -> productHead='mochila', intentType='accessory'); " +
   "'part' para peças/reposição; 'kit' para conjuntos; caso contrário 'product'. " +
   "3) brand/model só quando explicitamente informados; senão null. " +
-  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. " +
-  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo. " +
+  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. NÃO inclua valores de preço aqui. " +
+  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo e sem incluir o preço. " +
   "6) alternatives = até 2 reformulações fiéis à MESMA intenção (não troque o produto). " +
-  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca. " +
-  "Nunca amplie a intenção do usuário.";
+  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca (ex: para 'perfume' -> ['creme','hidratante','sabonete','desodorante']). " +
+  "8) priceMin/priceMax = faixa de preço em reais SOMENTE quando o usuário informar (ex: 'até 300' -> priceMax=300); senão null. " +
+  "A categoria pedida é restrição absoluta: nunca troque o produto por outro parecido. Nunca amplie a intenção do usuário.";
+
 
 export async function interpretUniversalIntent(
   rawQuery: string,
