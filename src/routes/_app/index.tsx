@@ -52,12 +52,13 @@ const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.te
 
 function CategoryVisual({ category }: { category: Category }) {
   if (isCategoryImage(category.icon)) {
-    return <img src={category.icon!} alt={category.name} className="h-10 w-10 object-cover rounded-xl" loading="lazy" />;
+    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
   }
   const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
-  if (option) return <option.Icon className="h-8 w-8 text-primary" />;
-  return <span className="text-2xl">{category.icon || category.name.slice(0, 1)}</span>;
+  if (option) return <option.Icon className="h-6 w-6 text-primary" />;
+  return <span className="text-lg">{category.icon || category.name.slice(0, 1)}</span>;
 }
+
 
 const SHORTCUTS = [
   { icon: Flame, title: "Mais vendidos", subtitle: "pelos Premium", to: "/busca", tint: "bg-orange-100 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400" },
@@ -183,8 +184,9 @@ function HomePage() {
     return out;
   }, [rawProducts, sessionSeed]);
 
-  const topCategories = categories.slice(0, 5);
-  const hasMoreCategories = categories.length > 5;
+  const topCategories = categories.slice(0, 12);
+  const hasMoreCategories = categories.length > 12;
+
 
   return (
     <div className="px-3 py-3 space-y-6 max-w-7xl mx-auto pb-10 sm:px-4 sm:py-4">
@@ -212,42 +214,40 @@ function HomePage() {
       {/* Categorias */}
       {categories.length > 0 && (
         <section>
-          <div className="flex items-end justify-between mb-3">
+          <div className="flex items-end justify-between mb-2.5">
             <h2 className="text-base sm:text-lg font-display font-black text-zinc-900 dark:text-zinc-100">Categorias</h2>
             <Link to="/busca" className="text-xs font-bold text-primary hover:underline">Ver todas</Link>
           </div>
-          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+          <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-3 px-3 pb-1 snap-x">
             {topCategories.map((c: Category) => (
               <Link
                 key={c.id}
                 to="/categoria/$slug"
                 params={{ slug: c.slug }}
-                className="group flex flex-col items-center gap-1.5 rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all p-3"
+                className="group flex w-[68px] shrink-0 snap-start flex-col items-center gap-1.5"
               >
-                <div className="h-12 w-12 grid place-items-center rounded-xl bg-primary/5 group-hover:bg-primary/10 transition-colors">
+                <div className="h-14 w-14 grid place-items-center overflow-hidden rounded-full bg-primary/5 ring-1 ring-border/60 group-hover:ring-primary/40 group-active:scale-95 transition-all">
                   <CategoryVisual category={c} />
                 </div>
-                <span className="text-[11px] font-semibold text-center leading-tight line-clamp-2 text-zinc-700 dark:text-zinc-300">
+                <span className="text-[10.5px] font-semibold text-center leading-tight line-clamp-2 text-zinc-700 dark:text-zinc-300">
                   {c.name}
                 </span>
               </Link>
             ))}
             {hasMoreCategories && (
-              <Link
-                to="/busca"
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-card border border-border/60 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all p-3"
-              >
-                <div className="h-12 w-12 grid place-items-center rounded-xl bg-primary/5">
+              <Link to="/busca" className="flex w-[68px] shrink-0 snap-start flex-col items-center gap-1.5">
+                <div className="h-14 w-14 grid place-items-center rounded-full bg-primary/5 ring-1 ring-border/60">
                   <MoreHorizontal className="h-6 w-6 text-primary" />
                 </div>
-                <span className="text-[11px] font-semibold text-center leading-tight text-zinc-700 dark:text-zinc-300">
-                  Mais<br />Categorias
+                <span className="text-[10.5px] font-semibold text-center leading-tight text-zinc-700 dark:text-zinc-300">
+                  Ver mais
                 </span>
               </Link>
             )}
           </div>
         </section>
       )}
+
 
       {/* Shortcuts */}
       <section>

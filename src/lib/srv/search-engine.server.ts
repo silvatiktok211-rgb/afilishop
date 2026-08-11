@@ -29,7 +29,11 @@ export type UniversalIntent = {
   alternatives: string[];
   /** Dicas de ruído — usadas só no núcleo do título, nunca como blacklist cega. */
   excludeHints: string[];
+  /** Faixa de preço pedida pelo usuário (BRL). null = sem restrição. */
+  priceMin: number | null;
+  priceMax: number | null;
 };
+
 
 export type EngineCandidate = {
   id: string;
@@ -107,17 +111,19 @@ const INTENT_SYSTEM =
   "Responda SOMENTE JSON válido no formato: " +
   '{"productHead":"...","headSynonyms":["..."],"intentType":"product|accessory|part|kit",' +
   '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],' +
-  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."]}. ' +
+  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."],"priceMin":null,"priceMax":null}. ' +
   "REGRAS: " +
   "1) productHead = o OBJETO PRINCIPAL que o usuário quer comprar, no singular, em pt-BR (ex: 'furadeira', 'vestido', 'memoria ram', 'racao'). " +
   "2) intentType = 'accessory' quando a busca é por algo PARA outro produto (ex: 'mochila para notebook' -> productHead='mochila', intentType='accessory'); " +
   "'part' para peças/reposição; 'kit' para conjuntos; caso contrário 'product'. " +
   "3) brand/model só quando explicitamente informados; senão null. " +
-  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. " +
-  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo. " +
+  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. NÃO inclua valores de preço aqui. " +
+  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo e sem incluir o preço. " +
   "6) alternatives = até 2 reformulações fiéis à MESMA intenção (não troque o produto). " +
-  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca. " +
-  "Nunca amplie a intenção do usuário.";
+  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca (ex: para 'perfume' -> ['creme','hidratante','sabonete','desodorante']). " +
+  "8) priceMin/priceMax = faixa de preço em reais SOMENTE quando o usuário informar (ex: 'até 300' -> priceMax=300); senão null. " +
+  "A categoria pedida é restrição absoluta: nunca troque o produto por outro parecido. Nunca amplie a intenção do usuário.";
+
 
 export async function interpretUniversalIntent(
   rawQuery: string,
@@ -153,7 +159,10 @@ export async function interpretUniversalIntent(
       excludeHints: Array.isArray(p.excludeHints)
         ? p.excludeHints.map((s: any) => String(s)).filter(Boolean).slice(0, 25)
         : fb.excludeHints,
+      priceMin: Number.isFinite(Number(p.priceMin)) && Number(p.priceMin) > 0 ? Number(p.priceMin) : fb.priceMin,
+      priceMax: Number.isFinite(Number(p.priceMax)) && Number(p.priceMax) > 0 ? Number(p.priceMax) : fb.priceMax,
     };
+
   } catch {
     return fb;
   }
@@ -171,16 +180,36 @@ function dedupeAttributes(list: Array<{ key: string; value: string }>) {
   return out.slice(0, 8);
 }
 
+/** Extrai faixa de preço da frase, de forma universal (pt-BR). */
+export function parsePriceRange(rawQuery: string): { priceMin: number | null; priceMax: number | null } {
+  const n = norm(rawQuery).replace(/r\$\s*/g, "");
+  const num = (s: string) => {
+    const v = Number(s.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  };
+  const between = n.match(/\b(?:entre|de)\s+([\d.,]+)\s*(?:a|e|ate|-)\s*([\d.,]+)/);
+  if (between) return { priceMin: num(between[1]), priceMax: num(between[2]) };
+  const max = n.match(/\b(?:ate|abaixo de|menos de|no maximo|max|maximo|por ate)\s+([\d.,]+)/);
+  if (max) return { priceMin: null, priceMax: num(max[1]) };
+  const min = n.match(/\b(?:acima de|a partir de|mais de|no minimo|minimo)\s+([\d.,]+)/);
+  if (min) return { priceMin: num(min[1]), priceMax: null };
+  return { priceMin: null, priceMax: null };
+}
+
 /** Fallback 100% determinístico — sem listas de categorias. */
 export function heuristicIntent(rawQuery: string): UniversalIntent {
   const n = norm(rawQuery);
   const marker = n.match(RELATION_MARKERS);
   const headPart = marker && marker.index ? n.slice(0, marker.index).trim() : n;
   const words = headPart.split(" ").filter(Boolean);
+  const price = parsePriceRange(rawQuery);
+  const priceTokens = new Set(
+    [price.priceMin, price.priceMax].filter(Boolean).map((v) => String(v)),
+  );
   // Atributos: tokens que combinam número (+unidade) — universais.
   const attrs = n
     .split(" ")
-    .filter((t) => /\d/.test(t) && t.length <= 12)
+    .filter((t) => /\d/.test(t) && t.length <= 12 && !priceTokens.has(t.replace(/\./g, "").replace(",", ".")))
     .map((value) => ({ key: "spec", value }));
   const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
   return {
@@ -193,8 +222,11 @@ export function heuristicIntent(rawQuery: string): UniversalIntent {
     optimizedQuery: rawQuery.trim(),
     alternatives: [],
     excludeHints: [],
+    priceMin: price.priceMin,
+    priceMax: price.priceMax,
   };
 }
+
 
 /* ------------------------------------------------------------------ */
 /* 2. Validação candidato a candidato                                  */
@@ -251,6 +283,16 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
     if (containsPhrase(full, a.value)) attrHits++;
     else return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
   }
+
+  // (d) Faixa de preço é restrição rígida quando o usuário informou.
+  if (intent.priceMax && c.price > intent.priceMax) {
+    return { accept: false, score: 0, reason: "acima_do_preco" };
+  }
+  if (intent.priceMin && c.price < intent.priceMin) {
+    return { accept: false, score: 0, reason: "abaixo_do_preco" };
+  }
+
+
 
   /* --------- Pontuação: RELEVÂNCIA primeiro, QUALIDADE depois -------- */
   let score = 0;
@@ -364,3 +406,26 @@ export function relaxIntent(intent: UniversalIntent): UniversalIntent {
     attributes: intent.attributes.slice(0, 1),
   };
 }
+
+/**
+ * Relaxamento GRADUAL (nunca pula de "iPhone 15 Pro Max 256GB azul" para "celular").
+ * Nível 0 = intenção original. Cada nível seguinte remove o critério menos essencial.
+ * Preço e productHead nunca são removidos automaticamente.
+ */
+export function relaxationLadder(intent: UniversalIntent): UniversalIntent[] {
+  const ladder: UniversalIntent[] = [intent];
+  // N1: mantém modelo e marca, remove o atributo menos específico (o último).
+  if (intent.attributes.length > 1) {
+    ladder.push({ ...intent, attributes: intent.attributes.slice(0, -1) });
+  }
+  // N2: mantém modelo e marca, sem atributos.
+  if (intent.attributes.length) {
+    ladder.push({ ...intent, attributes: [] });
+  }
+  // N3: mantém marca, sem modelo (família do produto).
+  if (intent.model) {
+    ladder.push({ ...intent, attributes: [], model: null });
+  }
+  return ladder;
+}
+

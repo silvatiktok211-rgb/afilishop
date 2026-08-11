@@ -342,17 +342,29 @@ function diversifyTopResults(
   const shuffled = tiers.flatMap((tier) => seededShuffle(tier, userId));
 
   const perSeller = new Map<string, number>();
+  const perBrand = new Map<string, number>();
+  // Marca aproximada = primeira palavra significativa do título (universal, sem lista fixa)
+  const brandOf = (p: AssistantSearchProduct) =>
+    (p.title || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} ]+/gu, " ")
+      .split(" ")
+      .filter((w) => w.length > 2)[0] || "outros";
+
   const result: AssistantSearchProduct[] = [];
   const overflow: AssistantSearchProduct[] = [];
   for (const p of shuffled) {
     const key = (p.seller || "unknown").toLowerCase();
+    const brand = brandOf(p);
     const count = perSeller.get(key) ?? 0;
-    if (count >= 2 && result.length < desiredCount) {
+    const brandCount = perBrand.get(brand) ?? 0;
+    if ((count >= 2 || brandCount >= 2) && result.length < desiredCount) {
       overflow.push(p);
       continue;
     }
     result.push(p);
     perSeller.set(key, count + 1);
+    perBrand.set(brand, brandCount + 1);
     if (result.length >= desiredCount) break;
   }
   // Fill up if the diversity rule left us short
@@ -363,6 +375,7 @@ function diversifyTopResults(
     }
   }
   return result.slice(0, desiredCount);
+
 }
 
 async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
@@ -429,10 +442,12 @@ async function hydrateSearchProducts(products: AssistantSearchProduct[]) {
 async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
+  offset = 0,
 ): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
   const { callML } = await import("@/lib/srv/ml.functions");
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}`;
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   const res = await callML(endpoint);
+
   const body = await res.text().catch(() => "");
   console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 500) }));
   let json: any = null;
@@ -623,19 +638,25 @@ export const assistantSearch = createServerFn({ method: "POST" })
 
     const recentlyShown = await getRecentlyShown(context.userId);
 
-    // 2) Consulta o catálogo REAL do ML (nada é inventado)
+    // 2) Consulta o catálogo REAL do ML (nada é inventado) — multi-query + paginação
     const pool: AssistantSearchProduct[] = [];
     let lastError: { status: number; body: string } | null = null;
     const seen = new Set<string>();
-    for (const q of queries) {
-      const r = await searchMercadoLivreProducts(q, 50);
-      if (!r.ok) {
-        lastError = { status: r.status, body: r.body };
-        continue;
+    const pages = [0, 50];
+    outer: for (const q of queries) {
+      for (const offset of pages) {
+        const r = await searchMercadoLivreProducts(q, 50, offset);
+        if (!r.ok) {
+          lastError = { status: r.status, body: r.body };
+          continue;
+        }
+        const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
+        uniq.forEach((it) => seen.add(it.id));
+        pool.push(...uniq.filter(isValidSearchProduct));
+        if (!uniq.length) break; // não há mais páginas úteis para esta query
+        if (pool.length >= 100) break outer;
       }
-      const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
-      uniq.forEach((it) => seen.add(it.id));
-      pool.push(...uniq.filter(isValidSearchProduct));
+      // Paginação só é necessária enquanto o conjunto de candidatos for pequeno
       if (pool.length >= 60) break;
     }
 
@@ -653,30 +674,53 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // 3) Validação rígida candidato a candidato
     let engineOut = engine.runRelevanceEngine(pool, intent);
 
-    // 3.1) Se a intenção era estrita demais, relaxa uma vez de forma controlada
+    // 3.1) Relaxamento GRADUAL (nível a nível) enquanto houver poucos válidos.
+    //      Marca, categoria e faixa de preço NUNCA são abandonadas.
     let relaxed = false;
-    if (engineOut.accepted.length < 2 && !data.expand) {
-      const soft = engine.relaxIntent(intent);
-      const retry = engine.runRelevanceEngine(pool, soft);
-      if (retry.accepted.length > engineOut.accepted.length) {
-        engineOut = retry;
-        relaxed = true;
+    let relaxLevel = 0;
+    if (engineOut.accepted.length < 3) {
+      const ladder = engine.relaxationLadder(intent);
+      for (let level = 1; level < ladder.length; level++) {
+        const retry = engine.runRelevanceEngine(pool, ladder[level]);
+        if (retry.accepted.length > engineOut.accepted.length) {
+          engineOut = retry;
+          relaxed = true;
+          relaxLevel = level;
+        }
+        if (engineOut.accepted.length >= 5) break;
       }
     }
     console.log(
       "[assistantSearch] ENGINE",
-      JSON.stringify({ pool: pool.length, ok: engineOut.accepted.length, stats: engineOut.stats }),
+      JSON.stringify({
+        pool: pool.length,
+        ok: engineOut.accepted.length,
+        relaxLevel,
+        stats: engineOut.stats,
+      }),
     );
+
+
+    const filters = {
+      brand: intent.brand,
+      model: intent.model,
+      attributes: intent.attributes.map((a) => a.value),
+      priceMin: intent.priceMin,
+      priceMax: intent.priceMax,
+    };
+    const priceBlocked = (engineOut.stats["acima_do_preco"] ?? 0) + (engineOut.stats["abaixo_do_preco"] ?? 0);
 
     if (!engineOut.accepted.length) {
       await incrementSearchUsage(context.userId);
       return {
         ok: true as const,
         results: [] as AssistantSearchProduct[],
-        precision: { pool: pool.length, matched: 0, relaxed, domain: engineOut.domain },
+        precision: { pool: pool.length, matched: 0, relaxed, relaxLevel, filters, domain: engineOut.domain },
         message:
-          `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
-          "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
+          priceBlocked > 0 && intent.priceMax
+            ? `Encontrei ${intent.productHead} no catálogo, mas nenhum dentro de R$ ${intent.priceMax}. Quer aumentar o valor ou tentar outro termo?`
+            : `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
+              "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
         intent: {
           productHead: intent.productHead,
           optimizedQuery: intent.optimizedQuery,
@@ -703,8 +747,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
         pool: pool.length,
         matched: engineOut.accepted.length,
         relaxed,
+        relaxLevel,
+        filters,
         domain: engineOut.domain,
       },
+
       message:
         results.length < 3
           ? `Encontrei ${results.length} produto(s) que realmente correspondem à sua busca. Prefiro te mostrar poucos e certos. Quer que eu amplie?`
