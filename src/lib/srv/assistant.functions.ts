@@ -429,10 +429,12 @@ async function hydrateSearchProducts(products: AssistantSearchProduct[]) {
 async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
+  offset = 0,
 ): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
   const { callML } = await import("@/lib/srv/ml.functions");
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}`;
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   const res = await callML(endpoint);
+
   const body = await res.text().catch(() => "");
   console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 500) }));
   let json: any = null;
