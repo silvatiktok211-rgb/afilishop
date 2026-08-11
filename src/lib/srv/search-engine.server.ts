@@ -29,7 +29,11 @@ export type UniversalIntent = {
   alternatives: string[];
   /** Dicas de ruído — usadas só no núcleo do título, nunca como blacklist cega. */
   excludeHints: string[];
+  /** Faixa de preço pedida pelo usuário (BRL). null = sem restrição. */
+  priceMin: number | null;
+  priceMax: number | null;
 };
+
 
 export type EngineCandidate = {
   id: string;
