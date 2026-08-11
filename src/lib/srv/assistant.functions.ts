@@ -688,15 +688,26 @@ export const assistantSearch = createServerFn({ method: "POST" })
     );
 
 
+    const filters = {
+      brand: intent.brand,
+      model: intent.model,
+      attributes: intent.attributes.map((a) => a.value),
+      priceMin: intent.priceMin,
+      priceMax: intent.priceMax,
+    };
+    const priceBlocked = (engineOut.stats["acima_do_preco"] ?? 0) + (engineOut.stats["abaixo_do_preco"] ?? 0);
+
     if (!engineOut.accepted.length) {
       await incrementSearchUsage(context.userId);
       return {
         ok: true as const,
         results: [] as AssistantSearchProduct[],
-        precision: { pool: pool.length, matched: 0, relaxed, domain: engineOut.domain },
+        precision: { pool: pool.length, matched: 0, relaxed, relaxLevel, filters, domain: engineOut.domain },
         message:
-          `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
-          "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
+          priceBlocked > 0 && intent.priceMax
+            ? `Encontrei ${intent.productHead} no catálogo, mas nenhum dentro de R$ ${intent.priceMax}. Quer aumentar o valor ou tentar outro termo?`
+            : `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
+              "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
         intent: {
           productHead: intent.productHead,
           optimizedQuery: intent.optimizedQuery,
@@ -723,8 +734,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
         pool: pool.length,
         matched: engineOut.accepted.length,
         relaxed,
+        relaxLevel,
+        filters,
         domain: engineOut.domain,
       },
+
       message:
         results.length < 3
           ? `Encontrei ${results.length} produto(s) que realmente correspondem à sua busca. Prefiro te mostrar poucos e certos. Quer que eu amplie?`
