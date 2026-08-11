@@ -178,16 +178,36 @@ function dedupeAttributes(list: Array<{ key: string; value: string }>) {
   return out.slice(0, 8);
 }
 
+/** Extrai faixa de preço da frase, de forma universal (pt-BR). */
+export function parsePriceRange(rawQuery: string): { priceMin: number | null; priceMax: number | null } {
+  const n = norm(rawQuery).replace(/r\$\s*/g, "");
+  const num = (s: string) => {
+    const v = Number(s.replace(/\./g, "").replace(",", "."));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  };
+  const between = n.match(/\b(?:entre|de)\s+([\d.,]+)\s*(?:a|e|ate|-)\s*([\d.,]+)/);
+  if (between) return { priceMin: num(between[1]), priceMax: num(between[2]) };
+  const max = n.match(/\b(?:ate|abaixo de|menos de|no maximo|max|maximo|por ate)\s+([\d.,]+)/);
+  if (max) return { priceMin: null, priceMax: num(max[1]) };
+  const min = n.match(/\b(?:acima de|a partir de|mais de|no minimo|minimo)\s+([\d.,]+)/);
+  if (min) return { priceMin: num(min[1]), priceMax: null };
+  return { priceMin: null, priceMax: null };
+}
+
 /** Fallback 100% determinístico — sem listas de categorias. */
 export function heuristicIntent(rawQuery: string): UniversalIntent {
   const n = norm(rawQuery);
   const marker = n.match(RELATION_MARKERS);
   const headPart = marker && marker.index ? n.slice(0, marker.index).trim() : n;
   const words = headPart.split(" ").filter(Boolean);
+  const price = parsePriceRange(rawQuery);
+  const priceTokens = new Set(
+    [price.priceMin, price.priceMax].filter(Boolean).map((v) => String(v)),
+  );
   // Atributos: tokens que combinam número (+unidade) — universais.
   const attrs = n
     .split(" ")
-    .filter((t) => /\d/.test(t) && t.length <= 12)
+    .filter((t) => /\d/.test(t) && t.length <= 12 && !priceTokens.has(t.replace(/\./g, "").replace(",", ".")))
     .map((value) => ({ key: "spec", value }));
   const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
   return {
@@ -200,8 +220,11 @@ export function heuristicIntent(rawQuery: string): UniversalIntent {
     optimizedQuery: rawQuery.trim(),
     alternatives: [],
     excludeHints: [],
+    priceMin: price.priceMin,
+    priceMax: price.priceMax,
   };
 }
+
 
 /* ------------------------------------------------------------------ */
 /* 2. Validação candidato a candidato                                  */
