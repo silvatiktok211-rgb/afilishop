@@ -379,15 +379,17 @@ export type EngineResult<T> = {
 export function runRelevanceEngine<T extends EngineCandidate>(
   candidates: T[],
   intent: UniversalIntent,
+  mode: EvalMode = "strict",
 ): EngineResult<T> {
   const stats: Record<string, number> = {};
   const passed: Array<T & { _score: number }> = [];
 
   for (const c of candidates) {
-    const ev = evaluateCandidate(c, intent);
+    const ev = evaluateCandidate(c, intent, mode);
     stats[ev.reason] = (stats[ev.reason] ?? 0) + 1;
     if (ev.accept) passed.push({ ...c, _score: ev.score });
   }
+
 
   // Coerência de categoria: domínio dominante entre os aprovados.
   const dom = dominant(passed.map((p) => (p.domain_id as string) || (p.category_id as string)));
