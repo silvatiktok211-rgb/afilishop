@@ -206,11 +206,18 @@ export function heuristicIntent(rawQuery: string): UniversalIntent {
   const priceTokens = new Set(
     [price.priceMin, price.priceMax].filter(Boolean).map((v) => String(v)),
   );
-  // Atributos: tokens que combinam número (+unidade) — universais.
+  // Atributos: só tokens com unidade real (16gb, 55", 220v...). Números soltos
+  // não viram exigência — era isso que zerava as buscas.
   const attrs = n
     .split(" ")
-    .filter((t) => /\d/.test(t) && t.length <= 12 && !priceTokens.has(t.replace(/\./g, "").replace(",", ".")))
+    .filter(
+      (t) =>
+        /^\d+[a-z"]{1,4}$/.test(t) &&
+        !priceTokens.has(t.replace(/\./g, "").replace(",", ".")),
+    )
+    .slice(0, 3)
     .map((value) => ({ key: "spec", value }));
+
   const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
   return {
     productHead: head,
