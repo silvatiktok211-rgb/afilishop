@@ -8,10 +8,6 @@ import {
   Check,
   Crown,
   Smartphone,
-  Zap,
-  Star,
-  Headphones,
-  Gift,
   ArrowLeft,
   Info,
 } from "lucide-react";
@@ -20,10 +16,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { activatePlayBillingPurchase } from "@/lib/srv/play-billing.functions";
 import { isAndroidTWA, PLAN_TO_SKU, purchaseSku } from "@/lib/play-billing";
 import { PlanDetailDialog } from "@/components/PlanDetailDialog";
-import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { VipAssistant } from "@/components/vip/VipAssistant";
 import { useVip } from "@/hooks/useVip";
-import { COMPARISON_ROWS, PLAN_META } from "@/lib/entitlements";
+import { buildPlanComparisonRows, getFeaturesForTier, PLAN_META } from "@/lib/entitlements";
 
 export const Route = createFileRoute("/_app/planos")({
   head: () => ({
@@ -35,18 +30,12 @@ export const Route = createFileRoute("/_app/planos")({
   component: PlanosPage,
 });
 
-const BENEFITS = [
-  { icon: Zap, label: "Comissões maiores" },
-  { icon: Star, label: "Destaque no feed" },
-  { icon: Headphones, label: "Suporte prioritário" },
-  { icon: Gift, label: "Bônus exclusivos" },
-];
-
 function PlanosPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { sub, reload } = useSubscription();
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [planFeatures, setPlanFeatures] = useState<Array<{ key: string; name: string; min_tier: number; limit_value: number | null; limit_period: string | null }>>([]);
   const [whatsapp, setWhatsapp] = useState<{ number: string; enabled: boolean }>({
     number: "",
     enabled: true,
@@ -67,6 +56,13 @@ function PlanosPage() {
       .then(({ data }) => {
         if (data) setPlans(data.map((p: any) => ({ ...p, benefits: p.benefits || [] })));
       });
+
+    supabase
+      .from("plan_features")
+      .select("key,name,min_tier,limit_value,limit_period")
+      .eq("is_active", true)
+      .order("sort_order")
+      .then(({ data }) => setPlanFeatures((data || []) as any));
 
     supabase
       .from("site_settings")
@@ -130,6 +126,7 @@ function PlanosPage() {
 
   const paidPlans = plans.filter((p) => p.code !== "free");
   const popularPlan = paidPlans.find((p) => p.tier === 2) || paidPlans[0];
+  const comparisonRows = buildPlanComparisonRows(plans, planFeatures);
   const { isVip } = useVip();
 
   if (isVip) {
@@ -151,7 +148,6 @@ function PlanosPage() {
         </div>
         <div className="max-w-xl mx-auto px-4 py-4">
           <VipAssistant />
-          <VipAffiliateLinks />
         </div>
       </div>
     );
@@ -202,26 +198,6 @@ function PlanosPage() {
           </div>
         </div>
 
-        {/* Benefits */}
-        <div>
-          <h3 className="text-base font-bold mb-3">Benefícios VIP</h3>
-          <div className="grid grid-cols-4 gap-2">
-            {BENEFITS.map((b) => (
-              <div
-                key={b.label}
-                className="rounded-2xl bg-orange-50 border border-orange-100 p-3 flex flex-col items-center text-center gap-1.5"
-              >
-                <div className="h-9 w-9 rounded-full bg-white flex items-center justify-center shadow-sm">
-                  <b.icon className="h-4 w-4 text-primary" />
-                </div>
-                <p className="text-[10px] font-semibold leading-tight text-zinc-700">
-                  {b.label}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
         {/* Plans */}
         <div id="plans">
           <h3 className="text-base font-bold mb-3">Planos</h3>
@@ -231,6 +207,7 @@ function PlanosPage() {
               const isCurrent = sub?.plan_id === p.id;
               const meta = PLAN_META[p.tier];
               const monthly = p.price_brl;
+              const includedFeatures = getFeaturesForTier(p.tier, planFeatures);
               return (
                 <div
                   key={p.id}
@@ -266,10 +243,10 @@ function PlanosPage() {
                         Até {p.slots} produtos ativos
                       </p>
                       <ul className="mt-2 space-y-1">
-                        {(p.benefits || []).slice(0, 3).map((b, i) => (
-                          <li key={i} className="flex items-start gap-1.5 text-xs text-zinc-700">
+                        {includedFeatures.slice(0, 3).map((feature) => (
+                          <li key={feature.key} className="flex items-start gap-1.5 text-xs text-zinc-700">
                             <Check className="h-3.5 w-3.5 text-emerald-500 mt-0.5 shrink-0" />
-                            <span>{b}</span>
+                            <span>{feature.name}</span>
                           </li>
                         ))}
                       </ul>
@@ -323,14 +300,15 @@ function PlanosPage() {
               <thead className="bg-zinc-50">
                 <tr className="text-zinc-600">
                   <th className="text-left font-semibold px-3 py-2">Recurso</th>
-                  <th className="font-semibold px-2 py-2">Grátis</th>
-                  <th className="font-semibold px-2 py-2">Empr.</th>
-                  <th className="font-semibold px-2 py-2 text-primary">Pro</th>
-                  <th className="font-semibold px-2 py-2">Domin.</th>
+                  {[...plans].sort((a, b) => a.tier - b.tier).map((plan) => (
+                    <th key={plan.id} className={`font-semibold px-2 py-2 ${plan.tier === 2 ? "text-primary" : ""}`}>
+                      {plan.name}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {COMPARISON_ROWS.map((row) => (
+                {comparisonRows.map((row) => (
                   <tr key={row.label} className="border-t border-zinc-100">
                     <td className="px-3 py-2 text-left text-zinc-700">{row.label}</td>
                     {row.values.map((v, i) => (
@@ -366,6 +344,7 @@ function PlanosPage() {
         }}
         isCurrent={sub?.plan_id === detailPlan?.id}
         loading={buying === detailPlan?.id}
+        features={detailPlan ? getFeaturesForTier(detailPlan.tier, planFeatures) : []}
       />
     </div>
   );

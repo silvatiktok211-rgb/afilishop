@@ -2,6 +2,7 @@
 // Never imported by server code.
 
 const VERIFIER_KEY = "ml_pkce_verifier";
+const STATE_KEY = "ml_pkce_state";
 
 function base64url(bytes: Uint8Array): string {
   let str = "";
@@ -22,18 +23,36 @@ export async function challengeFromVerifier(verifier: string): Promise<string> {
 }
 
 export function saveVerifier(verifier: string) {
-  localStorage.setItem(VERIFIER_KEY, verifier);
+  sessionStorage.setItem(VERIFIER_KEY, verifier);
 }
 
 export function takeVerifier(): string | null {
-  const v = localStorage.getItem(VERIFIER_KEY);
-  if (v) localStorage.removeItem(VERIFIER_KEY);
+  const v = sessionStorage.getItem(VERIFIER_KEY);
+  if (v) sessionStorage.removeItem(VERIFIER_KEY);
   return v;
+}
+
+function generateState(): string {
+  const arr = new Uint8Array(32);
+  crypto.getRandomValues(arr);
+  return base64url(arr);
+}
+
+function saveState(state: string) {
+  sessionStorage.setItem(STATE_KEY, state);
+}
+
+export function takeOAuthState(): string | null {
+  const state = sessionStorage.getItem(STATE_KEY);
+  if (state) sessionStorage.removeItem(STATE_KEY);
+  return state;
 }
 
 export async function buildMLAuthUrl(clientId: string, redirectUri: string): Promise<string> {
   const verifier = generateVerifier();
+  const state = generateState();
   saveVerifier(verifier);
+  saveState(state);
   const challenge = await challengeFromVerifier(verifier);
   const url = new URL("https://auth.mercadolivre.com.br/authorization");
   url.searchParams.set("response_type", "code");
@@ -41,5 +60,6 @@ export async function buildMLAuthUrl(clientId: string, redirectUri: string): Pro
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("state", state);
   return url.toString();
 }

@@ -1,11 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Search, Check, X, Crown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { activateSubscriptionPlan } from "@/lib/server-functions";
 
 export const Route = createFileRoute("/_app/admin/planos")({
   component: AdminPlanos,
@@ -22,10 +24,9 @@ function AdminPlanos() {
   const [hits, setHits] = useState<UserHit[]>([]);
   const [selectedUser, setSelectedUser] = useState<UserHit | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<string>("");
-  const [customSlots, setCustomSlots] = useState<string>("");
-  const [customDays, setCustomDays] = useState<string>("");
   const [activating, setActivating] = useState(false);
   const [currentSub, setCurrentSub] = useState<any>(null);
+  const activateSubscription = useServerFn(activateSubscriptionPlan);
 
   const loadPlans = async () => {
     const { data } = await supabase.from("subscription_plans").select("*").order("sort_order");
@@ -88,27 +89,10 @@ function AdminPlanos() {
     if (!plan) return;
     setActivating(true);
 
-    const slots = customSlots ? parseInt(customSlots, 10) : plan.slots;
-    const days = customDays ? parseInt(customDays, 10) : plan.duration_days;
-    const expires = days ? new Date(Date.now() + days * 86400000).toISOString() : null;
-
-    const payload = {
-      user_id: selectedUser.id,
-      plan_id: plan.id,
-      tier: plan.tier,
-      slots_total: slots,
-      slots_used: currentSub?.slots_used ?? 0,
-      status: "active",
-      activated_at: new Date().toISOString(),
-      expires_at: expires,
-    };
-
-    const { error } = await supabase
-      .from("user_subscriptions")
-      .upsert(payload, { onConflict: "user_id" });
-
-    if (error) {
-      toast.error(error.message);
+    try {
+      await activateSubscription({ data: { userId: selectedUser.id, planId: plan.id } });
+    } catch (error: any) {
+      toast.error(error?.message || "Não foi possível ativar o plano.");
       setActivating(false);
       return;
     }
@@ -122,8 +106,6 @@ function AdminPlanos() {
 
     toast.success("Plano ativado!");
     setActivating(false);
-    setCustomSlots("");
-    setCustomDays("");
     selectUser(selectedUser);
     loadRequests();
   };
@@ -245,17 +227,6 @@ function AdminPlanos() {
                   </option>
                 ))}
               </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Slots (override)</Label>
-                <Input type="number" placeholder="Padrão do plano" value={customSlots} onChange={(e) => setCustomSlots(e.target.value)} />
-              </div>
-              <div>
-                <Label>Duração em dias (override)</Label>
-                <Input type="number" placeholder="Padrão do plano" value={customDays} onChange={(e) => setCustomDays(e.target.value)} />
-              </div>
             </div>
 
             <div className="flex gap-2">

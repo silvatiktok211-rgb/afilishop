@@ -17,7 +17,7 @@ function getAdmin() {
   });
 }
 
-async function loadConfig() {
+async function loadConfig(options: { requireCredentials?: boolean } = {}) {
   const admin = getAdmin();
   // Prefer new ml_integration table (OAuth/PKCE flow). Fall back to legacy ml_config.
   const { data: integ } = await admin.from("ml_integration").select("*").limit(1).maybeSingle();
@@ -40,7 +40,7 @@ async function loadConfig() {
     last_sync_at: (legacy as any)?.last_sync_at ?? null,
     _integration_id: (integ as any)?.id ?? null,
   };
-  if (!cfg.access_token && !cfg.client_id) {
+  if (options.requireCredentials && !cfg.access_token && !cfg.client_id) {
     throw new Error("Mercado Livre não configurado. Conecte em Admin → Integrações → Mercado Livre.");
   }
   return { admin, cfg };
@@ -59,12 +59,9 @@ async function requireAdmin(userId: string) {
 
 async function requireVip(userId: string) {
   const admin = getAdmin();
-  const { data } = await admin
-    .from("user_subscriptions")
-    .select("tier,status")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (!data || (data as any).tier < 1 || (data as any).status !== "active") {
+  const { data, error } = await admin.rpc("effective_tier" as any, { _user_id: userId } as any);
+  if (error) throw new Error("Não foi possível validar o plano do usuário.");
+  if (Number(data ?? 0) < 1) {
     throw new Error("Recurso exclusivo para usuários VIP");
   }
 }
@@ -81,8 +78,10 @@ async function requireAdminOrVip(userId: string) {
   await requireVip(userId);
 }
 
-async function refreshTokenInternal() {
-  const { admin, cfg } = await loadConfig();
+let refreshInFlight: Promise<string> | null = null;
+
+async function refreshTokenOnce() {
+  const { admin, cfg } = await loadConfig({ requireCredentials: true });
   if (!cfg.client_id || !cfg.client_secret || !cfg.refresh_token) {
     throw new Error("Credenciais incompletas (falta client_id/secret/refresh_token)");
   }
@@ -125,26 +124,59 @@ async function refreshTokenInternal() {
   return json.access_token as string;
 }
 
-export async function callML(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+/**
+ * Única porta de renovação de access token. Requisições simultâneas aguardam a
+ * mesma promessa em vez de reutilizar o refresh token em paralelo.
+ */
+export async function refreshMLAccessToken(): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshTokenOnce().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshTokenInternal() {
+  return refreshMLAccessToken();
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withRequestTimeout(init: RequestInit): RequestInit {
+  return init.signal ? init : { ...init, signal: AbortSignal.timeout(12_000) };
+}
+
+function shouldRetryResponse(response: Response, init: RequestInit, attempt: number) {
+  const method = String(init.method || "GET").toUpperCase();
+  return method === "GET" && attempt < 1 && (response.status === 429 || response.status >= 500);
+}
+
+export async function callML(path: string, init: RequestInit = {}, retried = false, attempt = 0): Promise<Response> {
   const { cfg } = await loadConfig();
+  const requestInit = withRequestTimeout(init);
   
   // Try with authentication if available
   if (cfg.access_token) {
     const res = await fetch(`${ML_BASE}${path}`, {
-      ...init,
+      ...requestInit,
       headers: {
         Authorization: `Bearer ${cfg.access_token}`,
         Accept: "application/json",
-        ...(init.headers || {}),
+        ...(requestInit.headers || {}),
       },
     });
+    if (shouldRetryResponse(res, requestInit, attempt)) {
+      await sleep(300 * (attempt + 1));
+      return callML(path, init, retried, attempt + 1);
+    }
 
     // If the Mercado Livre token is expired/revoked, the API may return either
     // 401 or a PolicyAgent 403. Refresh once before surfacing the error.
     if ((res.status === 401 || res.status === 403) && !retried && cfg.refresh_token && cfg.client_id && cfg.client_secret) {
       try {
         await refreshTokenInternal();
-        return callML(path, init, true);
+        return callML(path, init, true, attempt);
       } catch (e) {
         console.error("[callML] Refresh token failed, falling back when possible:", e);
       }
@@ -155,10 +187,10 @@ export async function callML(path: string, init: RequestInit = {}, retried = fal
     if ((res.status === 403 || res.status === 401) && path.startsWith("/items/")) {
       console.log(`[callML] Received ${res.status} for ${path}, attempting public call...`);
       return fetch(`${ML_BASE}${path}`, {
-        ...init,
+        ...requestInit,
         headers: {
           Accept: "application/json",
-          ...(init.headers || {}),
+          ...(requestInit.headers || {}),
         },
       });
     }
@@ -167,13 +199,18 @@ export async function callML(path: string, init: RequestInit = {}, retried = fal
   }
 
   // Fallback: public call if no token configured
-  return fetch(`${ML_BASE}${path}`, {
-    ...init,
+  const publicResponse = await fetch(`${ML_BASE}${path}`, {
+    ...requestInit,
     headers: {
       Accept: "application/json",
-      ...(init.headers || {}),
+      ...(requestInit.headers || {}),
     },
   });
+  if (shouldRetryResponse(publicResponse, requestInit, attempt)) {
+    await sleep(300 * (attempt + 1));
+    return callML(path, init, retried, attempt + 1);
+  }
+  return publicResponse;
 }
 
 function upgradeImg(url: string | null | undefined): string {
@@ -282,6 +319,41 @@ export type MLUrlParsed = {
 };
 
 const ML_HOST_RE = /(^|\.)mercadoli(vre|bre)\.com(\.[a-z]{2,3})?$/i;
+const ML_REDIRECT_HOST_RE = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i;
+
+function isAllowedMLRedirectUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && ML_REDIRECT_HOST_RE.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchMLDocumentSafely(input: string, maxRedirects = 4): Promise<{ response: Response; finalUrl: string } | null> {
+  let current = input;
+  if (!isAllowedMLRedirectUrl(current)) return null;
+  for (let attempt = 0; attempt <= maxRedirects; attempt++) {
+    const response = await fetch(current, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(12_000),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; AfiliShop/1.0)",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+    });
+    const location = response.headers.get("location");
+    if (location && response.status >= 300 && response.status < 400) {
+      const next = new URL(location, current).toString();
+      if (!isAllowedMLRedirectUrl(next)) return null;
+      current = next;
+      continue;
+    }
+    return { response, finalUrl: current };
+  }
+  return null;
+}
 
 export function parseMLUrl(input: string): MLUrlParsed {
   const raw = (input || "").trim();
@@ -483,39 +555,10 @@ async function resolveMLB(input: string, opts?: { skipParamMatch?: boolean }): P
     return null;
   }
 
-  // SSRF guard: only follow redirects on Mercado Livre / Mercado Libre hosts.
   try {
-    const host = new URL(raw).hostname;
-    const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.ar|mercadolibre\.com\.mx|meli\.la|mlstatic\.com)$/i;
-    if (!ML_HOSTS.test(host)) {
-      console.warn(`[resolveMLB] ✗ Host not allowed: ${host}`);
-      return null;
-    }
-  } catch {
-    return null;
-  }
-
-  const isMeliLa = /meli\.la/i.test(raw);
-  if (isMeliLa) console.log(`[resolveMLB] meli.la short link, de-shortening...`);
-
-  // 2. Follow redirects with a real Browser User-Agent
-  const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-  
-  try {
-    console.log(`[resolveMLB] Fetching ${raw}...`);
-    const res = await fetch(raw, {
-      method: "GET",
-      redirect: "follow",
-      headers: { 
-        "User-Agent": BROWSER_UA,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-      },
-      // Increase timeout for slow redirects
-      signal: AbortSignal.timeout(15000),
-    });
-
-    const finalUrl = res.url || "";
-    console.log(`[resolveMLB] Final URL after redirects: ${finalUrl}`);
+    const resolvedDocument = await fetchMLDocumentSafely(raw);
+    if (!resolvedDocument) return null;
+    const { response: res, finalUrl } = resolvedDocument;
 
     // Check final URL for MLB ID patterns (skipped on forced HTML re-resolve)
     if (!skipParamMatch) {
@@ -727,21 +770,11 @@ async function resolveMLIds(input: string): Promise<MLResolvedIds> {
 
   if (/^https?:\/\//i.test(originalUrl)) {
     try {
-      const host = new URL(originalUrl).hostname;
-      const ML_HOSTS = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i;
-      if (ML_HOSTS.test(host)) {
-        const res = await fetch(originalUrl, {
-          method: "GET",
-          redirect: "follow",
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          },
-          signal: AbortSignal.timeout(15000),
-        });
-        finalUrl = res.url || originalUrl;
+      const resolvedDocument = await fetchMLDocumentSafely(originalUrl);
+      if (resolvedDocument) {
+        finalUrl = resolvedDocument.finalUrl;
         parsedFinal = parseMLUrl(finalUrl);
-        const html = await res.text().catch(() => "");
+        const html = await resolvedDocument.response.text().catch(() => "");
         htmlCandidates = extractHtmlCandidates(html);
       }
     } catch (error) {
@@ -949,40 +982,6 @@ async function fetchFromUserProduct(userProductId: string, fallbackItemId: strin
     available_quantity: Number(offer?.available_quantity ?? 1),
     permalink: originalInput,
   };
-}
-
-async function hydrateSearchResult(item: any): Promise<any> {
-  const priceInfo = extractMLPrice(item);
-  const hasUsableImage = Boolean(item?.thumbnail || item?.secure_thumbnail);
-  if (priceInfo.current > 0 && hasUsableImage) return item;
-
-  const id = normalizeMLB(item?.id) || String(item?.id || "");
-  if (!id) return item;
-  try {
-    const [detailRes, pricesRes] = await Promise.all([
-      callML(`/items/${id}`, { signal: AbortSignal.timeout(9000) }),
-      callML(`/items/${id}/prices`, { signal: AbortSignal.timeout(7000) }),
-    ]);
-    if (!detailRes.ok) return item;
-    const detail: any = await detailRes.json();
-    if (pricesRes.ok) detail.prices = await pricesRes.json().catch(() => detail.prices);
-    return { ...item, ...detail, reviews: item.reviews ?? detail.reviews };
-  } catch {
-    return item;
-  }
-}
-
-function scoreMLSearchResult(item: any): number {
-  const priceInfo = extractMLPrice(item);
-  let score = 0;
-  if (priceInfo.current > 0) score += 120;
-  if (item?.thumbnail || item?.secure_thumbnail || (Array.isArray(item?.pictures) && item.pictures.length)) score += 80;
-  if (item?.shipping?.free_shipping) score += 12;
-  score += Math.min(Number(item?.sold_quantity ?? 0) / 100, 30);
-  score += Math.min(Number(item?.reviews?.total ?? 0) / 50, 20);
-  score += Math.max(0, Number(item?.reviews?.rating_average ?? 0) - 4) * 10;
-  if (String(item?.condition || "").toLowerCase() === "new") score += 8;
-  return score;
 }
 
 // ---- server functions ----
@@ -1287,23 +1286,49 @@ export const saveMLProduct = createServerFn({ method: "POST" })
     const admin = getAdmin();
     // Only keep columns that exist in ml_products
     const {
-      slot_number, ml_item_id, affiliate_link, title, description,
+      slot_number, ml_item_id, affiliate_link, original_affiliate_url, title, description,
       current_price, original_price, discount_percentage, images, thumbnail,
       availability, quantity,
     } = data as any;
     const payload = {
       user_id: context.userId,
       slot_number, ml_item_id, affiliate_link,
+      original_affiliate_url: original_affiliate_url ?? affiliate_link,
       title, description,
       current_price, original_price: original_price ?? null, discount_percentage,
       images: images as any, thumbnail, availability, quantity,
       last_updated: new Date().toISOString(),
     };
-    const { error } = await admin
+
+    const { data: existing, error: existingErr } = await admin
       .from("ml_products")
-      .upsert(payload, { onConflict: "user_id,slot_number" });
+      .select("id")
+      .eq("user_id", context.userId)
+      .eq("slot_number", slot_number)
+      .maybeSingle();
+    if (existingErr) throw new Error(existingErr.message);
+
+    if (existing) {
+      const { error } = await admin
+        .from("ml_products")
+        .update(payload)
+        .eq("id", (existing as any).id)
+        .eq("user_id", context.userId);
+      if (error) throw new Error(error.message);
+      return { ok: true, slot: slot_number, updated: true };
+    }
+
+    const { data: reservedSlot, error: reserveErr } = await admin.rpc(
+      "reserve_ml_product_slot" as any,
+      { _user_id: context.userId } as any,
+    );
+    if (reserveErr) throw new Error(reserveErr.message);
+    if (Number(reservedSlot) !== slot_number) {
+      throw new Error(`O slot ${slot_number} não está disponível para o seu plano.`);
+    }
+    const { error } = await admin.from("ml_products").insert(payload);
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, slot: slot_number, updated: false };
   });
 
 export const deleteMLProduct = createServerFn({ method: "POST" })
@@ -1507,56 +1532,6 @@ export const backfillMLProducts = createServerFn({ method: "POST" })
       await new Promise((r) => setTimeout(r, 250));
     }
     return { ok: true, updated, failed, skipped };
-  });
-
-// ============================================================
-// Public ML search (visitor navigation) — for VIP in-app search
-// Uses public endpoints (no auth required); safe to call without token.
-// ============================================================
-export const searchMLProducts = createServerFn({ method: "POST" })
-  .middleware([withSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({
-      q: z.string().trim().min(2).max(120),
-      limit: z.number().int().min(1).max(50).optional(),
-      offset: z.number().int().min(0).max(1000).optional(),
-    }).parse(d),
-  )
-  .handler(async ({ context, data }) => {
-    await requireAdminOrVip(context.userId);
-    const limit = data.limit ?? 20;
-    const offset = data.offset ?? 0;
-    const url = `/sites/MLB/search?q=${encodeURIComponent(data.q)}&limit=${limit}&offset=${offset}`;
-    const res = await callML(url);
-    if (!res.ok) throw new Error(`Falha na busca (${res.status})`);
-    const json: any = await res.json();
-    const rawResults = Array.isArray(json.results) ? json.results : [];
-    const hydrated = await Promise.all(rawResults.slice(0, Math.max(limit, 20)).map((it: any) => hydrateSearchResult(it)));
-    const results = hydrated
-      .map((it: any) => ({ item: it, priceInfo: extractMLPrice(it), score: scoreMLSearchResult(it) }))
-      .filter(({ item, priceInfo }: any) => {
-        const image = item.thumbnail || item.secure_thumbnail || (Array.isArray(item.pictures) && item.pictures[0]?.secure_url);
-        return priceInfo.current > 0 && Boolean(image) && String(item.title || "").trim().length > 3;
-      })
-      .sort((a: any, b: any) => b.score - a.score)
-      .slice(0, limit);
-    return {
-      total: Number(json.paging?.total ?? results.length),
-      results: results.map(({ item: it, priceInfo }: any) => ({
-        id: it.id as string,
-        title: it.title as string,
-        price: priceInfo.current,
-        original_price: priceInfo.original,
-        currency: it.currency_id ?? "BRL",
-        thumbnail: upgradeImg(it.thumbnail || it.secure_thumbnail || it.pictures?.[0]?.secure_url || it.pictures?.[0]?.url) || "",
-        permalink: it.permalink as string,
-        free_shipping: Boolean(it.shipping?.free_shipping),
-        sold_quantity: Number(it.sold_quantity ?? 0),
-        condition: it.condition ?? null,
-        rating: it.reviews?.rating_average ?? null,
-        rating_count: it.reviews?.total ?? null,
-      })),
-    };
   });
 
 export const getMLProductDetail = createServerFn({ method: "POST" })

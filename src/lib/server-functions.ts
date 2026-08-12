@@ -16,11 +16,12 @@ export {
   mlRefreshNow,
   mlDisconnect,
 } from "@/lib/srv/ml-oauth.functions";
-export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts, searchMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
+export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
 export { awardPoints } from "@/lib/srv/points.functions";
 export {
   getMyEntitlements,
   consumeFeature,
+  activateSubscriptionPlan,
   boostProduct,
 } from "@/lib/srv/entitlements.functions";
 export { trackProductView } from "@/lib/srv/tracking.functions";
@@ -44,6 +45,7 @@ export {
 } from "@/lib/srv/premium.functions";
 export {
   assistantGetUsage,
+  assistantGetSearchDebug,
   assistantSearch,
   assistantSelectProduct,
   assistantFetchProductDetail,

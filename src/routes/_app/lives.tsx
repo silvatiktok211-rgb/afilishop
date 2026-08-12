@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useServerFn } from "@tanstack/react-start";
@@ -11,7 +11,7 @@ import {
   leaveLive,
 } from "@/lib/srv/lives.functions";
 import { Loader2, Radio, Users, ArrowLeft, Sparkles, Play } from "lucide-react";
-import { AgoraLive } from "@/components/live/AgoraLive";
+const AgoraLive = lazy(async () => ({ default: (await import("@/components/live/AgoraLive")).AgoraLive }));
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 
@@ -94,17 +94,19 @@ function LivesPage() {
   useEffect(() => {
     (async () => {
       if (user) {
-        const { count } = await supabase
-          .from("user_follows")
-          .select("*", { count: "exact", head: true })
-          .eq("following_id", user.id);
+        const [{ count }, { data: prof }] = await Promise.all([
+          supabase
+            .from("user_follows")
+            .select("id", { count: "exact", head: true })
+            .eq("following_id", user.id),
+          supabase
+            .from("profiles")
+            .select("live_permission")
+            .eq("id", user.id)
+            .maybeSingle(),
+        ]);
         setFollowers(count || 0);
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("live_permission")
-          .eq("id", user.id)
-          .maybeSingle();
-        setLivePermission(!!(prof as any)?.live_permission);
+        setLivePermission(Boolean((prof as { live_permission?: boolean } | null)?.live_permission));
       }
       await refreshLives();
       setLoading(false);
@@ -185,19 +187,21 @@ function LivesPage() {
 
   if (session) {
     return (
-      <AgoraLive
-        appId={session.appId}
-        channel={session.channel}
-        token={session.token}
-        uid={session.uid}
-        role={session.role}
-        liveTitle={session.title}
-        hostName={session.hostName}
-        hostId={session.hostId}
-        hostAvatar={session.hostAvatar}
-        liveId={session.liveId}
-        onLeave={handleLeave}
-      />
+      <Suspense fallback={<div className="grid min-h-[70vh] place-items-center bg-black"><Loader2 className="h-8 w-8 animate-spin text-white" /></div>}>
+        <AgoraLive
+          appId={session.appId}
+          channel={session.channel}
+          token={session.token}
+          uid={session.uid}
+          role={session.role}
+          liveTitle={session.title}
+          hostName={session.hostName}
+          hostId={session.hostId}
+          hostAvatar={session.hostAvatar}
+          liveId={session.liveId}
+          onLeave={handleLeave}
+        />
+      </Suspense>
     );
   }
 

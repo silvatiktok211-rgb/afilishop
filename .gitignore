@@ -33,3 +33,11 @@ dist-ssr
 
 # Environment files (contain real secrets — keep out of git)
 .env
+
+# Artefatos locais de auditoria
+optimization-inventory.txt
+bundle-audit.txt
+plan-access-audit.txt
+remove_legacy_*.cjs
+refactor_vip_ui.*
+push_*.sh

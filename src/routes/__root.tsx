@@ -1,9 +1,9 @@
 import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
-import { SplashScreen } from "@/components/SplashScreen";
+const SplashScreen = lazy(async () => ({ default: (await import("@/components/SplashScreen")).SplashScreen }));
 
 function makeQueryClient() {
   return new QueryClient({
@@ -178,7 +178,11 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+        {showSplash && (
+          <Suspense fallback={null}>
+            <SplashScreen onDone={() => setShowSplash(false)} />
+          </Suspense>
+        )}
         <Outlet />
         <Toaster position="top-center" />
       </AuthProvider>

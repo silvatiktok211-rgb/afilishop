@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { MLIntegrationCard } from "@/components/admin/MLIntegrationCard";
+import { VipSearchDebugPanel } from "@/components/admin/VipSearchDebugPanel";
 import { backfillMLProducts } from "@/lib/server-functions";
 
 export const Route = createFileRoute("/_app/admin/integracoes/ml")({
@@ -43,6 +44,7 @@ function MLAdminPage() {
       </div>
 
       <MLIntegrationCard />
+      <VipSearchDebugPanel />
 
       <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
         <h2 className="font-display font-bold text-lg">Re-sincronizar produtos existentes</h2>

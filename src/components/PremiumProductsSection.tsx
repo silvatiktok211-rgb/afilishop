@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
-import { Crown, Heart, Star, BadgeCheck } from "lucide-react";
+import { Crown, Heart, BadgeCheck } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
@@ -126,20 +126,12 @@ export function PremiumProductsSection() {
                 </div>
                 <div className="p-2.5 flex-1 flex flex-col">
                   <p className="text-[12px] font-semibold text-zinc-800 dark:text-zinc-100 line-clamp-2 min-h-[32px]">{p.title}</p>
-                  <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground">
-                    <Star className="h-3 w-3 text-yellow-500" fill="currentColor" />
-                    <span className="font-bold text-zinc-700 dark:text-zinc-300">{(4.5 + Math.random() * 0.4).toFixed(1)}</span>
-                    <span>({(1 + Math.floor(Math.random() * 12))}k)</span>
-                  </div>
                   <div className="mt-1">
                     <p className="text-[15px] font-black text-primary leading-tight">{formatPrice(p.current_price, "BRL")}</p>
                     {p.original_price && p.original_price > p.current_price && (
                       <p className="text-[10px] text-muted-foreground line-through">{formatPrice(p.original_price, "BRL")}</p>
                     )}
                   </div>
-                  <span className="mt-1.5 inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[9px] font-bold">
-                    Frete grátis
-                  </span>
                   <div className="mt-2 pt-2 border-t border-border/60 flex items-center gap-1.5">
                     <div className="h-5 w-5 rounded-full overflow-hidden bg-muted shrink-0">
                       {p.profile?.avatar_url ? (

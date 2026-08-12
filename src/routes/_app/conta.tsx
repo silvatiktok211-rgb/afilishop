@@ -30,7 +30,6 @@ import {
   DollarSign,
 } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
-import { VipAffiliateLinks } from "@/components/VipAffiliateLinks";
 import { useSubscription } from "@/hooks/useSubscription";
 import { useVip } from "@/hooks/useVip";
 import { toast } from "sonner";
@@ -807,8 +806,6 @@ function AccountPage() {
             <span className="text-[#FF6A00] font-bold">→</span>
           </Link>
         )}
-
-        {!isVip && <VipAffiliateLinks />}
 
         {/* Danger zone */}
         <div className="mt-8 space-y-3">

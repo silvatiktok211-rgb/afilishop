@@ -1,11 +1,10 @@
 /**
- * Camada central de benefícios (entitlements).
+ * Identificadores e apresentação de planos.
  *
- * Regra do projeto: nenhuma regra de plano deve ser espalhada pelo frontend.
- * Todo recurso pago é declarado aqui e validado no backend pelas funções
- * `public.has_feature` / `public.consume_feature` / `public.effective_tier`.
+ * A autorização e os limites pertencem ao banco (`plan_features`,
+ * `effective_tier` e `consume_feature`). Nenhum número comercial é decidido
+ * nesta camada de cliente.
  */
-
 export const TIER = {
   FREE: 0,
   EMPREENDEDOR: 1,
@@ -38,96 +37,55 @@ export type FeatureKey =
   | "boost_premium"
   | "weekly_promotion";
 
-/** Espelho do catálogo em `public.plan_features` (fonte de verdade no banco). */
-export const FEATURE_MIN_TIER: Record<FeatureKey, number> = {
-  products_basic: 0,
-  ai_basic: 0,
-  analytics_basic: 0,
-  verified_badge: 1,
-  ai_sales: 1,
-  analytics_full: 1,
-  pro_showcase: 1,
-  smart_thumbnail: 1,
-  auto_insights: 1,
-  priority_basic: 1,
-  ai_pro: 2,
-  how_to_sell: 2,
-  video_script: 2,
-  boost_auto: 2,
-  analytics_advanced: 2,
-  auto_recommendations: 2,
-  priority_high: 2,
-  priority_max: 3,
-  vip_showcase: 3,
-  ai_dominante: 3,
-  ai_consultant: 3,
-  boost_premium: 3,
-  weekly_promotion: 3,
-};
-
-export function tierHasFeature(tier: number, key: FeatureKey): boolean {
-  return tier >= (FEATURE_MIN_TIER[key] ?? 99);
-}
-
-/** Limite diário de uso da IA por plano. */
-export const AI_DAILY_LIMIT_BY_TIER: Record<number, number> = {
-  0: 5,
-  1: 30,
-  2: 100,
-  3: 300,
-};
-
 export const PLAN_META: Record<
   number,
-  { code: string; label: string; tagline: string; price: number; slots: number; gradient: string }
+  { code: string; label: string; tagline: string; gradient: string }
 > = {
-  0: {
-    code: "free",
-    label: "Iniciante",
-    tagline: "Comece gratuitamente e evolua conforme suas vendas.",
-    price: 0,
-    slots: 3,
-    gradient: "from-zinc-500 to-zinc-700",
-  },
-  1: {
-    code: "empreendedor",
-    label: "Empreendedor",
-    tagline: "Comece a vender profissionalmente.",
-    price: 19.9,
-    slots: 15,
-    gradient: "from-emerald-500 to-teal-600",
-  },
-  2: {
-    code: "professional",
-    label: "Professional",
-    tagline: "Venda com inteligência.",
-    price: 34.9,
-    slots: 40,
-    gradient: "from-blue-500 to-indigo-600",
-  },
-  3: {
-    code: "dominante",
-    label: "Dominante",
-    tagline: "Maximize sua exposição.",
-    price: 59.9,
-    slots: 100,
-    gradient: "from-yellow-400 via-amber-500 to-orange-600",
-  },
+  0: { code: "free", label: "Iniciante", tagline: "Comece gratuitamente.", gradient: "from-zinc-500 to-zinc-700" },
+  1: { code: "empreendedor", label: "Empreendedor", tagline: "Venda com mais recursos.", gradient: "from-emerald-500 to-teal-600" },
+  2: { code: "professional", label: "Professional", tagline: "Venda com inteligência.", gradient: "from-blue-500 to-indigo-600" },
+  3: { code: "dominante", label: "Dominante", tagline: "Maximize sua exposição.", gradient: "from-yellow-400 via-amber-500 to-orange-600" },
 };
 
-/** Tabela comparativa exibida na página de planos (somente recursos reais). */
-export const COMPARISON_ROWS: { label: string; values: [string, string, string, string] }[] = [
-  { label: "Produtos ativos", values: ["3", "15", "40", "100"] },
-  { label: "IA", values: ["Básica", "De vendas", "PRO", "Dominante"] },
-  { label: "Analytics", values: ["Básico", "Completo", "Avançado", "Avançado"] },
-  { label: "Selo verificado", values: ["—", "✓", "✓", "👑"] },
-  { label: "Thumbnail inteligente", values: ["—", "✓", "✓", "✓"] },
-  { label: "Prioridade", values: ["—", "Básica", "Alta", "Máxima"] },
-  { label: "Boost", values: ["—", "—", "✓", "Premium"] },
-  { label: "Vitrine premium", values: ["—", "✓", "✓", "VIP"] },
-  { label: "Insights automáticos", values: ["—", "✓", "✓", "✓"] },
-  { label: "Roteiro de vídeo IA", values: ["—", "—", "✓", "✓"] },
-  { label: "Estratégia de venda IA", values: ["—", "—", "✓", "✓"] },
-  { label: "Consultor IA", values: ["—", "—", "—", "✓"] },
-  { label: "Promoção semanal", values: ["—", "—", "—", "1/semana"] },
-];
+export type PlanCatalogRow = { tier: number; slots: number };
+export type PlanFeatureCatalogRow = {
+  key: string;
+  name: string;
+  min_tier: number;
+  limit_value: number | null;
+  limit_period: string | null;
+};
+
+/** Cria a comparação a partir de `subscription_plans` e `plan_features`. */
+export function buildPlanComparisonRows(
+  plans: PlanCatalogRow[],
+  features: PlanFeatureCatalogRow[],
+): { label: string; values: string[] }[] {
+  const orderedPlans = [...plans].sort((a, b) => a.tier - b.tier);
+  const formatLimit = (feature: PlanFeatureCatalogRow) => {
+    if (feature.limit_value == null) return "✓";
+    const period = feature.limit_period === "day" ? "/dia" : feature.limit_period === "week" ? "/sem." : feature.limit_period === "month" ? "/mês" : "";
+    return `${feature.limit_value}${period}`;
+  };
+  return [
+    { label: "Produtos ativos", values: orderedPlans.map((plan) => String(plan.slots)) },
+    ...features
+      .slice()
+      .sort((a, b) => a.min_tier - b.min_tier || a.key.localeCompare(b.key))
+      .map((feature) => ({
+        label: feature.name,
+        values: orderedPlans.map((plan) => (plan.tier >= feature.min_tier ? formatLimit(feature) : "—")),
+      })),
+  ];
+}
+
+/** Recursos realmente incluídos em um tier, ordenados como o catálogo administrativo. */
+export function getFeaturesForTier(
+  tier: number,
+  features: PlanFeatureCatalogRow[],
+): PlanFeatureCatalogRow[] {
+  return features
+    .filter((feature) => feature.min_tier <= tier)
+    .slice()
+    .sort((a, b) => a.min_tier - b.min_tier || a.key.localeCompare(b.key));
+}

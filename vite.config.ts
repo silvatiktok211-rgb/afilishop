@@ -10,5 +10,17 @@ import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
 export default defineConfig({
   vite: {
     plugins: [mcpPlugin()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            "vendor-react": ["react", "react-dom", "@tanstack/react-router", "@tanstack/react-query"],
+            "vendor-ui": ["framer-motion", "lucide-react", "sonner"],
+            "vendor-live": ["agora-rtc-sdk-ng"],
+            "vendor-charts": ["recharts"],
+          },
+        },
+      },
+    },
   },
 });

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { verifyGooglePlaySubscription } from "@/lib/srv/google-play.server";
 
 // Map Google Play SKU -> internal plan code (subscription_plans.code)
 const SKU_TO_PLAN: Record<string, string> = {
@@ -17,14 +18,8 @@ const inputSchema = z.object({
 });
 
 /**
- * Activates a user's subscription after a successful Google Play Billing purchase.
- *
- * NOTE: Full server-side verification against Google Play Developer API
- * (purchases.subscriptions.get) requires a service account JSON credential
- * stored as a secret (GOOGLE_PLAY_SERVICE_ACCOUNT) plus the
- * androidpublisher.googleapis.com scope. Without it, we trust the client-
- * supplied receipt but persist it (and de-duplicate by token) so it can be
- * audited / re-verified later.
+ * Ativa uma assinatura somente após a Android Publisher API confirmar o token,
+ * o SKU e o período de acesso. As credenciais de serviço ficam no servidor.
  */
 export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
@@ -54,6 +49,9 @@ export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
       return { ok: true, alreadyProcessed: true };
     }
 
+    // O token e o SKU são confirmados na Android Publisher API antes de
+    // qualquer entitlement ser alterado. O navegador não é autoridade.
+    const verifiedPurchase = await verifyGooglePlaySubscription(data.purchaseToken, data.sku);
 
     // Current sub (preserve slots_used)
     const { data: currentSub } = await supabaseAdmin
@@ -62,8 +60,7 @@ export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
       .eq("user_id", userId)
       .maybeSingle();
 
-    const days = plan.duration_days ?? 30;
-    const expires = days ? new Date(Date.now() + days * 86400000).toISOString() : null;
+    const expires = verifiedPurchase.expiresAt;
 
     const { error: upsertErr } = await supabaseAdmin
       .from("user_subscriptions")
@@ -88,16 +85,16 @@ export const activatePlayBillingPurchase = createServerFn({ method: "POST" })
         user_id: userId,
         plan_id: plan.id,
         provider: "google_play",
-        transaction_id: data.purchaseToken.slice(0, 64),
+        transaction_id: verifiedPurchase.orderId ?? data.purchaseToken.slice(0, 64),
         purchase_token: data.purchaseToken,
         amount_brl: plan.price_brl,
         currency: "BRL",
         status: "active",
-        auto_renewing: true,
+        auto_renewing: verifiedPurchase.autoRenewing,
         period_start: new Date().toISOString(),
         period_end: expires,
         last_validated_at: new Date().toISOString(),
-        raw: { sku: data.sku },
+        raw: { sku: data.sku, verified: true },
       },
       { onConflict: "provider,purchase_token" },
     );

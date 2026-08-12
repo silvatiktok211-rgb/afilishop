@@ -9,7 +9,7 @@ import {
   mlRefreshNow,
   mlDisconnect,
 } from "@/lib/server-functions";
-import { buildMLAuthUrl, takeVerifier } from "@/lib/ml-pkce";
+import { buildMLAuthUrl, takeOAuthState, takeVerifier } from "@/lib/ml-pkce";
 
 type Status = "loading" | "disconnected" | "authenticating" | "connected" | "expiring" | "expired" | "error";
 
@@ -34,13 +34,17 @@ export function MLIntegrationCard() {
     }
   }, [getStatus]);
 
-  // Detect ?code= on mount and auto-exchange
+  // Detect ?code= on mount and auto-exchange. O state vincula o callback
+  // à sessão que iniciou o PKCE e evita aceitar respostas OAuth injetadas.
   useEffect(() => {
     const url = new URL(window.location.href);
     const code = url.searchParams.get("code");
+    const returnedState = url.searchParams.get("state");
     const verifier = code ? takeVerifier() : null;
+    const expectedState = code ? takeOAuthState() : null;
+    const validCallback = Boolean(code && verifier && returnedState && expectedState === returnedState);
 
-    if (code && verifier) {
+    if (validCallback && code && verifier) {
       setStatus("authenticating");
       (async () => {
         try {
@@ -61,6 +65,12 @@ export function MLIntegrationCard() {
         }
       })();
     } else {
+      if (code) {
+        toast.error("Retorno OAuth inválido ou expirado. Inicie a conexão novamente.");
+        url.searchParams.delete("code");
+        url.searchParams.delete("state");
+        window.history.replaceState({}, "", url.toString());
+      }
       load();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
