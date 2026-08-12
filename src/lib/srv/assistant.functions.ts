@@ -666,8 +666,12 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // O próprio ML informa os domínios/categorias compatíveis com a intenção.
     // Isso impede, por exemplo, "roupa masculina" de retornar fantasia pet.
     const discovery = await discoverMercadoLivreDomains(intent.optimizedQuery || data.query);
-    const expectedDomains = new Set(discovery.map((d) => d.domain_id).filter(Boolean));
-    const expectedCategories = new Set(discovery.map((d) => d.category_id).filter(Boolean));
+    const expectedDomains = new Set(
+      discovery.map((d) => d.domain_id).filter((value): value is string => Boolean(value)),
+    );
+    const expectedCategories = new Set(
+      discovery.map((d) => d.category_id).filter((value): value is string => Boolean(value)),
+    );
 
     const recentlyShown = await getRecentlyShown(context.userId);
 
