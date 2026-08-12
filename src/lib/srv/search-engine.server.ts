@@ -206,11 +206,18 @@ export function heuristicIntent(rawQuery: string): UniversalIntent {
   const priceTokens = new Set(
     [price.priceMin, price.priceMax].filter(Boolean).map((v) => String(v)),
   );
-  // Atributos: tokens que combinam número (+unidade) — universais.
+  // Atributos: só tokens com unidade real (16gb, 55", 220v...). Números soltos
+  // não viram exigência — era isso que zerava as buscas.
   const attrs = n
     .split(" ")
-    .filter((t) => /\d/.test(t) && t.length <= 12 && !priceTokens.has(t.replace(/\./g, "").replace(",", ".")))
+    .filter(
+      (t) =>
+        /^\d+[a-z"]{1,4}$/.test(t) &&
+        !priceTokens.has(t.replace(/\./g, "").replace(",", ".")),
+    )
+    .slice(0, 3)
     .map((value) => ({ key: "spec", value }));
+
   const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
   return {
     productHead: head,
@@ -239,7 +246,23 @@ function attributeText(c: EngineCandidate): string {
 
 export type Evaluation = { accept: boolean; score: number; reason: string };
 
-export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): Evaluation {
+/** Modo de avaliação. strict = tudo obrigatório; loose = quase tudo vira pontuação. */
+export type EvalMode = "strict" | "loose";
+
+/** Overlap lexical entre a consulta e o título (0..1) — usado no modo tolerante. */
+export function lexicalOverlap(title: string, query: string): number {
+  const q = tokens(query).filter((t) => t.length > 2);
+  if (!q.length) return 0;
+  const t = compact(title);
+  const hits = q.filter((w) => t.includes(compact(w))).length;
+  return hits / q.length;
+}
+
+export function evaluateCandidate(
+  c: EngineCandidate,
+  intent: UniversalIntent,
+  mode: EvalMode = "strict",
+): Evaluation {
   const title = String(c.title || "");
   if (!c.id || !title || !c.thumbnail || !(c.price > 0)) {
     return { accept: false, score: 0, reason: "incompleto" };
@@ -248,15 +271,23 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
   const head = headSegment(title);
   const full = `${title} ${attributeText(c)}`;
   const heads = [intent.productHead, ...intent.headSynonyms].filter(Boolean);
+  const strict = mode === "strict";
 
   // (a) O objeto principal precisa estar no NÚCLEO do anúncio.
   const headInCore = heads.some((h) => containsPhrase(head, h));
   const headAnywhere = heads.some((h) => containsPhrase(title, h));
+  const overlap = lexicalOverlap(full, `${intent.productHead} ${intent.optimizedQuery}`);
 
-  if (intent.intentType === "product") {
-    // "Suporte para TV" → 'tv' só aparece depois de "para" → rejeitar.
-    if (!headInCore) return { accept: false, score: 0, reason: headAnywhere ? "acessorio" : "fora_da_intencao" };
-    // Ruído: só rejeita se a dica de ruído for o objeto principal do anúncio.
+  if (!headInCore && !headAnywhere) {
+    // No modo tolerante aceitamos por similaridade lexical forte.
+    if (strict || overlap < 0.5) {
+      return { accept: false, score: 0, reason: "fora_da_intencao" };
+    }
+  }
+  if (strict && intent.intentType === "product" && !headInCore) {
+    return { accept: false, score: 0, reason: "acessorio" };
+  }
+  if (strict && intent.intentType === "product") {
     for (const hint of intent.excludeHints) {
       const h = norm(hint);
       if (!h) continue;
@@ -265,26 +296,24 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
         return { accept: false, score: 0, reason: `ruido:${h}` };
       }
     }
-  } else if (!headInCore) {
-    return { accept: false, score: 0, reason: "acessorio_incorreto" };
   }
 
-  // (b) Marca e modelo, quando o usuário informou, são obrigatórios.
-  if (intent.brand && !containsPhrase(full, intent.brand)) {
-    return { accept: false, score: 0, reason: "marca_incompativel" };
-  }
-  if (intent.model && !containsPhrase(full, intent.model)) {
-    return { accept: false, score: 0, reason: "modelo_incompativel" };
-  }
+  // (b) Marca: obrigatória no modo estrito, forte bônus no tolerante.
+  const brandOk = !intent.brand || containsPhrase(full, intent.brand);
+  if (strict && !brandOk) return { accept: false, score: 0, reason: "marca_incompativel" };
 
-  // (c) Atributos dinâmicos informados pelo usuário são obrigatórios.
+  // (c) Modelo: obrigatório no modo estrito, bônus no tolerante.
+  const modelOk = !intent.model || containsPhrase(full, intent.model);
+  if (strict && !modelOk) return { accept: false, score: 0, reason: "modelo_incompativel" };
+
+  // (d) Atributos: obrigatórios só no modo estrito; caso contrário pontuam.
   let attrHits = 0;
   for (const a of intent.attributes) {
     if (containsPhrase(full, a.value)) attrHits++;
-    else return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
+    else if (strict) return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
   }
 
-  // (d) Faixa de preço é restrição rígida quando o usuário informou.
+  // (e) Faixa de preço continua rígida em qualquer modo (pedido explícito).
   if (intent.priceMax && c.price > intent.priceMax) {
     return { accept: false, score: 0, reason: "acima_do_preco" };
   }
@@ -292,15 +321,16 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
     return { accept: false, score: 0, reason: "abaixo_do_preco" };
   }
 
-
-
   /* --------- Pontuação: RELEVÂNCIA primeiro, QUALIDADE depois -------- */
   let score = 0;
-  score += 10000; // match do produto principal
-  if (norm(head).startsWith(norm(intent.productHead))) score += 2500; // head no início do título
-  if (intent.brand) score += 1500;
-  if (intent.model) score += 1500;
+  if (headInCore) score += 10000;
+  else if (headAnywhere) score += 6000;
+  else score += Math.round(overlap * 5000);
+  if (norm(head).startsWith(norm(intent.productHead))) score += 2500;
+  if (intent.brand && brandOk) score += 1500;
+  if (intent.model && modelOk) score += 1500;
   score += attrHits * 800;
+  score += Math.round(overlap * 900);
 
   // Qualidade (sempre inferior a qualquer ganho de relevância)
   score += Math.min(300, Math.log10(Math.max(1, Number(c.sold_quantity) || 0)) * 90);
@@ -311,6 +341,7 @@ export function evaluateCandidate(c: EngineCandidate, intent: UniversalIntent): 
 
   return { accept: true, score, reason: "ok" };
 }
+
 
 /* ------------------------------------------------------------------ */
 /* 3. Coerência de categoria (dinâmica, vinda do próprio ML)           */
@@ -355,15 +386,17 @@ export type EngineResult<T> = {
 export function runRelevanceEngine<T extends EngineCandidate>(
   candidates: T[],
   intent: UniversalIntent,
+  mode: EvalMode = "strict",
 ): EngineResult<T> {
   const stats: Record<string, number> = {};
   const passed: Array<T & { _score: number }> = [];
 
   for (const c of candidates) {
-    const ev = evaluateCandidate(c, intent);
+    const ev = evaluateCandidate(c, intent, mode);
     stats[ev.reason] = (stats[ev.reason] ?? 0) + 1;
     if (ev.accept) passed.push({ ...c, _score: ev.score });
   }
+
 
   // Coerência de categoria: domínio dominante entre os aprovados.
   const dom = dominant(passed.map((p) => (p.domain_id as string) || (p.category_id as string)));

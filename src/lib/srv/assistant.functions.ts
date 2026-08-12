@@ -671,17 +671,17 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    // 3) Validação rígida candidato a candidato
-    let engineOut = engine.runRelevanceEngine(pool, intent);
+    // 3) Validação candidato a candidato — estrita primeiro
+    let engineOut = engine.runRelevanceEngine(pool, intent, "strict");
 
     // 3.1) Relaxamento GRADUAL (nível a nível) enquanto houver poucos válidos.
-    //      Marca, categoria e faixa de preço NUNCA são abandonadas.
+    //      Faixa de preço NUNCA é abandonada.
     let relaxed = false;
     let relaxLevel = 0;
-    if (engineOut.accepted.length < 3) {
+    if (engineOut.accepted.length < 5) {
       const ladder = engine.relaxationLadder(intent);
       for (let level = 1; level < ladder.length; level++) {
-        const retry = engine.runRelevanceEngine(pool, ladder[level]);
+        const retry = engine.runRelevanceEngine(pool, ladder[level], "strict");
         if (retry.accepted.length > engineOut.accepted.length) {
           engineOut = retry;
           relaxed = true;
@@ -690,6 +690,35 @@ export const assistantSearch = createServerFn({ method: "POST" })
         if (engineOut.accepted.length >= 5) break;
       }
     }
+
+    // 3.2) Modo TOLERANTE: marca/modelo/atributos viram pontuação em vez de
+    //      rejeição. Garante que o usuário sempre veja o que existe no ML.
+    if (engineOut.accepted.length < 3) {
+      const loose = engine.runRelevanceEngine(pool, intent, "loose");
+      if (loose.accepted.length > engineOut.accepted.length) {
+        engineOut = loose;
+        relaxed = true;
+        relaxLevel = Math.max(relaxLevel, 9);
+      }
+    }
+
+    // 3.3) Último recurso: ranqueamento lexical puro sobre o catálogo real.
+    if (!engineOut.accepted.length) {
+      const scored = pool
+        .map((p) => ({
+          ...p,
+          _score: Math.round(engine.lexicalOverlap(p.title || "", data.query) * 10000),
+        }))
+        .filter((p) => p._score > 0)
+        .sort((a, b) => b._score - a._score)
+        .slice(0, 12);
+      if (scored.length) {
+        engineOut = { accepted: scored as any, rejected: pool.length - scored.length, stats: { fallback_lexical: scored.length }, domain: null };
+        relaxed = true;
+        relaxLevel = 10;
+      }
+    }
+
     console.log(
       "[assistantSearch] ENGINE",
       JSON.stringify({
@@ -699,6 +728,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
         stats: engineOut.stats,
       }),
     );
+
 
 
     const filters = {

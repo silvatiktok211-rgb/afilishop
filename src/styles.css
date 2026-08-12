@@ -166,4 +166,52 @@
   .animate-typing-dot { animation: typing-dot 1.2s infinite ease-in-out; }
 }
 
+/* ------------------------------------------------------------------ */
+/* Correção de legibilidade no tema escuro                             */
+/* Telas antigas usam superfícies/textos claros fixos (bg-white,       */
+/* text-zinc-800...). No modo escuro isso deixava texto ilegível.      */
+/* ------------------------------------------------------------------ */
+.dark :is(.bg-white, [class^="bg-white/"], [class*=" bg-white/"]) {
+  background-color: var(--card) !important;
+  color: var(--card-foreground);
+}
+.dark :is(.bg-zinc-50, .bg-zinc-100, .bg-gray-50, .bg-gray-100, .bg-slate-50, .bg-slate-100) {
+  background-color: var(--muted) !important;
+}
+.dark :is(
+  .text-black,
+  .text-zinc-900, .text-zinc-800, .text-zinc-700,
+  .text-gray-900, .text-gray-800, .text-gray-700,
+  .text-slate-900, .text-slate-800, .text-slate-700,
+  .text-neutral-900, .text-neutral-800, .text-neutral-700
+) {
+  color: var(--foreground) !important;
+}
+.dark :is(
+  .text-zinc-600, .text-zinc-500, .text-zinc-400, .text-zinc-300,
+  .text-gray-600, .text-gray-500, .text-gray-400,
+  .text-slate-600, .text-slate-500, .text-slate-400,
+  .text-neutral-600, .text-neutral-500, .text-neutral-400
+) {
+  color: var(--muted-foreground) !important;
+}
+.dark :is(
+  .border-zinc-100, .border-zinc-200, .border-zinc-300,
+  .border-gray-100, .border-gray-200, .border-gray-300,
+  .border-slate-100, .border-slate-200
+) {
+  border-color: var(--border) !important;
+}
+.dark :is(.divide-zinc-100, .divide-zinc-200, .divide-gray-100, .divide-gray-200) > * + * {
+  border-color: var(--border) !important;
+}
+.dark :is(.bg-orange-50, .bg-amber-50, .bg-red-50, .bg-green-50, .bg-blue-50) {
+  background-color: color-mix(in oklab, var(--card) 82%, var(--primary) 18%) !important;
+}
+/* Fotos de produto continuam sobre fundo claro para não perderem contraste */
+.dark img.bg-white {
+  background-color: oklch(0.97 0 0) !important;
+}
+
+
 
