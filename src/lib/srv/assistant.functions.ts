@@ -323,12 +323,20 @@ function diversifyTopResults(
   desiredCount = 5,
 ): AssistantSearchProduct[] {
   // Group into score tiers (buckets of 150 pts) so we can shuffle equals
-  const sorted = products.slice().sort((a, b) => scoreSearchProduct(b) - scoreSearchProduct(a));
+  // A engine universal já calculou relevância semântica em `_score`. Ela deve
+  // sempre vencer sinais comerciais (vendas/frete/avaliação). Antes, esta
+  // função descartava essa ordem e produtos populares porém errados subiam.
+  const relevanceScore = (p: AssistantSearchProduct) =>
+    Number((p as AssistantSearchProduct & { _score?: number })._score ?? 0);
+  const sorted = products.slice().sort((a, b) => {
+    const relevance = relevanceScore(b) - relevanceScore(a);
+    return relevance || scoreSearchProduct(b) - scoreSearchProduct(a);
+  });
   const tiers: AssistantSearchProduct[][] = [];
   let currentTier: AssistantSearchProduct[] = [];
   let currentBase = Infinity;
   for (const p of sorted) {
-    const s = scoreSearchProduct(p);
+    const s = relevanceScore(p) * 10 + scoreSearchProduct(p);
     if (currentBase - s > 150) {
       if (currentTier.length) tiers.push(currentTier);
       currentTier = [p];
@@ -474,6 +482,25 @@ async function searchMercadoLivreProducts(
   }
   const catalogResults = Array.isArray(catalogJson?.results) ? await hydrateSearchProducts(catalogJson.results.map(normalizeCatalogSearchProduct)) : [];
   return { ok: true, results: catalogResults };
+}
+
+type MLDiscovery = { domain_id?: string; category_id?: string; domain_name?: string };
+
+/**
+ * Usa o classificador oficial do Mercado Livre para ancorar a intenção no
+ * domínio correto. É público e continua disponível mesmo quando /sites/search
+ * é bloqueado pela PolicyAgent do ML.
+ */
+async function discoverMercadoLivreDomains(query: string): Promise<MLDiscovery[]> {
+  try {
+    const { callML } = await import("@/lib/srv/ml.functions");
+    const res = await callML(`/sites/MLB/domain_discovery/search?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return [];
+    const json: unknown = await res.json();
+    return Array.isArray(json) ? (json as MLDiscovery[]).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
 }
 
 type SearchIntent = {
@@ -636,6 +663,12 @@ export const assistantSearch = createServerFn({ method: "POST" })
       (q, i, arr) => q && arr.indexOf(q) === i,
     );
 
+    // O próprio ML informa os domínios/categorias compatíveis com a intenção.
+    // Isso impede, por exemplo, "roupa masculina" de retornar fantasia pet.
+    const discovery = await discoverMercadoLivreDomains(intent.optimizedQuery || data.query);
+    const expectedDomains = new Set(discovery.map((d) => d.domain_id).filter(Boolean));
+    const expectedCategories = new Set(discovery.map((d) => d.category_id).filter(Boolean));
+
     const recentlyShown = await getRecentlyShown(context.userId);
 
     // 2) Consulta o catálogo REAL do ML (nada é inventado) — multi-query + paginação
@@ -650,7 +683,18 @@ export const assistantSearch = createServerFn({ method: "POST" })
           lastError = { status: r.status, body: r.body };
           continue;
         }
-        const uniq = r.results.filter((it) => it.id && !seen.has(it.id));
+        let candidates = r.results;
+        if (expectedDomains.size || expectedCategories.size) {
+          const anchored = candidates.filter(
+            (it) =>
+              (!!it.domain_id && expectedDomains.has(it.domain_id)) ||
+              (!!it.category_id && expectedCategories.has(it.category_id)),
+          );
+          // Só ancora quando o classificador oficial encontra candidatos; um
+          // discovery genérico/imperfeito nunca pode zerar a busca.
+          if (anchored.length >= 3) candidates = anchored;
+        }
+        const uniq = candidates.filter((it) => it.id && !seen.has(it.id));
         uniq.forEach((it) => seen.add(it.id));
         pool.push(...uniq.filter(isValidSearchProduct));
         if (!uniq.length) break; // não há mais páginas úteis para esta query
@@ -780,6 +824,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
         relaxLevel,
         filters,
         domain: engineOut.domain,
+        officialDomains: Array.from(expectedDomains),
       },
 
       message:
@@ -1195,7 +1240,7 @@ async function loadGroqKey(): Promise<string> {
   return ((data as any)?.value as any)?.groq_api_key ?? "";
 }
 
-type LLMProvider = { url: string; headers: Record<string, string>; model: string; name: "grok" | "groq" };
+type LLMProvider = { url: string; headers: Record<string, string>; model: string; name: "grok" | "groq" | "lovable" };
 
 async function resolveLLMProvider(): Promise<LLMProvider | null> {
   const xaiKey = (process.env.XAI_API_KEY ?? "").trim();
@@ -1214,6 +1259,18 @@ async function resolveLLMProvider(): Promise<LLMProvider | null> {
       url: "https://api.groq.com/openai/v1/chat/completions",
       headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
       model: "llama-3.3-70b-versatile",
+    };
+  }
+  const lovableKey = (process.env.LOVABLE_API_KEY ?? "").trim();
+  if (lovableKey) {
+    return {
+      name: "lovable",
+      url: "https://ai.gateway.lovable.dev/v1/chat/completions",
+      headers: {
+        "Lovable-API-Key": lovableKey,
+        "Content-Type": "application/json",
+      },
+      model: "google/gemini-3.6-flash",
     };
   }
   return null;
