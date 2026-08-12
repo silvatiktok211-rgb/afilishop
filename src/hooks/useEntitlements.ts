@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/useAuth";
 import { getMyEntitlements } from "@/lib/srv/entitlements.functions";
-import { tierHasFeature, type FeatureKey } from "@/lib/entitlements";
+import type { FeatureKey } from "@/lib/entitlements";
 
 type FeatureRow = {
   key: string;
@@ -50,7 +50,15 @@ export function useEntitlements() {
     void reload();
   }, [reload]);
 
-  const can = useCallback((key: FeatureKey) => tierHasFeature(tier, key), [tier]);
+  // O catálogo devolvido pelo backend espelha `plan_features`, a fonte de
+  // verdade persistida. A interface apenas reflete a decisão do servidor.
+  const can = useCallback(
+    (key: FeatureKey) => {
+      const feature = features.find((item) => item.key === key);
+      return Boolean(feature && tier >= feature.min_tier);
+    },
+    [tier, features],
+  );
 
   const usageFor = useCallback(
     (key: FeatureKey) => {

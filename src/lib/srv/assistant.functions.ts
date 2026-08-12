@@ -11,7 +11,52 @@ import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import type { Database } from "@/integrations/supabase/types";
-import { searchMLProducts, fetchMLProduct, saveMLProduct } from "@/lib/srv/ml.functions";
+
+type MlSearchErrorCode =
+  | "AUTH_EXPIRED"
+  | "AUTH_MISSING"
+  | "AUTH_INVALID"
+  | "RATE_LIMIT"
+  | "NETWORK_ERROR"
+  | "ML_API_ERROR"
+  | "SEARCH_EMPTY";
+
+type MlSearchFailure = {
+  ok: false;
+  code: MlSearchErrorCode;
+  status?: number;
+  summary: string;
+};
+
+function classifyMlSearchFailure(status?: number, body = ""): MlSearchFailure {
+  const normalized = body.toLowerCase();
+  if (!status) return { ok: false, code: "NETWORK_ERROR", summary: "Falha de rede ao consultar o catálogo." };
+  if (status === 429) return { ok: false, code: "RATE_LIMIT", status, summary: "O catálogo limitou temporariamente novas consultas." };
+  if (status === 401) {
+    return { ok: false, code: "AUTH_EXPIRED", status, summary: "A credencial de acesso expirou ou foi revogada." };
+  }
+  if (status === 403 && /(token|oauth|credential|unauthori[sz]ed|access[_ ]?denied)/.test(normalized)) {
+    return { ok: false, code: "AUTH_INVALID", status, summary: "A credencial não tem autorização para esta operação." };
+  }
+  return { ok: false, code: "ML_API_ERROR", status, summary: `O catálogo respondeu com HTTP ${status}.` };
+}
+
+function messageForMlSearchError(error: MlSearchFailure): string {
+  switch (error.code) {
+    case "AUTH_EXPIRED":
+    case "AUTH_MISSING":
+    case "AUTH_INVALID":
+      return "A autenticação do Mercado Livre precisa de atenção do administrador. Tente novamente após a reconexão.";
+    case "RATE_LIMIT":
+      return "O Mercado Livre limitou temporariamente as buscas. Aguarde alguns instantes e tente novamente.";
+    case "NETWORK_ERROR":
+      return "Não foi possível alcançar o Mercado Livre agora. Verifique sua conexão e tente novamente.";
+    case "SEARCH_EMPTY":
+      return "Não encontrei produtos para esse termo. Tente informar marca, modelo ou outra característica.";
+    default:
+      return "O catálogo do Mercado Livre apresentou uma falha temporária. Tente novamente em alguns instantes.";
+  }
+}
 
 type AssistantSearchProduct = {
   id: string;
@@ -87,23 +132,71 @@ async function getSearchUsage(userId: string) {
   return { used, limit, remaining: Math.max(0, limit - used), tier };
 }
 
-async function incrementSearchUsage(userId: string) {
+async function consumeSearchUsage(userId: string, limit: number) {
   const admin = getAdmin();
-  const day = todayUTC();
-  const { data: existing } = await admin
-    .from("vip_ai_search_usage" as any)
-    .select("count")
+  const { data, error } = await admin.rpc(
+    "consume_vip_ai_search" as any,
+    { _user_id: userId, _day: todayUTC(), _limit: limit } as any,
+  );
+  if (error) throw new Error(error.message);
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    allowed: Boolean((row as any)?.allowed),
+    used: Number((row as any)?.used ?? 0),
+  };
+}
+
+type VipSearchAudit = {
+  requestId: string;
+  userId: string;
+  originalQuery: string;
+  intent?: Record<string, unknown> | null;
+  productHead?: string | null;
+  filters?: Record<string, unknown>;
+  strategy?: string;
+  apiCandidates?: number;
+  hardFiltered?: number;
+  rankedCandidates?: number;
+  finalResults?: number;
+  rejectionStats?: Record<string, number>;
+  durationMs?: number;
+  errorCode?: string | null;
+  errorSummary?: string | null;
+};
+
+async function recordVipSearchAudit(event: VipSearchAudit) {
+  try {
+    const { error } = await getAdmin().from("vip_ai_search_events" as any).insert({
+      request_id: event.requestId,
+      user_id: event.userId,
+      original_query: event.originalQuery,
+      intent: event.intent ?? null,
+      product_head: event.productHead ?? null,
+      filters: event.filters ?? {},
+      strategy: event.strategy ?? "strict",
+      api_candidates: event.apiCandidates ?? 0,
+      hard_filtered: event.hardFiltered ?? 0,
+      ranked_candidates: event.rankedCandidates ?? 0,
+      final_results: event.finalResults ?? 0,
+      rejection_stats: event.rejectionStats ?? {},
+      duration_ms: event.durationMs ?? null,
+      error_code: event.errorCode ?? null,
+      error_summary: event.errorSummary ?? null,
+    } as any);
+    if (error) console.error("[vip-search-audit] database write failed", { code: error.code, message: error.message });
+  } catch (error) {
+    console.error("[vip-search-audit] unexpected write failure", { message: error instanceof Error ? error.message : "unknown" });
+  }
+}
+
+async function isAdminUser(userId: string) {
+  const { data } = await getAdmin()
+    .from("user_roles")
+    .select("role")
     .eq("user_id", userId)
-    .eq("day", day)
+    .eq("role", "admin")
     .maybeSingle();
-  const next = Number((existing as any)?.count ?? 0) + 1;
-  await admin
-    .from("vip_ai_search_usage" as any)
-    .upsert(
-      { user_id: userId, day, count: next, updated_at: new Date().toISOString() },
-      { onConflict: "user_id,day" },
-    );
-  return next;
+  return Boolean(data);
 }
 
 /**
@@ -287,21 +380,22 @@ async function recordShownProducts(userId: string, productIds: string[]) {
     const now = new Date().toISOString();
     const rows = productIds.map((id) => ({ user_id: userId, ml_product_id: id, shown_at: now }));
     await admin.from("vip_ai_search_history" as any).insert(rows);
-    // Best-effort cleanup: cap per user to ~500 rows.
-    // (Non-blocking; ignore errors.)
-    admin.rpc as any; // no rpc; rely on periodic cleanup elsewhere
+    await admin.rpc(
+      "prune_vip_ai_search_history" as any,
+      { _user_id: userId, _retention_days: 30, _max_rows: 300 } as any,
+    );
   } catch {
     /* ignore */
   }
 }
 
-// Deterministic-ish shuffle seeded by userId so each user gets a different
-// permutation of equally-good products (diversificação inteligente).
+// Permutação determinística para desempatar itens já aprovados. A rotação vem
+// do histórico do usuário e de novas ofertas qualificadas, não de aleatoriedade temporal.
 function seededShuffle<T>(arr: T[], seed: string): T[] {
   const out = arr.slice();
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (Math.imul(31, h) + seed.charCodeAt(i)) | 0;
-  h = (h ^ Date.now()) >>> 0; // add time entropy → true rotation across searches
+  h >>>= 0;
   const rnd = () => {
     h = (Math.imul(1664525, h) + 1013904223) >>> 0;
     return h / 4294967296;
@@ -332,10 +426,13 @@ function diversifyTopResults(
     const relevance = relevanceScore(b) - relevanceScore(a);
     return relevance || scoreSearchProduct(b) - scoreSearchProduct(a);
   });
+  // Diversidade só opera no conjunto já aprovado e melhor ranqueado; nunca
+  // recupera resultados fracos apenas para preencher posições.
+  const qualified = sorted.slice(0, 30);
   const tiers: AssistantSearchProduct[][] = [];
   let currentTier: AssistantSearchProduct[] = [];
   let currentBase = Infinity;
-  for (const p of sorted) {
+  for (const p of qualified) {
     const s = relevanceScore(p) * 10 + scoreSearchProduct(p);
     if (currentBase - s > 150) {
       if (currentTier.length) tiers.push(currentTier);
@@ -351,28 +448,30 @@ function diversifyTopResults(
 
   const perSeller = new Map<string, number>();
   const perBrand = new Map<string, number>();
-  // Marca aproximada = primeira palavra significativa do título (universal, sem lista fixa)
-  const brandOf = (p: AssistantSearchProduct) =>
-    (p.title || "")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N} ]+/gu, " ")
-      .split(" ")
-      .filter((w) => w.length > 2)[0] || "outros";
+  // Marca só é usada quando o catálogo a declarou em atributo oficial. Nunca
+  // inferimos marca pela primeira palavra do título.
+  const brandOf = (p: AssistantSearchProduct) => {
+    const brand = p.attributes?.find((attribute) =>
+      String(attribute.id || "").toUpperCase() === "BRAND" ||
+      stripDiacritics(String(attribute.name || "")) === "marca",
+    )?.value_name;
+    return brand ? stripDiacritics(String(brand)) : null;
+  };
 
   const result: AssistantSearchProduct[] = [];
   const overflow: AssistantSearchProduct[] = [];
   for (const p of shuffled) {
-    const key = (p.seller || "unknown").toLowerCase();
+    const key = p.seller ? p.seller.toLowerCase() : null;
     const brand = brandOf(p);
-    const count = perSeller.get(key) ?? 0;
-    const brandCount = perBrand.get(brand) ?? 0;
+    const count = key ? (perSeller.get(key) ?? 0) : 0;
+    const brandCount = brand ? (perBrand.get(brand) ?? 0) : 0;
     if ((count >= 2 || brandCount >= 2) && result.length < desiredCount) {
       overflow.push(p);
       continue;
     }
     result.push(p);
-    perSeller.set(key, count + 1);
-    perBrand.set(brand, brandCount + 1);
+    if (key) perSeller.set(key, count + 1);
+    if (brand) perBrand.set(brand, brandCount + 1);
     if (result.length >= desiredCount) break;
   }
   // Fill up if the diversity rule left us short
@@ -441,9 +540,20 @@ async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<As
   return product;
 }
 
-async function hydrateSearchProducts(products: AssistantSearchProduct[]) {
-  const candidates = products.slice(0, 24);
-  const hydrated = await Promise.all(candidates.map((product) => hydrateSearchProduct(product)));
+async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 4) {
+  const candidates = products.slice(0, 20);
+  const hydrated = new Array<AssistantSearchProduct>(candidates.length);
+  let cursor = 0;
+  const workers = Array.from(
+    { length: Math.min(concurrency, candidates.length) },
+    async () => {
+      while (cursor < candidates.length) {
+        const index = cursor++;
+        hydrated[index] = await hydrateSearchProduct(candidates[index]);
+      }
+    },
+  );
+  await Promise.all(workers);
   return hydrated.concat(products.slice(candidates.length));
 }
 
@@ -451,37 +561,42 @@ async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
   offset = 0,
-): Promise<{ ok: true; results: AssistantSearchProduct[] } | { ok: false; status: number; body: string }> {
+): Promise<{ ok: true; results: AssistantSearchProduct[]; source: "items" | "catalog" } | MlSearchFailure> {
   const { callML } = await import("@/lib/srv/ml.functions");
   const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
-  const res = await callML(endpoint);
+  let primaryFailure: MlSearchFailure | null = null;
 
-  const body = await res.text().catch(() => "");
-  console.log("[assistantSearch] ML_SEARCH", JSON.stringify({ query, endpoint, status: res.status, body: body.slice(0, 500) }));
-  let json: any = null;
   try {
-    json = body ? JSON.parse(body) : null;
+    const res = await callML(endpoint, { signal: AbortSignal.timeout(12_000) });
+    const body = await res.text().catch(() => "");
+    if (res.ok) {
+      let json: any = null;
+      try { json = body ? JSON.parse(body) : null; } catch { json = null; }
+      const results = Array.isArray(json?.results) ? json.results.map(normalizeSearchProduct) : [];
+      if (results.length) return { ok: true, results, source: "items" };
+      primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
+    } else {
+      primaryFailure = classifyMlSearchFailure(res.status, body);
+    }
   } catch {
-    json = null;
-  }
-  if (res.ok) {
-    const results = Array.isArray(json?.results) ? await hydrateSearchProducts(json.results.map(normalizeSearchProduct)) : [];
-    if (results.length) return { ok: true, results };
+    primaryFailure = classifyMlSearchFailure();
   }
 
   const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=${limit}`;
-  const catalogRes = await callML(catalogEndpoint);
-  const catalogBody = await catalogRes.text().catch(() => "");
-  console.log("[assistantSearch] ML_CATALOG_SEARCH", JSON.stringify({ query, endpoint: catalogEndpoint, status: catalogRes.status, body: catalogBody.slice(0, 500) }));
-  if (!catalogRes.ok) return { ok: false, status: catalogRes.status, body: catalogBody || body };
-  let catalogJson: any = null;
   try {
-    catalogJson = catalogBody ? JSON.parse(catalogBody) : null;
+    const catalogRes = await callML(catalogEndpoint, { signal: AbortSignal.timeout(12_000) });
+    const catalogBody = await catalogRes.text().catch(() => "");
+    if (!catalogRes.ok) return classifyMlSearchFailure(catalogRes.status, catalogBody);
+    let catalogJson: any = null;
+    try { catalogJson = catalogBody ? JSON.parse(catalogBody) : null; } catch { catalogJson = null; }
+    const results = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
+    if (results.length) return { ok: true, results, source: "catalog" };
+    return { ok: false, code: "SEARCH_EMPTY", status: catalogRes.status, summary: "Nenhum candidato foi encontrado no catálogo." };
   } catch {
-    catalogJson = null;
+    return primaryFailure?.code === "SEARCH_EMPTY"
+      ? primaryFailure
+      : classifyMlSearchFailure();
   }
-  const catalogResults = Array.isArray(catalogJson?.results) ? await hydrateSearchProducts(catalogJson.results.map(normalizeCatalogSearchProduct)) : [];
-  return { ok: true, results: catalogResults };
 }
 
 type MLDiscovery = { domain_id?: string; category_id?: string; domain_name?: string };
@@ -503,85 +618,6 @@ async function discoverMercadoLivreDomains(query: string): Promise<MLDiscovery[]
   }
 }
 
-type SearchIntent = {
-  category: string;
-  optimizedQuery: string;
-  excludeTerms: string[];
-  alternatives: string[];
-};
-
-/**
- * Uses Grok/Groq to interpret user intent and produce an optimized ML query
- * plus a list of accessory/related terms to exclude. Falls back to a naive
- * pass-through when no LLM key is available.
- */
-async function interpretSearchIntent(rawQuery: string): Promise<SearchIntent> {
-  const fallback: SearchIntent = {
-    category: rawQuery,
-    optimizedQuery: rawQuery,
-    excludeTerms: [
-      "capinha", "capa", "case", "película", "pelicula", "suporte",
-      "carregador", "cabo", "adaptador", "kit", "peça", "peca", "reposição",
-      "reposicao", "acessório", "acessorio", "refil", "brinde",
-    ],
-    alternatives: [],
-  };
-  const provider = await resolveLLMProviderSafe();
-  if (!provider) return fallback;
-
-  const system =
-    "Você é o motor de busca inteligente do Painel VIP AfiliShop para o Mercado Livre. Sua missão é transformar a busca do usuário em uma consulta CIRÚRGICA que retorne SOMENTE o produto principal, nunca acessórios/peças/componentes. " +
-    "Retorne SOMENTE JSON válido (sem markdown) no formato: " +
-    `{"category":"...","optimizedQuery":"...","excludeTerms":["..."],"alternatives":["...","..."]}. ` +
-    "REGRAS OBRIGATÓRIAS: " +
-    "1) category = nome oficial e mais específico do produto (ex: 'Smart TV', 'Smartphone', 'Perfume Masculino', 'Geladeira'). " +
-    "2) optimizedQuery = 2 a 5 palavras em pt-BR, foco no produto principal + marca/modelo/tamanho quando existirem, sem palavras genéricas. " +
-    "3) excludeTerms = LISTA AGRESSIVA de acessórios, peças, componentes, kits, reposição, refis, brindes, adaptadores, capas, películas, suportes, cabos, filtros — TUDO que NÃO seja o produto principal (ex: para 'TV' → controle, cabo hdmi, antena, suporte, rack; para 'Geladeira' → filtro, prateleira, borracha, puxador; para 'Perfume' → creme, sabonete, shampoo, hidratante, kit; para 'Celular' → capinha, película, carregador, cabo, fone). " +
-    "4) alternatives = 2 variações caso a principal traga poucos itens de qualidade (ex: incluir 'mais vendido', variar marca). " +
-    "PRIORIZE sempre produtos com muitas vendas, alta avaliação e boa reputação. NUNCA misture o produto principal com seus acessórios.";
-  const user = `Usuário digitou: "${rawQuery}"`;
-
-  try {
-    const res = await fetch(provider.url, {
-      method: "POST",
-      headers: provider.headers,
-      body: JSON.stringify({
-        model: provider.model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        response_format: { type: "json_object" },
-        max_tokens: 400,
-        temperature: 0.2,
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return fallback;
-    const json: any = await res.json();
-    const content: string = json.choices?.[0]?.message?.content?.trim() ?? "";
-    const parsed = JSON.parse(content);
-    const intent: SearchIntent = {
-      category: String(parsed.category || rawQuery),
-      optimizedQuery: String(parsed.optimizedQuery || rawQuery).trim() || rawQuery,
-      excludeTerms: Array.isArray(parsed.excludeTerms)
-        ? parsed.excludeTerms.map((s: any) => String(s)).filter(Boolean)
-        : fallback.excludeTerms,
-      alternatives: Array.isArray(parsed.alternatives)
-        ? parsed.alternatives.map((s: any) => String(s)).filter(Boolean).slice(0, 3)
-        : [],
-    };
-    // Union with default acessory terms so obvious noise is always filtered
-    const merged = new Set<string>([...intent.excludeTerms, ...fallback.excludeTerms]);
-    intent.excludeTerms = Array.from(merged);
-    console.log("[assistantSearch] INTENT", JSON.stringify(intent));
-    return intent;
-  } catch (e) {
-    console.log("[assistantSearch] INTENT_ERROR", String(e));
-    return fallback;
-  }
-}
-
 // Forward declaration wrapper to avoid TDZ issue if resolveLLMProvider is used before defined
 async function resolveLLMProviderSafe() {
   try {
@@ -595,6 +631,21 @@ async function resolveLLMProviderSafe() {
 export const assistantGetUsage = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => getSearchUsage(context.userId));
+
+/** Dados de depuração restritos a administradores; nunca inclui tokens ou payloads brutos. */
+export const assistantGetSearchDebug = createServerFn({ method: "GET" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ requestId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (!(await isAdminUser(context.userId))) throw new Error("Acesso restrito a administradores.");
+    const { data: event, error } = await getAdmin()
+      .from("vip_ai_search_events" as any)
+      .select("request_id,original_query,intent,product_head,filters,strategy,api_candidates,hard_filtered,ranked_candidates,final_results,rejection_stats,duration_ms,error_code,error_summary,created_at")
+      .eq("request_id", data.requestId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return event ?? null;
+  });
 
 /** Generic JSON-mode LLM call used by the universal relevance engine. */
 async function llmJson(system: string, user: string): Promise<string | null> {
@@ -642,22 +693,34 @@ export const assistantSearch = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    const searchRequestId = crypto.randomUUID();
+    const startedAt = Date.now();
     const usage = await getSearchUsage(context.userId);
     if (usage.remaining <= 0) {
+      await recordVipSearchAudit({
+        requestId: searchRequestId,
+        userId: context.userId,
+        originalQuery: data.query,
+        strategy: data.expand ? "expanded" : "strict",
+        durationMs: Date.now() - startedAt,
+        errorCode: "DAILY_LIMIT_REACHED",
+        errorSummary: "O limite diário já estava esgotado antes da busca.",
+      });
       return {
         ok: false as const,
         error: "daily_limit_reached",
         message: `Você atingiu o limite diário de ${usage.limit} buscas com IA. Você ainda pode publicar colando o link direto abaixo.`,
         usage,
+        searchRequestId,
       };
     }
 
     const engine = await import("@/lib/srv/search-engine.server");
 
-    // 1) Interpretação universal da intenção (sem regras por categoria)
-    let intent = await engine.interpretUniversalIntent(data.query, llmJson);
-    if (data.expand) intent = engine.relaxIntent(intent);
-    console.log("[assistantSearch] UNIVERSAL_INTENT", JSON.stringify(intent));
+    // 1) Interpretação universal da intenção (sem regras por categoria).
+    // A intenção original permanece íntegra; qualquer relaxamento só acontece
+    // quando o usuário seleciona explicitamente a ação de ampliar a busca.
+    const intent = await engine.interpretUniversalIntent(data.query, llmJson);
 
     const queries = [intent.optimizedQuery, ...intent.alternatives, data.query].filter(
       (q, i, arr) => q && arr.indexOf(q) === i,
@@ -677,14 +740,14 @@ export const assistantSearch = createServerFn({ method: "POST" })
 
     // 2) Consulta o catálogo REAL do ML (nada é inventado) — multi-query + paginação
     const pool: AssistantSearchProduct[] = [];
-    let lastError: { status: number; body: string } | null = null;
+    let lastError: MlSearchFailure | null = null;
     const seen = new Set<string>();
     const pages = [0, 50];
     outer: for (const q of queries) {
       for (const offset of pages) {
         const r = await searchMercadoLivreProducts(q, 50, offset);
         if (!r.ok) {
-          lastError = { status: r.status, body: r.body };
+          lastError = r;
           continue;
         }
         let candidates = r.results;
@@ -709,28 +772,47 @@ export const assistantSearch = createServerFn({ method: "POST" })
     }
 
     if (!pool.length) {
+      const failure = lastError ?? { ok: false as const, code: "SEARCH_EMPTY" as const, summary: "Nenhum candidato válido foi retornado." };
+      await recordVipSearchAudit({
+        requestId: searchRequestId,
+        userId: context.userId,
+        originalQuery: data.query,
+        intent: intent as unknown as Record<string, unknown>,
+        productHead: intent.productHead,
+        filters: { brand: intent.brand, model: intent.model, attributes: intent.attributes.map((a) => a.value), priceMin: intent.priceMin, priceMax: intent.priceMax },
+        strategy: data.expand ? "expanded" : "strict",
+        apiCandidates: 0,
+        finalResults: 0,
+        durationMs: Date.now() - startedAt,
+        errorCode: failure.code,
+        errorSummary: failure.summary,
+      });
       return {
         ok: false as const,
-        error: "ml_error",
-        message: lastError
-          ? "A busca do Mercado Livre precisa que a integração esteja conectada/renovada. Peça ao administrador para reconectar e tente novamente."
-          : "Não encontrei produtos válidos para esse termo. Tente algo mais específico (marca, modelo).",
+        error: failure.code,
+        message: messageForMlSearchError(failure),
         usage,
+        searchRequestId,
       };
     }
 
-    // 3) Validação candidato a candidato — estrita primeiro
-    let engineOut = engine.runRelevanceEngine(pool, intent, "strict");
-
-    // 3.1) Relaxamento GRADUAL (nível a nível) enquanto houver poucos válidos.
-    //      Faixa de preço NUNCA é abandonada.
+    // 3) Hard filter e ranking estritos. A busca não troca o produto pedido
+    // por acessórios ou resultados apenas lexicalmente parecidos.
+    let activeIntent = intent;
+    let engineOut = engine.runRelevanceEngine(pool, activeIntent, "strict");
     let relaxed = false;
     let relaxLevel = 0;
-    if (engineOut.accepted.length < 5) {
+
+    // A expansão é voluntária na interface. Mesmo ampliada, productHead, marca
+    // e faixa de preço permanecem rígidos; somente modelo/atributos secundários
+    // são relaxados, gradualmente.
+    if (data.expand && engineOut.accepted.length < 5) {
       const ladder = engine.relaxationLadder(intent);
       for (let level = 1; level < ladder.length; level++) {
-        const retry = engine.runRelevanceEngine(pool, ladder[level], "strict");
+        const candidateIntent = ladder[level];
+        const retry = engine.runRelevanceEngine(pool, candidateIntent, "strict");
         if (retry.accepted.length > engineOut.accepted.length) {
+          activeIntent = candidateIntent;
           engineOut = retry;
           relaxed = true;
           relaxLevel = level;
@@ -739,72 +821,72 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
     }
 
-    // 3.2) Modo TOLERANTE: marca/modelo/atributos viram pontuação em vez de
-    //      rejeição. Garante que o usuário sempre veja o que existe no ML.
-    if (engineOut.accepted.length < 3) {
-      const loose = engine.runRelevanceEngine(pool, intent, "loose");
-      if (loose.accepted.length > engineOut.accepted.length) {
-        engineOut = loose;
-        relaxed = true;
-        relaxLevel = Math.max(relaxLevel, 9);
-      }
+    // 4) Enriquecimento controlado só dos candidatos já relevantes, seguido de
+    // uma segunda validação. Isso reduz chamadas à API e melhora os sinais de
+    // atributos, preço e imagens sem sacrificar precisão.
+    if (engineOut.accepted.length) {
+      const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 20));
+      const reranked = engine.runRelevanceEngine(
+        enriched.filter(isValidSearchProduct),
+        activeIntent,
+        "strict",
+      );
+      if (reranked.accepted.length) engineOut = reranked;
     }
-
-    // 3.3) Último recurso: ranqueamento lexical puro sobre o catálogo real.
-    if (!engineOut.accepted.length) {
-      const scored = pool
-        .map((p) => ({
-          ...p,
-          _score: Math.round(engine.lexicalOverlap(p.title || "", data.query) * 10000),
-        }))
-        .filter((p) => p._score > 0)
-        .sort((a, b) => b._score - a._score)
-        .slice(0, 12);
-      if (scored.length) {
-        engineOut = { accepted: scored as any, rejected: pool.length - scored.length, stats: { fallback_lexical: scored.length }, domain: null };
-        relaxed = true;
-        relaxLevel = 10;
-      }
-    }
-
-    console.log(
-      "[assistantSearch] ENGINE",
-      JSON.stringify({
-        pool: pool.length,
-        ok: engineOut.accepted.length,
-        relaxLevel,
-        stats: engineOut.stats,
-      }),
-    );
-
-
 
     const filters = {
-      brand: intent.brand,
-      model: intent.model,
-      attributes: intent.attributes.map((a) => a.value),
-      priceMin: intent.priceMin,
-      priceMax: intent.priceMax,
+      brand: activeIntent.brand,
+      model: activeIntent.model,
+      attributes: activeIntent.attributes.map((a) => a.value),
+      priceMin: activeIntent.priceMin,
+      priceMax: activeIntent.priceMax,
     };
     const priceBlocked = (engineOut.stats["acima_do_preco"] ?? 0) + (engineOut.stats["abaixo_do_preco"] ?? 0);
 
     if (!engineOut.accepted.length) {
-      await incrementSearchUsage(context.userId);
+      const consumed = await consumeSearchUsage(context.userId, usage.limit);
+      if (!consumed.allowed) {
+        await recordVipSearchAudit({
+          requestId: searchRequestId, userId: context.userId, originalQuery: data.query,
+          intent: activeIntent as unknown as Record<string, unknown>, productHead: activeIntent.productHead,
+          filters, strategy: data.expand ? "expanded" : "strict", apiCandidates: pool.length,
+          hardFiltered: Math.max(0, pool.length - engineOut.accepted.length), rankedCandidates: engineOut.accepted.length,
+          finalResults: 0, rejectionStats: engineOut.stats, durationMs: Date.now() - startedAt,
+          errorCode: "DAILY_LIMIT_REACHED", errorSummary: "O limite foi atingido enquanto a busca estava em andamento.",
+        });
+        return {
+          ok: false as const,
+          error: "daily_limit_reached",
+          message: `Você atingiu o limite diário de ${usage.limit} buscas com IA. Você ainda pode publicar colando o link direto abaixo.`,
+          usage: { ...usage, used: consumed.used, remaining: 0 },
+          searchRequestId,
+        };
+      }
+      const nextUsage = { ...usage, used: consumed.used, remaining: Math.max(0, usage.limit - consumed.used) };
+      await recordVipSearchAudit({
+        requestId: searchRequestId, userId: context.userId, originalQuery: data.query,
+        intent: activeIntent as unknown as Record<string, unknown>, productHead: activeIntent.productHead,
+        filters, strategy: data.expand ? "expanded" : "strict", apiCandidates: pool.length,
+        hardFiltered: Math.max(0, pool.length - engineOut.accepted.length), rankedCandidates: 0,
+        finalResults: 0, rejectionStats: engineOut.stats, durationMs: Date.now() - startedAt,
+      });
       return {
         ok: true as const,
         results: [] as AssistantSearchProduct[],
         precision: { pool: pool.length, matched: 0, relaxed, relaxLevel, filters, domain: engineOut.domain },
         message:
-          priceBlocked > 0 && intent.priceMax
-            ? `Encontrei ${intent.productHead} no catálogo, mas nenhum dentro de R$ ${intent.priceMax}. Quer aumentar o valor ou tentar outro termo?`
+                      priceBlocked > 0 && activeIntent.priceMax
+            ? `Encontrei ${activeIntent.productHead} no catálogo, mas nenhum dentro de R$ ${activeIntent.priceMax}. Quer aumentar o valor ou tentar outro termo?`
+
             : `Não encontrei nenhum produto que corresponda exatamente a "${data.query}" no catálogo do Mercado Livre. ` +
               "Quer que eu amplie a busca (sem modelo/variação específica) ou prefere tentar outro termo?",
         intent: {
-          productHead: intent.productHead,
-          optimizedQuery: intent.optimizedQuery,
-          intentType: intent.intentType,
+          productHead: activeIntent.productHead,
+          optimizedQuery: activeIntent.optimizedQuery,
+          intentType: activeIntent.intentType,
         },
-        usage: { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) },
+        usage: nextUsage,
+        searchRequestId,
       };
     }
 
@@ -815,9 +897,33 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // 5) Máximo 5 — precisão acima de quantidade
     const results = diversifyTopResults(workingPool, context.userId, 5).slice(0, 5);
 
+    const consumed = await consumeSearchUsage(context.userId, usage.limit);
+    if (!consumed.allowed) {
+      await recordVipSearchAudit({
+        requestId: searchRequestId, userId: context.userId, originalQuery: data.query,
+        intent: activeIntent as unknown as Record<string, unknown>, productHead: activeIntent.productHead,
+        filters, strategy: data.expand ? "expanded" : "strict", apiCandidates: pool.length,
+        hardFiltered: Math.max(0, pool.length - engineOut.accepted.length), rankedCandidates: engineOut.accepted.length,
+        finalResults: 0, rejectionStats: engineOut.stats, durationMs: Date.now() - startedAt,
+        errorCode: "DAILY_LIMIT_REACHED", errorSummary: "O limite foi atingido enquanto a busca estava em andamento.",
+      });
+      return {
+        ok: false as const,
+        error: "daily_limit_reached",
+        message: `Você atingiu o limite diário de ${usage.limit} buscas com IA. Você ainda pode publicar colando o link direto abaixo.`,
+        usage: { ...usage, used: consumed.used, remaining: 0 },
+        searchRequestId,
+      };
+    }
     await recordShownProducts(context.userId, results.map((r) => r.id));
-    await incrementSearchUsage(context.userId);
-    const nextUsage = { ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) };
+    const nextUsage = { ...usage, used: consumed.used, remaining: Math.max(0, usage.limit - consumed.used) };
+    await recordVipSearchAudit({
+      requestId: searchRequestId, userId: context.userId, originalQuery: data.query,
+      intent: activeIntent as unknown as Record<string, unknown>, productHead: activeIntent.productHead,
+      filters, strategy: data.expand ? "expanded" : "strict", apiCandidates: pool.length,
+      hardFiltered: Math.max(0, pool.length - engineOut.accepted.length), rankedCandidates: engineOut.accepted.length,
+      finalResults: results.length, rejectionStats: engineOut.stats, durationMs: Date.now() - startedAt,
+    });
     return {
       ok: true as const,
       results,
@@ -836,11 +942,12 @@ export const assistantSearch = createServerFn({ method: "POST" })
           ? `Encontrei ${results.length} produto(s) que realmente correspondem à sua busca. Prefiro te mostrar poucos e certos. Quer que eu amplie?`
           : undefined,
       intent: {
-        productHead: intent.productHead,
-        optimizedQuery: intent.optimizedQuery,
-        intentType: intent.intentType,
+        productHead: activeIntent.productHead,
+        optimizedQuery: activeIntent.optimizedQuery,
+        intentType: activeIntent.intentType,
       },
       usage: nextUsage,
+      searchRequestId,
     };
   });
 
@@ -1012,8 +1119,20 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
  * Follows redirects (up to 3 hops) manually so we can inspect Location headers,
  * including short links like mercadolivre.com/sec/... and mercadolivre.com/social/....
  */
+const ML_AFFILIATE_HOST = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i;
+
+function isAllowedAffiliateUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && ML_AFFILIATE_HOST.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 async function resolveAffiliateUrl(input: string): Promise<{ finalUrl: string; mlbId: string | null }> {
   let current = input.trim();
+  if (!isAllowedAffiliateUrl(current)) return { finalUrl: "", mlbId: null };
   for (let i = 0; i < 4; i++) {
     try {
       const res = await fetch(current, {
@@ -1025,7 +1144,9 @@ async function resolveAffiliateUrl(input: string): Promise<{ finalUrl: string; m
       const loc = res.headers.get("location");
       if (loc && res.status >= 300 && res.status < 400) {
         try {
-          current = new URL(loc, current).toString();
+          const next = new URL(loc, current).toString();
+          if (!isAllowedAffiliateUrl(next)) return { finalUrl: "", mlbId: null };
+          current = next;
           continue;
         } catch {
           break;
@@ -1071,11 +1192,13 @@ export const assistantValidateAffiliate = createServerFn({ method: "POST" })
       return { ok: false as const, error: "pending_not_found", message: "Seleção expirada. Escolha o produto novamente." };
     }
     const p: any = pending;
-    // Basic sanity check: must contain a mercadolivre / meli.la / mercadolibre domain
-    if (!/mercadoli(vre|bre)|meli\.la|mercadolibre/i.test(data.affiliateUrl)) {
-      return { ok: false as const, error: "invalid_domain", message: "O link não parece ser do Mercado Livre." };
+    if (!isAllowedAffiliateUrl(data.affiliateUrl)) {
+      return { ok: false as const, error: "invalid_domain", message: "O link precisa pertencer ao domínio oficial do Mercado Livre." };
     }
     const { finalUrl, mlbId } = await resolveAffiliateUrl(data.affiliateUrl);
+    if (!finalUrl) {
+      return { ok: false as const, error: "invalid_domain", message: "Não foi possível validar o redirecionamento do link do Mercado Livre." };
+    }
     if (mlbId && mlbId !== p.ml_product_id) {
       // Allow catalog match (/p/MLB...) — permalink may share the item base
       const looksLikeSame =
@@ -1115,14 +1238,31 @@ export const assistantPublish = createServerFn({ method: "POST" })
       return { ok: false as const, error: "pending_not_found", message: "Seleção expirada." };
     }
     const p: any = pending;
+    if (!isAllowedAffiliateUrl(data.affiliateUrl)) {
+      return { ok: false as const, error: "invalid_domain", message: "O link precisa pertencer ao domínio oficial do Mercado Livre." };
+    }
 
     // Fetch ML item details through the configured Mercado Livre integration.
     // Direct public calls now return 403 for many endpoints, so keep this on
     // the same authenticated path used by the search routine.
     const affiliateResolved = await resolveAffiliateUrl(data.affiliateUrl);
-    const mlbId = affiliateResolved.mlbId && affiliateResolved.mlbId !== String(p.ml_product_id)
-      ? affiliateResolved.mlbId
-      : String(p.ml_product_id);
+    if (!affiliateResolved.finalUrl) {
+      return { ok: false as const, error: "invalid_domain", message: "Não foi possível validar o redirecionamento do link do Mercado Livre." };
+    }
+    if (affiliateResolved.mlbId && affiliateResolved.mlbId !== String(p.ml_product_id)) {
+      const matchesSelected = Boolean(
+        p.permalink &&
+        (affiliateResolved.finalUrl.includes(String(p.ml_product_id)) || String(p.permalink).includes(affiliateResolved.mlbId)),
+      );
+      if (!matchesSelected) {
+        return {
+          ok: false as const,
+          error: "product_mismatch",
+          message: "O link de afiliado não corresponde ao produto selecionado. Gere um link para o item correto.",
+        };
+      }
+    }
+    const mlbId = affiliateResolved.mlbId || String(p.ml_product_id);
     const { callML } = await import("@/lib/srv/ml.functions");
     const [itemRes, descRes, pricesRes] = await Promise.all([
       callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
@@ -1184,21 +1324,12 @@ export const assistantPublish = createServerFn({ method: "POST" })
     const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
     console.log("[assistantPublish] PRICE_RESOLVED", JSON.stringify({ mlbId, current, original, source: priceInfo.price > 0 ? "ml" : "pending" }));
 
-    // Find next free slot for this user (mirrors existing ml_products slot model)
-    const { data: existing } = await admin
-      .from("ml_products")
-      .select("slot_number")
-      .eq("user_id", context.userId)
-      .order("slot_number");
-    const used = new Set<number>(((existing as any[]) || []).map((r) => Number(r.slot_number)));
-    let slot = 1;
-    while (used.has(slot) && slot < 200) slot++;
-
-    const payload = {
+    const basePayload = {
       user_id: context.userId,
-      slot_number: slot,
       ml_item_id: mlbId,
+      // Preserva o link que o afiliado gerou; o URL resolvido serve apenas à validação.
       affiliate_link: data.affiliateUrl,
+      original_affiliate_url: data.affiliateUrl,
       title: String(item.title ?? p.title ?? ""),
       description,
       current_price: current,
@@ -1210,12 +1341,43 @@ export const assistantPublish = createServerFn({ method: "POST" })
       quantity: item.available_quantity ?? 0,
       last_updated: new Date().toISOString(),
     };
-    const { error: saveErr } = await admin
-      .from("ml_products")
-      .upsert(payload, { onConflict: "user_id,slot_number" });
-    if (saveErr) {
-      return { ok: false as const, error: "save_failed", message: saveErr.message };
+
+    // A capacidade é determinada no banco pelo plano ativo. Inserimos (em vez de
+    // upsert) para nunca sobrescrever uma publicação existente caso duas abas
+    // tentem publicar ao mesmo tempo; um conflito de unicidade é reavaliado.
+    let slot: number | null = null;
+    let saveErr: { code?: string; message: string } | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data: reservedSlot, error: reserveErr } = await admin.rpc(
+        "reserve_ml_product_slot" as any,
+        { _user_id: context.userId } as any,
+      );
+      if (reserveErr) {
+        return { ok: false as const, error: "slot_unavailable", message: reserveErr.message };
+      }
+      const candidateSlot = Number(reservedSlot);
+      if (!Number.isInteger(candidateSlot) || candidateSlot < 1) {
+        return { ok: false as const, error: "slot_unavailable", message: "Não foi possível reservar um slot de publicação." };
+      }
+      const { error } = await admin
+        .from("ml_products")
+        .insert({ ...basePayload, slot_number: candidateSlot });
+      if (!error) {
+        slot = candidateSlot;
+        saveErr = null;
+        break;
+      }
+      saveErr = error;
+      if (error.code !== "23505") break;
     }
+    if (!slot || saveErr) {
+      return {
+        ok: false as const,
+        error: "save_failed",
+        message: saveErr?.message || "Não foi possível reservar um slot de publicação.",
+      };
+    }
+    const payload = { ...basePayload, slot_number: slot };
 
     // Cleanup pending
     await admin
@@ -1345,7 +1507,3 @@ export const assistantChat = createServerFn({ method: "POST" })
     }
   });
 
-// Keep unused imports referenced to satisfy TS if unused elsewhere in build (they are used above via ML calls semantics).
-void searchMLProducts;
-void fetchMLProduct;
-void saveMLProduct;

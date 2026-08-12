@@ -65,42 +65,33 @@ function AdminSettings() {
 
   useEffect(() => {
     async function load() {
-      const { data: logoData } = await supabase.from("site_settings").select("*").eq("key", "site_logo").maybeSingle();
-      if (logoData) {
-        setLogo(logoData.value as LogoConfig);
-      } else {
-        setLogo({ type: "text", content: "AS", full_name: "AFILESHOP" });
+      const settingKeys = [
+        "site_logo",
+        "ads_config",
+        "global_affiliate_link",
+        "whatsapp_config",
+        "login_config",
+        "splash_config",
+        "app_icon_url",
+        "ai_assistant_avatar_url",
+      ];
+      const { data: settings } = await supabase
+        .from("site_settings")
+        .select("key,value")
+        .in("key", settingKeys);
+      const byKey = new Map((settings || []).map((setting) => [setting.key, setting.value]));
+
+      setLogo((byKey.get("site_logo") as LogoConfig) || { type: "text", content: "AS", full_name: "AFILESHOP" });
+      if (byKey.has("ads_config")) setAds(byKey.get("ads_config") as AdsConfig);
+      if (byKey.has("global_affiliate_link")) setAffiliateLink(byKey.get("global_affiliate_link") as string);
+      if (byKey.has("whatsapp_config")) setWhatsapp(byKey.get("whatsapp_config") as any);
+      if (byKey.has("login_config")) setLoginVisual(byKey.get("login_config") as LoginVisual);
+      if (byKey.has("splash_config")) {
+        const splash = byKey.get("splash_config") as Partial<SplashVisual>;
+        setSplashVisual({ image_url: splash.image_url || "", enabled: splash.enabled !== false });
       }
-
-      const { data: adsData } = await supabase.from("site_settings").select("*").eq("key", "ads_config").maybeSingle();
-      if (adsData) {
-        setAds(adsData.value as AdsConfig);
-      }
-      
-      const { data: affData } = await supabase.from("site_settings").select("*").eq("key", "global_affiliate_link").maybeSingle();
-      if (affData) {
-        setAffiliateLink(affData.value as string);
-      }
-
-      const { data: waData } = await supabase.from("site_settings").select("*").eq("key", "whatsapp_config").maybeSingle();
-      if (waData?.value) {
-        setWhatsapp(waData.value as any);
-      }
-
-      const { data: loginData } = await supabase.from("site_settings").select("*").eq("key", "login_config").maybeSingle();
-      if (loginData?.value) setLoginVisual(loginData.value as LoginVisual);
-
-      const { data: splashData } = await supabase.from("site_settings").select("*").eq("key", "splash_config").maybeSingle();
-      if (splashData?.value) {
-        const v = splashData.value as Partial<SplashVisual>;
-        setSplashVisual({ image_url: v.image_url || "", enabled: v.enabled !== false });
-      }
-
-      const { data: iconData } = await supabase.from("site_settings").select("*").eq("key", "app_icon_url").maybeSingle();
-      if (iconData?.value) setAppIconUrl(iconData.value as string);
-
-      const { data: aiAvatarData } = await supabase.from("site_settings").select("*").eq("key", "ai_assistant_avatar_url").maybeSingle();
-      if (aiAvatarData?.value) setAiAvatarUrl(aiAvatarData.value as string);
+      if (byKey.has("app_icon_url")) setAppIconUrl(byKey.get("app_icon_url") as string);
+      if (byKey.has("ai_assistant_avatar_url")) setAiAvatarUrl(byKey.get("ai_assistant_avatar_url") as string);
 
 
       // Load AI keys status (masked)

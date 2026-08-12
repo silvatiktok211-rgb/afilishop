@@ -79,6 +79,31 @@ const RELATION_MARKERS =
   /\b(para|pra|p\/|compativel|compativeis|compatibilidade|com suporte para|serve em|serve para)\b/;
 
 /**
+ * Sinais de que o núcleo do anúncio é um acessório, componente ou reposição.
+ * Esta lista não é uma blacklist global: só é aplicada quando o usuário pediu
+ * explicitamente um produto principal diferente. Assim, "carregador iPhone"
+ * continua sendo aceito quando o produtoHead é "carregador".
+ */
+const ACCESSORY_HEAD_TERMS = new Set([
+  "acessorio", "adaptador", "antena", "bolsa", "cabo", "capa", "capinha",
+  "carregador", "case", "controle", "conversor", "extensao", "filtro", "fonte",
+  "kit", "pelicula", "peca", "refil", "reparo", "reposicao", "suporte", "tampa",
+]);
+
+function isAccessoryInsteadOfTarget(head: string, intent: UniversalIntent): boolean {
+  if (intent.intentType !== "product") return false;
+  const targetTokens = new Set(tokens(`${intent.productHead} ${intent.headSynonyms.join(" ")}`));
+  const headTokens = tokens(head);
+  const accessoryToken = headTokens.find((token) => ACCESSORY_HEAD_TERMS.has(token));
+  if (!accessoryToken) return false;
+  // O termo de acessório é o próprio objeto buscado, portanto é válido.
+  if (targetTokens.has(accessoryToken)) return false;
+  // O anúncio deve começar por esse objeto para que o sinal seja estrutural,
+  // e não apenas uma palavra periférica no título.
+  return headTokens.slice(0, 2).includes(accessoryToken);
+}
+
+/**
  * Núcleo do anúncio = trecho antes do primeiro marcador de relação.
  * "Suporte para TV 55" -> "suporte"
  * "Smart TV 55 com suporte" -> "smart tv 55 com suporte" (sem marcador antes do objeto)
@@ -274,6 +299,11 @@ export function evaluateCandidate(
   const strict = mode === "strict";
 
   // (a) O objeto principal precisa estar no NÚCLEO do anúncio.
+  // Quando o núcleo anuncia um acessório e o usuário buscou o produto principal,
+  // rejeitamos antes de qualquer pontuação lexical ou comercial.
+  if (strict && isAccessoryInsteadOfTarget(head, intent)) {
+    return { accept: false, score: 0, reason: "acessorio" };
+  }
   const headInCore = heads.some((h) => containsPhrase(head, h));
   const headAnywhere = heads.some((h) => containsPhrase(title, h));
   const overlap = lexicalOverlap(full, `${intent.productHead} ${intent.optimizedQuery}`);

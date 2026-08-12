@@ -1,7 +1,8 @@
-import { Check, Crown, Sparkles, Zap, Gift, Star, Headphones, ShieldCheck } from "lucide-react";
+import { Check, Crown, Sparkles, ShieldCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { Plan } from "@/hooks/useSubscription";
+import type { PlanFeatureCatalogRow } from "@/lib/entitlements";
 
 const TIER_STYLES: Record<number, { grad: string; Icon: any; label: string }> = {
   0: { grad: "from-zinc-500 to-zinc-700", Icon: ShieldCheck, label: "Gratuito" },
@@ -17,6 +18,7 @@ export function PlanDetailDialog({
   onSubscribe,
   isCurrent,
   loading,
+  features,
 }: {
   plan: Plan | null;
   open: boolean;
@@ -24,6 +26,7 @@ export function PlanDetailDialog({
   onSubscribe: (plan: Plan) => void;
   isCurrent?: boolean;
   loading?: boolean;
+  features: PlanFeatureCatalogRow[];
 }) {
   if (!plan) return null;
   const style = TIER_STYLES[plan.tier] ?? TIER_STYLES[0];
@@ -48,11 +51,7 @@ export function PlanDetailDialog({
             <span className="text-sm opacity-80">/{isYearly ? "ano" : "mês"}</span>
           </div>
           <DialogDescription className="mt-2 text-white/85 text-sm">
-            {plan.tier >= 2
-              ? "Ganhe destaque premium, comissões maiores e acesso a recursos exclusivos."
-              : plan.tier === 1
-              ? "Selo de verificação, mais slots e prioridade no feed."
-              : "Comece a divulgar produtos e ganhar comissões gratuitamente."}
+            Confira abaixo os benefícios e limites atualmente configurados para este plano.
           </DialogDescription>
         </div>
 
@@ -80,30 +79,16 @@ export function PlanDetailDialog({
                   </span>
                 </li>
               )}
-              {(plan.benefits || []).map((b, i) => (
-                <li key={i} className="flex items-start gap-2.5 text-sm">
+              {features.map((feature) => (
+                <li key={feature.key} className="flex items-start gap-2.5 text-sm">
                   <div className="mt-0.5 h-5 w-5 rounded-full bg-emerald-500/15 flex items-center justify-center shrink-0">
                     <Check className="h-3 w-3 text-emerald-600" />
                   </div>
-                  <span>{b}</span>
+                  <span>{feature.name}{feature.limit_value != null ? ` (${feature.limit_value}${feature.limit_period === "day" ? "/dia" : feature.limit_period === "week" ? "/semana" : feature.limit_period === "month" ? "/mês" : ""})` : ""}</span>
                 </li>
               ))}
             </ul>
           </div>
-
-          {plan.tier >= 2 && (
-            <div className="rounded-2xl bg-gradient-to-br from-orange-50 to-amber-50 dark:from-orange-500/10 dark:to-amber-500/10 border border-orange-100 dark:border-orange-500/20 p-4">
-              <p className="text-xs font-bold uppercase tracking-widest text-orange-600 dark:text-orange-400 mb-2 flex items-center gap-1.5">
-                <Zap className="h-3 w-3" /> Vantagens exclusivas
-              </p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="flex items-center gap-1.5"><Star className="h-3 w-3 text-primary" /> Destaque no feed</div>
-                <div className="flex items-center gap-1.5"><Headphones className="h-3 w-3 text-primary" /> Suporte prioritário</div>
-                <div className="flex items-center gap-1.5"><Gift className="h-3 w-3 text-primary" /> Bônus exclusivos</div>
-                <div className="flex items-center gap-1.5"><Sparkles className="h-3 w-3 text-primary" /> Selo premium</div>
-              </div>
-            </div>
-          )}
         </div>
 
         <div className="p-6 pt-0">

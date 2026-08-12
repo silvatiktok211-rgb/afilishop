@@ -1,13 +1,15 @@
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
 import { firebaseConfig, VAPID_PUBLIC_KEY } from "./firebase-config";
 import { saveFcmToken } from "@/lib/push-token.functions";
-import { showPushToast } from "@/components/PushToast";
 
 export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope/";
 
-function getFirebaseApp() {
-  return getApps().length ? getApp() : initializeApp(firebaseConfig);
+async function loadFirebaseMessaging() {
+  const [{ initializeApp, getApps, getApp }, { getMessaging, getToken, onMessage, isSupported }] = await Promise.all([
+    import("firebase/app"),
+    import("firebase/messaging"),
+  ]);
+  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  return { messaging: getMessaging(app), getToken, onMessage, isSupported };
 }
 
 async function registerSW(): Promise<ServiceWorkerRegistration | null> {
@@ -16,21 +18,21 @@ async function registerSW(): Promise<ServiceWorkerRegistration | null> {
     const existing = await navigator.serviceWorker.getRegistration(FCM_SW_SCOPE);
     if (existing) return existing;
     return await navigator.serviceWorker.register("/firebase-messaging-sw.js", { scope: FCM_SW_SCOPE });
-  } catch (e) {
-    console.warn("FCM SW register failed:", e);
+  } catch (error) {
+    console.warn("FCM SW register failed:", error);
     return null;
   }
 }
 
 /**
- * Solicita permissão e salva o token FCM no perfil do usuário.
- * Retorna o token ou null.
+ * Solicita permissão e salva o token FCM no perfil. O SDK do Firebase é
+ * importado apenas quando o usuário ativa notificações.
  */
 export async function requestPushPermissionAndSaveToken(userId: string): Promise<string | null> {
   try {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || !("Notification" in window)) return null;
+    const { messaging, getToken, onMessage, isSupported } = await loadFirebaseMessaging();
     if (!(await isSupported())) return null;
-    if (!("Notification" in window)) return null;
 
     let permission = Notification.permission;
     if (permission === "default") permission = await Notification.requestPermission();
@@ -39,7 +41,6 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
     const swReg = await registerSW();
     if (!swReg) return null;
 
-    const messaging = getMessaging(getFirebaseApp());
     const token = await getToken(messaging, {
       vapidKey: VAPID_PUBLIC_KEY,
       serviceWorkerRegistration: swReg,
@@ -51,20 +52,14 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
       localStorage.setItem(`afilishop_push_enabled_${userId}`, "1");
       localStorage.setItem(`afilishop_fcm_token_${userId}`, token);
     } catch {}
-    console.log("[fcm] token saved to profile:", userId);
 
-    // Foreground: do NOT show a toast here — the realtime `notifications`
-    // subscription in useNotifications already surfaces an in-app toast for
-    // every new row. Firing here too caused duplicate toasts (one from FCM
-    // + one from realtime) for the same event. We still register the
-    // handler as a no-op so FCM knows the page is alive.
+    // A assinatura realtime já exibe a notificação dentro do aplicativo.
     onMessage(messaging, () => {
-      /* handled by realtime subscription */
+      /* handled by realtime notifications */
     });
-
     return token;
-  } catch (e) {
-    console.warn("requestPushPermissionAndSaveToken error:", e);
+  } catch (error) {
+    console.warn("requestPushPermissionAndSaveToken error:", error);
     return null;
   }
 }

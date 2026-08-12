@@ -113,7 +113,7 @@ export const Route = createFileRoute("/_app/")({
           .order("created_at", { ascending: false })
           .limit(120),
         supabase.from("categories").select("id,name,slug,icon").order("name"),
-        supabase.from("content_settings").select("*"),
+        supabase.from("content_settings").select("key,value"),
         supabase
           .from("banners")
           .select("id,type,media_url,title,subtitle,link_url")

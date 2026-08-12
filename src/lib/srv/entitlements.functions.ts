@@ -52,7 +52,21 @@ export const consumeFeature = createServerFn({ method: "POST" })
     return { ok: true, ...(row as Record<string, unknown>) };
   });
 
-/** Impulsiona um produto do próprio usuário (boost / boost premium / promoção). */
+/** Ativação manual: o banco deriva tier, slots e validade do catálogo selecionado. */
+export const activateSubscriptionPlan = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ userId: z.string().uuid(), planId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: subscription, error } = await context.supabase.rpc("activate_subscription_plan", {
+      _user_id: data.userId,
+      _plan_id: data.planId,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true, subscription };
+  });
+
 export const boostProduct = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
