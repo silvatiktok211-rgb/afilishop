@@ -560,15 +560,50 @@ async function hydrateSearchProducts(products: AssistantSearchProduct[], concurr
   return hydrated.concat(products.slice(candidates.length));
 }
 
+/**
+ * O endpoint legado `/sites/MLB/search` foi restringido pelo Mercado Livre e
+ * responde 403 mesmo com token válido. Quando isso acontece, memorizamos por
+ * 30 minutos para não gastar uma requisição (e um refresh de token) inútil em
+ * cada busca do VIP. O catálogo `/products/search` continua liberado.
+ */
+let siteSearchBlockedUntil = 0;
+
 async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
   offset = 0,
+  domainId?: string | null,
 ): Promise<{ ok: true; results: AssistantSearchProduct[]; source: "items" | "catalog" } | MlSearchFailure> {
   const { callML } = await import("@/lib/srv/ml.functions");
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   let primaryFailure: MlSearchFailure | null = null;
 
+  // 1) Catálogo oficial — fonte principal e estável.
+  const catalogEndpoint =
+    `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}` +
+    `&limit=${limit}${offset ? `&offset=${offset}` : ""}` +
+    (domainId ? `&domain_id=${encodeURIComponent(domainId)}` : "");
+  try {
+    const catalogRes = await callML(catalogEndpoint, { signal: AbortSignal.timeout(12_000) });
+    const catalogBody = await catalogRes.text().catch(() => "");
+    if (catalogRes.ok) {
+      let catalogJson: any = null;
+      try { catalogJson = catalogBody ? JSON.parse(catalogBody) : null; } catch { catalogJson = null; }
+      const results = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
+      if (results.length) return { ok: true, results, source: "catalog" };
+      primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: catalogRes.status, summary: "O catálogo não retornou candidatos." };
+    } else {
+      primaryFailure = classifyMlSearchFailure(catalogRes.status, catalogBody);
+      // Rate limit e credencial não melhoram tentando outro endpoint com a
+      // mesma credencial; insistir só prolonga o bloqueio.
+      if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(primaryFailure.code)) return primaryFailure;
+    }
+  } catch {
+    primaryFailure = classifyMlSearchFailure();
+  }
+
+  // 2) Busca de anúncios (legada). Só é tentada enquanto não estiver bloqueada.
+  if (Date.now() < siteSearchBlockedUntil) return primaryFailure ?? classifyMlSearchFailure();
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   try {
     const res = await callML(endpoint, { signal: AbortSignal.timeout(12_000) });
     const body = await res.text().catch(() => "");
@@ -577,35 +612,16 @@ async function searchMercadoLivreProducts(
       try { json = body ? JSON.parse(body) : null; } catch { json = null; }
       const results = Array.isArray(json?.results) ? json.results.map(normalizeSearchProduct) : [];
       if (results.length) return { ok: true, results, source: "items" };
-      primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
-    } else {
-      primaryFailure = classifyMlSearchFailure(res.status, body);
-      // O catálogo alternativo compartilha o mesmo limite/credencial. Fazer
-      // uma segunda chamada após 429 ou erro de autenticação só piora o bloqueio.
-      if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(primaryFailure.code)) {
-        return primaryFailure;
-      }
+      return primaryFailure ?? { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
     }
+    // 403 aqui é restrição de escopo do endpoint, não credencial inválida.
+    if (res.status === 403) siteSearchBlockedUntil = Date.now() + 30 * 60 * 1000;
+    return primaryFailure ?? classifyMlSearchFailure(res.status, body);
   } catch {
-    primaryFailure = classifyMlSearchFailure();
-  }
-
-  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=${limit}`;
-  try {
-    const catalogRes = await callML(catalogEndpoint, { signal: AbortSignal.timeout(12_000) });
-    const catalogBody = await catalogRes.text().catch(() => "");
-    if (!catalogRes.ok) return classifyMlSearchFailure(catalogRes.status, catalogBody);
-    let catalogJson: any = null;
-    try { catalogJson = catalogBody ? JSON.parse(catalogBody) : null; } catch { catalogJson = null; }
-    const results = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
-    if (results.length) return { ok: true, results, source: "catalog" };
-    return { ok: false, code: "SEARCH_EMPTY", status: catalogRes.status, summary: "Nenhum candidato foi encontrado no catálogo." };
-  } catch {
-    return primaryFailure?.code === "SEARCH_EMPTY"
-      ? primaryFailure
-      : classifyMlSearchFailure();
+    return primaryFailure ?? classifyMlSearchFailure();
   }
 }
+
 
 type MLDiscovery = { domain_id?: string; category_id?: string; domain_name?: string };
 
