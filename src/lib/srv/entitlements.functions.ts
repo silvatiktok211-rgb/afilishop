@@ -59,7 +59,7 @@ export const activateSubscriptionPlan = createServerFn({ method: "POST" })
     z.object({ userId: z.string().uuid(), planId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { data: subscription, error } = await context.supabase.rpc("activate_subscription_plan", {
+    const { data: subscription, error } = await context.supabase.rpc("activate_subscription_plan" as any, {
       _user_id: data.userId,
       _plan_id: data.planId,
     });

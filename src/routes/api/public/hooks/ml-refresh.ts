@@ -1,3 +1,4 @@
+import { createFileRoute } from '@tanstack/react-router'
 import { refreshAccessTokenInternal } from "@/lib/srv/ml-oauth.functions";
 
 // Endpoint de cron protegido por segredo compartilhado. A renovação em si é

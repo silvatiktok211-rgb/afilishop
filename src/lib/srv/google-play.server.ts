@@ -89,7 +89,7 @@ export async function verifyGooglePlaySubscription(purchaseToken: string, expect
   }
 
   return {
-    expiresAt: expiresAt.toISOString(),
+    expiresAt: expiresAt!.toISOString(),
     orderId: purchase.latestOrderId || null,
     autoRenewing: Boolean(lineItem.autoRenewingPlan?.autoRenewEnabled),
   };

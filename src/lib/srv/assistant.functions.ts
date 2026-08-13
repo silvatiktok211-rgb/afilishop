@@ -540,11 +540,11 @@ async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<As
   return product;
 }
 
-async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2) {
-  // A listagem já contém título, preço, imagem e permalink. Enriquecemos só os
-  // cinco mais relevantes para não transformar uma única busca em dezenas de
-  // chamadas adicionais ao catálogo.
-  const candidates = products.slice(0, 5);
+async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2, max = 5) {
+  // Resultados de catálogo chegam sem preço/permalink, então enriquecemos os
+  // mais relevantes — limitado por `max` para não transformar uma única busca
+  // em dezenas de chamadas adicionais ao catálogo.
+  const candidates = products.slice(0, max);
   const hydrated = new Array<AssistantSearchProduct>(candidates.length);
   let cursor = 0;
   const workers = Array.from(
@@ -560,15 +560,50 @@ async function hydrateSearchProducts(products: AssistantSearchProduct[], concurr
   return hydrated.concat(products.slice(candidates.length));
 }
 
+/**
+ * O endpoint legado `/sites/MLB/search` foi restringido pelo Mercado Livre e
+ * responde 403 mesmo com token válido. Quando isso acontece, memorizamos por
+ * 30 minutos para não gastar uma requisição (e um refresh de token) inútil em
+ * cada busca do VIP. O catálogo `/products/search` continua liberado.
+ */
+let siteSearchBlockedUntil = 0;
+
 async function searchMercadoLivreProducts(
   query: string,
   limit = 50,
   offset = 0,
+  domainId?: string | null,
 ): Promise<{ ok: true; results: AssistantSearchProduct[]; source: "items" | "catalog" } | MlSearchFailure> {
   const { callML } = await import("@/lib/srv/ml.functions");
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   let primaryFailure: MlSearchFailure | null = null;
 
+  // 1) Catálogo oficial — fonte principal e estável.
+  const catalogEndpoint =
+    `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}` +
+    `&limit=${limit}${offset ? `&offset=${offset}` : ""}` +
+    (domainId ? `&domain_id=${encodeURIComponent(domainId)}` : "");
+  try {
+    const catalogRes = await callML(catalogEndpoint, { signal: AbortSignal.timeout(12_000) });
+    const catalogBody = await catalogRes.text().catch(() => "");
+    if (catalogRes.ok) {
+      let catalogJson: any = null;
+      try { catalogJson = catalogBody ? JSON.parse(catalogBody) : null; } catch { catalogJson = null; }
+      const results = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
+      if (results.length) return { ok: true, results, source: "catalog" };
+      primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: catalogRes.status, summary: "O catálogo não retornou candidatos." };
+    } else {
+      primaryFailure = classifyMlSearchFailure(catalogRes.status, catalogBody);
+      // Rate limit e credencial não melhoram tentando outro endpoint com a
+      // mesma credencial; insistir só prolonga o bloqueio.
+      if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(primaryFailure.code)) return primaryFailure;
+    }
+  } catch {
+    primaryFailure = classifyMlSearchFailure();
+  }
+
+  // 2) Busca de anúncios (legada). Só é tentada enquanto não estiver bloqueada.
+  if (Date.now() < siteSearchBlockedUntil) return primaryFailure ?? classifyMlSearchFailure();
+  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
   try {
     const res = await callML(endpoint, { signal: AbortSignal.timeout(12_000) });
     const body = await res.text().catch(() => "");
@@ -577,35 +612,16 @@ async function searchMercadoLivreProducts(
       try { json = body ? JSON.parse(body) : null; } catch { json = null; }
       const results = Array.isArray(json?.results) ? json.results.map(normalizeSearchProduct) : [];
       if (results.length) return { ok: true, results, source: "items" };
-      primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
-    } else {
-      primaryFailure = classifyMlSearchFailure(res.status, body);
-      // O catálogo alternativo compartilha o mesmo limite/credencial. Fazer
-      // uma segunda chamada após 429 ou erro de autenticação só piora o bloqueio.
-      if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(primaryFailure.code)) {
-        return primaryFailure;
-      }
+      return primaryFailure ?? { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
     }
+    // 403 aqui é restrição de escopo do endpoint, não credencial inválida.
+    if (res.status === 403) siteSearchBlockedUntil = Date.now() + 30 * 60 * 1000;
+    return primaryFailure ?? classifyMlSearchFailure(res.status, body);
   } catch {
-    primaryFailure = classifyMlSearchFailure();
-  }
-
-  const catalogEndpoint = `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=${limit}`;
-  try {
-    const catalogRes = await callML(catalogEndpoint, { signal: AbortSignal.timeout(12_000) });
-    const catalogBody = await catalogRes.text().catch(() => "");
-    if (!catalogRes.ok) return classifyMlSearchFailure(catalogRes.status, catalogBody);
-    let catalogJson: any = null;
-    try { catalogJson = catalogBody ? JSON.parse(catalogBody) : null; } catch { catalogJson = null; }
-    const results = Array.isArray(catalogJson?.results) ? catalogJson.results.map(normalizeCatalogSearchProduct) : [];
-    if (results.length) return { ok: true, results, source: "catalog" };
-    return { ok: false, code: "SEARCH_EMPTY", status: catalogRes.status, summary: "Nenhum candidato foi encontrado no catálogo." };
-  } catch {
-    return primaryFailure?.code === "SEARCH_EMPTY"
-      ? primaryFailure
-      : classifyMlSearchFailure();
+    return primaryFailure ?? classifyMlSearchFailure();
   }
 }
+
 
 type MLDiscovery = { domain_id?: string; category_id?: string; domain_name?: string };
 
@@ -755,9 +771,17 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // Cada pesquisa inicia com uma página de 50 resultados, volume suficiente
     // para o ranking de até cinco itens sem pressionar o rate limit do ML.
     const pages = [0];
+    // O domínio oficial identificado pelo ML é enviado à própria API, o que
+    // restringe a consulta à classe de produto pedida (TV é TV, perfume é
+    // perfume) antes mesmo de qualquer filtro local.
+    const primaryDomain = discovery[0]?.domain_id ?? null;
     outer: for (const q of queries) {
       for (const offset of pages) {
-        const r = await searchMercadoLivreProducts(q, 50, offset);
+        let r = await searchMercadoLivreProducts(q, 50, offset, primaryDomain);
+        // Se a âncora de domínio for restritiva demais, repetimos sem ela.
+        if ((!r.ok && r.code === "SEARCH_EMPTY") && primaryDomain) {
+          r = await searchMercadoLivreProducts(q, 50, offset);
+        }
         if (!r.ok) {
           lastError = r;
           // 429 e falhas de credencial não são resolvidos trocando consulta ou
@@ -778,7 +802,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
         }
         const uniq = candidates.filter((it) => it.id && !seen.has(it.id));
         uniq.forEach((it) => seen.add(it.id));
-        pool.push(...uniq.filter(isValidSearchProduct));
+        // Resultados de catálogo chegam sem preço (ele vive na oferta vencedora).
+        // Exigir preço aqui descartava candidatos válidos e esvaziava a busca:
+        // a validação de preço/imagem acontece depois do enriquecimento.
+        pool.push(...uniq.filter((it) => it.id && it.title));
+
         if (!uniq.length) break; // não há mais páginas úteis para esta query
         if (pool.length >= 100) break outer;
       }
@@ -858,18 +886,29 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
     }
 
-    // 4) Enriquecimento controlado só dos candidatos já relevantes, seguido de
-    // uma segunda validação. Isso reduz chamadas à API e melhora os sinais de
-    // atributos, preço e imagens sem sacrificar precisão.
-    if (engineOut.accepted.length && !usedBroadCategoryFallback) {
-      const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 20));
-      const reranked = engine.runRelevanceEngine(
-        enriched.filter(isValidSearchProduct),
-        activeIntent,
-        "strict",
-      );
-      if (reranked.accepted.length) engineOut = reranked;
+    // 4) Enriquecimento dos candidatos relevantes: o catálogo devolve o produto
+    // sem preço/oferta, então buscamos a oferta vencedora antes de validar.
+    // Só produtos com preço, imagem e link reais chegam ao usuário.
+    if (engineOut.accepted.length) {
+      const head = engineOut.accepted.slice(0, 10);
+      const enriched = await hydrateSearchProducts(head, 4, head.length);
+      // O enriquecimento pode trocar o id de catálogo pelo id da oferta, então
+      // o vínculo com o score anterior é feito por posição, não por id.
+      const scored = enriched.slice(0, head.length).map((product, index) => ({
+        ...product,
+        _score: (head[index] as AssistantSearchProduct & { _score?: number })._score ?? 0,
+      }));
+      const valid = scored.filter(isValidSearchProduct);
+      const reranked = engine.runRelevanceEngine(valid, activeIntent, "strict");
+      if (reranked.accepted.length) {
+        engineOut = { ...reranked, stats: { ...engineOut.stats, ...reranked.stats } };
+      } else if (valid.length) {
+        // O enriquecimento nunca pode zerar um conjunto já aprovado.
+        engineOut = { ...engineOut, accepted: valid };
+      }
     }
+
+
 
     const filters = {
       brand: activeIntent.brand,
