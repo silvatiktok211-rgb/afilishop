@@ -121,7 +121,18 @@ function containsPhrase(haystack: string, phrase: string): boolean {
   const parts = p.split(" ").filter((t) => t.length > 1);
   if (!parts.length) return false;
   const hc = compact(haystack);
-  return parts.every((t) => hc.includes(compact(t)));
+  const haystackTokens = tokens(haystack);
+  const genderStem = (token: string) =>
+    token.length >= 5 && /[oa]$/.test(token) ? token.slice(0, -1) : null;
+
+  return parts.every((part) => {
+    if (hc.includes(compact(part))) return true;
+    // Flexão nominal simples em português: “masculino” corresponde a
+    // “masculina”, assim como “preto” a “preta”. Só aplica a palavras longas
+    // com a mesma raiz, nunca como correspondência parcial genérica.
+    const stem = genderStem(part);
+    return Boolean(stem && haystackTokens.some((token) => genderStem(token) === stem));
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -284,9 +295,10 @@ export function lexicalOverlap(title: string, query: string): number {
 }
 
 /**
- * Busca ampla (por exemplo, “celular”) não traz marca, modelo, preço ou
- * atributo. Nesse caso, a categoria devolvida pelo próprio Mercado Livre é a
- * âncora de relevância; nunca se usa esse caminho sem uma âncora oficial.
+ * Busca ampla (por exemplo, “celular” ou “roupa masculina”) não traz marca,
+ * modelo ou preço. Nesse caso, a categoria devolvida pelo próprio Mercado
+ * Livre é a âncora de relevância; nunca se usa esse caminho sem uma âncora
+ * oficial. Atributos explícitos continuam obrigatórios no candidato.
  */
 export function isBroadCategoryIntent(intent: UniversalIntent): boolean {
   return (
@@ -294,7 +306,6 @@ export function isBroadCategoryIntent(intent: UniversalIntent): boolean {
     tokens(intent.productHead).length <= 2 &&
     !intent.brand &&
     !intent.model &&
-    !intent.attributes.length &&
     !intent.priceMin &&
     !intent.priceMax
   );
@@ -316,7 +327,9 @@ export function selectBroadCategoryCandidates<T extends EngineCandidate>(
       const head = headSegment(String(candidate.title || ""));
       if (isAccessoryInsteadOfTarget(head, intent)) return false;
       const lead = tokens(head).slice(0, 2);
-      return !lead.some((token) => ACCESSORY_HEAD_TERMS.has(token));
+      if (lead.some((token) => ACCESSORY_HEAD_TERMS.has(token))) return false;
+      const full = `${candidate.title || ""} ${attributeText(candidate)}`;
+      return intent.attributes.every((attribute) => containsPhrase(full, attribute.value));
     })
     .map((candidate) => ({
       ...candidate,

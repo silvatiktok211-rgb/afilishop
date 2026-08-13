@@ -540,8 +540,11 @@ async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<As
   return product;
 }
 
-async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 4) {
-  const candidates = products.slice(0, 20);
+async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2) {
+  // A listagem já contém título, preço, imagem e permalink. Enriquecemos só os
+  // cinco mais relevantes para não transformar uma única busca em dezenas de
+  // chamadas adicionais ao catálogo.
+  const candidates = products.slice(0, 5);
   const hydrated = new Array<AssistantSearchProduct>(candidates.length);
   let cursor = 0;
   const workers = Array.from(
@@ -577,6 +580,11 @@ async function searchMercadoLivreProducts(
       primaryFailure = { ok: false, code: "SEARCH_EMPTY", status: res.status, summary: "A busca de itens não retornou candidatos." };
     } else {
       primaryFailure = classifyMlSearchFailure(res.status, body);
+      // O catálogo alternativo compartilha o mesmo limite/credencial. Fazer
+      // uma segunda chamada após 429 ou erro de autenticação só piora o bloqueio.
+      if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(primaryFailure.code)) {
+        return primaryFailure;
+      }
     }
   } catch {
     primaryFailure = classifyMlSearchFailure();
@@ -722,9 +730,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // quando o usuário seleciona explicitamente a ação de ampliar a busca.
     const intent = await engine.interpretUniversalIntent(data.query, llmJson);
 
-    const queries = [intent.optimizedQuery, ...intent.alternatives, data.query].filter(
-      (q, i, arr) => q && arr.indexOf(q) === i,
-    );
+    // A consulta otimizada é suficiente na maior parte dos casos. No máximo
+    // uma alternativa é usada como contingência, protegendo o limite da API.
+    const queries = [intent.optimizedQuery, data.query, ...intent.alternatives]
+      .filter((q, i, arr) => q && arr.indexOf(q) === i)
+      .slice(0, 2);
 
     // O próprio ML informa os domínios/categorias compatíveis com a intenção.
     // Isso impede, por exemplo, "roupa masculina" de retornar fantasia pet.
@@ -742,12 +752,17 @@ export const assistantSearch = createServerFn({ method: "POST" })
     const pool: AssistantSearchProduct[] = [];
     let lastError: MlSearchFailure | null = null;
     const seen = new Set<string>();
-    const pages = [0, 50];
+    // Cada pesquisa inicia com uma página de 50 resultados, volume suficiente
+    // para o ranking de até cinco itens sem pressionar o rate limit do ML.
+    const pages = [0];
     outer: for (const q of queries) {
       for (const offset of pages) {
         const r = await searchMercadoLivreProducts(q, 50, offset);
         if (!r.ok) {
           lastError = r;
+          // 429 e falhas de credencial não são resolvidos trocando consulta ou
+          // página; insistir multiplica as requisições e prolonga o bloqueio.
+          if (["RATE_LIMIT", "AUTH_EXPIRED", "AUTH_INVALID"].includes(r.code)) break outer;
           continue;
         }
         let candidates = r.results;
