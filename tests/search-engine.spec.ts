@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   evaluateCandidate,
   runRelevanceEngine,
+  selectBroadCategoryCandidates,
   type EngineCandidate,
   type UniversalIntent,
 } from "../src/lib/srv/search-engine.server.ts";
@@ -115,6 +116,35 @@ test("mantém somente produtos principais nas consultas representativas da engin
       `A consulta ${sample.query} não pode aceitar ${sample.forbidden}`,
     );
   }
+});
+
+test("recupera produtos em categoria oficial para consulta ampla sem aceitar acessórios", () => {
+  const broadCellphoneIntent: UniversalIntent = {
+    productHead: "celular",
+    headSynonyms: [],
+    intentType: "product",
+    brand: null,
+    model: null,
+    attributes: [],
+    optimizedQuery: "Celular",
+    alternatives: [],
+    excludeHints: [],
+    priceMin: null,
+    priceMax: null,
+  };
+  const phone = { ...candidate("MLB-PHONE", "Smartphone Samsung Galaxy 128GB"), domain_id: "MLB-CELLPHONES", category_id: "MLB1055" };
+  const iphone = { ...candidate("MLB-IPHONE", "Apple iPhone 15 128GB"), domain_id: "MLB-CELLPHONES", category_id: "MLB1055" };
+  const caseAccessory = { ...candidate("MLB-CASE", "Capa transparente para celular"), domain_id: "MLB-CELLPHONES", category_id: "MLB1055" };
+  const standAccessory = { ...candidate("MLB-STAND", "Suporte de mesa para celular"), domain_id: "MLB-CELLPHONES", category_id: "MLB1055" };
+
+  const result = selectBroadCategoryCandidates(
+    [phone, iphone, caseAccessory, standAccessory],
+    broadCellphoneIntent,
+    new Set(["MLB-CELLPHONES"]),
+    new Set(["MLB1055"]),
+  );
+
+  assert.deepEqual(result.map((item) => item.id), ["MLB-PHONE", "MLB-IPHONE"]);
 });
 
 test("diversidade usa marca oficial, sem inferir a primeira palavra do título", () => {

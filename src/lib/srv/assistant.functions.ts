@@ -800,8 +800,30 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // por acessórios ou resultados apenas lexicalmente parecidos.
     let activeIntent = intent;
     let engineOut = engine.runRelevanceEngine(pool, activeIntent, "strict");
+    let usedBroadCategoryFallback = false;
     let relaxed = false;
     let relaxLevel = 0;
+
+    // Consultas amplas podem retornar anúncios cujo título começa pela marca.
+    // Só quando o ML confirmou o domínio/categoria, usamos essa âncora oficial
+    // para recuperar o produto principal sem aceitar acessórios.
+    if (!engineOut.accepted.length) {
+      const broadCandidates = engine.selectBroadCategoryCandidates(
+        pool,
+        activeIntent,
+        expectedDomains,
+        expectedCategories,
+      );
+      if (broadCandidates.length) {
+        engineOut = {
+          ...engineOut,
+          accepted: broadCandidates,
+          rejected: Math.max(0, pool.length - broadCandidates.length),
+          stats: { ...engineOut.stats, categoria_ampla_oficial: broadCandidates.length },
+        };
+        usedBroadCategoryFallback = true;
+      }
+    }
 
     // A expansão é voluntária na interface. Mesmo ampliada, productHead, marca
     // e faixa de preço permanecem rígidos; somente modelo/atributos secundários
@@ -824,7 +846,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // 4) Enriquecimento controlado só dos candidatos já relevantes, seguido de
     // uma segunda validação. Isso reduz chamadas à API e melhora os sinais de
     // atributos, preço e imagens sem sacrificar precisão.
-    if (engineOut.accepted.length) {
+    if (engineOut.accepted.length && !usedBroadCategoryFallback) {
       const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 20));
       const reranked = engine.runRelevanceEngine(
         enriched.filter(isValidSearchProduct),
@@ -873,7 +895,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
       return {
         ok: true as const,
         results: [] as AssistantSearchProduct[],
-        precision: { pool: pool.length, matched: 0, relaxed, relaxLevel, filters, domain: engineOut.domain },
+        precision: { pool: pool.length, matched: 0, relaxed, relaxLevel, broadCategoryFallback: usedBroadCategoryFallback, filters, domain: engineOut.domain },
         message:
                       priceBlocked > 0 && activeIntent.priceMax
             ? `Encontrei ${activeIntent.productHead} no catálogo, mas nenhum dentro de R$ ${activeIntent.priceMax}. Quer aumentar o valor ou tentar outro termo?`
@@ -932,6 +954,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
         matched: engineOut.accepted.length,
         relaxed,
         relaxLevel,
+        broadCategoryFallback: usedBroadCategoryFallback,
         filters,
         domain: engineOut.domain,
         officialDomains: Array.from(expectedDomains),
