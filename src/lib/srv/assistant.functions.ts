@@ -898,7 +898,9 @@ export const assistantSearch = createServerFn({ method: "POST" })
       } else if (valid.length) {
         // O enriquecimento nunca pode zerar um conjunto já aprovado: mantemos
         // os itens válidos na mesma ordem de relevância anterior.
-        engineOut = { ...engineOut, accepted: valid };
+        const keep = new Set(valid.map((p) => p.id));
+        const survivors = engineOut.accepted.filter((p) => keep.has(p.id));
+        if (survivors.length) engineOut = { ...engineOut, accepted: survivors };
       }
     }
 
