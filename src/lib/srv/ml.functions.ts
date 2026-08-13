@@ -149,7 +149,22 @@ function withRequestTimeout(init: RequestInit): RequestInit {
 
 function shouldRetryResponse(response: Response, init: RequestInit, attempt: number) {
   const method = String(init.method || "GET").toUpperCase();
-  return method === "GET" && attempt < 1 && (response.status === 429 || response.status >= 500);
+  // 429 é bloqueio ativo do Mercado Livre: repetir imediatamente só estende o
+  // bloqueio. Repetimos apenas erros transitórios de servidor.
+  return method === "GET" && attempt < 1 && response.status >= 500;
+}
+
+/**
+ * Um 403 pode significar duas coisas muito diferentes: token inválido ou
+ * endpoint fora do escopo da aplicação. Só o primeiro caso justifica renovar o
+ * token — tratar todo 403 como credencial expirada gerava refresh em cascata,
+ * rate limit e a falsa mensagem de "integração desconectada".
+ */
+function looksLikeAuthFailure(status: number, body: string) {
+  if (status === 401) return true;
+  if (status !== 403) return false;
+  const text = body.toLowerCase();
+  return /invalid[_ ]?token|expired|unauthorized|not[_ ]?authenticated|invalid_grant/.test(text);
 }
 
 export async function callML(path: string, init: RequestInit = {}, retried = false, attempt = 0): Promise<Response> {
@@ -171,20 +186,26 @@ export async function callML(path: string, init: RequestInit = {}, retried = fal
       return callML(path, init, retried, attempt + 1);
     }
 
-    // If the Mercado Livre token is expired/revoked, the API may return either
-    // 401 or a PolicyAgent 403. Refresh once before surfacing the error.
     if ((res.status === 401 || res.status === 403) && !retried && cfg.refresh_token && cfg.client_id && cfg.client_secret) {
-      try {
-        await refreshTokenInternal();
-        return callML(path, init, true, attempt);
-      } catch (e) {
-        console.error("[callML] Refresh token failed, falling back when possible:", e);
+      const peek = res.clone();
+      const body = await peek.text().catch(() => "");
+      if (looksLikeAuthFailure(res.status, body)) {
+        try {
+          await refreshTokenInternal();
+          return callML(path, init, true, attempt);
+        } catch (e) {
+          console.error("[callML] Refresh token failed, falling back when possible:", e);
+        }
       }
     }
 
     // If 403 (Forbidden) or 401 after retry, try a PUBLIC call (no auth)
-    // Some endpoints or tokens might have restricted scopes, but items are often public.
-    if ((res.status === 403 || res.status === 401) && path.startsWith("/items/")) {
+    // Some endpoints or tokens might have restricted scopes, but items and
+    // catalog reads are often public.
+    if (
+      (res.status === 403 || res.status === 401) &&
+      (path.startsWith("/items/") || path.startsWith("/products") || path.startsWith("/sites/"))
+    ) {
       console.log(`[callML] Received ${res.status} for ${path}, attempting public call...`);
       return fetch(`${ML_BASE}${path}`, {
         ...requestInit,
@@ -194,6 +215,7 @@ export async function callML(path: string, init: RequestInit = {}, retried = fal
         },
       });
     }
+
 
     return res;
   }
