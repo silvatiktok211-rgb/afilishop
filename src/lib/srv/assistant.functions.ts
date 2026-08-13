@@ -890,19 +890,24 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // sem preço/oferta, então buscamos a oferta vencedora antes de validar.
     // Só produtos com preço, imagem e link reais chegam ao usuário.
     if (engineOut.accepted.length) {
-      const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 14), 4);
-      const valid = enriched.filter(isValidSearchProduct);
+      const head = engineOut.accepted.slice(0, 14);
+      const enriched = await hydrateSearchProducts(head, 4);
+      // O enriquecimento pode trocar o id de catálogo pelo id da oferta, então
+      // o vínculo com o score anterior é feito por posição, não por id.
+      const scored = enriched.slice(0, head.length).map((product, index) => ({
+        ...product,
+        _score: (head[index] as AssistantSearchProduct & { _score?: number })._score ?? 0,
+      }));
+      const valid = scored.filter(isValidSearchProduct);
       const reranked = engine.runRelevanceEngine(valid, activeIntent, "strict");
       if (reranked.accepted.length) {
         engineOut = { ...reranked, stats: { ...engineOut.stats, ...reranked.stats } };
       } else if (valid.length) {
-        // O enriquecimento nunca pode zerar um conjunto já aprovado: mantemos
-        // os itens válidos na mesma ordem de relevância anterior.
-        const keep = new Set(valid.map((p) => p.id));
-        const survivors = engineOut.accepted.filter((p) => keep.has(p.id));
-        if (survivors.length) engineOut = { ...engineOut, accepted: survivors };
+        // O enriquecimento nunca pode zerar um conjunto já aprovado.
+        engineOut = { ...engineOut, accepted: valid };
       }
     }
+
 
 
     const filters = {
