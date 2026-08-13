@@ -540,11 +540,11 @@ async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<As
   return product;
 }
 
-async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2) {
-  // A listagem já contém título, preço, imagem e permalink. Enriquecemos só os
-  // cinco mais relevantes para não transformar uma única busca em dezenas de
-  // chamadas adicionais ao catálogo.
-  const candidates = products.slice(0, 5);
+async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2, max = 5) {
+  // Resultados de catálogo chegam sem preço/permalink, então enriquecemos os
+  // mais relevantes — limitado por `max` para não transformar uma única busca
+  // em dezenas de chamadas adicionais ao catálogo.
+  const candidates = products.slice(0, max);
   const hydrated = new Array<AssistantSearchProduct>(candidates.length);
   let cursor = 0;
   const workers = Array.from(
@@ -890,8 +890,8 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // sem preço/oferta, então buscamos a oferta vencedora antes de validar.
     // Só produtos com preço, imagem e link reais chegam ao usuário.
     if (engineOut.accepted.length) {
-      const head = engineOut.accepted.slice(0, 14);
-      const enriched = await hydrateSearchProducts(head, 4);
+      const head = engineOut.accepted.slice(0, 10);
+      const enriched = await hydrateSearchProducts(head, 4, head.length);
       // O enriquecimento pode trocar o id de catálogo pelo id da oferta, então
       // o vínculo com o score anterior é feito por posição, não por id.
       const scored = enriched.slice(0, head.length).map((product, index) => ({
