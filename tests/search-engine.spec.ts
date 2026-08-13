@@ -147,6 +147,33 @@ test("recupera produtos em categoria oficial para consulta ampla sem aceitar ace
   assert.deepEqual(result.map((item) => item.id), ["MLB-PHONE", "MLB-IPHONE"]);
 });
 
+test("fallback de categoria ampla mantém atributo explícito obrigatório", () => {
+  const mensClothingIntent: UniversalIntent = {
+    productHead: "roupa",
+    headSynonyms: [],
+    intentType: "product",
+    brand: null,
+    model: null,
+    attributes: [{ key: "genero", value: "masculino" }],
+    optimizedQuery: "roupa masculina",
+    alternatives: [],
+    excludeHints: [],
+    priceMin: null,
+    priceMax: null,
+  };
+  const mensShirt = { ...candidate("MLB-MENS-SHIRT", "Camiseta masculina algodão"), domain_id: "MLB-CLOTHING", category_id: "MLB1430" };
+  const womensShirt = { ...candidate("MLB-WOMENS-SHIRT", "Camiseta feminina algodão"), domain_id: "MLB-CLOTHING", category_id: "MLB1430" };
+
+  const result = selectBroadCategoryCandidates(
+    [mensShirt, womensShirt],
+    mensClothingIntent,
+    new Set(["MLB-CLOTHING"]),
+    new Set(["MLB1430"]),
+  );
+
+  assert.deepEqual(result.map((item) => item.id), ["MLB-MENS-SHIRT"]);
+});
+
 test("diversidade usa marca oficial, sem inferir a primeira palavra do título", () => {
   const samsung: EngineCandidate = {
     ...candidate("MLB-SAMSUNG", "Smart TV 55 polegadas 4K"),
