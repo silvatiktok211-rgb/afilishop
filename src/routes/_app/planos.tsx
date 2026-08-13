@@ -127,7 +127,35 @@ function PlanosPage() {
   const paidPlans = plans.filter((p) => p.code !== "free");
   const popularPlan = paidPlans.find((p) => p.tier === 2) || paidPlans[0];
   const comparisonRows = buildPlanComparisonRows(plans, planFeatures);
-  const { isVip } = useVip();
+  const { isVip, loading: vipLoading } = useVip();
+
+  if (vipLoading) {
+    return (
+      <div className="min-h-screen bg-white pb-24" aria-busy="true" aria-live="polite">
+        <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-zinc-100">
+          <div className="max-w-xl mx-auto px-4 h-14 flex items-center gap-3">
+            <button
+              onClick={() => navigate({ to: "/" })}
+              className="h-9 w-9 rounded-full flex items-center justify-center hover:bg-zinc-100"
+              aria-label="Voltar"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2">
+              <Crown className="h-5 w-5 text-primary" />
+              <h1 className="text-lg font-bold">VIP</h1>
+            </div>
+          </div>
+        </div>
+        <div className="max-w-xl mx-auto px-4 py-6 space-y-4">
+          <div className="h-32 rounded-3xl bg-zinc-100 animate-pulse" />
+          <div className="h-40 rounded-2xl bg-zinc-100 animate-pulse" />
+          <div className="h-40 rounded-2xl bg-zinc-100 animate-pulse" />
+          <p className="text-center text-sm text-muted-foreground">Carregando seu plano…</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isVip) {
     return (

@@ -283,6 +283,50 @@ export function lexicalOverlap(title: string, query: string): number {
   return hits / q.length;
 }
 
+/**
+ * Busca ampla (por exemplo, “celular”) não traz marca, modelo, preço ou
+ * atributo. Nesse caso, a categoria devolvida pelo próprio Mercado Livre é a
+ * âncora de relevância; nunca se usa esse caminho sem uma âncora oficial.
+ */
+export function isBroadCategoryIntent(intent: UniversalIntent): boolean {
+  return (
+    intent.intentType === "product" &&
+    tokens(intent.productHead).length <= 2 &&
+    !intent.brand &&
+    !intent.model &&
+    !intent.attributes.length &&
+    !intent.priceMin &&
+    !intent.priceMax
+  );
+}
+
+export function selectBroadCategoryCandidates<T extends EngineCandidate>(
+  candidates: T[],
+  intent: UniversalIntent,
+  expectedDomains: Set<string>,
+  expectedCategories: Set<string>,
+): Array<T & { _score: number }> {
+  if (!isBroadCategoryIntent(intent) || (!expectedDomains.size && !expectedCategories.size)) return [];
+
+  return candidates
+    .filter((candidate) => {
+      const domainOk = Boolean(candidate.domain_id && expectedDomains.has(candidate.domain_id));
+      const categoryOk = Boolean(candidate.category_id && expectedCategories.has(candidate.category_id));
+      if (!domainOk && !categoryOk) return false;
+      const head = headSegment(String(candidate.title || ""));
+      if (isAccessoryInsteadOfTarget(head, intent)) return false;
+      const lead = tokens(head).slice(0, 2);
+      return !lead.some((token) => ACCESSORY_HEAD_TERMS.has(token));
+    })
+    .map((candidate) => ({
+      ...candidate,
+      _score:
+        4000 +
+        Math.min(300, Math.log10(Math.max(1, Number(candidate.sold_quantity) || 0)) * 90) +
+        Math.min(220, Math.log10(Math.max(1, Number(candidate.rating_count) || 0)) * 70),
+    }));
+}
+
 export function evaluateCandidate(
   c: EngineCandidate,
   intent: UniversalIntent,
