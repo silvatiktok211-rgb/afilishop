@@ -886,18 +886,22 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
     }
 
-    // 4) Enriquecimento controlado só dos candidatos já relevantes, seguido de
-    // uma segunda validação. Isso reduz chamadas à API e melhora os sinais de
-    // atributos, preço e imagens sem sacrificar precisão.
-    if (engineOut.accepted.length && !usedBroadCategoryFallback) {
-      const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 20));
-      const reranked = engine.runRelevanceEngine(
-        enriched.filter(isValidSearchProduct),
-        activeIntent,
-        "strict",
-      );
-      if (reranked.accepted.length) engineOut = reranked;
+    // 4) Enriquecimento dos candidatos relevantes: o catálogo devolve o produto
+    // sem preço/oferta, então buscamos a oferta vencedora antes de validar.
+    // Só produtos com preço, imagem e link reais chegam ao usuário.
+    if (engineOut.accepted.length) {
+      const enriched = await hydrateSearchProducts(engineOut.accepted.slice(0, 14), 4);
+      const valid = enriched.filter(isValidSearchProduct);
+      const reranked = engine.runRelevanceEngine(valid, activeIntent, "strict");
+      if (reranked.accepted.length) {
+        engineOut = { ...reranked, stats: { ...engineOut.stats, ...reranked.stats } };
+      } else if (valid.length) {
+        // O enriquecimento nunca pode zerar um conjunto já aprovado: mantemos
+        // os itens válidos na mesma ordem de relevância anterior.
+        engineOut = { ...engineOut, accepted: valid };
+      }
     }
+
 
     const filters = {
       brand: activeIntent.brand,
