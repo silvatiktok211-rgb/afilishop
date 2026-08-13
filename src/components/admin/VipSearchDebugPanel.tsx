@@ -44,7 +44,7 @@ export function VipSearchDebugPanel() {
         toast.info("Nenhuma busca foi encontrada para esse identificador.");
         return;
       }
-      setResult(event as SearchDebug);
+      setResult(event as unknown as SearchDebug);
     } catch (error: any) {
       toast.error(error?.message || "Não foi possível consultar a depuração.");
     } finally {
