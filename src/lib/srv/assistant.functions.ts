@@ -771,9 +771,17 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // Cada pesquisa inicia com uma página de 50 resultados, volume suficiente
     // para o ranking de até cinco itens sem pressionar o rate limit do ML.
     const pages = [0];
+    // O domínio oficial identificado pelo ML é enviado à própria API, o que
+    // restringe a consulta à classe de produto pedida (TV é TV, perfume é
+    // perfume) antes mesmo de qualquer filtro local.
+    const primaryDomain = discovery[0]?.domain_id ?? null;
     outer: for (const q of queries) {
       for (const offset of pages) {
-        const r = await searchMercadoLivreProducts(q, 50, offset);
+        let r = await searchMercadoLivreProducts(q, 50, offset, primaryDomain);
+        // Se a âncora de domínio for restritiva demais, repetimos sem ela.
+        if ((!r.ok && r.code === "SEARCH_EMPTY") && primaryDomain) {
+          r = await searchMercadoLivreProducts(q, 50, offset);
+        }
         if (!r.ok) {
           lastError = r;
           // 429 e falhas de credencial não são resolvidos trocando consulta ou
@@ -794,7 +802,11 @@ export const assistantSearch = createServerFn({ method: "POST" })
         }
         const uniq = candidates.filter((it) => it.id && !seen.has(it.id));
         uniq.forEach((it) => seen.add(it.id));
-        pool.push(...uniq.filter(isValidSearchProduct));
+        // Resultados de catálogo chegam sem preço (ele vive na oferta vencedora).
+        // Exigir preço aqui descartava candidatos válidos e esvaziava a busca:
+        // a validação de preço/imagem acontece depois do enriquecimento.
+        pool.push(...uniq.filter((it) => it.id && it.title));
+
         if (!uniq.length) break; // não há mais páginas úteis para esta query
         if (pool.length >= 100) break outer;
       }
