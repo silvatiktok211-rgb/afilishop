@@ -534,7 +534,7 @@ export function VipAssistant() {
 
       {/* Affiliate input (visible after selection) */}
       {(stage === "ask_affiliate" || stage === "validating" || stage === "ready" || stage === "publishing") && (
-        <div className="p-3 border-t border-zinc-100 bg-white space-y-2">
+        <div className="p-4 border-t border-zinc-100 bg-white space-y-4">
           {selectedProduct && stage !== "publishing" && (
             <div className="flex items-center gap-2">
               <button
