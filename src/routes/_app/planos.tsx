@@ -199,7 +199,7 @@ function PlanosPage() {
         </div>
       </div>
 
-      <div className="max-w-xl mx-auto px-4 py-4 space-y-6">
+      <div className="max-w-xl mx-auto px-4 py-6 space-y-12">
         {/* Hero banner */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-orange-500 via-pink-500 to-purple-600 p-5 shadow-xl shadow-orange-500/30">
           <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-yellow-300/30 blur-3xl" />
