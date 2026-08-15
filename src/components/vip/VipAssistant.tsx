@@ -755,33 +755,33 @@ export function VipAssistant() {
             <ShieldCheck className="h-3 w-3 text-emerald-500" /> Seu link é validado antes da publicação.
           </p>
 
-          {/* Checklist */}
+          {/* Checklist compacto (chips) */}
           {(stage === "validating" || stage === "ready" || stage === "publishing") && (
-            <div className="space-y-1.5 rounded-xl bg-zinc-50 border border-zinc-100 p-2.5">
+            <div className="flex flex-wrap gap-1.5">
               {[
-                { k: "found", label: "Produto encontrado" },
-                { k: "category", label: "Categoria identificada" },
-                { k: "prepared", label: "Dados preparados" },
-                { k: "ready", label: "Pronto para publicar" },
+                { k: "found", label: "Produto" },
+                { k: "category", label: "Categoria" },
+                { k: "prepared", label: "Dados" },
+                { k: "ready", label: "Pronto" },
               ].map((row) => {
                 const done = (checklist as any)[row.k] as boolean;
                 return (
-                  <div key={row.k} className="flex items-center gap-2 text-xs">
-                    <div
-                      className={`h-4 w-4 rounded-full flex items-center justify-center ${
-                        done ? "bg-emerald-500" : "bg-zinc-200"
-                      }`}
-                    >
-                      {done && <Check className="h-3 w-3 text-white" />}
-                    </div>
-                    <span className={done ? "text-zinc-800 font-medium" : "text-zinc-500"}>
-                      {row.label}
-                    </span>
-                  </div>
+                  <span
+                    key={row.k}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold border ${
+                      done
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : "bg-zinc-50 border-zinc-200 text-zinc-400"
+                    }`}
+                  >
+                    {done ? <Check className="h-3 w-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-zinc-300" />}
+                    {row.label}
+                  </span>
                 );
               })}
             </div>
           )}
+
 
           {stage === "ask_affiliate" || stage === "validating" ? (
             <button
