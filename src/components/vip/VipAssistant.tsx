@@ -735,7 +735,10 @@ export function VipAssistant() {
             </div>
           )}
 
-          <div className="relative">
+          <div className="pt-1 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-500">Link de afiliado</p>
+            <div className="relative">
+
             <Link2 className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={affiliate}
