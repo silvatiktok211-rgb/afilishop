@@ -753,10 +753,12 @@ export function VipAssistant() {
             >
               <Clipboard className="h-3.5 w-3.5" /> Colar
             </button>
+            </div>
+            <p className="text-[10px] text-zinc-500 flex items-center gap-1">
+              <ShieldCheck className="h-3 w-3 text-emerald-500" /> Seu link é validado antes da publicação.
+            </p>
           </div>
-          <p className="text-[10px] text-zinc-500 flex items-center gap-1">
-            <ShieldCheck className="h-3 w-3 text-emerald-500" /> Seu link é validado antes da publicação.
-          </p>
+
 
           {/* Checklist compacto (chips) */}
           {(stage === "validating" || stage === "ready" || stage === "publishing") && (
