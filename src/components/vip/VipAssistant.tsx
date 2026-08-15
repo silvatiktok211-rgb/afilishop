@@ -396,6 +396,46 @@ export function VipAssistant() {
         )}
       </div>
 
+      {/* Stepper compacto: Buscar → Selecionar → Validar link → Publicar */}
+      {(() => {
+        const stepIndex =
+          stage === "results"
+            ? 1
+            : stage === "ask_affiliate" || stage === "validating"
+            ? 2
+            : stage === "ready" || stage === "publishing" || stage === "done"
+            ? 3
+            : 0;
+        const steps = ["Buscar", "Selecionar", "Validar link", "Publicar"];
+        return (
+          <div className="px-4 py-3 border-b border-zinc-100 bg-white">
+            <div className="flex items-center gap-1.5">
+              {steps.map((label, i) => {
+                const done = i < stepIndex;
+                const active = i === stepIndex;
+                return (
+                  <div key={label} className="flex-1 min-w-0">
+                    <div
+                      className={`h-1.5 rounded-full transition-all ${
+                        done ? "bg-emerald-500" : active ? "bg-[#FF6B00]" : "bg-zinc-200"
+                      }`}
+                    />
+                    <p
+                      className={`mt-1 text-[10px] font-semibold truncate ${
+                        active ? "text-[#FF6B00]" : done ? "text-emerald-600" : "text-zinc-400"
+                      }`}
+                    >
+                      {i + 1}. {label}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
+
       {/* Chat */}
       <div ref={scrollRef} className="max-h-[420px] overflow-y-auto px-3 py-3 space-y-2 bg-zinc-50/40">
         {messages.map((m) => {
