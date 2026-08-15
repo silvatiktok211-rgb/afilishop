@@ -227,9 +227,15 @@ function PlanosPage() {
         </div>
 
         {/* Plans */}
-        <div id="plans">
-          <h3 className="text-base font-bold mb-3">Planos</h3>
-          <div className="space-y-3">
+        <div id="plans" className="scroll-mt-20">
+          <div className="mb-4">
+            <h3 className="text-xl font-black tracking-tight">Planos</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Escolha o plano ideal para o seu volume de produtos.
+            </p>
+          </div>
+          <div className="space-y-4">
+
             {paidPlans.map((p) => {
               const isPopular = p.tier === 2;
               const isCurrent = sub?.plan_id === p.id;
@@ -321,8 +327,12 @@ function PlanosPage() {
         </div>
 
         {/* Comparação de benefícios */}
-        <div>
-          <h3 className="text-base font-bold mb-3">Compare os planos</h3>
+        <div className="pt-2 border-t border-zinc-100">
+          <h3 className="text-xl font-black tracking-tight mt-8 mb-1">Compare os planos</h3>
+          <p className="text-xs text-muted-foreground mb-4">
+            Veja lado a lado o que cada plano libera.
+          </p>
+
           <div className="overflow-x-auto rounded-2xl border border-zinc-200">
             <table className="w-full text-[11px]">
               <thead className="bg-zinc-50">
