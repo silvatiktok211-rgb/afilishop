@@ -396,6 +396,46 @@ export function VipAssistant() {
         )}
       </div>
 
+      {/* Stepper compacto: Buscar → Selecionar → Validar link → Publicar */}
+      {(() => {
+        const stepIndex =
+          stage === "results"
+            ? 1
+            : stage === "ask_affiliate" || stage === "validating"
+            ? 2
+            : stage === "ready" || stage === "publishing" || stage === "done"
+            ? 3
+            : 0;
+        const steps = ["Buscar", "Selecionar", "Validar link", "Publicar"];
+        return (
+          <div className="px-4 py-3 border-b border-zinc-100 bg-white">
+            <div className="flex items-center gap-1.5">
+              {steps.map((label, i) => {
+                const done = i < stepIndex;
+                const active = i === stepIndex;
+                return (
+                  <div key={label} className="flex-1 min-w-0">
+                    <div
+                      className={`h-1.5 rounded-full transition-all ${
+                        done ? "bg-emerald-500" : active ? "bg-[#FF6B00]" : "bg-zinc-200"
+                      }`}
+                    />
+                    <p
+                      className={`mt-1 text-[10px] font-semibold truncate ${
+                        active ? "text-[#FF6B00]" : done ? "text-emerald-600" : "text-zinc-400"
+                      }`}
+                    >
+                      {i + 1}. {label}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
+
       {/* Chat */}
       <div ref={scrollRef} className="max-h-[420px] overflow-y-auto px-3 py-3 space-y-2 bg-zinc-50/40">
         {messages.map((m) => {
@@ -494,7 +534,7 @@ export function VipAssistant() {
 
       {/* Affiliate input (visible after selection) */}
       {(stage === "ask_affiliate" || stage === "validating" || stage === "ready" || stage === "publishing") && (
-        <div className="p-3 border-t border-zinc-100 bg-white space-y-2">
+        <div className="p-4 border-t border-zinc-100 bg-white space-y-4">
           {selectedProduct && stage !== "publishing" && (
             <div className="flex items-center gap-2">
               <button
@@ -695,7 +735,10 @@ export function VipAssistant() {
             </div>
           )}
 
-          <div className="relative">
+          <div className="pt-1 space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-500">Link de afiliado</p>
+            <div className="relative">
+
             <Link2 className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={affiliate}
@@ -710,38 +753,40 @@ export function VipAssistant() {
             >
               <Clipboard className="h-3.5 w-3.5" /> Colar
             </button>
+            </div>
+            <p className="text-[10px] text-zinc-500 flex items-center gap-1">
+              <ShieldCheck className="h-3 w-3 text-emerald-500" /> Seu link é validado antes da publicação.
+            </p>
           </div>
-          <p className="text-[10px] text-zinc-500 flex items-center gap-1">
-            <ShieldCheck className="h-3 w-3 text-emerald-500" /> Seu link é validado antes da publicação.
-          </p>
 
-          {/* Checklist */}
+
+          {/* Checklist compacto (chips) */}
           {(stage === "validating" || stage === "ready" || stage === "publishing") && (
-            <div className="space-y-1.5 rounded-xl bg-zinc-50 border border-zinc-100 p-2.5">
+            <div className="flex flex-wrap gap-1.5">
               {[
-                { k: "found", label: "Produto encontrado" },
-                { k: "category", label: "Categoria identificada" },
-                { k: "prepared", label: "Dados preparados" },
-                { k: "ready", label: "Pronto para publicar" },
+                { k: "found", label: "Produto" },
+                { k: "category", label: "Categoria" },
+                { k: "prepared", label: "Dados" },
+                { k: "ready", label: "Pronto" },
               ].map((row) => {
                 const done = (checklist as any)[row.k] as boolean;
                 return (
-                  <div key={row.k} className="flex items-center gap-2 text-xs">
-                    <div
-                      className={`h-4 w-4 rounded-full flex items-center justify-center ${
-                        done ? "bg-emerald-500" : "bg-zinc-200"
-                      }`}
-                    >
-                      {done && <Check className="h-3 w-3 text-white" />}
-                    </div>
-                    <span className={done ? "text-zinc-800 font-medium" : "text-zinc-500"}>
-                      {row.label}
-                    </span>
-                  </div>
+                  <span
+                    key={row.k}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold border ${
+                      done
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : "bg-zinc-50 border-zinc-200 text-zinc-400"
+                    }`}
+                  >
+                    {done ? <Check className="h-3 w-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-zinc-300" />}
+                    {row.label}
+                  </span>
                 );
               })}
             </div>
           )}
+
 
           {stage === "ask_affiliate" || stage === "validating" ? (
             <button
