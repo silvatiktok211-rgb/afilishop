@@ -44,7 +44,7 @@ const ICON_OPTIONS = [
   { value: "icon:book", label: "Papelaria", Icon: BookOpen },
 ];
 
-const isImageValue = (value?: string | null) =>\n  !!value && /^(?:https?:\\/\\/|\\/)/i.test(value);
+const isImageValue = (value?: string | null) => !!value && /^(?:https?:\/\/|\/)/i.test(value);
 
 function CategoryVisual({
   value,
