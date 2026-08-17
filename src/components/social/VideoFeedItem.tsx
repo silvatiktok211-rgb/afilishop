@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Heart, MessageCircle, Share2, Music2, Trash2, Bookmark, ShieldAlert, UserPlus } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from "framer-motion";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type TargetAndTransition,
+} from "framer-motion";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,7 +87,6 @@ export function VideoFeedItem({
   const [reasonChoice, setReasonChoice] = useState<string>(MODERATION_REASONS[0]);
   const [reasonOther, setReasonOther] = useState("");
   const [speed, setSpeed] = useState(1);
-  const [showProductCard, setShowProductCard] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const SPEEDS = [1, 1.5, 2, 3];
   const isOwner = !!user && user.id === video.user_id;
@@ -92,20 +96,6 @@ export function VideoFeedItem({
   const hashtags = (video.description?.match(/#[\p{L}0-9_]+/gu) ?? []).slice(0, 5);
   const caption = (video.description ?? "").replace(/#[\p{L}0-9_]+/gu, "").replace(/\s+/g, " ").trim();
   const hasProduct = Boolean(video.product_id || video.product_external_url || video.product_title);
-
-  useEffect(() => {
-    if (!isActive || !hasProduct) {
-      setShowProductCard(false);
-      return;
-    }
-
-    const timeoutId = window.setTimeout(
-      () => setShowProductCard(true),
-      prefersReducedMotion ? 0 : 700,
-    );
-
-    return () => window.clearTimeout(timeoutId);
-  }, [hasProduct, isActive, prefersReducedMotion, video.id]);
 
 
   const maxProgressRef = useRef(0);
@@ -510,7 +500,7 @@ export function VideoFeedItem({
           <Music2 className="h-3 w-3" /> Som original
         </div>
         <AnimatePresence>
-          {showProductCard && (
+          {isActive && hasProduct && (
             <motion.div
               key={`video-product-${video.id}`}
               initial={
@@ -518,17 +508,29 @@ export function VideoFeedItem({
                   ? { opacity: 0 }
                   : { opacity: 0, y: 24, scale: 0.96 }
               }
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: 12, scale: 0.98 }
-              }
-              transition={
-                prefersReducedMotion
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                transition: prefersReducedMotion
                   ? { duration: 0.15 }
-                  : { type: "spring", stiffness: 280, damping: 25, mass: 0.7 }
-              }
+                  : {
+                      delay: 0.7,
+                      type: "spring",
+                      stiffness: 280,
+                      damping: 25,
+                      mass: 0.7,
+                    },
+              }}
+              exit={{
+                opacity: 0,
+                y: prefersReducedMotion ? 0 : 12,
+                scale: prefersReducedMotion ? 1 : 0.98,
+                transition: {
+                  duration: prefersReducedMotion ? 0.1 : 0.18,
+                  ease: "easeOut",
+                },
+              }}
               className="pt-1"
             >
               <VideoProductCard
