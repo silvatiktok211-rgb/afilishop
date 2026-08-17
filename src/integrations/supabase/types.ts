@@ -969,6 +969,7 @@ export type Database = {
       ml_products: {
         Row: {
           affiliate_link: string
+          attributes: Json
           availability: boolean
           created_at: string
           current_price: number
@@ -981,13 +982,19 @@ export type Database = {
           original_affiliate_url: string | null
           original_price: number | null
           quantity: number
+          rating_average: number | null
+          rating_count: number | null
+          reviews: Json
           slot_number: number
+          sold_quantity: number
+          free_shipping: boolean
           thumbnail: string | null
           title: string
           user_id: string
         }
         Insert: {
           affiliate_link: string
+          attributes?: Json
           availability?: boolean
           created_at?: string
           current_price: number
@@ -1000,13 +1007,19 @@ export type Database = {
           original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
+          rating_average?: number | null
+          rating_count?: number | null
+          reviews?: Json
           slot_number: number
+          sold_quantity?: number
+          free_shipping?: boolean
           thumbnail?: string | null
           title: string
           user_id: string
         }
         Update: {
           affiliate_link?: string
+          attributes?: Json
           availability?: boolean
           created_at?: string
           current_price?: number
@@ -1019,7 +1032,12 @@ export type Database = {
           original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
+          rating_average?: number | null
+          rating_count?: number | null
+          reviews?: Json
           slot_number?: number
+          sold_quantity?: number
+          free_shipping?: boolean
           thumbnail?: string | null
           title?: string
           user_id?: string
@@ -2606,6 +2624,7 @@ export type Database = {
           ml_product_id: string
           permalink: string | null
           price: number | null
+          product_snapshot: Json | null
           thumbnail: string | null
           title: string | null
           user_id: string
@@ -2616,6 +2635,7 @@ export type Database = {
           ml_product_id: string
           permalink?: string | null
           price?: number | null
+          product_snapshot?: Json | null
           thumbnail?: string | null
           title?: string | null
           user_id: string
@@ -2626,6 +2646,7 @@ export type Database = {
           ml_product_id?: string
           permalink?: string | null
           price?: number | null
+          product_snapshot?: Json | null
           thumbnail?: string | null
           title?: string | null
           user_id?: string
