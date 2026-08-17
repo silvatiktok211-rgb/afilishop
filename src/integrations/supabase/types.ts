@@ -1306,24 +1306,30 @@ export type Database = {
       product_clicks: {
         Row: {
           clicked_at: string
+          clicked_day: string
           id: string
           product_id: string
           store_name: string
           user_id: string | null
+          visitor_key: string | null
         }
         Insert: {
           clicked_at?: string
+          clicked_day?: string
           id?: string
           product_id: string
           store_name: string
           user_id?: string | null
+          visitor_key?: string | null
         }
         Update: {
           clicked_at?: string
+          clicked_day?: string
           id?: string
           product_id?: string
           store_name?: string
           user_id?: string | null
+          visitor_key?: string | null
         }
         Relationships: [
           {
@@ -1565,20 +1571,26 @@ export type Database = {
         Row: {
           id: string
           product_id: string
-          user_id: string
+          user_id: string | null
           viewed_at: string
+          viewed_day: string
+          visitor_key: string | null
         }
         Insert: {
           id?: string
           product_id: string
-          user_id: string
+          user_id?: string | null
           viewed_at?: string
+          viewed_day?: string
+          visitor_key?: string | null
         }
         Update: {
           id?: string
           product_id?: string
-          user_id?: string
+          user_id?: string | null
           viewed_at?: string
+          viewed_day?: string
+          visitor_key?: string | null
         }
         Relationships: []
       }

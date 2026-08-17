@@ -253,39 +253,65 @@ export const getDashboardStats = createServerFn({ method: "GET" })
  */
 export const recordVideoProgress = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const o = input as { videoId: string; progressPct: number; durationSeconds?: number };
-    if (typeof o?.videoId !== "string") throw new Error("videoId required");
+    const value = input as {
+      videoId: string;
+      progressPct: number;
+      durationSeconds?: number;
+    };
+    if (typeof value?.videoId !== "string") throw new Error("videoId required");
     return {
-      videoId: o.videoId,
-      progressPct: Math.max(0, Math.min(100, Math.round(o.progressPct))),
-      durationSeconds: o.durationSeconds,
+      videoId: value.videoId,
+      progressPct: Math.max(0, Math.min(100, Math.round(value.progressPct))),
+      durationSeconds: value.durationSeconds,
     };
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("video_view_events").insert({
+    const { error } = await supabaseAdmin.from("video_view_events").insert({
       video_id: data.videoId,
       progress_pct: data.progressPct,
       completed: data.progressPct >= 80,
       duration_seconds: data.durationSeconds,
     });
+    if (error) throw new Error(error.message);
+
+    const { count } = await supabaseAdmin
+      .from("video_view_events")
+      .select("id", { count: "exact", head: true })
+      .eq("video_id", data.videoId);
+    await supabaseAdmin
+      .from("social_videos")
+      .update({ views_count: count ?? 0 })
+      .eq("id", data.videoId);
+
     return { ok: true };
   });
 
 /**
- * Record video share
+ * Record a share completed by the browser.
  */
 export const recordVideoShare = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
-    const o = input as { videoId: string; channel?: string };
-    if (typeof o?.videoId !== "string") throw new Error("videoId required");
-    return { videoId: o.videoId, channel: o.channel ?? "native" };
+    const value = input as { videoId: string; channel?: string };
+    if (typeof value?.videoId !== "string") throw new Error("videoId required");
+    return { videoId: value.videoId, channel: value.channel ?? "native" };
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("video_shares").insert({
+    const { error } = await supabaseAdmin.from("video_shares").insert({
       video_id: data.videoId,
       channel: data.channel,
     });
+    if (error) throw new Error(error.message);
+
+    const { count } = await supabaseAdmin
+      .from("video_shares")
+      .select("id", { count: "exact", head: true })
+      .eq("video_id", data.videoId);
+    await supabaseAdmin
+      .from("social_videos")
+      .update({ shares_count: count ?? 0 })
+      .eq("id", data.videoId);
+
     return { ok: true };
   });

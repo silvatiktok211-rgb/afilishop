@@ -6,7 +6,8 @@ import { awardPoints } from "@/lib/points.functions";
 import { getShared, setShared, useSharedResource } from "@/lib/shared-store";
 
 export const POINT_RULES = {
-  purchase: 50,
+  store_visit: 50,
+  purchase: 50, // Legacy alias; new clicks use store_visit.
   ad_watched: 10,
 } as const;
 
