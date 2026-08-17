@@ -5,21 +5,83 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import type { Database } from "@/integrations/supabase/types";
 import { sendFcmToTokens } from "./fcm.server";
 
+const PROMO_NOTIFICATION_TYPES = new Set([
+  "promo",
+  "new_product",
+  "abandoned_cart",
+  "opportunity",
+  "upgrade_suggestion",
+]);
+const PRICE_NOTIFICATION_TYPES = new Set([
+  "price_drop",
+  "price_up",
+  "product_back",
+  "price_reduction",
+  "favorite_discount",
+]);
+
 async function collectFcmTokens(
   admin: ReturnType<typeof createClient<Database>>,
   scope: { all?: boolean; userIds?: string[] },
+  notificationType: string,
 ): Promise<string[]> {
-  let q = admin.from("profiles").select("fcm_token").not("fcm_token", "is", null);
+  let q = admin
+    .from("profiles")
+    .select("id,fcm_token")
+    .not("fcm_token", "is", null);
   if (!scope.all && scope.userIds?.length) q = q.in("id", scope.userIds);
   const { data, error } = await q;
   if (error) {
     console.warn("[notifications] fetch fcm_tokens failed:", error);
     return [];
   }
+
+  const profileRows = (data ?? []) as Array<{
+    id: string;
+    fcm_token: string | null;
+  }>;
+  if (profileRows.length === 0) return [];
+
+  const { data: preferenceRows, error: preferenceError } = await admin
+    .from("notification_preferences")
+    .select("user_id,allow_promo,allow_price_alerts")
+    .in(
+      "user_id",
+      profileRows.map((row) => row.id),
+    );
+  if (preferenceError) {
+    console.warn(
+      "[notifications] fetch notification preferences failed:",
+      preferenceError,
+    );
+  }
+  const preferencesByUser = new Map(
+    (preferenceRows ?? []).map(
+      (row: any) =>
+        [
+          row.user_id as string,
+          {
+            allowPromo: row.allow_promo !== false,
+            allowPriceAlerts: row.allow_price_alerts !== false,
+          },
+        ] as const,
+    ),
+  );
+
   return Array.from(
     new Set(
-      (data ?? [])
-        .map((r: any) => r.fcm_token as string | null)
+      profileRows
+        .filter((row) => {
+          const preferences = preferencesByUser.get(row.id);
+          if (PROMO_NOTIFICATION_TYPES.has(notificationType)) {
+            return preferences?.allowPromo ?? true;
+          }
+          if (PRICE_NOTIFICATION_TYPES.has(notificationType)) {
+            return preferences?.allowPriceAlerts ?? true;
+          }
+          return true;
+        })
+        .map((row) => row.fcm_token)
         .filter((t): t is string => !!t && t.length > 10),
     ),
   );
@@ -92,7 +154,7 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       });
       if (error) throw new Error(error.message);
 
-      const tokens = await collectFcmTokens(admin, { all: true });
+      const tokens = await collectFcmTokens(admin, { all: true }, data.type);
       const push = await sendFcmToTokens(tokens, {
         title: data.title,
         body: data.body,
@@ -118,7 +180,11 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       const { error } = await admin.from("notifications").insert(inserts);
       if (error) throw new Error(error.message);
 
-      const tokens = await collectFcmTokens(admin, { userIds: data.userIds });
+      const tokens = await collectFcmTokens(
+        admin,
+        { userIds: data.userIds },
+        data.type,
+      );
       const push = await sendFcmToTokens(tokens, {
         title: data.title,
         body: data.body,
@@ -133,10 +199,11 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       if (!data.userEmail) {
         throw new Error("userEmail is required when target=user");
       }
-      const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({
-        page: 1,
-        perPage: 200,
-      });
+      const { data: usersList, error: listErr } =
+        await admin.auth.admin.listUsers({
+          page: 1,
+          perPage: 200,
+        });
       if (listErr) throw new Error(listErr.message);
       const target = usersList.users.find(
         (u) => u.email?.toLowerCase() === data.userEmail!.toLowerCase(),
@@ -153,7 +220,11 @@ export const sendAdminNotification = createServerFn({ method: "POST" })
       });
       if (error) throw new Error(error.message);
 
-      const tokens = await collectFcmTokens(admin, { userIds: [target.id] });
+      const tokens = await collectFcmTokens(
+        admin,
+        { userIds: [target.id] },
+        data.type,
+      );
       const push = await sendFcmToTokens(tokens, {
         title: data.title,
         body: data.body,
@@ -191,7 +262,9 @@ export const setUserRole = createServerFn({ method: "POST" })
         .insert({ user_id: data.userId, role: data.role });
       if (error) throw new Error(error.message);
     } else {
-      await admin.from("user_roles").insert({ user_id: data.userId, role: "user" });
+      await admin
+        .from("user_roles")
+        .insert({ user_id: data.userId, role: "user" });
     }
 
     // Also update profiles table for consistency
@@ -217,7 +290,9 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
     if (!SUPABASE_URL || !SERVICE_KEY) {
-      console.error("[listUsersWithRoles] Server misconfigured: Missing env vars");
+      console.error(
+        "[listUsersWithRoles] Server misconfigured: Missing env vars",
+      );
       throw new Error("Erro interno: Servidor não configurado corretamente.");
     }
 
@@ -229,7 +304,9 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     console.log("[listUsersWithRoles] Querying profiles table...");
     const { data: profiles, error: profErr } = await admin
       .from("profiles")
-      .select("id, status, display_name, phone, created_at, verification_type, role, is_admin, live_permission")
+      .select(
+        "id, status, display_name, phone, created_at, verification_type, role, is_admin, live_permission",
+      )
       .order("created_at", { ascending: false });
 
     if (profErr) {
@@ -266,7 +343,10 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
     const emailById = new Map<string, string>();
     try {
       console.log("[listUsersWithRoles] fetching auth users...");
-      const { data: list, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      const { data: list, error } = await admin.auth.admin.listUsers({
+        page: 1,
+        perPage: 1000,
+      });
       if (error) {
         console.error("[listUsersWithRoles] auth listUsers failed:", error);
       } else {
@@ -379,7 +459,9 @@ export const setUserLivePermission = createServerFn({ method: "POST" })
 
 export const deleteNotification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({ id: z.string().uuid() }).parse(input),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
 
@@ -405,7 +487,9 @@ export const deleteNotification = createServerFn({ method: "POST" })
 
 export const deleteGlobalNotification = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z.object({ id: z.string().uuid() }).parse(input),
+  )
   .handler(async ({ data, context }) => {
     await assertAdminUser(context, "deleteGlobalNotification");
 
