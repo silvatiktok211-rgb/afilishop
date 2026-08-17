@@ -41,10 +41,14 @@ export function FollowButton({
     };
   }, [user, targetUserId]);
 
-  if (!user || user.id === targetUserId) return null;
+  if (user?.id === targetUserId) return null;
   if (hideWhenFollowing && following) return null;
 
   const toggle = async () => {
+    if (!user) {
+      navigate({ to: "/login" });
+      return;
+    }
     setBusy(true);
     try {
       if (following) {
@@ -100,4 +104,3 @@ export function FollowButton({
     </Button>
   );
 }
-

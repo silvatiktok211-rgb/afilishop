@@ -263,9 +263,8 @@ function AccountPage() {
   };
 
   const adsEnabled = siteSettings?.ads_enabled !== false;
-  // @ts-ignore - locale exists in DB
   const isRegionDisabled = siteSettings?.disabled_regions?.includes(
-    profile?.locale || "",
+    (profile as any)?.locale || "",
   );
   const showAds = adsEnabled && !isRegionDisabled;
 
