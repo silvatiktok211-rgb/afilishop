@@ -48,13 +48,44 @@ const CATEGORY_ICONS = [
   { value: "icon:book", Icon: BookOpen },
 ];
 
+const CATEGORY_ARTWORK_BY_SLUG: Record<string, string> = {
+  automotivo: "/categories/automotivo.webp",
+  bebes: "/categories/bebes-infantil.webp",
+  "beleza-e-cuidados": "/categories/beleza-cuidados.webp",
+  brinquedos: "/categories/brinquedos.webp",
+  calcados: "/categories/moda.webp",
+  "casa-e-cozinha": "/categories/casa-cozinha.webp",
+  "casa-e-decoracao": "/categories/casa-decoracao.webp",
+  eletronicos: "/categories/eletronicos.webp",
+  esportes: "/categories/esportes.webp",
+  ferramentas: "/categories/ferramentas.webp",
+  games: "/categories/games.webp",
+  informatica: "/categories/informatica.webp",
+  livros: "/categories/livros.webp",
+  "malas-e-bolsas": "/categories/moda.webp",
+  "material-escolar": "/categories/material-escolar.webp",
+  "moda-bebes-e-infantil": "/categories/bebes-infantil.webp",
+  "moda-feminina": "/categories/moda.webp",
+  "moda-masculina": "/categories/moda.webp",
+  "ofertas-do-dia": "/categories/promocoes-ofertas.webp",
+  outros: "/categories/outros.webp",
+  perfumaria: "/categories/beleza-cuidados.webp",
+  "pet-shop": "/categories/pet-shop.webp",
+  promocoes: "/categories/promocoes-ofertas.webp",
+  saude: "/categories/saude.webp",
+  smartphones: "/categories/smartphones.webp",
+  "video-gamer": "/categories/games.webp",
+};
+
 const isCategoryImage = (value?: string | null) =>\n  !!value && /^(?:https?:\\/\\/|\\/)/i.test(value);
 
 function CategoryVisual({ category }: { category: Category }) {
-  if (isCategoryImage(category.icon)) {
+  const visual = CATEGORY_ARTWORK_BY_SLUG[category.slug] ?? category.icon;
+
+  if (isCategoryImage(visual)) {
     return (
       <img
-        src={category.icon!}
+        src={visual!}
         alt={category.name}
         className="h-full w-full object-contain p-1"
         loading="lazy"
@@ -62,9 +93,9 @@ function CategoryVisual({ category }: { category: Category }) {
       />
     );
   }
-  const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
+  const option = CATEGORY_ICONS.find((item) => item.value === visual);
   if (option) return <option.Icon className="h-6 w-6 text-primary" />;
-  return <span className="text-lg">{category.icon || category.name.slice(0, 1)}</span>;
+  return <span className="text-lg">{visual || category.name.slice(0, 1)}</span>;
 }
 
 
