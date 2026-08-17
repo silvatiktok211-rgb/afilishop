@@ -92,7 +92,7 @@ export function PremiumVideosSection() {
                   className="relative block aspect-[9/14] rounded-2xl overflow-hidden bg-zinc-900 shadow-md hover:shadow-lg transition-shadow group"
                 >
                   {v.product_image ? (
-                    <img src={v.product_image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                    <img src={v.product_image} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                   ) : (
                     <video
                       src={v.video_url}
@@ -121,7 +121,7 @@ export function PremiumVideosSection() {
                   <div className="absolute bottom-2 left-2 right-2 flex items-center gap-1.5">
                     <div className="h-5 w-5 rounded-full overflow-hidden bg-white/30 ring-1 ring-white/40 shrink-0">
                       {v.profile?.avatar_url && (
-                        <img src={v.profile.avatar_url} alt="" className="h-full w-full object-cover" />
+                        <img src={v.profile.avatar_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       )}
                     </div>
                     <span className="text-[10px] font-bold text-white truncate drop-shadow">@{dn}</span>
@@ -136,3 +136,4 @@ export function PremiumVideosSection() {
     </section>
   );
 }
+

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "@tanstack/react-router";
 import { Heart, ImageIcon, Crown, Sparkles, BadgeCheck, Star, TrendingUp } from "lucide-react";
 import { formatPrice } from "@/lib/format";
@@ -48,7 +49,7 @@ function formatCompact(n: number) {
   return String(n);
 }
 
-export function ProductCard({ product, compact = false }: { product: ProductCardData; compact?: boolean }) {
+export const ProductCard = memo(function ProductCard({ product, compact = false }: { product: ProductCardData; compact?: boolean }) {
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
   const { trackClick } = useTracking();
@@ -84,6 +85,7 @@ export function ProductCard({ product, compact = false }: { product: ProductCard
             src={product.image_url}
             alt={product.title}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-[1.04]"
           />
         ) : (
@@ -186,4 +188,5 @@ export function ProductCard({ product, compact = false }: { product: ProductCard
       {CardContent}
     </Link>
   );
-}
+});
+

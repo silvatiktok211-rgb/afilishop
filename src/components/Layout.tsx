@@ -1,6 +1,6 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCircle, Film, Plus } from "lucide-react";
-import { useState, useEffect, type FormEvent } from "react";
+import { lazy, Suspense, useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
 import { useSettings } from "@/hooks/useSettings";
@@ -8,15 +8,21 @@ import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
 import { FabMenu } from "@/components/FabMenu";
 import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
 import afilishopLight from "@/assets/afilishop-light.png.asset.json";
+
+const PushPermissionPrompt = lazy(() =>
+  import("@/components/PushPermissionPrompt").then((module) => ({
+    default: module.PushPermissionPrompt,
+  })),
+);
 
 export function Layout() {
   const navigate = useNavigate();
   const { user, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
+  const [loadPushPrompt, setLoadPushPrompt] = useState(false);
   // Shared cache: one request for the whole app instead of one per component.
   const { settings, refresh: refreshSettings } = useSettings();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -102,11 +108,38 @@ export function Layout() {
   const isPostar = path.startsWith("/postar");
   const hideOverlays = isVideos || isChatDetail || isPostar;
 
+  // Push notifications pull Firebase into the browser. Load that optional chunk
+  // only after the critical interface is interactive.
+  useEffect(() => {
+    if (!user || hideOverlays) {
+      setLoadPushPrompt(false);
+      return;
+    }
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    let timeoutId: number | undefined;
+    let idleId: number | undefined;
+
+    if (idleWindow.requestIdleCallback) {
+      idleId = idleWindow.requestIdleCallback(() => setLoadPushPrompt(true), { timeout: 2500 });
+    } else {
+      timeoutId = window.setTimeout(() => setLoadPushPrompt(true), 1800);
+    }
+
+    return () => {
+      if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [user?.id, hideOverlays]);
+
   return (
-    <div className={`min-h-screen bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}>
+    <div className={`min-h-screen min-w-0 overflow-x-clip bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}>
 
       {canManageProducts && !hideOverlays && (
-        <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
+        <div className={`fixed right-5 z-40 md:right-10 ${waHref ? "bottom-60 md:bottom-44" : "bottom-44 md:bottom-28"}`}>
           <Link
             to="/admin"
             aria-label="Admin"
@@ -136,13 +169,13 @@ export function Layout() {
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
-                <img src={logo.content} alt="AfiliShop Logo" className="h-8 w-auto max-w-[130px] object-contain" />
+                <img src={logo.content} alt="AfiliShop Logo" decoding="async" className="h-8 w-auto max-w-[130px] object-contain" />
               ) : logo?.type === "video" ? (
-                <video src={logo.content} autoPlay muted loop playsInline className="h-8 w-auto rounded-lg" />
+                <video src={logo.content} autoPlay muted loop playsInline preload="metadata" className="h-8 w-auto rounded-lg" />
               ) : (
                 <>
-                  <img src={afilishopLight.url} alt="Afilishop" className="h-8 w-8 rounded-full object-cover dark:hidden" />
-                  <img src={afilishopDark.url} alt="Afilishop" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
+                  <img src={afilishopLight.url} alt="Afilishop" decoding="async" className="h-8 w-8 rounded-full object-cover dark:hidden" />
+                  <img src={afilishopDark.url} alt="Afilishop" decoding="async" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
                   <span className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
                     {logo?.full_name?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{logo?.full_name?.includes('SHOP') ? 'SHOP' : ''}</span>
                   </span>
@@ -185,11 +218,15 @@ export function Layout() {
         </header>
       )}
 
-      <main className={isVideos ? "" : "mx-auto max-w-6xl"}>
+      <main className={isVideos ? "min-w-0" : "mx-auto min-w-0 max-w-6xl"}>
         <Outlet />
       </main>
 
-      {!hideOverlays && <PushPermissionPrompt />}
+      {!hideOverlays && loadPushPrompt && (
+        <Suspense fallback={null}>
+          <PushPermissionPrompt />
+        </Suspense>
+      )}
 
       {!hideOverlays && (
         <nav className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[72px] items-end border-t border-border/70 bg-card/95 px-1 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-20px_oklch(0.18_0.02_260/0.35)] md:hidden">
@@ -203,3 +240,4 @@ export function Layout() {
     </div>
   );
 }
+

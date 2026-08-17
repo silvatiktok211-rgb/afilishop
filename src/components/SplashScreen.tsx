@@ -8,9 +8,9 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
 
   useEffect(() => {
     if (splash.loading) return;
-    // Se o admin desativou a splash OU não há imagem customizada, exibimos a versão padrão por 1.6s
-    // Se há imagem e habilitada, exibimos por 2.5s
-    const duration = splash.enabled && splash.image_url ? 2500 : 1600;
+    // Mantém a identidade visual sem bloquear desnecessariamente a primeira interação.
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const duration = reduceMotion ? 250 : splash.enabled && splash.image_url ? 1400 : 850;
     const t = setTimeout(() => {
       setShow(false);
       setTimeout(() => onDone?.(), 350);
@@ -42,6 +42,8 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               src={splash.image_url}
               alt="Splash"
+              decoding="async"
+              fetchPriority="high"
               className="h-full w-full object-cover"
             />
           ) : (
@@ -79,3 +81,4 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
     </AnimatePresence>
   );
 }
+

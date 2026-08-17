@@ -85,7 +85,9 @@ export function PremiumHeroCarousel({ banners }: { banners?: Banner[] }) {
           <img
             src={slide.media_url}
             alt={slide.title ?? "Destaque"}
-            loading="eager"
+            loading={idx === 0 ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={idx === 0 ? "high" : "auto"}
             draggable={false}
             className="absolute inset-0 h-full w-full object-cover"
           />
@@ -173,3 +175,4 @@ export function PremiumHeroCarousel({ banners }: { banners?: Banner[] }) {
     </div>
   );
 }
+
