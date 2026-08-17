@@ -136,6 +136,42 @@ export function normalizeBrazilianQuery(rawQuery: string): string {
   return value.replace(/\b(?:me ve 1|me ve|quero 1|quero um|quero uma|preciso 1|preciso de|to procurando|estou procurando|me arruma|me mostra)\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Monta um conjunto pequeno de consultas para aumentar recall sem dicionário
+ * fechado. O LLM pode descobrir sinônimos de qualquer categoria; a consulta
+ * original permanece como proteção contra uma interpretação incompleta.
+ */
+export function buildUniversalQueries(
+  rawQuery: string,
+  intent: Pick<UniversalIntent, "optimizedQuery" | "alternatives" | "headSynonyms" | "productHead">,
+): string[] {
+  const queries: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: unknown) => {
+    const query = String(value ?? "").trim();
+    const key = query.toLocaleLowerCase("pt-BR");
+    if (query.length >= 2 && !seen.has(key)) {
+      seen.add(key);
+      queries.push(query);
+    }
+  };
+
+  add(intent.optimizedQuery);
+  const head = String(intent.productHead ?? "").trim();
+  const optimized = String(intent.optimizedQuery ?? "").trim();
+  if (head && optimized) {
+    const escapedHead = head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const synonym of intent.headSynonyms ?? []) {
+      const replacement = String(synonym ?? "").trim();
+      if (!replacement || replacement.toLocaleLowerCase("pt-BR") === head.toLocaleLowerCase("pt-BR")) continue;
+      add(optimized.replace(new RegExp(`\\b${escapedHead}\\b`, "i"), replacement));
+    }
+  }
+  add(normalizeBrazilianQuery(rawQuery) || rawQuery);
+  for (const alternative of intent.alternatives ?? []) add(alternative);
+  return queries.slice(0, 3);
+}
+
 function inferBrazilianPricePreference(rawQuery: string): UniversalIntent["pricePreference"] {
   const n = norm(rawQuery);
   if (/\b(?:bom e barato|custo beneficio|custo-beneficio|custo x beneficio|que valha a pena)\b/.test(n)) return "value";

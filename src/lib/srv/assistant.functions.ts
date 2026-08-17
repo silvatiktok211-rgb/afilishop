@@ -692,12 +692,6 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // quando o usuário seleciona explicitamente a ação de ampliar a busca.
     const intent = await engine.interpretUniversalIntent(data.query, llmJson);
 
-    // A consulta otimizada é suficiente na maior parte dos casos. No máximo
-    // uma alternativa é usada como contingência, protegendo o limite da API.
-    const queries = [intent.optimizedQuery, data.query, ...intent.alternatives]
-      .filter((q, i, arr) => q && arr.indexOf(q) === i)
-      .slice(0, 2);
-
     // O próprio ML informa os domínios/categorias compatíveis com a intenção.
     // Isso impede, por exemplo, "roupa masculina" de retornar fantasia pet.
     const discovery = await discoverMercadoLivreDomains(intent.optimizedQuery || data.query);
@@ -721,11 +715,16 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // restringe a consulta à classe de produto pedida (TV é TV, perfume é
     // perfume) antes mesmo de qualquer filtro local.
     const primaryDomain = discovery[0]?.domain_id ?? null;
-    outer: for (const q of queries) {
+    const queries = engine.buildUniversalQueries(data.query, intent);
+    outer: for (let queryIndex = 0; queryIndex < queries.length; queryIndex++) {
+      const q = queries[queryIndex];
+      // A primeira tentativa usa a âncora oficial; as demais preservam recall
+      // para sinônimos, nomes populares e categorias novas do catálogo.
+      const domainForQuery = queryIndex === 0 ? primaryDomain : null;
       for (const offset of pages) {
-        let r = await searchMercadoLivreProducts(q, 50, offset, primaryDomain);
+        let r = await searchMercadoLivreProducts(q, 50, offset, domainForQuery);
         // Se a âncora de domínio for restritiva demais, repetimos sem ela.
-        if ((!r.ok && r.code === "SEARCH_EMPTY") && primaryDomain) {
+        if ((!r.ok && r.code === "SEARCH_EMPTY") && domainForQuery) {
           r = await searchMercadoLivreProducts(q, 50, offset);
         }
         if (!r.ok) {

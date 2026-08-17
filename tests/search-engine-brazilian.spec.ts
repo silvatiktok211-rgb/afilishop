@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   heuristicIntent,
   normalizeBrazilianQuery,
+  buildUniversalQueries,
   evaluateCandidate,
   type EngineCandidate,
   type UniversalIntent,
@@ -47,6 +48,28 @@ test("converte modelo escrito por extenso e mantém a intenção", () => {
   assert.equal(intent.productHead, "iphone");
   assert.equal(intent.optimizedQuery, "iphone 15 128gb");
   assert.equal(intent.attributes[0]?.value, "128gb");
+});
+
+test("expande qualquer categoria com sinônimos dinâmicos sem dicionário fixo", () => {
+  const queries = buildUniversalQueries("quero uma maquina de bordar industrial", {
+    productHead: "maquina de bordar industrial",
+    headSynonyms: ["bordadeira industrial", "maquina de bordado"],
+    optimizedQuery: "maquina de bordar industrial para atelie",
+    alternatives: ["bordadeira industrial para atelie"],
+  });
+  assert.deepEqual(queries, [
+    "maquina de bordar industrial para atelie",
+    "bordadeira industrial para atelie",
+    "maquina de bordado para atelie",
+  ]);
+
+  const uncommon = buildUniversalQueries("quero um suporte de plantas suspenso", {
+    productHead: "suporte de plantas suspenso",
+    headSynonyms: ["cachepot suspenso"],
+    optimizedQuery: "suporte de plantas suspenso",
+    alternatives: [],
+  });
+  assert.deepEqual(uncommon, ["suporte de plantas suspenso", "cachepot suspenso"]);
 });
 
 test("não elimina produto correto por preferência subjetiva ausente no título", () => {
