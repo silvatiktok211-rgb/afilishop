@@ -1,0 +1,1 @@
+Temporary marker used to trigger Lovable preview synchronization with main.
