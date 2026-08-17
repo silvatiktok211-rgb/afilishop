@@ -183,3 +183,22 @@ test("diversidade usa marca oficial, sem inferir a primeira palavra do título",
   const result = runRelevanceEngine([samsung], intent, "strict");
   assert.equal(result.accepted[0]?.id, "MLB-SAMSUNG");
 });
+
+test("aceita resumo leve do catálogo quando a busca não declarou preço", () => {
+  const lightweight = {
+    ...candidate("MLB-LIGHT", "Smart TV 55 polegadas 4K"),
+    price: 0,
+  };
+  const result = evaluateCandidate(lightweight, productIntent, "strict");
+  assert.equal(result.accept, true);
+});
+
+test("mantém resumo sem preço para confirmação após a escolha", () => {
+  const lightweight = {
+    ...candidate("MLB-NO-PRICE", "Smart TV 55 polegadas 4K"),
+    price: 0,
+  };
+  const budgetIntent: UniversalIntent = { ...productIntent, priceMax: 3000 };
+  const result = evaluateCandidate(lightweight, budgetIntent, "strict");
+  assert.equal(result.accept, true);
+});

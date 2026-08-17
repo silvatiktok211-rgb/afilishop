@@ -112,8 +112,18 @@
 
 @layer base {
   * { border-color: var(--color-border); }
-  html, body { height: 100%; }
+  html, body {
+    height: 100%;
+    max-width: 100%;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   body {
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-x: clip;
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
@@ -166,6 +176,22 @@
   .animate-typing-dot { animation: typing-dot 1.2s infinite ease-in-out; }
 }
 
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Correção de legibilidade no tema escuro                             */
 /* Telas antigas usam superfícies/textos claros fixos (bg-white,       */
@@ -212,6 +238,7 @@
 .dark img.bg-white {
   background-color: oklch(0.97 0 0) !important;
 }
+
 
 
 

@@ -1,23 +1,23 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Heart, ExternalLink, ShieldCheck, CreditCard, Package, CheckCircle2, Send } from "lucide-react";
+import { Heart, ExternalLink, ShieldCheck, Send } from "lucide-react";
 import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/format";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useAuth } from "@/hooks/useAuth";
+import { useTracking } from "@/hooks/useTracking";
+import { usePoints } from "@/hooks/usePoints";
 import { TrustBadges } from "@/components/TrustBadges";
 import { BuyButton } from "@/components/BuyButton";
 import { PriceBadge, computeTrend } from "@/components/PriceBadge";
 import { detectStore } from "@/lib/store-detector";
 import { ProductMediaCarousel } from "@/components/product/ProductMediaCarousel";
 import { ProductSocial } from "@/components/product/ProductSocial";
-import {
-  trackProductDetailView,
-  getProductMLEnrichment,
-} from "@/lib/product-detail.functions";
+import { trackProductDetailView } from "@/lib/product-detail.functions";
+import { getAnalyticsVisitorKey } from "@/lib/analytics-session";
 import { toast } from "sonner";
 
 
@@ -107,9 +107,9 @@ function ProductPage() {
 
   const { isFavorite, toggle } = useFavorites();
   const { user } = useAuth();
+  const { trackClick } = useTracking();
+  const { award } = usePoints();
   const track = useServerFn(trackProductDetailView);
-  const enrichFn = useServerFn(getProductMLEnrichment);
-  const [enrich, setEnrich] = useState<any | null>(null);
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
@@ -134,27 +134,16 @@ function ProductPage() {
     })();
   }, [id]);
 
-  // ML enrichment: detect MLB id from affiliate/source URL and fetch extras
+  // Track one real product view per browser and day.
   useEffect(() => {
     if (!product) return;
-    const candidate = `${product.affiliate_url || ""} ${product.id}`;
-    const hasML = /meli\.la|mercadoliv|mercadolibre|MLB-?\d+/i.test(candidate);
-    if (!hasML) return;
-    const url = (product.affiliate_url || "").trim();
-    if (!url || url.length < 3) return;
-    enrichFn({ data: { input: url } })
-      .then((r: any) => { if (r?.ok) setEnrich(r); })
-      .catch(() => {});
-  }, [product, enrichFn]);
-
-  // Track view (debounced once per mount, only if logged in)
-  useEffect(() => {
-    if (!user || !product) return;
-    const t = setTimeout(() => {
-      track({ data: { productId: product.id } }).catch(() => {});
-    }, 1500);
-    return () => clearTimeout(t);
-  }, [user, product, track]);
+    const visitorKey = getAnalyticsVisitorKey();
+    if (!visitorKey) return;
+    const timer = window.setTimeout(() => {
+      track({ data: { productId: product.id, visitorKey } }).catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [product, track]);
 
   // Update recent views cache
   useEffect(() => {
@@ -165,15 +154,13 @@ function ProductPage() {
     localStorage.setItem("recent_views", JSON.stringify(ids));
   }, [product]);
 
-  const gallery = useMemo(() => {
-    const fromML = Array.isArray(enrich?.pictures) ? enrich.pictures : [];
-    const fromDB = Array.isArray(product?.images) ? product.images : [];
-    const all = [...(product?.image_url ? [product.image_url] : []), ...fromDB, ...fromML];
-    return Array.from(new Set(all.filter((img): img is string => typeof img === "string" && img.length > 0)));
-  }, [enrich, product]);
-
-
-
+  const gallery = Array.from(
+    new Set(
+      [product?.image_url, ...(Array.isArray(product?.images) ? product.images : [])].filter(
+        (image): image is string => typeof image === "string" && image.length > 0,
+      ),
+    ),
+  );
 
   if (product === undefined) {
     return (
@@ -249,6 +236,10 @@ function ProductPage() {
                         href={o.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => {
+                          void trackClick(product.id, s.name);
+                          void award("store_visit", product.id);
+                        }}
                         className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 hover:bg-secondary transition-colors"
                       >
                         <span className="flex items-center gap-2 min-w-0">
@@ -269,61 +260,14 @@ function ProductPage() {
             </div>
           )}
 
-          {enrich && (
-            <div className="mt-5 space-y-3">
-              {enrich.installments && (
-                <div className="rounded-2xl border border-border bg-card p-3 flex items-center gap-3">
-                  <CreditCard className="h-5 w-5 text-primary shrink-0" />
-                  <div className="text-sm">
-                    <span className="font-bold">{enrich.installments.quantity}x de {formatPrice(enrich.installments.amount, enrich.currency)}</span>
-                    <span className="text-muted-foreground"> {enrich.installments.rate === 0 ? "sem juros" : `com juros`}</span>
-                  </div>
-                </div>
-              )}
-              {(enrich.sold_quantity > 0 || enrich.available_quantity > 0) && (
-                <div className="flex flex-wrap gap-2 text-xs">
-                  {enrich.sold_quantity > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 font-semibold text-secondary-foreground">
-                      <CheckCircle2 className="h-3 w-3" /> +{enrich.sold_quantity} vendidos
-                    </span>
-                  )}
-                  {enrich.available_quantity > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-3 py-1 font-semibold text-success">
-                      <Package className="h-3 w-3" /> {enrich.available_quantity} em estoque
-                    </span>
-                  )}
-                  {enrich.condition && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 font-semibold text-muted-foreground capitalize">
-                      {enrich.condition === "new" ? "Novo" : enrich.condition === "used" ? "Usado" : enrich.condition}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {(enrich?.description || product.description) && (
+          {product.description ? (
             <div className="mt-5">
               <h2 className="text-lg font-display font-bold mb-2">Descrição do produto</h2>
               <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-                {enrich?.description || product.description}
+                {product.description}
               </p>
             </div>
-          )}
-
-          {enrich?.attributes?.length > 0 && (
-            <div className="mt-5">
-              <h2 className="text-lg font-display font-bold mb-2">Características</h2>
-              <dl className="rounded-2xl border border-border bg-card divide-y divide-border overflow-hidden">
-                {enrich.attributes.map((a: any, i: number) => (
-                  <div key={i} className="flex justify-between gap-4 px-3 py-2 text-sm">
-                    <dt className="text-muted-foreground">{a.name}</dt>
-                    <dd className="font-medium text-right">{a.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
+          ) : null}
 
 
           <div className="mt-6 flex gap-2 items-stretch">

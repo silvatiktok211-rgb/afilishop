@@ -10,11 +10,18 @@ type MLProd = {
   affiliate_link: string;
   original_affiliate_url?: string;
   title: string;
+  description?: string | null;
   current_price: number;
   original_price: number | null;
   discount_percentage: number | null;
   thumbnail: string | null;
   images: any;
+  attributes?: any;
+  reviews?: any;
+  rating_average?: number | null;
+  rating_count?: number | null;
+  free_shipping?: boolean;
+  sold_quantity?: number;
   availability: boolean;
 };
 
@@ -27,7 +34,7 @@ export function MLProductsSection() {
     (async () => {
       const { data } = await supabase
         .from("ml_products" as any)
-        .select("id, ml_item_id, affiliate_link, original_affiliate_url, title, current_price, original_price, discount_percentage, thumbnail, images, availability")
+        .select("*")
         .eq("availability", true)
         .order("last_updated", { ascending: false })
         .limit(24);
@@ -45,6 +52,14 @@ export function MLProductsSection() {
       price: p.current_price,
       originalPrice: p.original_price,
       discount: p.discount_percentage,
+      description: p.description,
+      images: Array.isArray(p.images) ? p.images : [],
+      attributes: Array.isArray(p.attributes) ? p.attributes : [],
+      reviews: Array.isArray(p.reviews) ? p.reviews : [],
+      ratingAverage: p.rating_average ?? null,
+      ratingCount: p.rating_count ?? null,
+      freeShipping: Boolean(p.free_shipping),
+      soldQuantity: Number(p.sold_quantity ?? 0),
       buyUrl: p.original_affiliate_url || p.affiliate_link,
       productId: p.id,
     });

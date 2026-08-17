@@ -116,7 +116,7 @@ export function PremiumProductsSection() {
                     <Heart className="h-3.5 w-3.5 text-zinc-500" />
                   </span>
                   {img ? (
-                    <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform duration-300" />
+                    <img src={img} alt={p.title} loading="lazy" decoding="async" className="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform duration-300" />
                   ) : null}
                   {(p.discount_percentage ?? 0) > 0 && (
                     <span className="absolute bottom-1.5 left-1.5 rounded-md bg-primary text-white text-[10px] font-black px-1.5 py-0.5">
@@ -135,7 +135,7 @@ export function PremiumProductsSection() {
                   <div className="mt-2 pt-2 border-t border-border/60 flex items-center gap-1.5">
                     <div className="h-5 w-5 rounded-full overflow-hidden bg-muted shrink-0">
                       {p.profile?.avatar_url ? (
-                        <img src={p.profile.avatar_url} alt="" className="h-full w-full object-cover" />
+                        <img src={p.profile.avatar_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       ) : null}
                     </div>
                     <span className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-400 truncate">@{dn}</span>
@@ -152,3 +152,4 @@ export function PremiumProductsSection() {
     </section>
   );
 }
+

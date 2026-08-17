@@ -10,6 +10,7 @@ export type Profile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  bio: string | null;
   status: "active" | "suspended" | "banned";
   is_admin: boolean;
   is_banned: boolean;
@@ -79,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase
           .from("profiles")
           .select(
-            "id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type, streak_atual, streak_maximo, beneficio_streak, ultimo_acesso",
+            "id, display_name, avatar_url, bio, status, is_admin, is_banned, role, verification_type, streak_atual, streak_maximo, beneficio_streak, ultimo_acesso",
           )
           .eq("id", uid)
           .maybeSingle();
@@ -269,3 +270,4 @@ export function useAuth() {
   }
   return context;
 }
+

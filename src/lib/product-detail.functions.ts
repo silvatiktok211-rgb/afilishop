@@ -51,12 +51,68 @@ async function callML(path: string): Promise<Response> {
   return fetch(`${ML_BASE}${path}`, { headers: { Accept: "application/json" } });
 }
 
+const visitorEventSchema = z.object({
+  productId: z.string().uuid(),
+  visitorKey: z.string().uuid(),
+});
+
+async function productExists(productId: string) {
+  const admin = getAdmin();
+  const { data, error } = await admin
+    .from("products")
+    .select("id")
+    .eq("id", productId)
+    .maybeSingle();
+  return !error && !!data;
+}
+
 export const trackProductDetailView = createServerFn({ method: "POST" })
-  .middleware([withSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ productId: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }) => {
-    await context.supabase.from("product_views").insert({ user_id: context.userId, product_id: data.productId });
-    return { ok: true };
+  .inputValidator((input: unknown) => visitorEventSchema.parse(input))
+  .handler(async ({ data }) => {
+    if (!(await productExists(data.productId))) return { ok: false as const };
+
+    const admin = getAdmin();
+    const viewedDay = new Date().toISOString().slice(0, 10);
+    const { error } = await admin.from("product_views").upsert(
+      {
+        product_id: data.productId,
+        visitor_key: data.visitorKey,
+        viewed_day: viewedDay,
+      } as any,
+      {
+        onConflict: "product_id,visitor_key,viewed_day",
+        ignoreDuplicates: true,
+      },
+    );
+
+    return { ok: !error };
+  });
+
+export const trackProductOutboundClick = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    visitorEventSchema
+      .extend({ storeName: z.string().trim().min(1).max(80).default("Direct") })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    if (!(await productExists(data.productId))) return { ok: false as const };
+
+    const admin = getAdmin();
+    const clickedDay = new Date().toISOString().slice(0, 10);
+    const { error } = await admin.from("product_clicks").upsert(
+      {
+        product_id: data.productId,
+        visitor_key: data.visitorKey,
+        clicked_day: clickedDay,
+        store_name: data.storeName,
+      } as any,
+      {
+        onConflict: "product_id,visitor_key,clicked_day",
+        ignoreDuplicates: true,
+      },
+    );
+
+    return { ok: !error };
   });
 
 export const listProductComments = createServerFn({ method: "GET" })

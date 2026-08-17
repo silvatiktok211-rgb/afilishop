@@ -1,6 +1,21 @@
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Search, Home, User as UserIcon, ShieldCheck, LogOut, Crown, MessageCircle, Film, Plus } from "lucide-react";
-import { useState, useEffect, type FormEvent } from "react";
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
+import {
+  Search,
+  Home,
+  User as UserIcon,
+  ShieldCheck,
+  LogOut,
+  Crown,
+  MessageCircle,
+  Film,
+  Plus,
+} from "lucide-react";
+import { lazy, Suspense, useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
 import { useSettings } from "@/hooks/useSettings";
@@ -8,27 +23,38 @@ import { supabase } from "@/integrations/supabase/client";
 import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { PushPermissionPrompt } from "@/components/PushPermissionPrompt";
 import { FabMenu } from "@/components/FabMenu";
 import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
 import afilishopLight from "@/assets/afilishop-light.png.asset.json";
+
+const PushPermissionPrompt = lazy(() =>
+  import("@/components/PushPermissionPrompt").then((module) => ({
+    default: module.PushPermissionPrompt,
+  })),
+);
 
 export function Layout() {
   const navigate = useNavigate();
   const { user, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
+  const [loadPushPrompt, setLoadPushPrompt] = useState(false);
   // Shared cache: one request for the whole app instead of one per component.
   const { settings, refresh: refreshSettings } = useSettings();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const logo = settings.site_logo;
-  const whatsapp = settings.whatsapp_config as { number?: string; enabled?: boolean } | undefined;
+  const whatsapp = settings.whatsapp_config as
+    { number?: string; enabled?: boolean } | undefined;
 
   useEffect(() => {
     const channel = supabase
       .channel("site_settings_changes")
-      .on("postgres_changes", { event: "*", schema: "public", table: "site_settings" }, () => {
-        void refreshSettings();
-      })
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "site_settings" },
+        () => {
+          void refreshSettings();
+        },
+      )
       .subscribe();
 
     return () => {
@@ -36,6 +62,28 @@ export function Layout() {
     };
   }, [refreshSettings]);
 
+  // Keep retention metrics truthful without writing on every navigation.
+  useEffect(() => {
+    if (!user) return;
+
+    const touch = () => {
+      void supabase.rpc("touch_last_seen").then(({ error }) => {
+        if (error) console.warn("Could not update last seen", error);
+      });
+    };
+
+    touch();
+    const interval = window.setInterval(touch, 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") touch();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [user?.id]);
 
   // Apply custom app icon (favicon / apple-touch-icon / manifest icons) at runtime
   useEffect(() => {
@@ -48,8 +96,10 @@ export function Layout() {
       "link[rel='apple-touch-icon-precomposed']",
       "link[rel='mask-icon']",
     ];
-    selectors.forEach(sel => {
-      document.querySelectorAll<HTMLLinkElement>(sel).forEach(el => { el.href = url; });
+    selectors.forEach((sel) => {
+      document.querySelectorAll<HTMLLinkElement>(sel).forEach((el) => {
+        el.href = url;
+      });
     });
     // Ensure at least one favicon exists
     if (!document.querySelector("link[rel='icon']")) {
@@ -60,13 +110,18 @@ export function Layout() {
     }
   }, [settings.app_icon_url]);
 
-
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
     if (q.trim()) navigate({ to: "/busca", search: { q: q.trim() } });
   };
 
-  const navItem = (to: string, Icon: typeof Home, label: string, active: boolean, featured = false) => (
+  const navItem = (
+    to: string,
+    Icon: typeof Home,
+    label: string,
+    active: boolean,
+    featured = false,
+  ) => (
     <Link
       key={to}
       to={to}
@@ -85,8 +140,14 @@ export function Layout() {
           fill={active && !featured ? "currentColor" : "none"}
         />
       </span>
-      <span className={`${featured ? "mt-0" : ""} ${active ? "font-black" : ""}`}>{label}</span>
-      {active && !featured && <span className="absolute top-1 h-1 w-1 rounded-full bg-primary" />}
+      <span
+        className={`${featured ? "mt-0" : ""} ${active ? "font-black" : ""}`}
+      >
+        {label}
+      </span>
+      {active && !featured && (
+        <span className="absolute top-1 h-1 w-1 rounded-full bg-primary" />
+      )}
     </Link>
   );
 
@@ -102,11 +163,46 @@ export function Layout() {
   const isPostar = path.startsWith("/postar");
   const hideOverlays = isVideos || isChatDetail || isPostar;
 
-  return (
-    <div className={`min-h-screen bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}>
+  // Push notifications pull Firebase into the browser. Load that optional chunk
+  // only after the critical interface is interactive.
+  useEffect(() => {
+    if (!user || hideOverlays) {
+      setLoadPushPrompt(false);
+      return;
+    }
 
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number },
+      ) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    let timeoutId: number | undefined;
+    let idleId: number | undefined;
+
+    if (idleWindow.requestIdleCallback) {
+      idleId = idleWindow.requestIdleCallback(() => setLoadPushPrompt(true), {
+        timeout: 2500,
+      });
+    } else {
+      timeoutId = window.setTimeout(() => setLoadPushPrompt(true), 1800);
+    }
+
+    return () => {
+      if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [user?.id, hideOverlays]);
+
+  return (
+    <div
+      className={`min-h-screen min-w-0 overflow-x-clip bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}
+    >
       {canManageProducts && !hideOverlays && (
-        <div className="fixed bottom-44 right-5 z-40 md:bottom-28 md:right-10">
+        <div
+          className={`fixed right-5 z-40 md:right-10 ${waHref ? "bottom-60 md:bottom-44" : "bottom-44 md:bottom-28"}`}
+        >
           <Link
             to="/admin"
             aria-label="Admin"
@@ -136,15 +232,41 @@ export function Layout() {
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
-                <img src={logo.content} alt="AfiliShop Logo" className="h-8 w-auto max-w-[130px] object-contain" />
+                <img
+                  src={logo.content}
+                  alt="AfiliShop Logo"
+                  decoding="async"
+                  className="h-8 w-auto max-w-[130px] object-contain"
+                />
               ) : logo?.type === "video" ? (
-                <video src={logo.content} autoPlay muted loop playsInline className="h-8 w-auto rounded-lg" />
+                <video
+                  src={logo.content}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  className="h-8 w-auto rounded-lg"
+                />
               ) : (
                 <>
-                  <img src={afilishopLight.url} alt="Afilishop" className="h-8 w-8 rounded-full object-cover dark:hidden" />
-                  <img src={afilishopDark.url} alt="Afilishop" className="hidden h-8 w-8 rounded-full object-cover dark:block" />
+                  <img
+                    src={afilishopLight.url}
+                    alt="Afilishop"
+                    decoding="async"
+                    className="h-8 w-8 rounded-full object-cover dark:hidden"
+                  />
+                  <img
+                    src={afilishopDark.url}
+                    alt="Afilishop"
+                    decoding="async"
+                    className="hidden h-8 w-8 rounded-full object-cover dark:block"
+                  />
                   <span className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
-                    {logo?.full_name?.split('SHOP')[0] || "AFILE"}<span className="text-primary">{logo?.full_name?.includes('SHOP') ? 'SHOP' : ''}</span>
+                    {logo?.full_name?.split("SHOP")[0] || "AFILE"}
+                    <span className="text-primary">
+                      {logo?.full_name?.includes("SHOP") ? "SHOP" : ""}
+                    </span>
                   </span>
                 </>
               )}
@@ -161,15 +283,30 @@ export function Layout() {
             <nav className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               <ThemeToggle />
               <NotificationBell />
-              <Link to="/planos" className="hidden rounded-full p-2 hover:bg-secondary text-yellow-500 md:inline-flex" aria-label="VIP">
+              <Link
+                to="/planos"
+                className="hidden rounded-full p-2 hover:bg-secondary text-yellow-500 md:inline-flex"
+                aria-label="VIP"
+              >
                 <Crown className="h-5 w-5" />
               </Link>
               {canManageProducts && (
-                <Link to="/admin" className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex" activeProps={{ className: "bg-secondary" }}><ShieldCheck className="h-5 w-5" /></Link>
+                <Link
+                  to="/admin"
+                  className="hidden rounded-full p-2 hover:bg-secondary text-primary md:inline-flex"
+                  activeProps={{ className: "bg-secondary" }}
+                >
+                  <ShieldCheck className="h-5 w-5" />
+                </Link>
               )}
               {user ? (
                 <div className="hidden items-center gap-2 md:flex">
-                  <Link to="/conta" className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent">Conta</Link>
+                  <Link
+                    to="/conta"
+                    className="rounded-full bg-secondary px-3 py-1.5 text-sm font-medium hover:bg-accent"
+                  >
+                    Conta
+                  </Link>
                   <button
                     onClick={() => signOut()}
                     className="inline-flex items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-100 transition-colors"
@@ -178,18 +315,27 @@ export function Layout() {
                   </button>
                 </div>
               ) : (
-                <Link to="/login" className="hidden rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90 md:inline-flex">Entrar</Link>
+                <Link
+                  to="/login"
+                  className="hidden rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90 md:inline-flex"
+                >
+                  Entrar
+                </Link>
               )}
             </nav>
           </div>
         </header>
       )}
 
-      <main className={isVideos ? "" : "mx-auto max-w-6xl"}>
+      <main className={isVideos ? "min-w-0" : "mx-auto min-w-0 max-w-6xl"}>
         <Outlet />
       </main>
 
-      {!hideOverlays && <PushPermissionPrompt />}
+      {!hideOverlays && loadPushPrompt && (
+        <Suspense fallback={null}>
+          <PushPermissionPrompt />
+        </Suspense>
+      )}
 
       {!hideOverlays && (
         <nav className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[72px] items-end border-t border-border/70 bg-card/95 px-1 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-20px_oklch(0.18_0.02_260/0.35)] md:hidden">
@@ -197,7 +343,12 @@ export function Layout() {
           {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
           {navItem("/postar", Plus, "Postar", path.startsWith("/postar"), true)}
           {navItem("/planos", Crown, "VIP", path.startsWith("/planos"))}
-          {navItem(user ? "/conta" : "/login", UserIcon, user ? "Conta" : "Entrar", path === "/conta" || path === "/login")}
+          {navItem(
+            user ? "/conta" : "/login",
+            UserIcon,
+            user ? "Conta" : "Entrar",
+            path === "/conta" || path === "/login",
+          )}
         </nav>
       )}
     </div>

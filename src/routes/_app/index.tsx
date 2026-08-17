@@ -1,12 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ProductCard, type ProductCardData } from "@/components/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PremiumHeroCarousel } from "@/components/PremiumHeroCarousel";
-import { PremiumProductsSection } from "@/components/PremiumProductsSection";
-import { PremiumVideosSection } from "@/components/PremiumVideosSection";
-import { MLProductsSection } from "@/components/MLProductsSection";
 import {
   AlertCircle,
   Info,
@@ -32,6 +29,17 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
+const PremiumProductsSection = lazy(() =>
+  import("@/components/PremiumProductsSection").then((module) => ({
+    default: module.PremiumProductsSection,
+  })),
+);
+const PremiumVideosSection = lazy(() =>
+  import("@/components/PremiumVideosSection").then((module) => ({
+    default: module.PremiumVideosSection,
+  })),
+);
+
 type Category = { id: string; name: string; slug: string; icon: string | null };
 
 const CATEGORY_ICONS = [
@@ -48,17 +56,165 @@ const CATEGORY_ICONS = [
   { value: "icon:book", Icon: BookOpen },
 ];
 
-const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.test(value);
+const CATEGORY_ARTWORK_BY_SLUG: Record<string, string> = {
+  automotivo: "/categories/automotivo.webp",
+  bebes: "/categories/bebes-infantil.webp",
+  "beleza-e-cuidados": "/categories/beleza-cuidados.webp",
+  brinquedos: "/categories/brinquedos.webp",
+  calcados: "/categories/moda.webp",
+  "casa-e-cozinha": "/categories/casa-cozinha.webp",
+  "casa-e-decoracao": "/categories/casa-decoracao.webp",
+  eletronicos: "/categories/eletronicos.webp",
+  esportes: "/categories/esportes.webp",
+  ferramentas: "/categories/ferramentas.webp",
+  games: "/categories/games.webp",
+  informatica: "/categories/informatica.webp",
+  livros: "/categories/livros.webp",
+  "malas-e-bolsas": "/categories/moda.webp",
+  "material-escolar": "/categories/material-escolar.webp",
+  "moda-bebes-e-infantil": "/categories/bebes-infantil.webp",
+  "moda-feminina": "/categories/moda.webp",
+  "moda-masculina": "/categories/moda.webp",
+  "ofertas-do-dia": "/categories/promocoes-ofertas.webp",
+  outros: "/categories/outros.webp",
+  perfumaria: "/categories/beleza-cuidados.webp",
+  "pet-shop": "/categories/pet-shop.webp",
+  promocoes: "/categories/promocoes-ofertas.webp",
+  saude: "/categories/saude.webp",
+  smartphones: "/categories/smartphones.webp",
+  "video-gamer": "/categories/games.webp",
+};
+
+const isCategoryImage = (value?: string | null) =>
+  !!value && /^(?:https?:\/\/|\/)/i.test(value);
 
 function CategoryVisual({ category }: { category: Category }) {
-  if (isCategoryImage(category.icon)) {
-    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
+  const visual = CATEGORY_ARTWORK_BY_SLUG[category.slug] ?? category.icon;
+
+  if (isCategoryImage(visual)) {
+    return (
+      <img
+        src={visual!}
+        alt={category.name}
+        className="h-full w-full object-contain p-1"
+        loading="lazy"
+        decoding="async"
+      />
+    );
   }
-  const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
+  const option = CATEGORY_ICONS.find((item) => item.value === visual);
   if (option) return <option.Icon className="h-6 w-6 text-primary" />;
-  return <span className="text-lg">{category.icon || category.name.slice(0, 1)}</span>;
+  return <span className="text-lg">{visual || category.name.slice(0, 1)}</span>;
 }
 
+
+const PRODUCT_BATCH_SIZE = 24;
+
+function SectionFallback({ label, video = false }: { label: string; video?: boolean }) {
+  return (
+    <section aria-label={label} aria-busy="true">
+      <Skeleton className="mb-3 h-6 w-40 rounded-full" />
+      <div className="flex gap-3 overflow-hidden">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton
+            key={index}
+            className={
+              video
+                ? "aspect-[9/14] w-[130px] shrink-0 rounded-2xl"
+                : "h-[290px] w-[168px] shrink-0 rounded-2xl"
+            }
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DeferredSection({
+  children,
+  fallback,
+  rootMargin = "480px 0px",
+}: {
+  children: ReactNode;
+  fallback: ReactNode;
+  rootMargin?: string;
+}) {
+  const [ready, setReady] = useState(false);
+  const targetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (ready) return;
+    const target = targetRef.current;
+    if (!target || !("IntersectionObserver" in window)) {
+      setReady(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setReady(true);
+        observer.disconnect();
+      },
+      { rootMargin },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [ready, rootMargin]);
+
+  return <div ref={targetRef}>{ready ? children : fallback}</div>;
+}
+
+function ProgressiveProductGrid({ products }: { products: ProductCardData[] }) {
+  const [visibleCount, setVisibleCount] = useState(() =>
+    Math.min(PRODUCT_BATCH_SIZE, products.length),
+  );
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const visibleProducts = products.slice(0, visibleCount);
+
+  useEffect(() => {
+    if (visibleCount >= products.length) return;
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !("IntersectionObserver" in window)) {
+      setVisibleCount(products.length);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setVisibleCount((current) =>
+          Math.min(current + PRODUCT_BATCH_SIZE, products.length),
+        );
+      },
+      { rootMargin: "700px 0px" },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [products.length, visibleCount]);
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2 min-[390px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+        {visibleProducts.map((product) => (
+          <ProductCard key={product.id} product={product} compact />
+        ))}
+      </div>
+      {visibleCount < products.length && (
+        <div
+          ref={sentinelRef}
+          className="flex h-16 items-center justify-center gap-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
+          Carregando mais produtos…
+        </div>
+      )}
+    </>
+  );
+}
 
 const SHORTCUTS = [
   { icon: Flame, title: "Mais vendidos", subtitle: "pelos Premium", to: "/busca", tint: "bg-orange-100 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400" },
@@ -276,11 +432,18 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Produtos Premium (ML) */}
-      <PremiumProductsSection />
+      {/* Seções abaixo da dobra: carregam apenas quando o usuário se aproxima. */}
+      <DeferredSection fallback={<SectionFallback label="Produtos Premium" />}>
+        <Suspense fallback={<SectionFallback label="Produtos Premium" />}>
+          <PremiumProductsSection />
+        </Suspense>
+      </DeferredSection>
 
-      {/* Vídeos dos Premium */}
-      <PremiumVideosSection />
+      <DeferredSection fallback={<SectionFallback label="Vídeos dos Premium" video />}>
+        <Suspense fallback={<SectionFallback label="Vídeos dos Premium" video />}>
+          <PremiumVideosSection />
+        </Suspense>
+      </DeferredSection>
 
       {/* Welcome banner for logged-out users */}
       {!authLoading && !user && (
@@ -306,28 +469,25 @@ function HomePage() {
         </motion.div>
       )}
 
-      {/* ML Offers Section (kept intact) */}
-      <MLProductsSection />
-
       {/* Main Grid */}
       <section>
         <h2 className="text-base sm:text-lg font-display font-black text-zinc-900 dark:text-zinc-100 mb-3">
           Para você
         </h2>
         {!shuffledProducts.length ? (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 min-[390px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
             {Array.from({ length: 12 }).map((_, i) => (
               <Skeleton key={i} className="aspect-[3/5] rounded-xl" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-            {shuffledProducts.map((p) => (
-              <ProductCard key={p.id} product={p} compact />
-            ))}
-          </div>
+          <ProgressiveProductGrid
+            key={`home-products-${sessionSeed}-${shuffledProducts.length}`}
+            products={shuffledProducts}
+          />
         )}
       </section>
     </div>
   );
 }
+
