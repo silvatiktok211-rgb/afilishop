@@ -631,7 +631,14 @@ export const assistantSearch = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        query: z.string().trim().min(2).max(120),
+        // Títulos completos do Mercado Livre passam de 120 caracteres.
+        // Em vez de rejeitar, aceitamos e truncamos com segurança.
+        query: z
+          .string()
+          .trim()
+          .min(2)
+          .max(1000)
+          .transform((v) => v.slice(0, 250)),
         /** Quando true, relaxa modelo/atributos secundários (usuário autorizou ampliar). */
         expand: z.boolean().optional(),
       })
