@@ -2833,6 +2833,13 @@ export type Database = {
           total_vendedores: number
         }[]
       }
+      get_store_contact: {
+        Args: { _store_id: string }
+        Returns: {
+          contact_email: string
+          contact_phone: string
+        }[]
+      }
       has_any_role: {
         Args: {
           _roles: Database["public"]["Enums"]["app_role"][]
