@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Music2, Trash2, Bookmark, ShieldAlert, UserPlus } from "lucide-react";
+import {
+  Bookmark,
+  Heart,
+  MessageCircle,
+  Music2,
+  Share2,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+  UserRound,
+} from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -304,19 +314,40 @@ export function VideoFeedItem({
       )}
 
       {/* Coluna de ações à direita */}
-      <div className="absolute right-2.5 bottom-[190px] z-30 flex flex-col items-center gap-4 text-white">
-        <Link to="/perfil/$userId" params={{ userId: video.user_id }} className="relative mb-1">
-          <div className="h-12 w-12 overflow-hidden rounded-full bg-primary shadow-lg ring-2 ring-white">
-            {video.profile?.avatar_url && (
-              <img src={video.profile.avatar_url} className="h-full w-full object-cover" alt="" />
-            )}
+      <div className="absolute bottom-[190px] right-2.5 z-30 flex flex-col items-center gap-3.5 text-white">
+        <Link
+          to="/perfil/$userId"
+          params={{ userId: video.user_id }}
+          aria-label={
+            video.profile?.display_name
+              ? "Abrir perfil de " + video.profile.display_name
+              : "Abrir perfil do criador"
+          }
+          className="group relative mb-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+        >
+          <div className="h-12 w-12 rounded-full bg-gradient-to-br from-orange-300 via-primary to-orange-600 p-[2px] shadow-[0_8px_24px_rgba(249,115,22,0.35)] transition-transform duration-200 group-hover:scale-105">
+            <div className="grid h-full w-full place-items-center overflow-hidden rounded-full border border-black/20 bg-zinc-800">
+              {video.profile?.avatar_url ? (
+                <img
+                  src={video.profile.avatar_url}
+                  className="h-full w-full object-cover"
+                  alt={
+                    video.profile?.display_name
+                      ? "Foto de " + video.profile.display_name
+                      : "Foto do criador"
+                  }
+                />
+              ) : (
+                <UserRound className="h-5 w-5 text-white/80" strokeWidth={2} />
+              )}
+            </div>
           </div>
           {user && user.id !== video.user_id && (
             <motion.span
-              whileTap={{ scale: 0.8 }}
-              className="absolute -bottom-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-black/30"
+              whileTap={{ scale: 0.82 }}
+              className="absolute -bottom-2 left-1/2 flex h-[22px] w-[22px] -translate-x-1/2 items-center justify-center rounded-full border-2 border-black/60 bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-[0_4px_12px_rgba(249,115,22,0.45)]"
             >
-              <UserPlus className="h-3 w-3" strokeWidth={3} />
+              <UserPlus className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
             </motion.span>
           )}
         </Link>
@@ -325,20 +356,23 @@ export function VideoFeedItem({
           label={String(likes)}
           onClick={toggleLike}
           ariaLabel={liked ? "Descurtir" : "Curtir"}
-          animate={likeBurst ? { scale: [1, 1.35, 0.95, 1] } : undefined}
+          active={liked}
+          pressed={liked}
+          variant="danger"
+          animate={likeBurst ? { scale: [1, 1.28, 0.96, 1] } : undefined}
         >
           <Heart
-            className={`h-8 w-8 drop-shadow-lg transition-all duration-200 ${
-              liked ? "fill-red-500 text-red-500" : "text-white"
+            className={`h-7 w-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)] transition-colors duration-200 ${
+              liked ? "fill-rose-500 text-rose-500" : "text-white"
             }`}
-            strokeWidth={2}
+            strokeWidth={2.15}
           />
           {likeBurst && (
             <motion.span
-              initial={{ scale: 0.4, opacity: 0.7 }}
-              animate={{ scale: 2.2, opacity: 0 }}
-              transition={{ duration: 0.55, ease: "easeOut" }}
-              className="pointer-events-none absolute inset-0 rounded-full bg-red-500/40"
+              initial={{ scale: 0.4, opacity: 0.65 }}
+              animate={{ scale: 2, opacity: 0 }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
+              className="pointer-events-none absolute inset-1 rounded-full bg-rose-500/35"
             />
           )}
         </RailButton>
@@ -348,54 +382,88 @@ export function VideoFeedItem({
           onClick={() => onOpenComments(video.id)}
           ariaLabel="Comentários"
         >
-          <MessageCircle className="h-8 w-8 text-white drop-shadow-lg" strokeWidth={2} />
+          <MessageCircle
+            className="h-7 w-7 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]"
+            strokeWidth={2.15}
+          />
         </RailButton>
 
         <RailButton
           label={String(shares)}
           onClick={share}
           ariaLabel="Compartilhar"
-          whileTapExtra={{ rotate: -14 }}
+          whileTapExtra={{ rotate: -12 }}
         >
-          <Share2 className="h-8 w-8 text-white drop-shadow-lg" strokeWidth={2} />
+          <Share2
+            className="h-7 w-7 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]"
+            strokeWidth={2.15}
+          />
         </RailButton>
 
         <RailButton
           label={saved ? "Salvo" : "Salvar"}
           onClick={toggleSave}
           ariaLabel={saved ? "Remover dos salvos" : "Salvar vídeo"}
-          animate={saved ? { y: [0, -6, 0] } : undefined}
+          active={saved}
+          pressed={saved}
+          variant="primary"
+          animate={saved ? { y: [0, -4, 0] } : undefined}
         >
           <Bookmark
-            className={`h-8 w-8 drop-shadow-lg transition-all duration-200 ${
+            className={`h-7 w-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)] transition-colors duration-200 ${
               saved ? "fill-primary text-primary" : "text-white"
             }`}
-            strokeWidth={2}
+            strokeWidth={2.15}
           />
         </RailButton>
 
         {/* Miniatura do áudio */}
         <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
-          className="mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-full border-4 border-white/15 bg-black/60"
+          animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+          transition={
+            prefersReducedMotion
+              ? undefined
+              : { repeat: Infinity, duration: 9, ease: "linear" }
+          }
+          role="img"
+          aria-label="Som original"
+          className="relative mt-0.5 grid h-10 w-10 place-items-center overflow-hidden rounded-full border border-white/25 bg-black/70 p-[3px] shadow-[0_6px_18px_rgba(0,0,0,0.4)]"
         >
-          {video.profile?.avatar_url ? (
-            <img src={video.profile.avatar_url} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <Music2 className="h-4 w-4 text-white" />
-          )}
+          <div className="grid h-full w-full place-items-center overflow-hidden rounded-full ring-1 ring-white/10">
+            {video.profile?.avatar_url ? (
+              <img src={video.profile.avatar_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <Music2 className="h-4 w-4 text-white/90" strokeWidth={2.2} />
+            )}
+          </div>
+          <span className="absolute h-2 w-2 rounded-full border border-white/25 bg-black/85 shadow-sm" />
         </motion.div>
 
         {canDelete && (
-          <RailButton label="Excluir" onClick={() => setConfirmOpen(true)} ariaLabel="Excluir vídeo">
-            <Trash2 className="h-7 w-7 text-red-400 drop-shadow-lg" strokeWidth={2.2} />
+          <RailButton
+            label="Excluir"
+            onClick={() => setConfirmOpen(true)}
+            ariaLabel="Excluir vídeo"
+            variant="danger"
+          >
+            <Trash2
+              className="h-[26px] w-[26px] text-red-400 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]"
+              strokeWidth={2.15}
+            />
           </RailButton>
         )}
 
         {canModerate && (
-          <RailButton label="Moderar" onClick={() => setModOpen(true)} ariaLabel="Remover por moderação">
-            <ShieldAlert className="h-7 w-7 text-amber-400 drop-shadow-lg" strokeWidth={2.2} />
+          <RailButton
+            label="Moderar"
+            onClick={() => setModOpen(true)}
+            ariaLabel="Remover por moderação"
+            variant="warning"
+          >
+            <ShieldAlert
+              className="h-[26px] w-[26px] text-amber-300 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]"
+              strokeWidth={2.15}
+            />
           </RailButton>
         )}
       </div>
@@ -550,6 +618,8 @@ export function VideoFeedItem({
 }
 
 
+type RailButtonVariant = "default" | "primary" | "danger" | "warning";
+
 function RailButton({
   children,
   label,
@@ -557,6 +627,9 @@ function RailButton({
   ariaLabel,
   animate,
   whileTapExtra,
+  active = false,
+  pressed,
+  variant = "default",
 }: {
   children: React.ReactNode;
   label: string;
@@ -564,18 +637,41 @@ function RailButton({
   ariaLabel: string;
   animate?: TargetAndTransition;
   whileTapExtra?: TargetAndTransition;
+  active?: boolean;
+  pressed?: boolean;
+  variant?: RailButtonVariant;
 }) {
+  const surfaceClass = active
+    ? variant === "danger"
+      ? "border-rose-400/55 bg-rose-500/20 shadow-[0_7px_22px_rgba(244,63,94,0.2)]"
+      : "border-orange-300/55 bg-orange-500/20 shadow-[0_7px_22px_rgba(249,115,22,0.22)]"
+    : variant === "danger"
+      ? "border-red-300/20 bg-black/40 hover:border-red-300/40 hover:bg-red-500/15"
+      : variant === "warning"
+        ? "border-amber-300/25 bg-black/40 hover:border-amber-300/45 hover:bg-amber-500/15"
+        : "border-white/15 bg-black/40 hover:border-white/30 hover:bg-black/55";
+
   return (
-    <button onClick={onClick} aria-label={ariaLabel} className="flex flex-col items-center gap-1">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      aria-pressed={pressed}
+      title={ariaLabel}
+      className="group flex min-w-[52px] flex-col items-center gap-1.5 rounded-xl focus-visible:outline-none"
+    >
       <motion.span
         animate={animate}
-        whileTap={{ scale: 0.85, ...(whileTapExtra ?? {}) }}
-        transition={{ type: "spring", stiffness: 500, damping: 18 }}
-        className="relative grid h-12 w-12 place-items-center rounded-full bg-black/25 backdrop-blur-sm"
+        whileHover={{ scale: 1.06, y: -1 }}
+        whileTap={{ scale: 0.86, ...(whileTapExtra ?? {}) }}
+        transition={{ type: "spring", stiffness: 460, damping: 22 }}
+        className={`relative grid h-11 w-11 place-items-center rounded-full border backdrop-blur-md transition-colors duration-200 before:pointer-events-none before:absolute before:inset-[1px] before:rounded-full before:bg-gradient-to-br before:from-white/15 before:to-transparent group-focus-visible:ring-2 group-focus-visible:ring-primary group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black ${surfaceClass}`}
       >
         {children}
       </motion.span>
-      <span className="text-[11px] font-bold tabular-nums drop-shadow-md">{label}</span>
+      <span className="min-w-[34px] rounded-full border border-white/10 bg-black/45 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none tracking-tight text-white/90 shadow-sm backdrop-blur-sm tabular-nums">
+        {label}
+      </span>
     </button>
   );
 }
