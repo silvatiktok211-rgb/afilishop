@@ -152,6 +152,10 @@ export function VipAssistant() {
 
   const [lastQuery, setLastQuery] = useState<string>("");
   const [canExpand, setCanExpand] = useState(false);
+  const [requestedPriceRange, setRequestedPriceRange] = useState<{
+    min: number | null;
+    max: number | null;
+  }>({ min: null, max: null });
 
 
   const runSearch = async (queryText: string, displayLabel?: string, expand = false) => {
@@ -178,8 +182,15 @@ export function VipAssistant() {
         return;
       }
       setUsage(res.usage);
-      // Regra universal: só exibe produtos com foto + preço válidos
-      const clean = ((res.results ?? []) as SearchResult[]).filter((p) => p.price > 0 && !!p.thumbnail);
+      setRequestedPriceRange({
+        min: Number(res.precision?.filters?.priceMin) || null,
+        max: Number(res.precision?.filters?.priceMax) || null,
+      });
+      // A busca exibe o resumo leve do catálogo. O preço e os demais dados
+      // completos são confirmados somente para o produto escolhido.
+      const clean = ((res.results ?? []) as SearchResult[]).filter(
+        (p) => Boolean(p.id && p.title && p.thumbnail),
+      );
       if (!clean.length) {
         setStage("greeting");
         setLastQuery(queryText);
@@ -212,6 +223,7 @@ export function VipAssistant() {
     const q = input.trim();
     if (q.length < 2) return;
     setInput("");
+    setRequestedPriceRange({ min: null, max: null });
     await runSearch(q, q);
   };
 
@@ -269,8 +281,23 @@ export function VipAssistant() {
       // Fetch full product detail (photos, description, reviews) — hidden permalink usage
       setDetailLoading(true);
       try {
-        const d: any = await fetchDetail({ data: { productId: p.id } });
+        const d: any = await fetchDetail({ data: { productId: p.id, pendingId: res.pendingId } });
         if (d?.ok) {
+          const outsideMin = requestedPriceRange.min != null && d.price < requestedPriceRange.min;
+          const outsideMax = requestedPriceRange.max != null && d.price > requestedPriceRange.max;
+          if (outsideMin || outsideMax) {
+            setPendingId(null);
+            setSelectedProduct(null);
+            setMessages((m) =>
+              m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: undefined } : msg)),
+            );
+            setChecklist({ found: false, category: false, prepared: false, ready: false });
+            setStage("results");
+            pushAssistant(
+              `O preço confirmado é ${brl(d.price)}, fora da faixa que você pediu. Escolha outra opção.`,
+            );
+            return;
+          }
           setDetail(d);
           setChecklist((c) => ({ ...c, category: true, prepared: true }));
         }
@@ -303,7 +330,7 @@ export function VipAssistant() {
         setStage("ask_affiliate");
         return;
       }
-      setChecklist({ found: true, category: true, prepared: true, ready: true });
+      setChecklist({ found: true, category: true, prepared: Boolean(detail), ready: true });
       const r: any = await chat({ data: { stage: "ready_to_publish" } });
       pushAssistant(r?.message || "Tudo certo! Toque em Publicar.");
       setStage("ready");
@@ -496,6 +523,11 @@ export function VipAssistant() {
                           <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5">{p.description}</p>
                         )}
                         {p.price > 0 && <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>}
+                        {p.price <= 0 && (
+                          <p className="text-[10px] font-semibold text-zinc-500 mt-1">
+                            Preço confirmado após selecionar
+                          </p>
+                        )}
                         <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-zinc-500">
                           {p.rating != null && (
                             <span className="inline-flex items-center gap-0.5">
@@ -618,7 +650,11 @@ export function VipAssistant() {
                   {detail?.original_price && detail.original_price > (detail?.price ?? 0) && (
                     <span className="text-xs text-zinc-400 line-through">{brl(detail.original_price)}</span>
                   )}
-                  <span className="text-lg font-black text-[#FF6B00]">{brl(detail?.price ?? selectedProduct.price ?? 0)}</span>
+                  {(detail?.price ?? selectedProduct.price ?? 0) > 0 ? (
+                    <span className="text-lg font-black text-[#FF6B00]">{brl(detail?.price ?? selectedProduct.price ?? 0)}</span>
+                  ) : (
+                    <span className="text-xs font-semibold text-zinc-500">Confirmando preço no Mercado Livre…</span>
+                  )}
                   {detail?.discount && detail.discount > 0 ? (
                     <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">-{detail.discount}%</span>
                   ) : null}
