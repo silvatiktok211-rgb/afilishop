@@ -332,10 +332,6 @@ function filterByExcludeTerms(
   });
 }
 
-function isValidSearchProduct(product: AssistantSearchProduct) {
-  return Boolean(product.id && product.title && product.thumbnail && product.price > 0);
-}
-
 function scoreSearchProduct(product: AssistantSearchProduct) {
   let score = 0;
   if (product.price > 0) score += 1000;
@@ -483,81 +479,6 @@ function diversifyTopResults(
   }
   return result.slice(0, desiredCount);
 
-}
-
-async function hydrateSearchProduct(product: AssistantSearchProduct): Promise<AssistantSearchProduct> {
-  if (isValidSearchProduct(product)) return product;
-  const { callML } = await import("@/lib/srv/ml.functions");
-
-  const itemId = /^MLB\d{6,15}$/i.test(product.id) ? product.id.toUpperCase() : "";
-  if (itemId) {
-    try {
-      const [itemRes, pricesRes] = await Promise.all([
-        callML(`/items/${itemId}`, { signal: AbortSignal.timeout(10000) }),
-        callML(`/items/${itemId}/prices`, { signal: AbortSignal.timeout(8000) }),
-      ]);
-      if (itemRes.ok) {
-        const item: any = await itemRes.json();
-        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
-        const normalized = normalizeSearchProduct(item);
-        return {
-          ...product,
-          ...normalized,
-          id: normalized.id || product.id,
-          permalink: normalized.permalink || product.permalink,
-          title: normalized.title || product.title,
-          thumbnail: normalized.thumbnail || product.thumbnail,
-        };
-      }
-    } catch (error) {
-      console.log("[assistantSearch] HYDRATE_ITEM_ERROR", JSON.stringify({ id: product.id, error: String(error) }));
-    }
-  }
-
-  try {
-    const catalogRes = await callML(`/products/${product.id}`, { signal: AbortSignal.timeout(10000) });
-    if (catalogRes.ok) {
-      const catalog: any = await catalogRes.json();
-      const offersRes = await callML(`/products/${product.id}/items`, { signal: AbortSignal.timeout(10000) });
-      const offers: any = offersRes.ok ? await offersRes.json().catch(() => null) : null;
-      const offer = Array.isArray(offers?.results)
-        ? offers.results.find((item: any) => extractMLPrice(item).price > 0) || offers.results[0]
-        : null;
-      const hydrated = normalizeCatalogSearchProduct({ ...catalog, buy_box_winner: offer || catalog.buy_box_winner });
-      if (offer?.item_id || offer?.id) hydrated.id = String(offer.item_id || offer.id);
-      return {
-        ...product,
-        ...hydrated,
-        title: hydrated.title || product.title,
-        thumbnail: hydrated.thumbnail || product.thumbnail,
-        permalink: offer?.permalink || hydrated.permalink || product.permalink,
-      };
-    }
-  } catch (error) {
-    console.log("[assistantSearch] HYDRATE_CATALOG_ERROR", JSON.stringify({ id: product.id, error: String(error) }));
-  }
-
-  return product;
-}
-
-async function hydrateSearchProducts(products: AssistantSearchProduct[], concurrency = 2, max = 5) {
-  // Resultados de catálogo chegam sem preço/permalink, então enriquecemos os
-  // mais relevantes — limitado por `max` para não transformar uma única busca
-  // em dezenas de chamadas adicionais ao catálogo.
-  const candidates = products.slice(0, max);
-  const hydrated = new Array<AssistantSearchProduct>(candidates.length);
-  let cursor = 0;
-  const workers = Array.from(
-    { length: Math.min(concurrency, candidates.length) },
-    async () => {
-      while (cursor < candidates.length) {
-        const index = cursor++;
-        hydrated[index] = await hydrateSearchProduct(candidates[index]);
-      }
-    },
-  );
-  await Promise.all(workers);
-  return hydrated.concat(products.slice(candidates.length));
 }
 
 /**
@@ -802,9 +723,9 @@ export const assistantSearch = createServerFn({ method: "POST" })
         }
         const uniq = candidates.filter((it) => it.id && !seen.has(it.id));
         uniq.forEach((it) => seen.add(it.id));
-        // Resultados de catálogo chegam sem preço (ele vive na oferta vencedora).
-        // Exigir preço aqui descartava candidatos válidos e esvaziava a busca:
-        // a validação de preço/imagem acontece depois do enriquecimento.
+        // Resultados de catálogo podem chegar sem preço (ele vive na oferta
+        // vencedora). O resumo entra no ranking; os dados completos são
+        // confirmados uma única vez quando o usuário escolhe o produto.
         pool.push(...uniq.filter((it) => it.id && it.title));
 
         if (!uniq.length) break; // não há mais páginas úteis para esta query
@@ -886,30 +807,6 @@ export const assistantSearch = createServerFn({ method: "POST" })
       }
     }
 
-    // 4) Enriquecimento dos candidatos relevantes: o catálogo devolve o produto
-    // sem preço/oferta, então buscamos a oferta vencedora antes de validar.
-    // Só produtos com preço, imagem e link reais chegam ao usuário.
-    if (engineOut.accepted.length) {
-      const head = engineOut.accepted.slice(0, 10);
-      const enriched = await hydrateSearchProducts(head, 4, head.length);
-      // O enriquecimento pode trocar o id de catálogo pelo id da oferta, então
-      // o vínculo com o score anterior é feito por posição, não por id.
-      const scored = enriched.slice(0, head.length).map((product, index) => ({
-        ...product,
-        _score: (head[index] as AssistantSearchProduct & { _score?: number })._score ?? 0,
-      }));
-      const valid = scored.filter(isValidSearchProduct);
-      const reranked = engine.runRelevanceEngine(valid, activeIntent, "strict");
-      if (reranked.accepted.length) {
-        engineOut = { ...reranked, stats: { ...engineOut.stats, ...reranked.stats } };
-      } else if (valid.length) {
-        // O enriquecimento nunca pode zerar um conjunto já aprovado.
-        engineOut = { ...engineOut, accepted: valid };
-      }
-    }
-
-
-
     const filters = {
       brand: activeIntent.brand,
       model: activeIntent.model,
@@ -966,7 +863,9 @@ export const assistantSearch = createServerFn({ method: "POST" })
       };
     }
 
-    // 4) Rotação: evita repetir o que o usuário já viu, sem sacrificar precisão
+    // 4) Rotação: evita repetir o que o usuário já viu, sem sacrificar precisão.
+    // A busca retorna somente o resumo leve do catálogo. Fotos, descrição,
+    // preço final e avaliações são buscados na publicação do item escolhido.
     const fresh = engineOut.accepted.filter((it) => !recentlyShown.has(it.id));
     const workingPool = fresh.length >= 3 ? fresh : engineOut.accepted;
 
@@ -1072,9 +971,12 @@ export const assistantSelectProduct = createServerFn({ method: "POST" })
 export const assistantFetchProductDetail = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ productId: z.string().trim().min(3).max(64) }).parse(d),
+    z.object({
+      productId: z.string().trim().min(3).max(64),
+      pendingId: z.string().uuid().optional(),
+    }).parse(d),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { callML } = await import("@/lib/srv/ml.functions");
     const id = data.productId;
     const isCatalog = /^MLB\d{6,15}$/i.test(id) && id.length <= 12;
@@ -1172,7 +1074,7 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
     const original = priceInfo.original_price;
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
 
-    return {
+    const snapshot = {
       ok: true as const,
       productId: id,
       title: String(item.title ?? ""),
@@ -1188,7 +1090,28 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
       reviews,
       rating_average: ratingAvg,
       rating_count: ratingCount,
+      sold_quantity: Number(item.sold_quantity ?? 0),
+      fetched_at: new Date().toISOString(),
     };
+
+    // A captura pertence ao usuário autenticado e fica vinculada à seleção.
+    // A publicação reaproveita esses dados, evitando uma segunda rodada de
+    // chamadas para fotos, descrição, preços e avaliações.
+    if (data.pendingId) {
+      await getAdmin()
+        .from("vip_pending_publications" as any)
+        .update({
+          product_snapshot: snapshot as any,
+          title: snapshot.title,
+          thumbnail: snapshot.thumbnail,
+          price: snapshot.price,
+        } as any)
+        .eq("id", data.pendingId)
+        .eq("user_id", context.userId)
+        .eq("ml_product_id", data.productId);
+    }
+
+    return snapshot;
   });
 
 /**
@@ -1292,8 +1215,9 @@ export const assistantValidateAffiliate = createServerFn({ method: "POST" })
   });
 
 /**
- * Publish: fetch fresh ML data (via existing fetchMLProduct logic — inlined for simplicity)
- * and save to ml_products via saveMLProduct-equivalent upsert on the next free slot.
+ * Publish the selected snapshot in the next free slot. Normally no extra ML
+ * request is needed: the full snapshot was captured once after selection.
+ * A direct ML capture remains only as a contingency for missing/expired data.
  */
 export const assistantPublish = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
@@ -1340,43 +1264,90 @@ export const assistantPublish = createServerFn({ method: "POST" })
       }
     }
     const mlbId = affiliateResolved.mlbId || String(p.ml_product_id);
-    const { callML } = await import("@/lib/srv/ml.functions");
-    const [itemRes, descRes, pricesRes] = await Promise.all([
-      callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
-      callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
-      callML(`/items/${mlbId}/prices`, { signal: AbortSignal.timeout(8000) }),
-    ]);
+    const snapshot: any = p.product_snapshot;
+    const snapshotAge = Date.now() - Date.parse(String(snapshot?.fetched_at || ""));
+    const hasFreshSnapshot = Boolean(
+      snapshot?.ok &&
+      snapshot?.productId === String(p.ml_product_id) &&
+      Number(snapshot?.price) > 0 &&
+      Boolean(snapshot?.thumbnail) &&
+      Number.isFinite(snapshotAge) &&
+      snapshotAge >= 0 &&
+      snapshotAge <= 30 * 60 * 1000,
+    );
+
     let item: any | null = null;
-    let desc: any | null = descRes.ok ? await descRes.json() : null;
-    if (itemRes.ok) {
-      item = await itemRes.json();
-      if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
+    let desc: any | null = null;
+    let reviewsPayload: any | null = null;
+
+    if (hasFreshSnapshot) {
+      item = {
+        id: mlbId,
+        title: snapshot.title,
+        price: snapshot.price,
+        original_price: snapshot.original_price,
+        pictures: (Array.isArray(snapshot.images) ? snapshot.images : []).map((url: string) => ({ secure_url: url })),
+        secure_thumbnail: snapshot.thumbnail,
+        thumbnail: snapshot.thumbnail,
+        shipping: { free_shipping: Boolean(snapshot.free_shipping) },
+        status: "active",
+        available_quantity: Number(snapshot.available_quantity ?? 0),
+        sold_quantity: Number(snapshot.sold_quantity ?? 0),
+        attributes: (Array.isArray(snapshot.attributes) ? snapshot.attributes : []).map((attribute: any) => ({
+          name: attribute.name,
+          value_name: attribute.value,
+        })),
+      };
+      desc = { plain_text: String(snapshot.description || "") };
+      reviewsPayload = {
+        rating_average: snapshot.rating_average,
+        paging: { total: snapshot.rating_count },
+        reviews: Array.isArray(snapshot.reviews) ? snapshot.reviews : [],
+      };
     } else {
-      const body = await itemRes.text().catch(() => "");
-      console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
-      const catalogId = String(p.ml_product_id || "");
-      const catalogRes = /^MLB\d{6,15}$/i.test(catalogId) ? await callML(`/products/${catalogId}`) : null;
-      if (catalogRes?.ok) {
-        const product: any = await catalogRes.json();
-        const pictures = Array.isArray(product.pictures)
-          ? product.pictures.map((pic: any) => ({ secure_url: pic.secure_url || pic.url })).filter((pic: any) => pic.secure_url)
-          : [];
-        const catPrice = extractMLPrice(product);
-        item = {
-          id: catalogId,
-          title: product.name || p.title || "Produto Mercado Livre",
-          description: summarizeCatalogAttributes(product),
-          price: catPrice.price || Number(p.price ?? 0),
-          original_price: catPrice.original_price,
-          pictures,
-          secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
-          thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
-          shipping: { free_shipping: false },
-          status: "active",
-          available_quantity: 1,
-        };
+      // Contingência: se a prévia expirou ou falhou, a publicação ainda faz
+      // uma única captura completa e persiste o resultado para a Home.
+      const { callML } = await import("@/lib/srv/ml.functions");
+      const [itemRes, descRes, pricesRes, reviewsRes] = await Promise.all([
+        callML(`/items/${mlbId}`, { signal: AbortSignal.timeout(15000) }),
+        callML(`/items/${mlbId}/description`, { signal: AbortSignal.timeout(10000) }),
+        callML(`/items/${mlbId}/prices`, { signal: AbortSignal.timeout(8000) }),
+        callML(`/reviews/item/${mlbId}?limit=20`, { signal: AbortSignal.timeout(8000) }),
+      ]);
+      desc = descRes.ok ? await descRes.json().catch(() => null) : null;
+      reviewsPayload = reviewsRes.ok ? await reviewsRes.json().catch(() => null) : null;
+      if (itemRes.ok) {
+        item = await itemRes.json();
+        if (pricesRes.ok) item.prices = await pricesRes.json().catch(() => item.prices);
       } else {
-        return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+        const body = await itemRes.text().catch(() => "");
+        console.log("[assistantPublish] ML_ITEM_ERROR", JSON.stringify({ mlbId, status: itemRes.status, body: body.slice(0, 2000) }));
+        const catalogId = String(p.ml_product_id || "");
+        const catalogRes = /^MLB\d{6,15}$/i.test(catalogId) ? await callML(`/products/${catalogId}`) : null;
+        if (catalogRes?.ok) {
+          const product: any = await catalogRes.json();
+          const pictures = Array.isArray(product.pictures)
+            ? product.pictures.map((pic: any) => ({ secure_url: pic.secure_url || pic.url })).filter((pic: any) => pic.secure_url)
+            : [];
+          const catPrice = extractMLPrice(product);
+          item = {
+            id: catalogId,
+            title: product.name || p.title || "Produto Mercado Livre",
+            description: summarizeCatalogAttributes(product),
+            price: catPrice.price || Number(p.price ?? 0),
+            original_price: catPrice.original_price,
+            pictures,
+            secure_thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+            thumbnail: product.main_picture?.secure_url || product.main_picture?.url || p.thumbnail,
+            shipping: { free_shipping: false },
+            status: "active",
+            available_quantity: 1,
+            sold_quantity: Number(product.sold_quantity ?? 0),
+            attributes: product.attributes,
+          };
+        } else {
+          return { ok: false as const, error: "ml_fetch_failed", message: `Não foi possível carregar o produto (${itemRes.status}).` };
+        }
       }
     }
     const images: string[] = Array.isArray(item.pictures)
@@ -1399,7 +1370,42 @@ export const assistantPublish = createServerFn({ method: "POST" })
     }
     const discount = original && original > current ? Math.round(((original - current) / original) * 100) : 0;
     const description = (desc?.plain_text || desc?.text || item.description || p.description || "").slice(0, 5000);
-    console.log("[assistantPublish] PRICE_RESOLVED", JSON.stringify({ mlbId, current, original, source: priceInfo.price > 0 ? "ml" : "pending" }));
+    const attributes = Array.isArray(item.attributes)
+      ? item.attributes
+          .map((attribute: any) => ({
+            name: String(attribute?.name ?? ""),
+            value: String(attribute?.value ?? attribute?.value_name ?? ""),
+          }))
+          .filter((attribute: any) => attribute.name && attribute.value)
+          .slice(0, 30)
+      : [];
+    const reviewList = Array.isArray(reviewsPayload?.reviews) ? reviewsPayload.reviews : [];
+    const reviews = reviewList.slice(0, 20).map((review: any) => ({
+      id: String(review?.id ?? crypto.randomUUID()),
+      title: String(review?.title ?? ""),
+      content: String(review?.content ?? "").slice(0, 1000),
+      rating: Number(review?.rating ?? review?.rate ?? 0),
+      likes: Number(review?.likes ?? 0),
+      dislikes: Number(review?.dislikes ?? 0),
+      date: String(review?.date ?? review?.date_created ?? ""),
+    }));
+    const ratingAverage = Number(reviewsPayload?.rating_average);
+    const ratingCount = Number(reviewsPayload?.paging?.total ?? reviewsPayload?.rating_count);
+    const homeImages = images.length ? images : thumbnail ? [thumbnail] : [];
+    if (!thumbnail || !homeImages.length) {
+      return {
+        ok: false as const,
+        error: "image_missing",
+        message: "Não consegui confirmar uma foto válida desse produto. Escolha outro resultado.",
+      };
+    }
+    console.log("[assistantPublish] PRODUCT_SNAPSHOT_READY", JSON.stringify({
+      mlbId,
+      current,
+      original,
+      reusedSnapshot: hasFreshSnapshot,
+      images: homeImages.length,
+    }));
 
     const basePayload = {
       user_id: context.userId,
@@ -1412,10 +1418,16 @@ export const assistantPublish = createServerFn({ method: "POST" })
       current_price: current,
       original_price: original,
       discount_percentage: discount,
-      images: images as any,
+      images: homeImages as any,
       thumbnail,
       availability: item.status === "active" && (item.available_quantity ?? 0) > 0,
       quantity: item.available_quantity ?? 0,
+      attributes: attributes as any,
+      reviews: reviews as any,
+      rating_average: Number.isFinite(ratingAverage) && ratingAverage > 0 ? ratingAverage : null,
+      rating_count: Number.isFinite(ratingCount) && ratingCount > 0 ? ratingCount : null,
+      free_shipping: Boolean(item.shipping?.free_shipping),
+      sold_quantity: Number(item.sold_quantity ?? 0),
       last_updated: new Date().toISOString(),
     };
 
@@ -1583,4 +1595,3 @@ export const assistantChat = createServerFn({ method: "POST" })
       return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
     }
   });
-
