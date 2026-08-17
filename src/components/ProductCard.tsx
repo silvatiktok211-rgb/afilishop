@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Heart, ImageIcon, Crown, Sparkles, Star } from "lucide-react";
 import { formatPrice } from "@/lib/format";
@@ -24,7 +25,10 @@ export type ProductCardData = {
   commission_rate?: number;
 };
 
-const TIER_BADGE: Record<number, { label: string; className: string; Icon: typeof Sparkles }> = {
+const TIER_BADGE: Record<
+  number,
+  { label: string; className: string; Icon: typeof Sparkles }
+> = {
   1: { label: "Destaque", className: "bg-blue-500 text-white", Icon: Sparkles },
   2: {
     label: "PRO",
@@ -51,7 +55,7 @@ function formatCompact(value: number) {
   }).format(value);
 }
 
-export function ProductCard({
+export const ProductCard = memo(function ProductCard({
   product,
   compact = false,
 }: {
@@ -118,12 +122,17 @@ export function ProductCard({
       className={`group relative flex h-full flex-col overflow-hidden rounded-2xl bg-card shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:shadow-pop ${TIER_RING[tier] || ""}`}
     >
       <div className="relative aspect-square overflow-hidden rounded-t-2xl bg-white">
-        <Link {...details} className="block h-full w-full" aria-label={`Ver detalhes de ${product.title}`}>
+        <Link
+          {...details}
+          className="block h-full w-full"
+          aria-label={`Ver detalhes de ${product.title}`}
+        >
           {product.image_url ? (
             <img
               src={product.image_url}
               alt={product.title}
               loading="lazy"
+              decoding="async"
               className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-[1.04]"
             />
           ) : (
@@ -160,7 +169,9 @@ export function ProductCard({
         </button>
       </div>
 
-      <div className={`flex flex-1 flex-col ${compact ? "gap-0.5 p-2" : "gap-1 p-3"}`}>
+      <div
+        className={`flex flex-1 flex-col ${compact ? "gap-0.5 p-2" : "gap-1 p-3"}`}
+      >
         <Link {...details}>
           <h3
             className={`line-clamp-2 font-medium leading-snug text-zinc-800 dark:text-zinc-100 ${compact ? "h-8 text-[11px]" : "h-9 text-[13px]"}`}
@@ -177,8 +188,12 @@ export function ProductCard({
                 {product.rating!.toFixed(1)}
               </span>
             ) : null}
-            {hasRating && hasSales ? <span className="opacity-50">•</span> : null}
-            {hasSales ? <span>{formatCompact(product.sales_count!)} vendidos</span> : null}
+            {hasRating && hasSales ? (
+              <span className="opacity-50">•</span>
+            ) : null}
+            {hasSales ? (
+              <span>{formatCompact(product.sales_count!)} vendidos</span>
+            ) : null}
           </div>
         ) : null}
 
@@ -197,7 +212,11 @@ export function ProductCard({
           </span>
           {!compact && hasCommission ? (
             <span className="block text-[11px] font-semibold leading-tight text-emerald-600">
-              Comissão informada: {formatPrice(product.price! * (product.commission_rate! / 100), product.currency)}
+              Comissão informada:{" "}
+              {formatPrice(
+                product.price! * (product.commission_rate! / 100),
+                product.currency,
+              )}
             </span>
           ) : null}
         </div>
@@ -218,4 +237,4 @@ export function ProductCard({
       </div>
     </article>
   );
-}
+});
