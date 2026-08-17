@@ -321,6 +321,10 @@ export function selectBroadCategoryCandidates<T extends EngineCandidate>(
 
   return candidates
     .filter((candidate) => {
+      // A busca trabalha com o resumo do catálogo. Preço e descrição completa
+      // só são exigidos quando o item escolhido for publicado, mas a opção
+      // precisa ter identidade e imagem suficientes para uma escolha segura.
+      if (!candidate.id || !candidate.title || !candidate.thumbnail) return false;
       const domainOk = Boolean(candidate.domain_id && expectedDomains.has(candidate.domain_id));
       const categoryOk = Boolean(candidate.category_id && expectedCategories.has(candidate.category_id));
       if (!domainOk && !categoryOk) return false;
@@ -346,9 +350,10 @@ export function evaluateCandidate(
   mode: EvalMode = "strict",
 ): Evaluation {
   const title = String(c.title || "");
-  if (!c.id || !title || !c.thumbnail || !(c.price > 0)) {
+  if (!c.id || !title || !c.thumbnail) {
     return { accept: false, score: 0, reason: "incompleto" };
   }
+  const hasPrice = Number(c.price) > 0;
 
   const head = headSegment(title);
   const full = `${title} ${attributeText(c)}`;
@@ -400,11 +405,13 @@ export function evaluateCandidate(
     else if (strict) return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
   }
 
-  // (e) Faixa de preço continua rígida em qualquer modo (pedido explícito).
-  if (intent.priceMax && c.price > intent.priceMax) {
+  // (e) Quando o resumo já traz preço, a faixa é rígida. O catálogo também
+  // pode omitir esse campo; nesse caso o candidato continua elegível e o preço
+  // é confirmado após a escolha, sem enriquecer dezenas de resultados.
+  if (hasPrice && intent.priceMax && c.price > intent.priceMax) {
     return { accept: false, score: 0, reason: "acima_do_preco" };
   }
-  if (intent.priceMin && c.price < intent.priceMin) {
+  if (hasPrice && intent.priceMin && c.price < intent.priceMin) {
     return { accept: false, score: 0, reason: "abaixo_do_preco" };
   }
 
@@ -424,6 +431,7 @@ export function evaluateCandidate(
   if (c.rating) score += Math.round(Number(c.rating) * 45);
   if (c.rating_count) score += Math.min(220, Math.log10(Number(c.rating_count)) * 70);
   if ((Number(c.rating_count) || 0) === 0) score -= 80;
+  if (!hasPrice) score -= 120;
   if (title.length > 25) score += 40;
 
   return { accept: true, score, reason: "ok" };
@@ -548,4 +556,3 @@ export function relaxationLadder(intent: UniversalIntent): UniversalIntent[] {
   }
   return ladder;
 }
-
