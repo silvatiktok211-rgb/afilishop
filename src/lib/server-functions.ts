@@ -48,6 +48,7 @@ export {
   assistantGetSearchDebug,
   assistantSearch,
   assistantSelectProduct,
+  assistantImportProductFromLink,
   assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,

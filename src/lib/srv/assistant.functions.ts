@@ -202,6 +202,23 @@ async function isAdminUser(userId: string) {
   return Boolean(data);
 }
 
+/** O assistente de importação é exclusivo de Professional/Dominante ou staff. */
+async function requireAssistantVip(userId: string): Promise<void> {
+  const admin = getAdmin();
+  const { data: role, error: roleError } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .in("role", ["admin", "editor"])
+    .maybeSingle();
+  if (roleError) throw new Error("Não foi possível validar o acesso VIP.");
+  if (role) return;
+
+  const { data: tier, error: tierError } = await admin.rpc("effective_tier" as any, { _user_id: userId } as any);
+  if (tierError) throw new Error("Não foi possível validar o plano do usuário.");
+  if (Number(tier ?? 0) < 2) throw new Error("Recurso exclusivo para usuários Professional ou Dominante.");
+}
+
 /**
  * Extrai o preço atual de um item do Mercado Livre.
  * A API pode retornar preço em:
@@ -600,7 +617,10 @@ async function resolveLLMProviderSafe() {
 /** Get remaining daily searches for the current user. */
 export const assistantGetUsage = createServerFn({ method: "GET" })
   .middleware([withSupabaseAuth])
-  .handler(async ({ context }) => getSearchUsage(context.userId));
+  .handler(async ({ context }) => {
+    await requireAssistantVip(context.userId);
+    return getSearchUsage(context.userId);
+  });
 
 /** Dados de depuração restritos a administradores; nunca inclui tokens ou payloads brutos. */
 export const assistantGetSearchDebug = createServerFn({ method: "GET" })
@@ -663,6 +683,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const searchRequestId = crypto.randomUUID();
     const startedAt = Date.now();
     const usage = await getSearchUsage(context.userId);
@@ -976,6 +997,7 @@ export const assistantSelectProduct = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const admin = getAdmin();
     // Clean up old pendings for this user (keep only latest)
     await admin
@@ -999,6 +1021,92 @@ export const assistantSelectProduct = createServerFn({ method: "POST" })
   });
 
 /**
+ * Importa uma URL oficial compartilhada pelo Mercado Livre antes do link de
+ * afiliado. A resolução e os dados vêm da API; o cliente nunca escolhe título,
+ * foto ou preço por conta própria.
+ */
+export const assistantImportProductFromLink = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ sourceUrl: z.string().trim().min(12).max(2048) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
+    const sourceUrl = data.sourceUrl.trim();
+    let decoded = sourceUrl;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        break;
+      }
+    }
+
+    try {
+      const parsed = new URL(sourceUrl);
+      if (!/^https?:$/.test(parsed.protocol) || !ML_AFFILIATE_HOST.test(parsed.hostname)) {
+        return {
+          ok: false as const,
+          error: "invalid_url",
+          message: "Cole uma URL oficial do Mercado Livre com MLB ou MLBU.",
+        };
+      }
+    } catch {
+      return {
+        ok: false as const,
+        error: "invalid_url",
+        message: "Cole uma URL oficial do Mercado Livre com MLB ou MLBU.",
+      };
+    }
+
+    if (!/(?:MLB|MLBU)-?\d{6,15}/i.test(decoded)) {
+      return {
+        ok: false as const,
+        error: "missing_id",
+        message: "A URL precisa conter o identificador oficial MLB ou MLBU do produto.",
+      };
+    }
+
+    try {
+      const { fetchMLProduct } = await import("@/lib/srv/ml.functions");
+      const product: any = await fetchMLProduct({ data: { url: sourceUrl } });
+      const productId = String(product?.ml_item_id ?? "").toUpperCase();
+      if (!/^MLB\d{6,15}$/.test(productId) || !String(product?.title ?? "").trim()) {
+        return {
+          ok: false as const,
+          error: "not_found",
+          message: "A API do Mercado Livre não retornou um produto ativo para essa URL.",
+        };
+      }
+      return {
+        ok: true as const,
+        sourceUrl,
+        productId,
+        title: String(product.title),
+        description: String(product.description ?? ""),
+        price: Number(product.current_price ?? 0),
+        original_price: product.original_price == null ? null : Number(product.original_price),
+        discount: Number(product.discount_percentage ?? 0),
+        thumbnail: String(product.thumbnail ?? ""),
+        images: Array.isArray(product.images) ? product.images.map(String).filter(Boolean).slice(0, 30) : [],
+        free_shipping: Boolean(product.free_shipping),
+        permalink: String(product.permalink || sourceUrl),
+      };
+    } catch (error) {
+      console.error("[assistantImportProductFromLink] Mercado Livre API failure", {
+        message: error instanceof Error ? error.message : "unknown",
+      });
+      return {
+        ok: false as const,
+        error: "api_failed",
+        message: "Não foi possível carregar esse produto agora. Verifique a URL e tente novamente.",
+      };
+    }
+  });
+
+/**
  * Fetch full ML product detail (pictures, description, price, reviews) for the
  * rich preview shown in the assistant BEFORE the user pastes the affiliate link.
  * Uses the authenticated ML integration; falls back to /products for catalog IDs.
@@ -1012,6 +1120,7 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const { callML } = await import("@/lib/srv/ml.functions");
     const id = data.productId;
     const isCatalog = /^MLB\d{6,15}$/i.test(id) && id.length <= 12;
@@ -1216,6 +1325,7 @@ export const assistantValidateAffiliate = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const admin = getAdmin();
     const { data: pending } = await admin
       .from("vip_pending_publications" as any)
@@ -1263,6 +1373,7 @@ export const assistantPublish = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const admin = getAdmin();
     const { data: pending } = await admin
       .from("vip_pending_publications" as any)
@@ -1594,7 +1705,8 @@ export const assistantChat = createServerFn({ method: "POST" })
       context: z.string().max(400).optional(),
     }).parse(d),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await requireAssistantVip(context.userId);
     const provider = await resolveLLMProvider();
     if (!provider) return { ok: true as const, message: FALLBACK_MESSAGES[data.stage], provider: "fallback" as const };
 

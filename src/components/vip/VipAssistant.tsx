@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   assistantGetUsage,
   assistantSearch,
+  assistantImportProductFromLink,
   assistantSelectProduct,
   assistantFetchProductDetail,
   assistantValidateAffiliate,
@@ -11,7 +12,7 @@ import {
   assistantChat,
   deleteMLProduct,
 } from "@/lib/server-functions";
-import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
+import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -53,7 +54,7 @@ type ChatMsg =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "results"; results: SearchResult[]; selectedId?: string };
 
-type Stage = "greeting" | "refining" | "searching" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
+type Stage = "greeting" | "refining" | "searching" | "importing" | "results" | "ask_affiliate" | "validating" | "ready" | "publishing" | "done" | "limit";
 
 const brl = (n: number) =>
   Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -83,6 +84,7 @@ export function VipAssistant() {
   const navigate = useNavigate();
   const getUsage = useServerFn(assistantGetUsage);
   const search = useServerFn(assistantSearch);
+  const importProductFromLink = useServerFn(assistantImportProductFromLink);
   const selectProduct = useServerFn(assistantSelectProduct);
   const fetchDetail = useServerFn(assistantFetchProductDetail);
   const validate = useServerFn(assistantValidateAffiliate);
@@ -92,6 +94,7 @@ export function VipAssistant() {
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [affiliate, setAffiliate] = useState("");
   const [stage, setStage] = useState<Stage>("greeting");
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -248,8 +251,49 @@ export function VipAssistant() {
     backToResults();
     setMessages([]);
     setInput("");
+    setSourceUrl("");
     setStage("greeting");
     pushAssistant("Oba, o que vamos publicar hoje?");
+  };
+
+  const completeSelection = async (p: SearchResult, pendingId: string, userMessage: string) => {
+    setPendingId(pendingId);
+    setSelectedProduct(p);
+    setMessages((m) =>
+      m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: p.id } : msg)),
+    );
+    pushUser(userMessage);
+    const r: any = await chat({ data: { stage: "ask_affiliate" } });
+    pushAssistant(r?.message || "Carreguei os dados do produto. Confira abaixo e cole o link de afiliado.");
+    setStage("ask_affiliate");
+    setChecklist((c) => ({ ...c, found: true }));
+    setDetailLoading(true);
+    try {
+      const d: any = await fetchDetail({ data: { productId: p.id, pendingId } });
+      if (d?.ok) {
+        const outsideMin = requestedPriceRange.min != null && d.price < requestedPriceRange.min;
+        const outsideMax = requestedPriceRange.max != null && d.price > requestedPriceRange.max;
+        if (outsideMin || outsideMax) {
+          setPendingId(null);
+          setSelectedProduct(null);
+          setMessages((m) =>
+            m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: undefined } : msg)),
+          );
+          setChecklist({ found: false, category: false, prepared: false, ready: false });
+          setStage("results");
+          pushAssistant(
+            `O preço confirmado é ${brl(d.price)}, fora da faixa que você pediu. Escolha outra opção.`,
+          );
+          return;
+        }
+        setDetail(d);
+        setChecklist((c) => ({ ...c, category: true, prepared: true }));
+      }
+    } catch {
+      // O cartão básico continua visível mesmo se uma chamada opcional falhar.
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
   const onSelect = async (p: SearchResult) => {
@@ -268,46 +312,66 @@ export function VipAssistant() {
         },
       });
       if (!res.ok) throw new Error("Falha ao selecionar");
-      setPendingId(res.pendingId);
-      setSelectedProduct(p);
-      setMessages((m) =>
-        m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: p.id } : msg)),
-      );
-      pushUser(`Selecionei: ${p.title.slice(0, 60)}`);
-      const r: any = await chat({ data: { stage: "ask_affiliate" } });
-      pushAssistant(r?.message || "Carreguei os dados do produto. Confira abaixo e cole o link de afiliado.");
-      setStage("ask_affiliate");
-      setChecklist((c) => ({ ...c, found: true }));
-      // Fetch full product detail (photos, description, reviews) — hidden permalink usage
-      setDetailLoading(true);
-      try {
-        const d: any = await fetchDetail({ data: { productId: p.id, pendingId: res.pendingId } });
-        if (d?.ok) {
-          const outsideMin = requestedPriceRange.min != null && d.price < requestedPriceRange.min;
-          const outsideMax = requestedPriceRange.max != null && d.price > requestedPriceRange.max;
-          if (outsideMin || outsideMax) {
-            setPendingId(null);
-            setSelectedProduct(null);
-            setMessages((m) =>
-              m.map((msg) => (msg.role === "results" ? { ...msg, selectedId: undefined } : msg)),
-            );
-            setChecklist({ found: false, category: false, prepared: false, ready: false });
-            setStage("results");
-            pushAssistant(
-              `O preço confirmado é ${brl(d.price)}, fora da faixa que você pediu. Escolha outra opção.`,
-            );
-            return;
-          }
-          setDetail(d);
-          setChecklist((c) => ({ ...c, category: true, prepared: true }));
-        }
-      } catch {
-        // silent — assistant continues with basic card
-      } finally {
-        setDetailLoading(false);
-      }
+      await completeSelection(p, res.pendingId, `Selecionei: ${p.title.slice(0, 60)}`);
     } catch (e: any) {
       toast.error(e?.message || "Erro ao selecionar");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onImportLink = async () => {
+    const url = sourceUrl.trim();
+    if (url.length < 12) {
+      toast.error("Cole a URL de compartilhamento do Mercado Livre.");
+      return;
+    }
+    setPendingId(null);
+    setSelectedProduct(null);
+    setDetail(null);
+    setAffiliate("");
+    setPhotoIdx(0);
+    setPreviewTab("fotos");
+    setChecklist({ found: false, category: false, prepared: false, ready: false });
+    setStage("importing");
+    setLoading(true);
+    pushUser("Colei a URL de compartilhamento do Mercado Livre");
+    try {
+      const imported: any = await importProductFromLink({ data: { sourceUrl: url } });
+      if (!imported?.ok) {
+        pushAssistant(imported?.message || "Não foi possível importar esse produto.");
+        setStage("greeting");
+        return;
+      }
+      const p: SearchResult = {
+        id: String(imported.productId),
+        title: String(imported.title),
+        description: String(imported.description ?? "").slice(0, 220),
+        price: Number(imported.price ?? 0),
+        original_price: imported.original_price == null ? null : Number(imported.original_price),
+        thumbnail: String(imported.thumbnail ?? ""),
+        permalink: String(imported.permalink || url),
+        free_shipping: Boolean(imported.free_shipping),
+        sold_quantity: 0,
+        rating: null,
+        rating_count: null,
+        seller: null,
+      };
+      const selected: any = await selectProduct({
+        data: {
+          productId: p.id,
+          permalink: p.permalink,
+          title: p.title,
+          thumbnail: p.thumbnail,
+          price: p.price,
+        },
+      });
+      if (!selected?.ok) throw new Error("Não foi possível guardar o produto selecionado.");
+      setSourceUrl("");
+      await completeSelection(p, selected.pendingId, `Produto importado: ${p.title.slice(0, 60)}`);
+    } catch (e: any) {
+      pushAssistant(e?.message || "Não foi possível carregar o produto pela API do Mercado Livre.");
+      setStage("greeting");
     } finally {
       setLoading(false);
     }
@@ -557,9 +621,10 @@ export function VipAssistant() {
           );
         })}
 
-        {loading && stage === "searching" && (
+        {loading && (stage === "searching" || stage === "importing") && (
           <div className="flex items-center gap-2 text-xs text-zinc-500 pl-9">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando produtos...
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {stage === "importing" ? "Consultando o produto na API do Mercado Livre..." : "Buscando produtos..."}
           </div>
         )}
       </div>
@@ -876,6 +941,55 @@ export function VipAssistant() {
         </div>
       )}
 
+
+      {/* Importação manual por URL oficial do Mercado Livre */}
+      {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
+        <div className="p-3 border-t border-orange-100 bg-orange-50/40 space-y-2.5">
+          <div className="flex items-start gap-2">
+            <div className="h-8 w-8 rounded-lg bg-white border border-orange-100 flex items-center justify-center shrink-0">
+              <Link2 className="h-4 w-4 text-[#FF6B00]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-zinc-800">Já encontrou o produto?</p>
+              <p className="text-[10px] leading-relaxed text-zinc-500">
+                Abra o Mercado Livre, use o botão de compartilhar e cole aqui a URL oficial com MLB ou MLBU.
+              </p>
+            </div>
+            <a
+              href="https://www.mercadolivre.com.br/"
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-white px-2.5 py-2 text-[10px] font-bold text-[#FF6B00] hover:bg-orange-50"
+            >
+              Abrir <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+          <div className="relative">
+            <Link2 className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onImportLink();
+              }}
+              placeholder="https://www.mercadolivre.com.br/...MLB..."
+              className="w-full h-11 pl-9 pr-28 rounded-xl border border-orange-200 bg-white text-sm focus:outline-none focus:border-[#FF6B00]"
+            />
+            <button
+              type="button"
+              onClick={onImportLink}
+              disabled={loading || sourceUrl.trim().length < 12}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 px-3 rounded-lg bg-[#FF6B00] hover:bg-orange-600 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1"
+            >
+              {loading && stage === "importing" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Buscar link
+            </button>
+          </div>
+          <p className="text-[10px] text-zinc-500 flex items-center gap-1">
+            <ShieldCheck className="h-3 w-3 text-emerald-500" /> Título, fotos e preço são confirmados pela API antes da publicação.
+          </p>
+        </div>
+      )}
 
       {/* Search input (visible when awaiting product query) */}
       {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
