@@ -69,7 +69,7 @@ export function UserPickerDialog({ open, onOpenChange, title = "Nova conversa", 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-0 overflow-hidden">
+      <DialogContent className="max-h-[85dvh] max-w-md p-0 overflow-hidden">
         <DialogHeader className="px-4 pt-4">
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -103,7 +103,7 @@ export function UserPickerDialog({ open, onOpenChange, title = "Nova conversa", 
                 className="w-full flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-[#FFF1E6] transition text-left disabled:opacity-50"
               >
                 <div className="h-10 w-10 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                  {p.avatar_url && <img src={p.avatar_url} className="h-full w-full object-cover" alt="" />}
+                  {p.avatar_url && <img src={p.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">{p.display_name || "Usuário"}</p>
