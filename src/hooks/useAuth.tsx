@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode, useCallback } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+  useCallback,
+} from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -10,6 +17,7 @@ export type Profile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  bio: string | null;
   status: "active" | "suspended" | "banned";
   is_admin: boolean;
   is_banned: boolean;
@@ -63,7 +71,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.sessionStorage.clear();
 
       // Fire and forget or quick wait
-      supabase.auth.signOut().catch((err) => console.error("SignOut error:", err));
+      supabase.auth
+        .signOut()
+        .catch((err) => console.error("SignOut error:", err));
 
       // Instant redirect
       window.location.replace("/login");
@@ -79,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase
           .from("profiles")
           .select(
-            "id, display_name, avatar_url, status, is_admin, is_banned, role, verification_type, streak_atual, streak_maximo, beneficio_streak, ultimo_acesso",
+            "id, display_name, avatar_url, bio, status, is_admin, is_banned, role, verification_type, streak_atual, streak_maximo, beneficio_streak, ultimo_acesso",
           )
           .eq("id", uid)
           .maybeSingle();
@@ -109,7 +119,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setRoles(nextRoles);
 
         // Ban/Suspension check
-        if (p && (p.status === "suspended" || p.status === "banned" || p.is_banned)) {
+        if (
+          p &&
+          (p.status === "suspended" || p.status === "banned" || p.is_banned)
+        ) {
           console.warn("Auth: User restricted, signing out.");
           toast.error("Sua conta está restrita.");
           await signOut();
@@ -157,21 +170,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     // Initial session restore
-    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
-      if (!isMounted) return;
-      setSession(initialSession);
-      setUser(initialSession?.user ?? null);
-      if (initialSession?.user) {
-        loadProfile(initialSession.user.id).finally(() => {
-          if (isMounted) setLoading(false);
-        });
-      } else {
-        setLoading(false);
-      }
-    }).catch((err) => {
-      console.error("Auth: getSession error:", err);
-      if (isMounted) setLoading(false);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: initialSession } }) => {
+        if (!isMounted) return;
+        setSession(initialSession);
+        setUser(initialSession?.user ?? null);
+        if (initialSession?.user) {
+          loadProfile(initialSession.user.id).finally(() => {
+            if (isMounted) setLoading(false);
+          });
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        console.error("Auth: getSession error:", err);
+        if (isMounted) setLoading(false);
+      });
 
     return () => {
       isMounted = false;
@@ -184,10 +200,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.id) return;
     const key = `streak-touched-${user.id}-${new Date().toDateString()}`;
-    if (typeof window !== "undefined" && window.sessionStorage.getItem(key)) return;
-    Promise.resolve(supabase.rpc("touch_user_streak")).then(() => {
-      if (typeof window !== "undefined") window.sessionStorage.setItem(key, "1");
-    }).catch((e: unknown) => console.error("[streak] error", e));
+    if (typeof window !== "undefined" && window.sessionStorage.getItem(key))
+      return;
+    Promise.resolve(supabase.rpc("touch_user_streak"))
+      .then(() => {
+        if (typeof window !== "undefined")
+          window.sessionStorage.setItem(key, "1");
+      })
+      .catch((e: unknown) => console.error("[streak] error", e));
   }, [user?.id]);
 
   // Realtime ban check — separate effect so re-subscription only happens
@@ -206,7 +226,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
         (payload) => {
           const p = payload.new as any;
-          if (p.status === "suspended" || p.status === "banned" || p.is_banned) {
+          if (
+            p.status === "suspended" ||
+            p.status === "banned" ||
+            p.is_banned
+          ) {
             console.warn("Auth: User restricted via realtime.");
             signOut();
           }
@@ -224,7 +248,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile?.role === "admin" ||
     profile?.is_admin === true
   );
-  const isEditor = !!(roles.includes("editor") || profile?.role === "editor" || isAdmin);
+  const isEditor = !!(
+    roles.includes("editor") ||
+    profile?.role === "editor" ||
+    isAdmin
+  );
   const canManageProducts = !!(isAdmin || isEditor);
 
   // New Routing Logic for specific requirements

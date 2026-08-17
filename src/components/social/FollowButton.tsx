@@ -84,17 +84,21 @@ export function FollowButton({
         following
           ? "bg-white text-orange-600 border border-orange-500 hover:bg-orange-50"
           : "bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:opacity-90",
-      ].filter(Boolean).join(" ")}
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       {busy ? (
         <Loader2 className="h-4 w-4 animate-spin" />
       ) : following ? (
         <>
-          <UserCheck className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} /> whast
+          <UserCheck className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} />{" "}
+          Seguindo
         </>
       ) : (
         <>
-          <UserPlus className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} /> whast
+          <UserPlus className={compact ? "h-3 w-3 mr-1" : "h-4 w-4 mr-1"} />{" "}
+          Seguir
         </>
       )}
     </Button>
