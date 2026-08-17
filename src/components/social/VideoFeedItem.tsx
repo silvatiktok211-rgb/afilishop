@@ -696,7 +696,8 @@ export function VideoFeedItem({
       >
         <div
           ref={progressBarRef}
-          className="h-full origin-left scale-x-0 bg-white will-change-transform"
+          style={{ transform: "scaleX(0)" }}
+          className="h-full origin-left bg-white will-change-transform"
         />
       </div>
     </div>
