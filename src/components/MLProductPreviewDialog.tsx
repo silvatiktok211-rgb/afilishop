@@ -5,9 +5,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Star, Truck, ShieldCheck, MessageSquare } from "lucide-react";
 import { formatPrice } from "@/lib/format";
 import { BuyButton } from "@/components/BuyButton";
-import { getPublicMLDetail } from "@/lib/ml-detail.functions";
-
-type Detail = Awaited<ReturnType<typeof getPublicMLDetail>>;
 
 export type MLPreviewSeed = {
   mlItemId: string;
@@ -16,6 +13,22 @@ export type MLPreviewSeed = {
   price?: number | null;
   originalPrice?: number | null;
   discount?: number | null;
+  description?: string | null;
+  images?: string[];
+  attributes?: Array<{ name: string; value: string }>;
+  reviews?: Array<{
+    id: string;
+    title: string;
+    content: string;
+    rating: number;
+    likes?: number;
+    dislikes?: number;
+    date?: string;
+  }>;
+  ratingAverage?: number | null;
+  ratingCount?: number | null;
+  freeShipping?: boolean;
+  soldQuantity?: number;
   buyUrl: string;
   productId?: string;
 };
@@ -29,30 +42,30 @@ export function MLProductPreviewDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
-  const [detail, setDetail] = useState<Extract<Detail, { ok: true }> | null>(null);
-  const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
 
   useEffect(() => {
     if (!open || !seed?.mlItemId) return;
-    setDetail(null);
     setActive(0);
-    setLoading(true);
-    getPublicMLDetail({ data: { productId: seed.mlItemId } })
-      .then((res) => {
-        if (res && (res as any).ok) setDetail(res as any);
-      })
-      .catch(() => undefined)
-      .finally(() => setLoading(false));
   }, [open, seed?.mlItemId]);
 
   if (!seed) return null;
 
-  const images = detail?.images?.length ? detail.images : seed.thumbnail ? [seed.thumbnail] : [];
-  const title = detail?.title || seed.title || "Produto";
-  const price = detail?.price || seed.price || 0;
-  const original = detail?.original_price ?? seed.originalPrice ?? null;
-  const discount = detail?.discount || seed.discount || 0;
+  // Todos os dados abaixo vieram do snapshot salvo na publicação. Abrir um
+  // produto na Home não dispara chamadas ao Mercado Livre.
+  const detail = {
+    description: seed.description || "",
+    attributes: seed.attributes || [],
+    reviews: seed.reviews || [],
+    rating_average: seed.ratingAverage ?? null,
+    rating_count: seed.ratingCount ?? null,
+    free_shipping: Boolean(seed.freeShipping),
+  };
+  const images = seed.images?.length ? seed.images : seed.thumbnail ? [seed.thumbnail] : [];
+  const title = seed.title || "Produto";
+  const price = seed.price || 0;
+  const original = seed.originalPrice ?? null;
+  const discount = seed.discount || 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -145,13 +158,7 @@ export function MLProductPreviewDialog({
             </TabsList>
 
             <TabsContent value="desc" className="mt-3">
-              {loading && !detail ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-3 w-full" />
-                  <Skeleton className="h-3 w-5/6" />
-                  <Skeleton className="h-3 w-4/6" />
-                </div>
-              ) : detail?.description ? (
+              {detail.description ? (
                 <p className="whitespace-pre-line text-[13px] leading-relaxed text-muted-foreground">
                   {detail.description.slice(0, 2000)}
                 </p>
@@ -161,7 +168,7 @@ export function MLProductPreviewDialog({
             </TabsContent>
 
             <TabsContent value="specs" className="mt-3">
-              {detail?.attributes?.length ? (
+              {detail.attributes.length ? (
                 <ul className="divide-y divide-border rounded-xl border border-border">
                   {detail.attributes.map((a) => (
                     <li key={a.name} className="flex justify-between gap-3 px-3 py-2 text-[12px]">
@@ -176,9 +183,7 @@ export function MLProductPreviewDialog({
             </TabsContent>
 
             <TabsContent value="reviews" className="mt-3 space-y-3">
-              {loading && !detail ? (
-                <Skeleton className="h-16 w-full rounded-xl" />
-              ) : detail?.reviews?.length ? (
+              {detail.reviews.length ? (
                 detail.reviews.map((r) => (
                   <div key={r.id} className="rounded-xl border border-border p-3">
                     <div className="flex items-center gap-1">
