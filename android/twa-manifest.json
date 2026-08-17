@@ -51,7 +51,7 @@
   "isChromeOSOnly": false,
   "isMetaQuest": false,
   "fullScopeUrl": "https://afilishop.lovable.app/",
-  "minSdkVersion": 21,
+  "minSdkVersion": 23,
   "shareTarget": {
     "action": "https://afilishop.lovable.app/busca",
     "method": "GET",

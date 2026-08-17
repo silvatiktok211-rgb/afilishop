@@ -32,6 +32,7 @@ const strings = read("app/src/main/res/values/strings.xml");
 check(twa.packageId === expected.packageId, "Package ID divergente.");
 check(twa.host === expected.host, "Domínio TWA divergente.");
 check(twa.startUrl === "/?source=android", "URL inicial Android divergente.");
+check(twa.minSdkVersion === 23, "Versão mínima deve ser Android 6 (minSdk 23).");
 check(twa.features?.playBilling?.enabled === true, "Google Play Billing não está habilitado.");
 check(twa.enableNotifications === true, "Delegação de notificações não está habilitada.");
 check(twa.fingerprints?.includes(expected.fingerprint), "Fingerprint de assinatura não está preservado.");
@@ -43,8 +44,10 @@ check(
   "Application ID divergente no Gradle.",
 );
 check(gradle.includes("com.google.androidbrowserhelper:billing"), "Dependência do Play Billing ausente.");
+check(gradle.includes("minSdkVersion 23"), "Gradle deve exigir Android 6 (minSdk 23).");
 check(!gradle.match(/127\.0\.0\.1|localhost/i), "Há URL local no app/build.gradle.");
 check(androidManifest.includes('android:autoVerify="true"'), "Android App Links sem autoVerify.");
+check(!androidManifest.match(/<manifest[^>]+\spackage=/), "Package legado presente no AndroidManifest.xml.");
 check(androidManifest.includes("android.permission.POST_NOTIFICATIONS"), "Permissão de notificações ausente.");
 check(androidManifest.includes("playbilling.provider.PaymentService"), "Serviço do Play Billing ausente.");
 check(strings.includes(expected.origin), "Digital Asset Statement não aponta para a AfiliShop.");

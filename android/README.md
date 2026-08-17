@@ -22,7 +22,7 @@ Não crie uma chave aleatória nem altere o fingerprint sem antes confirmar se o
 - Atalhos de Busca e Favoritos
 - Google Play Billing para os planos VIP
 - Orientação vertical
-- Compatibilidade a partir do Android 5 (`minSdk 21`)
+- Compatibilidade a partir do Android 6 (`minSdk 23`), exigida pelo Google Play Billing
 
 ## Validação
 
@@ -61,4 +61,3 @@ Antes de gerar um AAB de produção:
 ## Atualizações futuras
 
 As telas e regras continuam sendo atualizadas pela aplicação web. Uma nova versão Android só é necessária quando mudarem permissões nativas, package ID, Play Billing, ícones nativos, versão mínima ou configuração da TWA.
-
