@@ -32,6 +32,12 @@ export type UniversalIntent = {
   /** Faixa de preço pedida pelo usuário (BRL). null = sem restrição. */
   priceMin: number | null;
   priceMax: number | null;
+  /** Contexto de uso, nunca filtro rígido: "academia", "sala", "trabalho". */
+  useCases?: string[];
+  /** Preferências expressas pelo usuário, como "bom", "durável" ou "sem fio". */
+  preferences?: string[];
+  /** Intenção comercial implícita na fala brasileira. */
+  pricePreference?: "lowest_price" | "value" | "premium" | null;
 };
 
 
@@ -72,6 +78,70 @@ function compact(s: string): string {
 
 function tokens(s: string): string[] {
   return norm(s).split(" ").filter(Boolean);
+}
+
+/**
+ * Normaliza formas comuns da escrita brasileira sem apagar a consulta original.
+ * O mapa é deliberadamente pequeno e de alta confiança; expansões ambíguas
+ * continuam sob responsabilidade do LLM e do domínio oficial do Mercado Livre.
+ */
+const BRAZILIAN_QUERY_ALIASES: Record<string, string> = {
+  cel: "celular",
+  celu: "celular",
+  note: "notebook",
+  not: "notebook",
+  pc: "computador",
+  comp: "computador",
+  tv: "televisao",
+  telao: "televisao",
+  bike: "bicicleta",
+  motoca: "motocicleta",
+  airfryer: "air fryer",
+  airfry: "air fryer",
+  fone: "fone de ouvido",
+  headset: "fone de ouvido",
+  geladeirao: "geladeira",
+  refri: "geladeira",
+  micro: "microondas",
+  maq: "maquina",
+  lavadora: "maquina de lavar",
+  "sem fio": "wireless",
+  "bluetooth": "bluetooth",
+  "s/ fio": "sem fio",
+};
+
+const BRAZILIAN_NUMBER_WORDS: Record<string, string> = {
+  zero: "0", um: "1", uma: "1", dois: "2", duas: "2", tres: "3", quatro: "4",
+  cinco: "5", seis: "6", sete: "7", oito: "8", nove: "9", dez: "10",
+  onze: "11", doze: "12", quinze: "15", vinte: "20", trinta: "30",
+  quarenta: "40", cinquenta: "50", cem: "100", duzentos: "200", duzentas: "200",
+};
+
+export function normalizeBrazilianQuery(rawQuery: string): string {
+  let value = norm(rawQuery)
+    .replace(/\bmilhao(?:es)?\b/g, "milhoes")
+    .replace(/\b([0-9]+)\s*(?:giga|gigabytes?|gb)\b/g, "$1gb")
+    .replace(/\b([0-9]+)\s*(?:tera|terabytes?|tb)\b/g, "$1tb")
+    .replace(/\b([0-9]+)\s*(?:polegadas?|pol)\b/g, "$1 polegadas")
+    .replace(/\b([0-9]+)\s*(?:volts?|voltagem)\b/g, "$1v")
+    .replace(/\b([0-9]+)\s*(?:watts?|w)\b/g, "$1w")
+    .replace(/\b([0-9]+)\s*(?:litros?|l)\b/g, "$1l");
+
+  for (const [from, to] of Object.entries(BRAZILIAN_QUERY_ALIASES)) {
+    value = value.replace(new RegExp(`\\b${from.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\b`, "g"), to);
+  }
+  for (const [from, to] of Object.entries(BRAZILIAN_NUMBER_WORDS)) {
+    value = value.replace(new RegExp(`\\b${from}\\b`, "g"), to);
+  }
+  return value.replace(/\b(?:me ve 1|me ve|quero 1|quero um|quero uma|preciso 1|preciso de|to procurando|estou procurando|me arruma|me mostra)\b/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function inferBrazilianPricePreference(rawQuery: string): UniversalIntent["pricePreference"] {
+  const n = norm(rawQuery);
+  if (/\b(?:bom e barato|custo beneficio|custo-beneficio|custo x beneficio|que valha a pena)\b/.test(n)) return "value";
+  if (/\b(?:mais barato|barato|barata|baratao|baratinho|mais em conta|em conta|economico|menor preco)\b/.test(n)) return "lowest_price";
+  if (/\b(?:premium|top|melhor|profissional|de qualidade|duravel)\b/.test(n)) return "premium";
+  return null;
 }
 
 /** Palavras que indicam que o que vem DEPOIS é o produto-alvo, não o anunciado. */
@@ -152,20 +222,19 @@ const INTENT_SYSTEM =
   "Você conhece os padrões de títulos dos vendedores brasileiros e sabe diferenciar o produto principal de seus acessórios. " +
   "Responda SOMENTE JSON válido no formato: " +
   '{"productHead":"...","headSynonyms":["..."],"intentType":"product|accessory|part|kit",' +
-  '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],' +
-  '"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."],"priceMin":null,"priceMax":null}. ' +
+  '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],"useCases":[],"preferences":[],' +
+  '"pricePreference":null,"optimizedQuery":"...","alternatives":["..."],"excludeHints":["..."],"priceMin":null,"priceMax":null}. ' +
   "REGRAS: " +
-  "1) productHead = o OBJETO PRINCIPAL que o usuário quer comprar, no singular, em pt-BR (ex: 'furadeira', 'vestido', 'memoria ram', 'racao'). " +
-  "2) intentType = 'accessory' quando a busca é por algo PARA outro produto (ex: 'mochila para notebook' -> productHead='mochila', intentType='accessory'); " +
-  "'part' para peças/reposição; 'kit' para conjuntos; caso contrário 'product'. " +
+  "1) productHead = o OBJETO PRINCIPAL que o usuário quer comprar, no singular, em pt-BR (ex: 'furadeira', 'vestido', 'memoria ram', 'racao'). Ignore saudações e verbos como 'quero', 'me vê', 'preciso de', 'tô procurando'. " +
+  "2) intentType = 'accessory' somente quando o produto anunciado é explicitamente para outro produto (ex: 'capa para iPhone', 'carregador para celular'). Não use accessory para finalidade de uso: 'fone pra academia', 'notebook para trabalhar', 'TV para sala' continuam sendo produtos. 'part' é peça/reposição; 'kit' é conjunto; caso contrário 'product'. " +
   "3) brand/model só quando explicitamente informados; senão null. " +
-  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Não use lista fixa. NÃO inclua valores de preço aqui. " +
-  "5) optimizedQuery = 2 a 6 palavras em pt-BR fiéis ao pedido, sem inventar marca ou modelo e sem incluir o preço. " +
-  "6) alternatives = até 2 reformulações fiéis à MESMA intenção (não troque o produto). " +
-  "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca (ex: para 'perfume' -> ['creme','hidratante','sabonete','desodorante']). " +
-  "8) priceMin/priceMax = faixa de preço em reais SOMENTE quando o usuário informar (ex: 'até 300' -> priceMax=300); senão null. " +
-  "IMPORTANTE: Gere o máximo de sinônimos em headSynonyms (ex: celular -> smartphone, telefone). " +
-  "A categoria pedida é restrição absoluta: nunca troque o produto por outro parecido. Nunca amplie a intenção do usuário.";
+  "4) attributes = pares dinâmicos descobertos na frase (voltagem, cor, tamanho, capacidade, geração, gênero, peso, potência, material, fase...). Converta '128 giga' para '128gb', 'duzentos e vinte volts' para '220v' quando houver alta confiança. NÃO inclua valores de preço aqui. " +
+  "5) useCases = finalidade e contexto (academia, jogar, trabalho, sala, presente); nunca use isso como filtro rígido. preferences = características subjetivas ou comerciais (bom, durável, barato, premium, custo-benefício). pricePreference = lowest_price para 'mais barato/em conta', value para 'bom e barato/custo-benefício', premium para 'top/profissional'; senão null. " +
+  "6) optimizedQuery = consulta curta e natural em pt-BR, com objeto, marca/modelo e atributos verificáveis. Inclua no máximo um contexto útil de uso (ex: academia, sala, gamer) quando ele ajudar a diferenciar a oferta; remova só o ruído conversacional e não invente dados. " +
+  "7) alternatives = até 2 reformulações fiéis à MESMA intenção usando aliases reais do comércio brasileiro (ex: celular/smartphone, televisão/TV), sem trocar o produto. " +
+  "8) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca (ex: para 'perfume' -> ['creme','hidratante','sabonete','desodorante']). " +
+  "9) priceMin/priceMax = faixa de preço em reais SOMENTE quando o usuário informar (ex: 'até 300' -> priceMax=300); senão null. " +
+  "IMPORTANTE: Preserve o sentido da frase brasileira, inclusive abreviações e erros prováveis, mas não transforme preferência em produto. A categoria pedida é restrição absoluta.";
 
 
 export async function interpretUniversalIntent(
@@ -187,23 +256,36 @@ export async function interpretUniversalIntent(
           .filter((a: any) => a.value)
       : fb.attributes;
     return {
-      productHead: String(p.productHead || fb.productHead).trim() || fb.productHead,
-      headSynonyms: Array.isArray(p.headSynonyms)
-        ? p.headSynonyms.map((s: any) => String(s)).filter(Boolean).slice(0, 6)
-        : [],
+      productHead: normalizeBrazilianQuery(String(p.productHead || fb.productHead).trim() || fb.productHead),
+      headSynonyms: Array.from(new Set([
+        ...(Array.isArray(p.headSynonyms) ? p.headSynonyms.map((s: any) => normalizeBrazilianQuery(String(s))).filter(Boolean) : []),
+        ...(fb.headSynonyms ?? []),
+      ])).slice(0, 8),
       intentType,
       brand: p.brand ? String(p.brand) : fb.brand,
       model: p.model ? String(p.model) : fb.model,
       attributes: dedupeAttributes([...attributes, ...fb.attributes]),
-      optimizedQuery: String(p.optimizedQuery || fb.optimizedQuery).trim() || fb.optimizedQuery,
-      alternatives: Array.isArray(p.alternatives)
-        ? p.alternatives.map((s: any) => String(s)).filter(Boolean).slice(0, 2)
-        : [],
+      optimizedQuery: normalizeBrazilianQuery(String(p.optimizedQuery || fb.optimizedQuery).trim() || fb.optimizedQuery),
+      alternatives: Array.from(new Set([
+        ...(Array.isArray(p.alternatives) ? p.alternatives.map((s: any) => normalizeBrazilianQuery(String(s))).filter(Boolean) : []),
+        ...(fb.alternatives ?? []),
+      ])).slice(0, 3),
       excludeHints: Array.isArray(p.excludeHints)
         ? p.excludeHints.map((s: any) => String(s)).filter(Boolean).slice(0, 25)
         : fb.excludeHints,
       priceMin: Number.isFinite(Number(p.priceMin)) && Number(p.priceMin) > 0 ? Number(p.priceMin) : fb.priceMin,
       priceMax: Number.isFinite(Number(p.priceMax)) && Number(p.priceMax) > 0 ? Number(p.priceMax) : fb.priceMax,
+      useCases: Array.from(new Set([
+        ...(Array.isArray(p.useCases) ? p.useCases.map((s: any) => normalizeBrazilianQuery(String(s))).filter(Boolean) : []),
+        ...(fb.useCases ?? []),
+      ])).slice(0, 5),
+      preferences: Array.from(new Set([
+        ...(Array.isArray(p.preferences) ? p.preferences.map((s: any) => normalizeBrazilianQuery(String(s))).filter(Boolean) : []),
+        ...(fb.preferences ?? []),
+      ])).slice(0, 8),
+      pricePreference: ["lowest_price", "value", "premium"].includes(p.pricePreference)
+        ? p.pricePreference
+        : fb.pricePreference,
     };
 
   } catch {
@@ -215,10 +297,11 @@ function dedupeAttributes(list: Array<{ key: string; value: string }>) {
   const seen = new Set<string>();
   const out: Array<{ key: string; value: string }> = [];
   for (const a of list) {
-    const k = compact(a.value);
+    const value = normalizeBrazilianQuery(a.value);
+    const k = compact(value);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    out.push(a);
+    out.push({ ...a, value });
   }
   return out.slice(0, 8);
 }
@@ -241,10 +324,17 @@ export function parsePriceRange(rawQuery: string): { priceMin: number | null; pr
 
 /** Fallback 100% determinístico — sem listas de categorias. */
 export function heuristicIntent(rawQuery: string): UniversalIntent {
-  const n = norm(rawQuery);
+  const n = normalizeBrazilianQuery(rawQuery);
   const marker = n.match(RELATION_MARKERS);
-  const headPart = marker && marker.index ? n.slice(0, marker.index).trim() : n;
-  const words = headPart.split(" ").filter(Boolean);
+  const relationText = marker && marker.index ? n.slice(marker.index) : "";
+  const relationMarker = marker?.[0] || "";
+  const useContext = /\b(?:academia|trabalho|jogar|sala|presente|viagem|corrida|treino|cozinha|casa|escola|faculdade|estudo|camping|praia|beb[êe])\b/.test(relationText);
+  const compatibilityRelation = /\b(?:compativel|compativeis|compatibilidade|serve em|serve para)\b/.test(relationMarker);
+  const relationTarget = /\b(?:iphone|celular|notebook|computador|tv|televisao|carro|moto|camera|tablet|console|xbox|playstation|ps[45]|samsung)\b/.test(relationText);
+  const useAsAccessory = Boolean(relationText && !useContext && (compatibilityRelation || (relationMarker && relationTarget && /\b(?:capa|case|pelicula|carregador|suporte|cabo|adaptador|mochila|bolsa|bateria|peca|tela)\b/.test(n))));
+  const headPart = marker && marker.index && useAsAccessory ? n.slice(0, marker.index).trim() : n;
+  const beforeUse = headPart.split(/\b(?:com|com uma|com um|pra jogar|para jogar|pra trabalhar|para trabalhar|pra academia|para academia|pra sala|para sala|pra presente|para presente|mais barato|mais em conta|em conta|barato|barata|bom e barato|custo beneficio|custo-beneficio|ate|abaixo de|menos de|no maximo|por ate)\b/)[0].trim();
+  const words = beforeUse.split(" ").filter(Boolean);
   const price = parsePriceRange(rawQuery);
   const priceTokens = new Set(
     [price.priceMin, price.priceMax].filter(Boolean).map((v) => String(v)),
@@ -261,19 +351,25 @@ export function heuristicIntent(rawQuery: string): UniversalIntent {
     .slice(0, 3)
     .map((value) => ({ key: "spec", value }));
 
-  const head = words.filter((w) => !/\d/.test(w)).slice(0, 2).join(" ") || words[0] || n;
+  const filler = new Set(["quero", "preciso", "procuro", "procurando", "me", "ve", "um", "uma", "o", "a", "os", "as", "mais", "bom", "boa", "melhor", "barato", "barata"]);
+  const qualifier = new Set(["gamer", "top", "wireless", "bluetooth", "sem", "fio", "feminino", "feminina", "masculino", "masculina", "novo", "nova", "usado", "usada", "original", "4k", "fullhd", "hd", "pro", "plus", "max", "mini", "rgb", "bivolt"]);
+  const head = words.filter((w) => !/\d/.test(w) && !filler.has(w) && !qualifier.has(w)).slice(0, 3).join(" ") || words[0] || n;
+  const canonicalHead = Object.entries(BRAZILIAN_QUERY_ALIASES).find(([, to]) => to === head)?.[1] || head;
   return {
-    productHead: head,
-    headSynonyms: [],
-    intentType: marker ? "accessory" : /\bkit\b/.test(n) ? "kit" : "product",
+    productHead: canonicalHead,
+    headSynonyms: head !== canonicalHead ? [head] : [],
+    intentType: useAsAccessory ? "accessory" : /\bkit\b/.test(n) ? "kit" : "product",
     brand: null,
     model: null,
     attributes: dedupeAttributes(attrs),
-    optimizedQuery: rawQuery.trim(),
-    alternatives: [],
+    optimizedQuery: normalizeBrazilianQuery(rawQuery) || rawQuery.trim(),
+    alternatives: [rawQuery.trim()].filter((q) => q !== normalizeBrazilianQuery(rawQuery)),
     excludeHints: [],
     priceMin: price.priceMin,
     priceMax: price.priceMax,
+    useCases: (rawQuery.match(/\b(?:academia|trabalho|jogar|sala|presente|viagem|corrida|treino|cozinha|casa|escola|faculdade|estudo|camping|praia)\b/g) || []),
+    preferences: (rawQuery.match(/\b(?:bom|boa|barato|barata|duravel|resistente|premium|top|profissional|economico|em conta)\b/g) || []),
+    pricePreference: inferBrazilianPricePreference(rawQuery),
   };
 }
 
@@ -435,6 +531,22 @@ export function evaluateCandidate(
   if (intent.model && modelOk) score += 1500;
   score += attrHits * 800;
   score += Math.round(overlap * 900);
+
+  // Contexto e preferências são sinais suaves: ajudam a ordenar, mas nunca
+  // eliminam um produto correto por ausência de palavras subjetivas no anúncio.
+  for (const useCase of intent.useCases ?? []) {
+    if (containsPhrase(full, useCase)) score += 140;
+  }
+  for (const preference of intent.preferences ?? []) {
+    if (containsPhrase(full, preference)) score += 100;
+  }
+  if (intent.pricePreference === "lowest_price" && hasPrice) {
+    score += Math.min(450, Math.round(50000 / Math.max(100, c.price)));
+  }
+  if (intent.pricePreference === "premium") {
+    if (c.rating && Number(c.rating) >= 4.5) score += 180;
+    if ((Number(c.rating_count) || 0) >= 50) score += 120;
+  }
 
   // Qualidade (sempre inferior a qualquer ganho de relevância)
   score += Math.min(300, Math.log10(Math.max(1, Number(c.sold_quantity) || 0)) * 90);
