@@ -97,6 +97,7 @@ type Msg = {
 type Reaction = { id: string; message_id: string; user_id: string; emoji: string };
 
 const REACTIONS = ["❤️", "😂", "😮", "😢", "👍", "🔥"];
+const MESSAGE_PAGE_SIZE = 100;
 
 function ChatPage() {
   const { conversationId } = Route.useParams();
@@ -111,12 +112,15 @@ function ChatPage() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [reactingFor, setReactingFor] = useState<string | null>(null);
   const [otherTyping, setOtherTyping] = useState(false);
   const [otherLastSeen, setOtherLastSeen] = useState<string | null>(null);
+  const [otherPresent, setOtherPresent] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
@@ -124,6 +128,8 @@ function ChatPage() {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const messageIdsRef = useRef<Set<string>>(new Set());
+  const otherIdRef = useRef<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -134,6 +140,15 @@ function ChatPage() {
     if (typeof window === "undefined") return 0;
     return Number(localStorage.getItem(`chat-cleared-${conversationId}`) || 0);
   });
+  const mutedRef = useRef(muted);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    messageIdsRef.current = new Set(messages.map((message) => message.id));
+  }, [messages]);
 
   const uploadMedia = useCallback(async (file: File) => {
     if (!user) return;
@@ -184,30 +199,102 @@ function ChatPage() {
     });
   }, []);
 
+  const isNearBottom = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+  }, []);
+
   const loadMessages = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("messages")
       .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason,attachment_type,attachment_url")
       .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true })
-      .limit(500);
-    const list = (data || []) as Msg[];
+      .order("created_at", { ascending: false })
+      .limit(MESSAGE_PAGE_SIZE);
+    if (error) {
+      toast.error("Não foi possível carregar as mensagens");
+      setMessages([]);
+      setReactions([]);
+      setHasOlderMessages(false);
+      return;
+    }
+
+    const list = ((data || []) as Msg[]).reverse();
+    messageIdsRef.current = new Set(list.map((message) => message.id));
     setMessages(list);
+    setHasOlderMessages(list.length === MESSAGE_PAGE_SIZE);
     if (list.length) {
       const { data: rxs2 } = await supabase
         .from("message_reactions")
-        .select("*")
+        .select("id,message_id,user_id,emoji")
         .in("message_id", list.map((m) => m.id));
       setReactions((rxs2 || []) as Reaction[]);
+    } else {
+      setReactions([]);
     }
     setTimeout(() => scrollToBottom(false), 50);
   }, [conversationId, scrollToBottom]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (loadingOlder || !hasOlderMessages || messages.length === 0) return;
+    setLoadingOlder(true);
+    const scroller = scrollerRef.current;
+    const previousHeight = scroller?.scrollHeight ?? 0;
+    const oldest = messages[0];
+
+    const { data, error } = await supabase
+      .from("messages")
+      .select("id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,is_flagged,flag_reason,attachment_type,attachment_url")
+      .eq("conversation_id", conversationId)
+      .lt("created_at", oldest.created_at)
+      .order("created_at", { ascending: false })
+      .limit(MESSAGE_PAGE_SIZE);
+
+    if (error) {
+      toast.error("Não foi possível carregar mensagens anteriores");
+      setLoadingOlder(false);
+      return;
+    }
+
+    const older = ((data || []) as Msg[]).reverse();
+    setHasOlderMessages(older.length === MESSAGE_PAGE_SIZE);
+    if (older.length) {
+      older.forEach((message) => messageIdsRef.current.add(message.id));
+      setMessages((current) => {
+        const known = new Set(current.map((message) => message.id));
+        return [...older.filter((message) => !known.has(message.id)), ...current];
+      });
+      const { data: olderReactions } = await supabase
+        .from("message_reactions")
+        .select("id,message_id,user_id,emoji")
+        .in("message_id", older.map((message) => message.id));
+      setReactions((current) => {
+        const known = new Set(current.map((reaction) => reaction.id));
+        return [
+          ...((olderReactions || []) as Reaction[]).filter((reaction) => !known.has(reaction.id)),
+          ...current,
+        ];
+      });
+      requestAnimationFrame(() => {
+        if (scroller) scroller.scrollTop += scroller.scrollHeight - previousHeight;
+      });
+    }
+    setLoadingOlder(false);
+  }, [conversationId, hasOlderMessages, loadingOlder, messages]);
 
 
   // Load conversation + messages + check block
   useEffect(() => {
     if (!user) return;
     let alive = true;
+    setLoading(true);
+    setMessages([]);
+    setReactions([]);
+    setHasOlderMessages(false);
+    messageIdsRef.current.clear();
+    otherIdRef.current = null;
+    setOtherPresent(false);
     (async () => {
       const { data: c } = await supabase
         .from("conversations")
@@ -222,28 +309,42 @@ function ChatPage() {
       }
       setConv(c);
       const otherId = c.user_a === user.id ? c.user_b : c.user_a;
-      const { data: p } = await supabase
+      otherIdRef.current = otherId;
+      setOtherPresent(false);
+
+      const profileRequest = supabase
         .from("profiles")
         .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen")
         .eq("id", otherId)
         .maybeSingle();
-      if (!alive) return;
-      setOther(p);
-      setOtherLastSeen(p?.last_seen_at ?? null);
-      // Load own hide_last_seen pref
-      const { data: me } = await supabase.from("profiles").select("hide_last_seen").eq("id", user.id).maybeSingle();
-      setHideMyLastSeen(!!me?.hide_last_seen);
-
-      const { data: blk } = await supabase
+      const ownProfileRequest = supabase
+        .from("profiles")
+        .select("hide_last_seen")
+        .eq("id", user.id)
+        .maybeSingle();
+      const blockRequest = supabase
         .from("blocked_users")
         .select("id")
         .eq("blocker_id", user.id)
         .eq("blocked_id", otherId)
         .maybeSingle();
+
+      const [{ data: p }, { data: me }, { data: blk }] = await Promise.all([
+        profileRequest,
+        ownProfileRequest,
+        blockRequest,
+      ]);
+      if (!alive) return;
+      setOther(p);
+      setOtherLastSeen(p?.last_seen_at ?? null);
+      setHideMyLastSeen(!!me?.hide_last_seen);
       setBlocked(!!blk);
-      await loadMessages();
-      await supabase.rpc("mark_conversation_read", { conv_id: conversationId });
-      setLoading(false);
+
+      await Promise.all([
+        loadMessages(),
+        Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })),
+      ]);
+      if (alive) setLoading(false);
     })();
 
     // Realtime: messages + reactions + conversation + presence/typing
@@ -256,10 +357,12 @@ function ChatPage() {
       { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
       (payload) => {
         const m = payload.new as Msg;
+        messageIdsRef.current.add(m.id);
+        const shouldScroll = m.sender_id === user.id || isNearBottom();
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-        setTimeout(() => scrollToBottom(true), 30);
+        if (shouldScroll) setTimeout(() => scrollToBottom(true), 30);
         if (m.sender_id !== user.id) {
-          playNotificationSound();
+          if (!mutedRef.current) playNotificationSound();
           Promise.resolve(supabase.rpc("mark_conversation_read", { conv_id: conversationId })).catch(() => {});
         }
       },
@@ -278,7 +381,7 @@ function ChatPage() {
         async (payload: any) => {
           const row = (payload.new || payload.old) as Reaction;
           // accept only if message belongs to this conversation
-          const inThis = messages.some((m) => m.id === row.message_id);
+          const inThis = messageIdsRef.current.has(row.message_id);
           if (!inThis) return;
           if (payload.eventType === "DELETE") {
             setReactions((r) => r.filter((x) => x.id !== row.id));
@@ -305,13 +408,15 @@ function ChatPage() {
           return;
         }
         setOtherTyping(true);
-        setTimeout(() => scrollToBottom(true), 30);
+        if (isNearBottom()) setTimeout(() => scrollToBottom(true), 30);
         typingTimerRef.current = setTimeout(() => setOtherTyping(false), 3500);
       })
       .on("presence", { event: "sync" }, () => {
         const state = ch.presenceState();
-        const otherId = conv ? (conv.user_a === user.id ? conv.user_b : conv.user_a) : null;
-        if (otherId && state[otherId]) setOtherLastSeen(new Date().toISOString());
+        const otherId = otherIdRef.current;
+        const present = !!(otherId && state[otherId]);
+        setOtherPresent(present);
+        if (present) setOtherLastSeen(new Date().toISOString());
       });
 
     ch.subscribe(async (status) => {
@@ -323,8 +428,10 @@ function ChatPage() {
 
     return () => {
       alive = false;
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       supabase.removeChannel(ch);
       channelRef.current = null;
+      otherIdRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, user?.id]);
@@ -455,7 +562,7 @@ function ChatPage() {
       if (next) localStorage.setItem(`chat-muted-${conversationId}`, "1");
       else localStorage.removeItem(`chat-muted-${conversationId}`);
     }
-    toast.success(next ? "Notificações silenciadas" : "Notificações ativadas");
+    toast.success(next ? "Som da conversa silenciado" : "Som da conversa ativado");
   };
 
   const clearChat = () => {
@@ -476,9 +583,10 @@ function ChatPage() {
   };
 
   const onlineNow = useMemo(() => {
+    if (otherPresent) return true;
     if (!otherLastSeen) return false;
     return Date.now() - new Date(otherLastSeen).getTime() < 90_000;
-  }, [otherLastSeen]);
+  }, [otherLastSeen, otherPresent]);
 
   const lastSeenLabel = useMemo(() => {
     if (!otherLastSeen) return "";
@@ -502,6 +610,11 @@ function ChatPage() {
     }
     return list;
   }, [search, messages, clearedAt]);
+
+  const messagesById = useMemo(
+    () => new Map(messages.map((message) => [message.id, message])),
+    [messages],
+  );
 
   const reactionsByMessage = useMemo(() => {
     const map: Record<string, Reaction[]> = {};
@@ -542,7 +655,7 @@ function ChatPage() {
               className="flex items-center gap-2 flex-1 min-w-0 hover:opacity-80 transition"
             >
               <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+                {other?.avatar_url && <img src={other.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
                 {onlineNow && (
                   <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
                 )}
@@ -591,7 +704,7 @@ function ChatPage() {
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleMute}>
                 {muted ? <Bell className="h-4 w-4 mr-2" /> : <BellOff className="h-4 w-4 mr-2" />}
-                {muted ? "Ativar notificações" : "Silenciar notificações"}
+                {muted ? "Ativar som" : "Silenciar som"}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={toggleHideLastSeen}>
                 {hideMyLastSeen ? <Eye className="h-4 w-4 mr-2" /> : <EyeOff className="h-4 w-4 mr-2" />}
@@ -623,7 +736,20 @@ function ChatPage() {
         )}
       </div>
 
-      <div ref={scrollerRef} className="flex-1 overflow-y-auto max-w-2xl w-full mx-auto px-4 py-4 space-y-2">
+      <div ref={scrollerRef} className="flex-1 overflow-y-auto overscroll-contain max-w-2xl w-full mx-auto px-3 sm:px-4 py-4 space-y-2">
+        {hasOlderMessages && (
+          <div className="flex justify-center pb-2">
+            <button
+              type="button"
+              onClick={loadOlderMessages}
+              disabled={loadingOlder}
+              className="inline-flex h-8 items-center gap-2 rounded-full border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#6B7280] shadow-sm transition hover:border-[#FF6B00]/40 hover:text-[#FF6B00] disabled:opacity-60"
+            >
+              {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {loadingOlder ? "Carregando…" : "Carregar mensagens anteriores"}
+            </button>
+          </div>
+        )}
         {/* WhatsApp-style privacy banner */}
         <div className="flex justify-center pt-1 pb-3">
           <div className="max-w-[85%] rounded-xl bg-[#FFF9E5] border border-[#FDE68A] text-[#92400E] text-[11px] leading-relaxed px-3 py-2 text-center shadow-sm flex items-start gap-2">
@@ -641,7 +767,7 @@ function ChatPage() {
         )}
         {filteredMessages.map((m, idx) => {
           const mine = m.sender_id === user.id;
-          const parent = m.reply_to_id ? messages.find((x) => x.id === m.reply_to_id) : null;
+          const parent = m.reply_to_id ? messagesById.get(m.reply_to_id) ?? null : null;
           const rxs = reactionsByMessage[m.id] || [];
           const grouped: Record<string, Reaction[]> = {};
           rxs.forEach((r) => ((grouped[r.emoji] ||= []).push(r)));
@@ -661,7 +787,7 @@ function ChatPage() {
                       aria-label="Ver perfil"
                     >
                       {avatarUrl ? (
-                        <img src={avatarUrl} className="h-full w-full object-cover" alt="" />
+                        <img src={avatarUrl} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center text-[10px] font-bold text-[#FF6B00]">
                           {(mine ? profile?.display_name : other?.display_name)?.[0]?.toUpperCase() || "?"}
@@ -706,12 +832,6 @@ function ChatPage() {
                         <SharedProductCard productId={m.attachment_url} mine={mine} />
                       </div>
                     )}
-
-                    {m.attachment_type === "product" && m.attachment_url && (
-                      <div className="my-1">
-                        <SharedProductCard productId={m.attachment_url} mine={mine} />
-                      </div>
-                    )}
                     {m.content && (
                       <p className="whitespace-pre-wrap break-words">{m.content}</p>
                     )}
@@ -726,14 +846,14 @@ function ChatPage() {
                   </div>
                   <button
                     onClick={() => setReactingFor(reactingFor === m.id ? null : m.id)}
-                    className="opacity-0 group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
+                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
                     aria-label="Reagir"
                   >
                     <Smile className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => setReplyTo(m)}
-                    className="opacity-0 group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
+                    className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition h-7 w-7 rounded-full bg-white border border-[#E5E7EB] flex items-center justify-center"
                     aria-label="Responder"
                   >
                     <Reply className="h-3.5 w-3.5" />
@@ -781,7 +901,7 @@ function ChatPage() {
           <div className="flex justify-start animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div className="flex items-end gap-2">
               <div className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                {other?.avatar_url && <img src={other.avatar_url} className="h-full w-full object-cover" alt="" />}
+                {other?.avatar_url && <img src={other.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
               </div>
               <div className="bg-white border border-[#E5E7EB] rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "0ms" }} />
@@ -963,6 +1083,7 @@ function ChatMedia({ path, kind }: { path: string; kind: "image" | "video" }) {
         src={url}
         alt="Imagem enviada"
         loading="lazy"
+        decoding="async"
         className="rounded-lg max-h-72 object-cover"
       />
     </a>

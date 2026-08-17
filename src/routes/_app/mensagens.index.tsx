@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users, PenSquare } from "lucide-react";
@@ -57,6 +57,7 @@ function ComunidadePage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate({ to: "/login" });
@@ -66,7 +67,9 @@ function ComunidadePage() {
     if (!user) return;
     const { data } = await supabase
       .from("conversations")
-      .select("*")
+      .select(
+        "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b",
+      )
       .or(`user_a.eq.${user.id},user_b.eq.${user.id}`)
       .order("last_message_at", { ascending: false });
     const list = (data || []) as Conv[];
@@ -80,19 +83,40 @@ function ComunidadePage() {
       const map: Record<string, Profile> = {};
       (profs || []).forEach((p: any) => (map[p.id] = p));
       setProfiles(map);
+    } else {
+      setProfiles({});
     }
     setLoading(false);
   }, [user]);
 
   useEffect(() => {
     if (!user) return;
-    load();
+    void load();
+    const scheduleLoad = () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      reloadTimerRef.current = setTimeout(() => void load(), 120);
+    };
     const channel = supabase
       .channel(`comm-list-${user.id}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        () => load(),
+        {
+          event: "*",
+          schema: "public",
+          table: "conversations",
+          filter: `user_a=eq.${user.id}`,
+        },
+        scheduleLoad,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "conversations",
+          filter: `user_b=eq.${user.id}`,
+        },
+        scheduleLoad,
       )
       .subscribe();
     // touch last_seen periodically
@@ -105,6 +129,7 @@ function ComunidadePage() {
     return () => {
       supabase.removeChannel(channel);
       clearInterval(id);
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     };
   }, [user?.id, load]);
 
@@ -222,7 +247,7 @@ function ComunidadePage() {
                 >
                   <div className="relative h-12 w-12 rounded-full bg-[#FFF1E6] overflow-hidden flex items-center justify-center flex-shrink-0">
                     {p?.avatar_url ? (
-                      <img src={p.avatar_url} className="h-full w-full object-cover" alt="" />
+                      <img src={p.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />
                     ) : (
                       <MessageCircle className="h-5 w-5 text-[#FF6B00]" />
                     )}
