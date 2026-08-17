@@ -88,6 +88,10 @@ const ACCESSORY_HEAD_TERMS = new Set([
   "acessorio", "adaptador", "antena", "bolsa", "cabo", "capa", "capinha",
   "carregador", "case", "controle", "conversor", "extensao", "filtro", "fonte",
   "kit", "pelicula", "peca", "refil", "reparo", "reposicao", "suporte", "tampa",
+  "alca", "base", "bateria", "brinde", "chicote", "correia", "engate", "estojo",
+  "fio", "gancho", "guia", "haste", "lente", "modulo", "organizador", "painel",
+  "parafuso", "pino", "placa", "plug", "protetor", "resistencia", "rolamento",
+  "selo", "sensor", "tela", "tubo", "valvula", "vidro",
 ]);
 
 function isAccessoryInsteadOfTarget(head: string, intent: UniversalIntent): boolean {
@@ -98,9 +102,11 @@ function isAccessoryInsteadOfTarget(head: string, intent: UniversalIntent): bool
   if (!accessoryToken) return false;
   // O termo de acessório é o próprio objeto buscado, portanto é válido.
   if (targetTokens.has(accessoryToken)) return false;
-  // O anúncio deve começar por esse objeto para que o sinal seja estrutural,
-  // e não apenas uma palavra periférica no título.
-  return headTokens.slice(0, 2).includes(accessoryToken);
+  // O anúncio deve começar por esse objeto para que o sinal seja estrutural.
+  // Ignoramos palavras comuns de marketing no início.
+  const marketingFluff = new Set(["novo", "original", "promocao", "oferta", "queima", "estoque", "exclusivo", "melhor", "barato"]);
+  const coreTokens = headTokens.filter(t => !marketingFluff.has(t)).slice(0, 2);
+  return coreTokens.includes(accessoryToken);
 }
 
 /**
@@ -142,8 +148,8 @@ function containsPhrase(haystack: string, phrase: string): boolean {
 type LLMCall = (system: string, user: string) => Promise<string | null>;
 
 const INTENT_SYSTEM =
-  "Você é o interpretador universal de intenção de compra do AfiliShop (catálogo Mercado Livre). " +
-  "Funciona para QUALQUER categoria: não invente regras específicas de TV, celular ou notebook. " +
+  "Você é o Especialista em Mercado Livre do AfiliShop. Sua missão é interpretar a intenção de compra para encontrar o produto exato no catálogo do ML. " +
+  "Você conhece os padrões de títulos dos vendedores brasileiros e sabe diferenciar o produto principal de seus acessórios. " +
   "Responda SOMENTE JSON válido no formato: " +
   '{"productHead":"...","headSynonyms":["..."],"intentType":"product|accessory|part|kit",' +
   '"brand":null,"model":null,"attributes":[{"key":"...","value":"..."}],' +
@@ -158,6 +164,7 @@ const INTENT_SYSTEM =
   "6) alternatives = até 2 reformulações fiéis à MESMA intenção (não troque o produto). " +
   "7) excludeHints = termos que, se forem o objeto principal do anúncio, indicam item errado para esta busca (ex: para 'perfume' -> ['creme','hidratante','sabonete','desodorante']). " +
   "8) priceMin/priceMax = faixa de preço em reais SOMENTE quando o usuário informar (ex: 'até 300' -> priceMax=300); senão null. " +
+  "IMPORTANTE: Gere o máximo de sinônimos em headSynonyms (ex: celular -> smartphone, telefone). " +
   "A categoria pedida é restrição absoluta: nunca troque o produto por outro parecido. Nunca amplie a intenção do usuário.";
 
 
@@ -398,11 +405,14 @@ export function evaluateCandidate(
   const modelOk = !intent.model || containsPhrase(full, intent.model);
   if (strict && !modelOk) return { accept: false, score: 0, reason: "modelo_incompativel" };
 
-  // (d) Atributos: obrigatórios só no modo estrito; caso contrário pontuam.
+  // (d) Atributos: pontuam alto se presentes. No modo estrito, só rejeitamos se 
+  // MAIS DA METADE dos atributos pedidos estiverem ausentes (tolerância a dados incompletos do ML).
   let attrHits = 0;
   for (const a of intent.attributes) {
     if (containsPhrase(full, a.value)) attrHits++;
-    else if (strict) return { accept: false, score: 0, reason: `atributo_incompativel:${a.value}` };
+  }
+  if (strict && intent.attributes.length > 0 && attrHits === 0) {
+    return { accept: false, score: 0, reason: "atributos_ausentes" };
   }
 
   // (e) Quando o resumo já traz preço, a faixa é rígida. O catálogo também

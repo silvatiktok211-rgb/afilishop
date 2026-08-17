@@ -76,6 +76,9 @@ type AssistantSearchProduct = {
   domain_id?: string | null;
   catalog_product_id?: string | null;
   attributes?: Array<{ id?: string; name?: string; value_name?: string | null }>;
+  logistic_type?: string | null;
+  seller_reputation?: string | null;
+  power_seller_status?: string | null;
 };
 
 
@@ -287,6 +290,9 @@ function normalizeSearchProduct(it: any): AssistantSearchProduct {
     domain_id: it.domain_id ?? null,
     catalog_product_id: it.catalog_product_id ?? null,
     attributes: Array.isArray(it.attributes) ? it.attributes : [],
+    logistic_type: it.shipping?.logistic_type ?? null,
+    seller_reputation: it.seller?.seller_reputation?.level_id ?? null,
+    power_seller_status: it.seller?.power_seller_status ?? null,
   };
 }
 
@@ -312,7 +318,7 @@ function normalizeCatalogSearchProduct(product: any): AssistantSearchProduct {
     domain_id: product.domain_id ?? null,
     catalog_product_id: product.catalog_product_id ?? product.id ?? null,
     attributes: Array.isArray(product.attributes) ? product.attributes : [],
-
+    logistic_type: product.shipping?.logistic_type ?? null,
   };
 }
 
@@ -332,19 +338,35 @@ function filterByExcludeTerms(
   });
 }
 
-function scoreSearchProduct(product: AssistantSearchProduct) {
+function scoreSearchProduct(product: any) {
   let score = 0;
   if (product.price > 0) score += 1000;
   if (product.thumbnail) score += 500;
-  if (product.free_shipping) score += 80;
+  if (product.free_shipping) score += 120;
+  
+  // Mercado Livre Specialist: Full Shipping is a huge trust/conversion signal
+  if (product.logistic_type === "fulfillment") score += 500;
+  else if (product.logistic_type === "cross_docking") score += 150;
+
+  // Mercado Livre Specialist: Seller Reputation
+  const reputation = String(product.seller_reputation || "").toLowerCase();
+  if (reputation === "5_green") score += 300;
+  else if (reputation === "4_yellow") score += 100;
+  else if (reputation === "1_red") score -= 500;
+
+  if (product.power_seller_status === "platinum") score += 400;
+  else if (product.power_seller_status === "gold") score += 250;
+  else if (product.power_seller_status === "silver") score += 150;
+
   // Sales weight (high potential of conversion): up to 400 points
   score += Math.min(400, Math.log10(Math.max(1, product.sold_quantity || 0)) * 100);
   // Rating average: strong signal
-  if (product.rating) score += Math.round(product.rating * 40);
+  if (product.rating) score += Math.round(product.rating * 60);
   // Number of reviews: trust signal, capped
-  if (product.rating_count) score += Math.min(250, Math.log10(product.rating_count) * 80);
+  if (product.rating_count) score += Math.min(300, Math.log10(product.rating_count) * 90);
   // Slight penalty for very low review counts (baixa confiabilidade)
-  if ((product.rating_count ?? 0) < 5) score -= 60;
+  if ((product.rating_count ?? 0) < 5) score -= 80;
+  
   return score;
 }
 
@@ -524,7 +546,10 @@ async function searchMercadoLivreProducts(
 
   // 2) Busca de anúncios (legada). Só é tentada enquanto não estiver bloqueada.
   if (Date.now() < siteSearchBlockedUntil) return primaryFailure ?? classifyMlSearchFailure();
-  const endpoint = `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}`;
+  const endpoint = 
+    `/sites/MLB/search?q=${encodeURIComponent(query)}&limit=${limit}${offset ? `&offset=${offset}` : ""}` +
+    (domainId ? `&domain_id=${encodeURIComponent(domainId)}` : "") +
+    "&sort=relevance";
   try {
     const res = await callML(endpoint, { signal: AbortSignal.timeout(12_000) });
     const body = await res.text().catch(() => "");
@@ -786,6 +811,17 @@ export const assistantSearch = createServerFn({ method: "POST" })
           stats: { ...engineOut.stats, categoria_ampla_oficial: broadCandidates.length },
         };
         usedBroadCategoryFallback = true;
+      }
+    }
+
+    // Se a busca estrita falhou completamente, tentamos um modo "loose" (tolerante) 
+    // antes de desistir, mesmo sem o flag de expansão, para evitar busca vazia.
+    if (!engineOut.accepted.length) {
+      const looseOut = engine.runRelevanceEngine(pool, activeIntent, "loose");
+      if (looseOut.accepted.length) {
+        engineOut = looseOut;
+        relaxed = true;
+        relaxLevel = 0.5; // Marcador interno para modo loose
       }
     }
 
