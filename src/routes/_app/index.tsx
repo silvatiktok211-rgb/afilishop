@@ -77,7 +77,8 @@ const CATEGORY_ARTWORK_BY_SLUG: Record<string, string> = {
   "video-gamer": "/categories/games.webp",
 };
 
-const isCategoryImage = (value?: string | null) =>\n  !!value && /^(?:https?:\\/\\/|\\/)/i.test(value);
+const isCategoryImage = (value?: string | null) =>
+  !!value && /^(?:https?:\/\/|\/)/i.test(value);
 
 function CategoryVisual({ category }: { category: Category }) {
   const visual = CATEGORY_ARTWORK_BY_SLUG[category.slug] ?? category.icon;
