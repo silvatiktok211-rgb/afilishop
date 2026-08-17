@@ -36,6 +36,29 @@ export function Layout() {
     };
   }, [refreshSettings]);
 
+  // Keep retention metrics truthful without writing on every navigation.
+  useEffect(() => {
+    if (!user) return;
+
+    const touch = () => {
+      void supabase.rpc("touch_last_seen").then(({ error }) => {
+        if (error) console.warn("Could not update last seen", error);
+      });
+    };
+
+    touch();
+    const interval = window.setInterval(touch, 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") touch();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [user?.id]);
+
 
   // Apply custom app icon (favicon / apple-touch-icon / manifest icons) at runtime
   useEffect(() => {

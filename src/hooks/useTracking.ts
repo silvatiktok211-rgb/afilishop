@@ -1,20 +1,25 @@
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/useAuth";
+import { useServerFn } from "@tanstack/react-start";
+import { trackProductOutboundClick } from "@/lib/product-detail.functions";
+import { getAnalyticsVisitorKey } from "@/lib/analytics-session";
 
 export function useTracking() {
-  const { user } = useAuth();
+  const trackOutbound = useServerFn(trackProductOutboundClick);
 
   const trackClick = async (productId: string, storeName?: string) => {
-    if (!user?.id) return;
+    const visitorKey = getAnalyticsVisitorKey();
+    if (!visitorKey) return;
+
     try {
-      const { error } = await supabase.from("product_clicks").insert({
-        product_id: productId,
-        user_id: user.id,
-        store_name: storeName || "Direct"
+      const result = await trackOutbound({
+        data: {
+          productId,
+          visitorKey,
+          storeName: storeName || "Direct",
+        },
       });
-      if (error) console.error("Tracking error:", error);
-    } catch (e) {
-      console.error("Tracking exception:", e);
+      if (!result.ok) console.warn("Product click was not recorded");
+    } catch (error) {
+      console.warn("Product click tracking failed", error);
     }
   };
 

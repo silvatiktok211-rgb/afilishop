@@ -5,19 +5,21 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import type { Database } from "@/integrations/supabase/types";
 
 const POINT_RULES = {
-  purchase: 50,
+  store_visit: 50,
+  purchase: 50, // Legacy alias for older clients.
   ad_watched: 10,
 } as const;
 
 type PointReason = keyof typeof POINT_RULES;
 
 const THROTTLE_SECONDS: Record<PointReason, number> = {
+  store_visit: 60 * 60 * 24,
   purchase: 60 * 60 * 24,
   ad_watched: 60,
 };
 
 const inputSchema = z.object({
-  reason: z.enum(["purchase", "ad_watched"]),
+  reason: z.enum(["store_visit", "purchase", "ad_watched"]),
   refId: z.string().max(128).optional().nullable(),
 });
 
