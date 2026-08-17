@@ -44,7 +44,7 @@ const ICON_OPTIONS = [
   { value: "icon:book", label: "Papelaria", Icon: BookOpen },
 ];
 
-const isImageValue = (value?: string | null) => !!value && /^https?:\/\//i.test(value);
+const isImageValue = (value?: string | null) =>\n  !!value && /^(?:https?:\\/\\/|\\/)/i.test(value);
 
 function CategoryVisual({
   value,
@@ -56,7 +56,15 @@ function CategoryVisual({
   className?: string;
 }) {
   if (isImageValue(value))
-    return <img src={value!} alt="" className="h-full w-full object-cover" />;
+    return (
+      <img
+        src={value!}
+        alt=""
+        className="h-full w-full object-contain p-1"
+        loading="lazy"
+        decoding="async"
+      />
+    );
   const option = ICON_OPTIONS.find((item) => item.value === value);
   if (option) return <option.Icon className={className} />;
   if (value) return <span className="text-lg leading-none">{value}</span>;

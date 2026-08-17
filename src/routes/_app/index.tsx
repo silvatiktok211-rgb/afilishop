@@ -48,11 +48,19 @@ const CATEGORY_ICONS = [
   { value: "icon:book", Icon: BookOpen },
 ];
 
-const isCategoryImage = (value?: string | null) => !!value && /^https?:\/\//i.test(value);
+const isCategoryImage = (value?: string | null) =>\n  !!value && /^(?:https?:\\/\\/|\\/)/i.test(value);
 
 function CategoryVisual({ category }: { category: Category }) {
   if (isCategoryImage(category.icon)) {
-    return <img src={category.icon!} alt={category.name} className="h-full w-full object-cover" loading="lazy" />;
+    return (
+      <img
+        src={category.icon!}
+        alt={category.name}
+        className="h-full w-full object-contain p-1"
+        loading="lazy"
+        decoding="async"
+      />
+    );
   }
   const option = CATEGORY_ICONS.find((item) => item.value === category.icon);
   if (option) return <option.Icon className="h-6 w-6 text-primary" />;
