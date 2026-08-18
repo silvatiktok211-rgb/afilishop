@@ -8,6 +8,7 @@ import { CommentsSheet } from "@/components/social/CommentsSheet";
 import { VideoTopBar, type FeedTab } from "@/components/social/VideoTopBar";
 import { Crown, Film, Home, Loader2, Plus, Settings2, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { profileCache } from "@/lib/cache/profileCache";
 import {
   Sheet,
   SheetContent,
@@ -56,14 +57,17 @@ export const Route = createFileRoute("/_app/videos")({
 });
 
 const AUTOSCROLL_KEY = "videos.autoscroll";
+const PAGE_SIZE = 5; // Carregar 5 vídeos de cada vez
 
 function VideosFeed() {
   const navigate = useNavigate();
   const { v: sharedVideoId } = Route.useSearch();
   const { user } = useAuth();
   const path = useRouterState({ select: (state) => state.location.pathname });
-  const [videos, setVideos] = useState<SocialVideo[]>([]);
+  const [allVideos, setAllVideos] = useState<SocialVideo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [activeIdx, setActiveIdx] = useState(0);
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [tab, setTab] = useState<FeedTab>("para-voce");
@@ -75,11 +79,13 @@ function VideosFeed() {
   });
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const lastLoadRef = useRef(0);
 
   useEffect(() => {
     localStorage.setItem(AUTOSCROLL_KEY, autoScroll ? "1" : "0");
   }, [autoScroll]);
 
+  // Carregar vídeos iniciais
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -97,10 +103,14 @@ function VideosFeed() {
           .select("*")
           .eq("is_active", true)
           .order("created_at", { ascending: false })
-          .limit(30);
+          .limit(PAGE_SIZE); // Carregar apenas PAGE_SIZE inicialmente
+
         if (error) throw error;
 
         let list = [...((data || []) as SocialVideo[])];
+
+        // Indicar se há mais vídeos disponíveis
+        setHasMore((list?.length || 0) === PAGE_SIZE);
 
         if (sharedVideoId) {
           const sharedIndex = list.findIndex((video) => video.id === sharedVideoId);
@@ -118,13 +128,13 @@ function VideosFeed() {
           }
         }
 
+        // Usar cache de perfis
         const userIds = Array.from(new Set(list.map((video) => video.user_id)));
         if (userIds.length) {
-          const { data: profiles } = await supabase
-            .from("profiles")
-            .select("id,display_name,avatar_url")
-            .in("id", userIds);
-          const profileMap = new Map((profiles || []).map((profile: any) => [profile.id, profile]));
+          const profiles = await profileCache.getBatch(userIds, supabase);
+          const profileMap = new Map(
+            profiles.map((p, i) => [userIds[i], p]).filter(([_, p]) => p)
+          );
           list = list.map((video) => ({
             ...video,
             profile: profileMap.get(video.user_id) || null,
@@ -132,12 +142,13 @@ function VideosFeed() {
         }
 
         if (!alive) return;
-        setVideos(list);
+        setAllVideos(list);
         setActiveIdx(0);
         containerRef.current?.scrollTo({ top: 0 });
-      } catch {
+      } catch (err) {
         if (!alive) return;
-        setVideos([]);
+        console.warn("Erro ao carregar vídeos iniciais:", err);
+        setAllVideos([]);
         toast.error("Não foi possível carregar os vídeos");
       } finally {
         if (alive) setLoading(false);
@@ -149,6 +160,53 @@ function VideosFeed() {
     };
   }, [sharedVideoId]);
 
+  // Carregar mais vídeos (infinite scroll)
+  const loadMoreVideos = async () => {
+    // Debounce: evitar múltiplas requisições simultâneas
+    const now = Date.now();
+    if (now - lastLoadRef.current < 500) return;
+    lastLoadRef.current = now;
+
+    if (!hasMore || loadingMore) return;
+
+    setLoadingMore(true);
+    try {
+      const { data, error } = await supabase
+        .from("social_videos")
+        .select("*")
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .range(allVideos.length, allVideos.length + PAGE_SIZE - 1);
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        setHasMore(false);
+        return;
+      }
+
+      // Usar cache de perfis para os novos vídeos
+      const userIds = Array.from(new Set((data as SocialVideo[]).map((video) => video.user_id)));
+      if (userIds.length) {
+        const profiles = await profileCache.getBatch(userIds, supabase);
+        const profileMap = new Map(
+          profiles.map((p, i) => [userIds[i], p]).filter(([_, p]) => p)
+        );
+        data.forEach((video: any) => {
+          video.profile = profileMap.get(video.user_id) || null;
+        });
+      }
+
+      setAllVideos((prev) => [...prev, ...(data as SocialVideo[])]);
+      setHasMore(data.length === PAGE_SIZE);
+    } catch (err) {
+      console.warn("Erro ao carregar mais vídeos:", err);
+      // Falhar silenciosamente - não quebra a UX
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   useEffect(() => {
     if (!user) {
       setFollowingIds(new Set());
@@ -159,24 +217,24 @@ function VideosFeed() {
       .select("following_id")
       .eq("follower_id", user.id)
       .then(({ data }) =>
-        setFollowingIds(new Set((data || []).map((row: any) => row.following_id))),
+        setFollowingIds(new Set((data || []).map((row: any) => row.following_id)))
       );
   }, [user]);
 
   const filtered = useMemo(() => {
     switch (tab) {
       case "seguindo":
-        return videos.filter((video) => followingIds.has(video.user_id));
+        return allVideos.filter((video) => followingIds.has(video.user_id));
       case "produtos":
-        return videos.filter((video) => video.product_id || video.product_external_url);
+        return allVideos.filter((video) => video.product_id || video.product_external_url);
       case "promocoes":
-        return videos.filter((video) => video.product_price != null);
+        return allVideos.filter((video) => video.product_price != null);
       case "cupons":
-        return videos.filter((video) => /cupom|cupons|coupon/i.test(video.description || ""));
+        return allVideos.filter((video) => /cupom|cupons|coupon/i.test(video.description || ""));
       default:
-        return videos;
+        return allVideos;
     }
-  }, [videos, tab, followingIds]);
+  }, [allVideos, tab, followingIds]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -187,23 +245,33 @@ function VideosFeed() {
     setActiveIdx((index) => Math.min(index, Math.max(filtered.length - 1, 0)));
   }, [filtered.length]);
 
+  // Intersection Observer para detectar quando chegar ao final e carregar mais
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || filtered.length === 0) return;
+
     itemRefs.current.length = filtered.length;
+
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting && entry.intersectionRatio > 0.6) {
             const index = Number((entry.target as HTMLElement).dataset.idx);
             setActiveIdx(index);
+
+            // Se estamos perto do final, carregar mais vídeos
+            if (index >= filtered.length - 2 && hasMore && !loadingMore) {
+              loadMoreVideos();
+            }
           }
         });
       },
-      { threshold: [0.6], root: containerRef.current },
+      { threshold: [0.6], root: containerRef.current }
     );
+
     itemRefs.current.forEach((element) => element && observer.observe(element));
+
     return () => observer.disconnect();
-  }, [filtered]);
+  }, [filtered, hasMore, loadingMore]);
 
   const goToNext = () => {
     const next = itemRefs.current[activeIdx + 1];
@@ -223,7 +291,7 @@ function VideosFeed() {
     Icon: typeof Home,
     label: string,
     active: boolean,
-    featured = false,
+    featured = false
   ) => (
     <Link
       key={to}
@@ -326,16 +394,24 @@ function VideosFeed() {
                   autoScroll={autoScroll}
                   onEnded={goToNext}
                   onOpenComments={setCommentsFor}
-                  onDeleted={(id) => setVideos((current) => current.filter((item) => item.id !== id))}
+                  onDeleted={(id) => setAllVideos((current) => current.filter((item) => item.id !== id))}
                 />
               ) : (
                 <div className="h-full w-full bg-black" />
               )}
             </div>
           ))}
+
+          {/* Loading indicator quando carregando mais vídeos */}
+          {loadingMore && (
+            <div className="flex h-[100dvh] items-center justify-center bg-black">
+              <Loader2 className="h-7 w-7 animate-spin text-white" />
+            </div>
+          )}
         </div>
       )}
 
+      {/* Prefetch do próximo vídeo */}
       {filtered[activeIdx + 1] && (
         <link rel="prefetch" as="video" href={filtered[activeIdx + 1].video_url} />
       )}

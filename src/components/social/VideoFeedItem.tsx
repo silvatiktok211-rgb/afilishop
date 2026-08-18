@@ -41,6 +41,7 @@ import { FollowButton } from "./FollowButton";
 import { VideoProductCard } from "./VideoProductCard";
 import { toast } from "sonner";
 import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
+import { usePrefetchVideo } from "@/hooks/usePrefetchVideo";
 
 const MODERATION_REASONS = [
   "Violação das diretrizes da comunidade",
@@ -71,6 +72,7 @@ export type SocialVideo = {
   comments_count: number;
   shares_count?: number | null;
   profile?: { display_name: string | null; avatar_url: string | null } | null;
+  thumbnail_url?: string | null;
 };
 
 export function VideoFeedItem({
@@ -127,6 +129,9 @@ export function VideoFeedItem({
     .replace(/\s+/g, " ")
     .trim();
   const hasProduct = Boolean(video.product_id || video.product_external_url);
+
+  // 🎬 Pré-carregar próximo vídeo quando este estiver ativo
+  usePrefetchVideo(video.video_url, isActive);
 
   const reportProgress = () => {
     if (reportedRef.current || maxProgressRef.current < 5) return;
@@ -363,6 +368,7 @@ export function VideoFeedItem({
         loop={!autoScroll}
         playsInline
         muted={muted}
+        poster={video.thumbnail_url || undefined}
         preload={isActive ? "auto" : "metadata"}
         disablePictureInPicture
         className="h-full w-full object-contain"
@@ -413,6 +419,8 @@ export function VideoFeedItem({
                       ? `Foto de ${video.profile.display_name}`
                       : "Foto do criador"
                   }
+                  loading="lazy"
+                  decoding="async"
                 />
               ) : (
                 <UserRound className="h-5 w-5 text-white/85" strokeWidth={2} />
@@ -497,10 +505,17 @@ export function VideoFeedItem({
           }
           aria-label={muted ? "Ativar som" : "Desativar som"}
           className="relative mt-0.5 grid h-10 w-10 place-items-center overflow-hidden rounded-full border border-white/60 bg-zinc-950 p-[3px] shadow-[0_2px_8px_rgba(0,0,0,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          style={{ backfaceVisibility: "hidden" }}
         >
           <div className="grid h-full w-full place-items-center overflow-hidden rounded-full">
             {video.profile?.avatar_url ? (
-              <img src={video.profile.avatar_url} alt="" className="h-full w-full object-cover" />
+              <img
+                src={video.profile.avatar_url}
+                alt=""
+                className="h-full w-full object-cover"
+                loading="lazy"
+                decoding="async"
+              />
             ) : (
               <Music2 className="h-4 w-4 text-white" strokeWidth={2.2} />
             )}
@@ -674,6 +689,7 @@ export function VideoFeedItem({
                   transition: { duration: prefersReducedMotion ? 0.1 : 0.18 },
                 }}
                 className="pointer-events-auto pt-0.5"
+                style={{ backfaceVisibility: "hidden" }}
               >
                 <VideoProductCard
                   mode={productStage === "expanded" ? "expanded" : "compact"}
@@ -735,6 +751,7 @@ function RailButton({
         whileTap={{ scale: 0.82, ...(whileTapExtra ?? {}) }}
         transition={{ type: "spring", stiffness: 480, damping: 23 }}
         className="relative grid h-9 w-11 place-items-center"
+        style={{ backfaceVisibility: "hidden" }}
       >
         {children}
       </motion.span>
