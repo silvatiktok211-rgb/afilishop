@@ -1,0 +1,67 @@
+package com.afilishop.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.ui.AfiliShopViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit, onProfile: () -> Unit) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Conta") }) }) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.user == null) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("Tenha uma experiência personalizada", style = MaterialTheme.typography.titleLarge)
+                        Text("Salve favoritos, siga criadores e acompanhe seus pontos.", modifier = Modifier.padding(top = 6.dp))
+                        Button(onClick = onLogin, modifier = Modifier.padding(top = 14.dp)) { Text("Entrar ou cadastrar") }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Icon(Icons.Default.AccountCircle, null, modifier = Modifier.padding(end = 12.dp))
+                    Column {
+                        Text(state.user?.email ?: "Usuário AfiliShop", style = MaterialTheme.typography.titleLarge)
+                        Text("Conta ativa", color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+                OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) { Text("Ver meu perfil") }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    ListItem(headlineContent = { Text("Favoritos") }, leadingContent = { Icon(Icons.Default.FavoriteBorder, null) }, modifier = Modifier.fillMaxWidth())
+                    ListItem(headlineContent = { Text("Notificações") }, leadingContent = { Icon(Icons.Default.NotificationsNone, null) }, modifier = Modifier.fillMaxWidth())
+                    ListItem(headlineContent = { Text("Configurações") }, leadingContent = { Icon(Icons.Default.Settings, null) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            if (state.user != null) OutlinedButton(onClick = viewModel::signOut, modifier = Modifier.fillMaxWidth()) { Text("Sair") }
+        }
+    }
+}

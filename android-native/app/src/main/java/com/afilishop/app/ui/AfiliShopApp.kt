@@ -1,0 +1,81 @@
+package com.afilishop.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.afilishop.app.ui.components.AfiliBottomBar
+import com.afilishop.app.ui.screens.AccountScreen
+import com.afilishop.app.ui.screens.AuthScreen
+import com.afilishop.app.ui.screens.ExploreScreen
+import com.afilishop.app.ui.screens.HomeScreen
+import com.afilishop.app.ui.screens.ProductDetailScreen
+import com.afilishop.app.ui.screens.ProfileScreen
+import com.afilishop.app.ui.screens.VideosScreen
+import com.afilishop.app.ui.screens.VipScreen
+
+@Composable
+fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route.orEmpty()
+    val bottomRoutes = setOf("home", "explore", "videos", "vip", "account")
+
+    LaunchedEffect(initialIntent) {
+        val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
+        val deepLink = initialIntent?.data?.toString()
+        if (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank()) {
+            navController.navigate("explore")
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            if (currentRoute in bottomRoutes) {
+                AfiliBottomBar(
+                    selectedRoute = currentRoute,
+                    onNavigate = { route ->
+                        navController.navigate(route) {
+                            popUpTo("home") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                )
+            }
+        }
+    ) { padding ->
+        NavHost(navController, startDestination = "home", modifier = Modifier.fillMaxSize()) {
+            composable("home") { HomeScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") }) }
+            composable("explore") { ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") }) }
+            composable("videos") { VideosScreen(viewModel, padding, onProfile = { navController.navigate("profile") }) }
+            composable("vip") { VipScreen(viewModel, padding, onLogin = { navController.navigate("login") }) }
+            composable("account") { AccountScreen(viewModel, padding, onLogin = { navController.navigate("login") }, onProfile = { navController.navigate("profile") }) }
+            composable("profile") { ProfileScreen(viewModel, padding) }
+            composable("login") { AuthScreen(viewModel, padding, onDone = { navController.popBackStack() }) }
+            composable(
+                route = "product/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType })
+            ) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                ProductDetailScreen(viewModel, id, padding, onBack = { navController.popBackStack() })
+            }
+        }
+    }
+}

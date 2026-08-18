@@ -1,0 +1,93 @@
+package com.afilishop.app.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Product(
+    val id: String,
+    val title: String,
+    val price: Double? = null,
+    val currency: String? = "BRL",
+    @SerialName("image_url") val imageUrl: String? = null,
+    val images: List<String> = emptyList(),
+    @SerialName("old_price") val oldPrice: Double? = null,
+    @SerialName("discount_percentage") val discountPercentage: Double? = null,
+    @SerialName("free_shipping") val freeShipping: Boolean = false,
+    @SerialName("affiliate_url") val affiliateUrl: String? = null,
+    @SerialName("original_affiliate_url") val originalAffiliateUrl: String? = null,
+    val description: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("priority_tier") val priorityTier: Int? = 0,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+data class Category(
+    val id: String,
+    val name: String,
+    val slug: String? = null,
+    val icon: String? = null
+)
+
+@Serializable
+data class Banner(
+    val id: String,
+    @SerialName("media_url") val mediaUrl: String? = null,
+    val title: String? = null,
+    val subtitle: String? = null,
+    @SerialName("link_url") val linkUrl: String? = null,
+    val type: String? = null
+)
+
+@Serializable
+data class Profile(
+    val id: String,
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val bio: String? = null,
+    @SerialName("followers_count") val followersCount: Int? = 0,
+    @SerialName("following_count") val followingCount: Int? = 0
+)
+
+@Serializable
+data class SocialVideo(
+    val id: String,
+    @SerialName("video_url") val videoUrl: String,
+    @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
+    val caption: String? = null,
+    @SerialName("product_id") val productId: String? = null,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("likes_count") val likesCount: Int? = 0,
+    @SerialName("comments_count") val commentsCount: Int? = 0,
+    @SerialName("created_at") val createdAt: String? = null,
+    val profile: Profile? = null,
+    val product: Product? = null
+)
+
+@Serializable
+data class AuthSession(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    val user: AuthUser? = null
+)
+
+@Serializable
+data class AuthUser(
+    val id: String,
+    val email: String? = null
+)
+
+@Serializable
+data class SignInRequest(val email: String, val password: String)
+
+@Serializable
+data class SignUpRequest(val email: String, val password: String, val data: Map<String, String> = emptyMap())
+
+@Serializable
+data class HomePayload(
+    val products: List<Product> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val banners: List<Banner> = emptyList()
+)
