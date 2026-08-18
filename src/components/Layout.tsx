@@ -24,8 +24,6 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FabMenu } from "@/components/FabMenu";
-import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
-import afilishopLight from "@/assets/afilishop-light.png.asset.json";
 
 const PushPermissionPrompt = lazy(() =>
   import("@/components/PushPermissionPrompt").then((module) => ({
