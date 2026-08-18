@@ -231,45 +231,12 @@ export function Layout() {
         <header className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70">
           <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
             <Link to="/" className="flex shrink-0 items-center gap-2">
-              {logo?.type === "image" ? (
-                <img
-                  src={logo.content}
-                  alt="AfiliShop Logo"
-                  decoding="async"
-                  className="h-8 w-auto max-w-[130px] object-contain"
-                />
-              ) : logo?.type === "video" ? (
-                <video
-                  src={logo.content}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="metadata"
-                  className="h-8 w-auto rounded-lg"
-                />
-              ) : (
-                <>
-                  <img
-                    src={afilishopLight.url}
-                    alt="Afilishop"
-                    decoding="async"
-                    className="h-8 w-8 rounded-full object-cover dark:hidden"
-                  />
-                  <img
-                    src={afilishopDark.url}
-                    alt="Afilishop"
-                    decoding="async"
-                    className="hidden h-8 w-8 rounded-full object-cover dark:block"
-                  />
-                  <span className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
-                    {logo?.full_name?.split("SHOP")[0] || "AFILE"}
-                    <span className="text-primary">
-                      {logo?.full_name?.includes("SHOP") ? "SHOP" : ""}
-                    </span>
-                  </span>
-                </>
-              )}
+              <span className="text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
+                {logo?.full_name?.split("SHOP")[0] || "AFILE"}
+                <span className="text-primary">
+                  {logo?.full_name?.includes("SHOP") ? "SHOP" : ""}
+                </span>
+              </span>
             </Link>
             <form onSubmit={onSearch} className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
