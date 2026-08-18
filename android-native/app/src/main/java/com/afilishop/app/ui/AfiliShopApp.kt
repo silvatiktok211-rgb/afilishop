@@ -21,9 +21,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.screens.AccountScreen
+import com.afilishop.app.ui.screens.AdminScreen
+import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.ExploreScreen
 import com.afilishop.app.ui.screens.HomeScreen
+import com.afilishop.app.ui.screens.LiveScreen
+import com.afilishop.app.ui.screens.NotificationsScreen
+import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.ProductDetailScreen
 import com.afilishop.app.ui.screens.ProfileScreen
 import com.afilishop.app.ui.screens.VideosScreen
@@ -66,8 +72,14 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
             composable("explore") { ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") }) }
             composable("videos") { VideosScreen(viewModel, padding, onProfile = { navController.navigate("profile") }) }
             composable("vip") { VipScreen(viewModel, padding, onLogin = { navController.navigate("login") }) }
-            composable("account") { AccountScreen(viewModel, padding, onLogin = { navController.navigate("login") }, onProfile = { navController.navigate("profile") }) }
-            composable("profile") { ProfileScreen(viewModel, padding) }
+            composable("account") { AccountScreen(viewModel, padding, onLogin = { navController.navigate("login") }, onProfile = { navController.navigate("profile") }, onNotifications = { navController.navigate("notifications") }, onCommunity = { navController.navigate("community") }, onLives = { navController.navigate("lives") }, onAdmin = { navController.navigate("admin") }) }
+            composable("notifications") { NotificationsScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
+            composable("community") { CommunityScreen(viewModel, padding, onBack = { navController.popBackStack() }, onConversation = { navController.navigate("conversation/$it") }) }
+            composable("conversation/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry -> ConversationScreen(viewModel, entry.arguments?.getString("id").orEmpty(), padding, onBack = { navController.popBackStack() }) }
+            composable("lives") { LiveScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
+            composable("admin") { AdminScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
+            composable("profile") { ProfileScreen(viewModel, padding, onUpload = { navController.navigate("upload") }) }
+            composable("upload") { UploadScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
             composable("login") { AuthScreen(viewModel, padding, onDone = { navController.popBackStack() }) }
             composable(
                 route = "product/{id}",

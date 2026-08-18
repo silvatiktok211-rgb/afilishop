@@ -29,7 +29,7 @@ import com.afilishop.app.ui.AfiliShopViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(viewModel: AfiliShopViewModel, padding: PaddingValues) {
+fun ProfileScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onUpload: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Perfil") }) }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -49,7 +49,7 @@ fun ProfileScreen(viewModel: AfiliShopViewModel, padding: PaddingValues) {
                 Column(Modifier.padding(18.dp)) {
                     Text("Sua vitrine de recomendações", style = MaterialTheme.typography.titleLarge)
                     Text("Publique vídeos, produtos e ofertas para a comunidade.", modifier = Modifier.padding(top = 6.dp))
-                    Button(onClick = {}, modifier = Modifier.padding(top = 14.dp)) { Text("Publicar vídeo") }
+                    Button(onClick = onUpload, modifier = Modifier.padding(top = 14.dp)) { Text("Publicar vídeo") }
                 }
             }
             OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("Ver seguidores") }

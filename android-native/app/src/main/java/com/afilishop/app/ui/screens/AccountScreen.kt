@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -29,10 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.PushRegistrationCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit, onProfile: () -> Unit) {
+fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onCommunity: () -> Unit, onLives: () -> Unit, onAdmin: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Conta") }) }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -53,12 +57,16 @@ fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin
                     }
                 }
                 OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) { Text("Ver meu perfil") }
+                PushRegistrationCard(viewModel)
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     ListItem(headlineContent = { Text("Favoritos") }, leadingContent = { Icon(Icons.Default.FavoriteBorder, null) }, modifier = Modifier.fillMaxWidth())
-                    ListItem(headlineContent = { Text("Notificações") }, leadingContent = { Icon(Icons.Default.NotificationsNone, null) }, modifier = Modifier.fillMaxWidth())
+                    ListItem(headlineContent = { Text("Notificações") }, leadingContent = { Icon(Icons.Default.NotificationsNone, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onNotifications))
+                    ListItem(headlineContent = { Text("Comunidade e mensagens") }, leadingContent = { Icon(Icons.Default.ChatBubbleOutline, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onCommunity))
+                    ListItem(headlineContent = { Text("Lives") }, leadingContent = { Icon(Icons.Default.LiveTv, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onLives))
                     ListItem(headlineContent = { Text("Configurações") }, leadingContent = { Icon(Icons.Default.Settings, null) }, modifier = Modifier.fillMaxWidth())
+                    if (state.isAdmin) ListItem(headlineContent = { Text("Painel administrativo") }, leadingContent = { Icon(Icons.Default.Settings, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onAdmin))
                 }
             }
             if (state.user != null) OutlinedButton(onClick = viewModel::signOut, modifier = Modifier.fillMaxWidth()) { Text("Sair") }

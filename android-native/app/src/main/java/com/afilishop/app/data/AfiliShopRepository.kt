@@ -2,6 +2,19 @@ package com.afilishop.app.data
 
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.AuthSession
+import com.afilishop.app.model.ChatMessage
+import com.afilishop.app.model.ChatMessageInsert
+import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.LiveGift
+import com.afilishop.app.model.LiveRoom
+import com.afilishop.app.model.NotificationItem
+import com.afilishop.app.model.NotificationPreferences
+import com.afilishop.app.model.NotificationPreferencesPayload
+import com.afilishop.app.model.NotificationReadUpdate
+import com.afilishop.app.model.PlayBillingActivationRequest
+import com.afilishop.app.model.PushTokenPayload
+import com.afilishop.app.model.UserRole
+import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
@@ -15,7 +28,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -24,8 +36,8 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.UUID
 
 class AfiliShopRepository {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -112,6 +124,114 @@ class AfiliShopRepository {
         if (response.status.value !in 200..299) error("Não foi possível criar a conta (${response.status.value}).")
         if (response.bodyAsText().isBlank()) null else response.body<AuthSession>().also { session = it }
     }
+
+    suspend fun isAdmin(userId: String): Boolean {
+        if (!configured || userId.isBlank()) return false
+        return runCatching { getTable<UserRole>("user_roles", mapOf("select" to "user_id,role", "user_id" to "eq.$userId", "role" to "eq.admin", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
+    }
+
+    suspend fun loadNotifications(userId: String): List<NotificationItem> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<NotificationItem>("notifications", mapOf("select" to "id,title,body,type,link,is_read,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "60"))
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun registerPushToken(userId: String, token: String): Boolean {
+        if (!configured || userId.isBlank() || token.isBlank()) return false
+        return postTable("user_push_tokens", PushTokenPayload(userId, token, "android"), onConflict = "token")
+    }
+
+    suspend fun updateNotificationPreferences(userId: String, pushEnabled: Boolean, emailEnabled: Boolean): Boolean {
+        if (!configured || userId.isBlank()) return false
+        return upsertTable("notification_preferences", NotificationPreferencesPayload(userId, pushEnabled, emailEnabled), onConflict = "user_id")
+    }
+
+    suspend fun markNotificationRead(id: String): Boolean {
+        if (!configured || id.isBlank()) return false
+        val response = client.post("$supabaseUrl/rest/v1/notifications") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
+            url.parameters.append("id", "eq.$id")
+            setBody(Json.encodeToString(NotificationReadUpdate()))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun uploadObject(bucket: String, path: String, bytes: ByteArray, contentType: String): String? {
+        if (!configured || bucket.isBlank() || path.isBlank() || bytes.isEmpty()) return null
+        val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", contentType)
+            header("x-upsert", "false")
+            setBody(bytes)
+        }
+        return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
+    }
+
+    suspend fun listConversations(userId: String): List<Conversation> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            val a = getTable<Conversation>("conversations", mapOf("select" to "id,user_a,user_b,status,last_message_preview,last_message_at", "user_a" to "eq.$userId", "order" to "last_message_at.desc", "limit" to "50"))
+            val b = getTable<Conversation>("conversations", mapOf("select" to "id,user_a,user_b,status,last_message_preview,last_message_at", "user_b" to "eq.$userId", "order" to "last_message_at.desc", "limit" to "50"))
+            (a + b).distinctBy { it.id }.sortedByDescending { it.lastMessageAt.orEmpty() }
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun listMessages(conversationId: String): List<ChatMessage> {
+        if (!configured || conversationId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<ChatMessage>("messages", mapOf("select" to "id,conversation_id,sender_id,content,media_url,created_at,is_flagged", "conversation_id" to "eq.$conversationId", "order" to "created_at.asc", "limit" to "200"))
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun sendMessage(conversationId: String, senderId: String, content: String): Boolean {
+        if (!configured || conversationId.isBlank() || senderId.isBlank() || content.isBlank()) return false
+        return postTable("messages", ChatMessageInsert(conversationId, senderId, content))
+    }
+
+    suspend fun listLiveRooms(): List<LiveRoom> {
+        if (!configured) return emptyList()
+        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,viewer_count", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun listLiveGifts(): List<LiveGift> {
+        if (!configured) return emptyList()
+        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun activatePlayBilling(sku: String, purchaseToken: String): Result<String> = runCatching {
+        val token = session?.accessToken ?: error("Faça login para ativar o plano VIP.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/billing/activate") {
+            header("Authorization", "Bearer $token")
+            header("Content-Type", "application/json")
+            setBody(Json.encodeToString(PlayBillingActivationRequest(sku, purchaseToken)))
+        }
+        if (response.status.value !in 200..299) error(response.bodyAsText().ifBlank { "Falha ao ativar o plano VIP." })
+        response.bodyAsText()
+    }
+
+    suspend fun loadSubscription(userId: String): UserSubscription? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+    }
+
+    private suspend inline fun <reified T> postTable(table: String, payload: T, onConflict: String? = null): Boolean {
+        val response = client.post("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", if (onConflict == null) "return=minimal" else "resolution=merge-duplicates,return=minimal")
+            onConflict?.let { url.parameters.append("on_conflict", it) }
+            setBody(Json.encodeToString(payload))
+        }
+        return response.status.value in 200..299
+    }
+
+    private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)
 
     fun signOut() { session = null }
 

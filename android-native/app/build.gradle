@@ -19,9 +19,17 @@ android {
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
         def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
         def apiBaseUrl = project.findProperty("API_BASE_URL") ?: System.getenv("API_BASE_URL") ?: "https://afilishop.lovable.app"
+        def firebaseApiKey = project.findProperty("FIREBASE_API_KEY") ?: System.getenv("FIREBASE_API_KEY") ?: ""
+        def firebaseAppId = project.findProperty("FIREBASE_APP_ID") ?: System.getenv("FIREBASE_APP_ID") ?: ""
+        def firebaseProjectId = project.findProperty("FIREBASE_PROJECT_ID") ?: System.getenv("FIREBASE_PROJECT_ID") ?: ""
+        def firebaseSenderId = project.findProperty("FIREBASE_SENDER_ID") ?: System.getenv("FIREBASE_SENDER_ID") ?: ""
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${apiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_API_KEY", "\"${firebaseApiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderId.replace('\\', '\\\\').replace('"', '\\"')}\""
         manifestPlaceholders = [
             appLabel: "AfiliShop",
             supabaseUrl: supabaseUrl
@@ -64,6 +72,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:1.0.1"
     implementation "androidx.browser:browser:1.8.0"
     implementation "androidx.datastore:datastore-preferences:1.1.2"
+    implementation "com.google.firebase:firebase-messaging:24.1.2"
+    implementation "com.android.billingclient:billing-ktx:7.1.1"
     implementation "androidx.media3:media3-exoplayer:1.6.1"
     implementation "androidx.media3:media3-ui:1.6.1"
     implementation "io.coil-kt.coil3:coil-compose:3.1.0"

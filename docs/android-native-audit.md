@@ -47,3 +47,23 @@ O tema nativo usa fundo creme/branco, laranja principal `#FF6A00`, cartões arre
 ## Arquivos principais
 
 A entrada é `android-native/app/src/main/java/com/afilishop/app/MainActivity.kt`. A navegação está em `ui/AfiliShopApp.kt`, o estado em `ui/AfiliShopViewModel.kt`, a integração REST em `data/AfiliShopRepository.kt`, o parser em `util/MercadoLivreLinkParser.kt` e as telas Compose em `ui/screens/`. As instruções de configuração e build estão em `android-native/README.md`.
+
+## Segunda etapa de integrações
+
+A continuação adicionou um serviço Firebase Messaging opcional, com permissão `POST_NOTIFICATIONS`, canal de notificações e registro de tokens Android em `user_push_tokens`; uploads nativos via `GetContent` para os buckets `videos` e `avatars`; leitura de notificações e preferências; comunidade e mensagens usando `conversations` e `messages`; consulta de salas ativas e presentes em `lives` e `live_gifts`; consulta do plano atual em `user_subscriptions`; e uma tela administrativa que só é disponibilizada quando `user_roles` confirma `role=admin`.
+
+O Billing VIP agora usa `BillingClient` no Android e o endpoint autenticado `/api/mobile/billing/activate`. O endpoint identifica o usuário pelo access token Supabase, recebe apenas `sku` e `purchaseToken`, e delega a confirmação para `verifyGooglePlaySubscription` usando credenciais server-side. A regra de ativação foi centralizada em `src/lib/srv/play-billing-core.ts`, reutilizada pelo fluxo web e pelo Android.
+
+## Validação final
+
+| Verificação | Resultado |
+|---|---|
+| `:app:assembleDebug` | Sucesso |
+| `:app:testDebugUnitTest` | Sucesso |
+| `:app:bundleRelease -x lintVitalAnalyzeRelease` | Sucesso; a tarefa lint vital foi excluída apenas por encerramento do daemon no sandbox durante análise de release |
+| `pnpm test` | Sucesso |
+| `pnpm exec tsc --noEmit` | Sucesso |
+| `pnpm run build:dev` | Sucesso |
+| Chaves privadas no módulo Android | Não encontradas |
+
+A análise `lintVitalAnalyzeRelease` não indicou erro de código antes de o daemon ser encerrado pelo limite de recursos do ambiente; o bundle foi empacotado com a tarefa de lint vital explicitamente excluída para permitir a validação do artefato.
