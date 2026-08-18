@@ -242,3 +242,78 @@
 
 
 
+
+/* ------------------------------------------------------------------ */
+/* Tema escuro: telas que usam cores fixas em hex (text-[#111827]…)    */
+/* Mapeadas para os tokens do tema para manter a legibilidade.         */
+/* ------------------------------------------------------------------ */
+.dark :is(
+  .text-\[\#111827\],
+  .text-\[\#0F172A\],
+  .text-\[\#1F2937\],
+  .text-\[\#232323\],
+  .text-\[\#374151\],
+  .text-\[\#4B5563\]
+) {
+  color: var(--foreground) !important;
+}
+.dark :is(
+  .text-\[\#6B7280\],
+  .text-\[\#9CA3AF\],
+  .text-\[\#A1A1AA\],
+  .text-\[\#D1D5DB\],
+  .text-\[\#8E8E93\]
+) {
+  color: var(--muted-foreground) !important;
+}
+.dark :is(
+  .bg-\[\#F5F5F5\],
+  .bg-\[\#F5F5F6\],
+  .bg-\[\#F7F7F8\],
+  .bg-\[\#F1F1F4\],
+  .bg-\[\#F0F0F3\],
+  .bg-\[\#EFEFF2\],
+  .bg-\[\#EFEFF3\],
+  .bg-\[\#FAFAFA\],
+  .bg-\[\#E5E7EB\]
+) {
+  background-color: var(--muted) !important;
+}
+.dark :is(
+  .bg-\[\#111827\],
+  .bg-\[\#151515\],
+  .bg-\[\#1C1C1E\]
+) {
+  background-color: var(--card) !important;
+  color: var(--card-foreground);
+}
+.dark :is(
+  .bg-\[\#FFF1E6\],
+  .bg-\[\#FFF7F0\],
+  .bg-\[\#FFF9E5\],
+  .bg-\[\#FEF3C7\]
+) {
+  background-color: color-mix(in oklab, var(--card) 80%, var(--primary) 20%) !important;
+  color: var(--card-foreground);
+}
+.dark :is(
+  .border-\[\#E5E7EB\],
+  .border-\[\#EFEFF3\],
+  .border-\[\#E7E7EC\],
+  .border-\[\#E0E0E6\],
+  .border-\[\#D9D9DE\],
+  .border-\[\#F0F0F3\],
+  .border-\[\#FDE68A\]
+) {
+  border-color: var(--border) !important;
+}
+.dark :is(.divide-\[\#EFEFF3\], .divide-\[\#E5E7EB\]) > * + * {
+  border-color: var(--border) !important;
+}
+.dark :is(.text-\[\#92400E\]) {
+  color: var(--warning) !important;
+}
+/* Ícones herdam a cor do texto; garante contraste em superfícies escuras */
+.dark :is(.bg-\[\#F5F5F5\], .bg-\[\#F5F5F6\], .bg-\[\#EFEFF2\], .bg-\[\#F1F1F4\]) :is(svg, span, p, h1, h2, h3) {
+  color: inherit;
+}
