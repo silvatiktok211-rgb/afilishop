@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
@@ -26,11 +27,15 @@ import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.ExploreScreen
+import com.afilishop.app.ui.screens.FavoritesScreen
 import com.afilishop.app.ui.screens.HomeScreen
 import com.afilishop.app.ui.screens.LiveScreen
 import com.afilishop.app.ui.screens.NotificationsScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.ProductDetailScreen
+import com.afilishop.app.ui.screens.PointsScreen
+import com.afilishop.app.ui.screens.ResetPasswordScreen
+import com.afilishop.app.ui.screens.StoreScreen
 import com.afilishop.app.ui.screens.ProfileScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipScreen
@@ -41,13 +46,24 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "explore", "videos", "vip", "account")
+    val rawDeepLink = initialIntent?.data?.toString().orEmpty()
+    val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) || initialIntent?.data?.host == "reset-password"
+    val recoveryParams: Map<String, String> = remember(rawDeepLink) {
+        buildMap {
+            rawDeepLink.substringAfter('#', "").split('&').forEach { part ->
+                val pieces = part.split('=', limit = 2)
+                if (pieces.size == 2) put(pieces[0], pieces[1])
+            }
+        }
+    }
 
     LaunchedEffect(initialIntent) {
+        val recoveryAccess = recoveryParams["access_token"]
+        val recoveryRefresh = recoveryParams["refresh_token"]
+        if (isRecoveryLink && !recoveryAccess.isNullOrBlank()) viewModel.restoreExternalSession(recoveryAccess, recoveryRefresh)
         val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
         val deepLink = initialIntent?.data?.toString()
-        if (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank()) {
-            navController.navigate("explore")
-        }
+        if (!isRecoveryLink && (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank())) navController.navigate("explore")
     }
 
     Scaffold(
@@ -67,20 +83,25 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
             }
         }
     ) { padding ->
-        NavHost(navController, startDestination = "home", modifier = Modifier.fillMaxSize()) {
+        NavHost(navController, startDestination = if (isRecoveryLink) "reset-password" else "home", modifier = Modifier.fillMaxSize()) {
             composable("home") { HomeScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") }) }
             composable("explore") { ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") }) }
             composable("videos") { VideosScreen(viewModel, padding, onProfile = { navController.navigate("profile") }) }
             composable("vip") { VipScreen(viewModel, padding, onLogin = { navController.navigate("login") }) }
-            composable("account") { AccountScreen(viewModel, padding, onLogin = { navController.navigate("login") }, onProfile = { navController.navigate("profile") }, onNotifications = { navController.navigate("notifications") }, onCommunity = { navController.navigate("community") }, onLives = { navController.navigate("lives") }, onAdmin = { navController.navigate("admin") }) }
+            composable("account") { AccountScreen(viewModel, padding, onLogin = { navController.navigate("login") }, onProfile = { navController.navigate("profile") }, onNotifications = { navController.navigate("notifications") }, onCommunity = { navController.navigate("community") }, onLives = { navController.navigate("lives") }, onAdmin = { navController.navigate("admin") }, onFavorites = { navController.navigate("favorites") }, onPoints = { navController.navigate("points") }) }
             composable("notifications") { NotificationsScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
+            composable("favorites") { FavoritesScreen(viewModel, padding, onBack = { navController.popBackStack() }, onProduct = { navController.navigate("product/$it") }) }
+            composable("points") { PointsScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
             composable("community") { CommunityScreen(viewModel, padding, onBack = { navController.popBackStack() }, onConversation = { navController.navigate("conversation/$it") }) }
             composable("conversation/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry -> ConversationScreen(viewModel, entry.arguments?.getString("id").orEmpty(), padding, onBack = { navController.popBackStack() }) }
             composable("lives") { LiveScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
             composable("admin") { AdminScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
+            composable("store/{slug}", arguments = listOf(navArgument("slug") { type = NavType.StringType })) { entry -> StoreScreen(viewModel, entry.arguments?.getString("slug").orEmpty(), padding, onBack = { navController.popBackStack() }, onProduct = { navController.navigate("product/$it") }) }
             composable("profile") { ProfileScreen(viewModel, padding, onUpload = { navController.navigate("upload") }) }
+            composable("profile/{userId}", arguments = listOf(navArgument("userId") { type = NavType.StringType })) { entry -> ProfileScreen(viewModel, padding, onUpload = {}, publicUserId = entry.arguments?.getString("userId")) }
             composable("upload") { UploadScreen(viewModel, padding, onBack = { navController.popBackStack() }) }
             composable("login") { AuthScreen(viewModel, padding, onDone = { navController.popBackStack() }) }
+            composable("reset-password") { ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") }) }
             composable(
                 route = "product/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType })

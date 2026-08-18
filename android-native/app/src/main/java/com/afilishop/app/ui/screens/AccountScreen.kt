@@ -24,9 +24,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,8 +38,9 @@ import com.afilishop.app.ui.components.PushRegistrationCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onCommunity: () -> Unit, onLives: () -> Unit, onAdmin: () -> Unit) {
+fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit, onCommunity: () -> Unit, onLives: () -> Unit, onAdmin: () -> Unit, onFavorites: () -> Unit, onPoints: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.user?.id) { if (state.user != null) viewModel.loadAccountData() }
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Conta") }) }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.user == null) {
@@ -58,10 +61,14 @@ fun AccountScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin
                 }
                 OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) { Text("Ver meu perfil") }
                 PushRegistrationCard(viewModel)
+                Text("Preferências de comunicação", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+                ListItem(headlineContent = { Text("Notificações push") }, supportingContent = { Text("Alertas de novidades, mensagens e conta") }, trailingContent = { Switch(checked = state.notificationPreferences.pushEnabled, onCheckedChange = { viewModel.updateNotificationPreferences(it, state.notificationPreferences.emailEnabled) }) })
+                ListItem(headlineContent = { Text("E-mails") }, supportingContent = { Text("Receber comunicados e atualizações") }, trailingContent = { Switch(checked = state.notificationPreferences.emailEnabled, onCheckedChange = { viewModel.updateNotificationPreferences(state.notificationPreferences.pushEnabled, it) }) })
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    ListItem(headlineContent = { Text("Favoritos") }, leadingContent = { Icon(Icons.Default.FavoriteBorder, null) }, modifier = Modifier.fillMaxWidth())
+                    ListItem(headlineContent = { Text("Favoritos") }, leadingContent = { Icon(Icons.Default.FavoriteBorder, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onFavorites))
+                    ListItem(headlineContent = { Text("Pontos e ranking") }, leadingContent = { Icon(Icons.Default.FavoriteBorder, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onPoints))
                     ListItem(headlineContent = { Text("Notificações") }, leadingContent = { Icon(Icons.Default.NotificationsNone, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onNotifications))
                     ListItem(headlineContent = { Text("Comunidade e mensagens") }, leadingContent = { Icon(Icons.Default.ChatBubbleOutline, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onCommunity))
                     ListItem(headlineContent = { Text("Lives") }, leadingContent = { Icon(Icons.Default.LiveTv, null) }, modifier = Modifier.fillMaxWidth().clickable(onClick = onLives))

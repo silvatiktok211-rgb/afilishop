@@ -11,7 +11,7 @@ function rand(len = 8) {
   return Math.random().toString(36).slice(2, 2 + len);
 }
 
-async function buildToken(channel: string, uid: number, role: number) {
+export async function buildLiveToken(channel: string, uid: number, role: number) {
   const appId = process.env.AGORA_APP_ID;
   const appCertificate = process.env.AGORA_APP_CERTIFICATE;
   if (!appId) throw new Error("AGORA_APP_ID não configurado");
@@ -90,7 +90,7 @@ export const startLive = createServerFn({ method: "POST" })
     if (error) throw error;
 
     const uid = Math.floor(Math.random() * 1_000_000) + 1;
-    const { appId, token } = await buildToken(channel, uid, ROLE_PUBLISHER);
+    const { appId, token } = await buildLiveToken(channel, uid, ROLE_PUBLISHER);
     return { live: row, appId, token, uid, channel };
   });
 
@@ -102,7 +102,7 @@ export const joinLive = createServerFn({ method: "POST" })
     const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", data.liveId).maybeSingle();
     if (!live || !live.is_live) throw new Error("Live não está mais no ar");
     const uid = Math.floor(Math.random() * 1_000_000) + 1;
-    const { appId, token } = await buildToken(live.channel, uid, ROLE_SUBSCRIBER);
+    const { appId, token } = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
     const newCount = (live.viewers_count || 0) + 1;
     await supabaseAdmin
       .from("lives")

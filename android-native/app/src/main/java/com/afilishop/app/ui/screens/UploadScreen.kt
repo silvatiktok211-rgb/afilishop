@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,6 +40,7 @@ fun UploadScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var selectedType by remember { mutableStateOf("video") }
+    var description by remember { mutableStateOf("") }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) upload(context.contentResolver, uri, selectedType, state.user?.id, viewModel)
     }
@@ -47,10 +49,15 @@ fun UploadScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: 
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Selecione uma mídia para sua publicação.")
+            OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descrição") }, maxLines = 4, enabled = !state.isUploading)
             OutlinedButton(onClick = { selectedType = "video"; launcher.launch("video/*") }, modifier = Modifier.fillMaxWidth(), enabled = !state.isUploading) { Text("Selecionar vídeo") }
-            OutlinedButton(onClick = { selectedType = "image"; launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !state.isUploading) { Text("Selecionar imagem") }
+            OutlinedButton(onClick = { selectedType = "image"; launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !state.isUploading) { Text("Selecionar imagem/avatar") }
             if (state.isUploading) CircularProgressIndicator()
-            state.uploadUrl?.let { Text("Upload concluído. URL pública disponível para finalizar a publicação.") }
+            state.uploadUrl?.let {
+                Text("Upload concluído. A mídia foi armazenada no Supabase.")
+                if (selectedType == "video") Button(onClick = { viewModel.publishVideo(description) }, modifier = Modifier.fillMaxWidth(), enabled = !state.isUploading) { Text("Publicar vídeo agora") }
+            }
+            state.publishMessage?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
             Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar") }
         }
     }

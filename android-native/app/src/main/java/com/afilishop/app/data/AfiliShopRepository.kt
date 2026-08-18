@@ -1,17 +1,42 @@
 package com.afilishop.app.data
 
+import android.content.Context
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.LiveActionRequest
+import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
 import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.model.NotificationPreferences
 import com.afilishop.app.model.NotificationPreferencesPayload
 import com.afilishop.app.model.NotificationReadUpdate
+import com.afilishop.app.model.AdminActionRequest
+import com.afilishop.app.model.AdminResponse
+import com.afilishop.app.model.AuthUserUpdateRequest
+import com.afilishop.app.model.FavoriteRow
+import com.afilishop.app.model.FollowPayload
+import com.afilishop.app.model.FollowRow
+import com.afilishop.app.model.FavoriteTogglePayload
+import com.afilishop.app.model.PointBalance
+import com.afilishop.app.model.PointTransaction
+import com.afilishop.app.model.PricePoint
+import com.afilishop.app.model.ProductComment
+import com.afilishop.app.model.ProductCommentInsert
+import com.afilishop.app.model.ProductOffer
+import com.afilishop.app.model.RankingEntry
+import com.afilishop.app.model.SocialVideoInsert
+import com.afilishop.app.model.Store
+import com.afilishop.app.model.SubscriptionPlan
+import com.afilishop.app.model.VideoComment
+import com.afilishop.app.model.VideoCommentInsert
+import com.afilishop.app.model.VideoLikeRow
 import com.afilishop.app.model.PlayBillingActivationRequest
+import com.afilishop.app.model.ProfileUpdatePayload
+import com.afilishop.app.model.RefreshTokenRequest
 import com.afilishop.app.model.PushTokenPayload
 import com.afilishop.app.model.UserRole
 import com.afilishop.app.model.UserSubscription
@@ -29,8 +54,10 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -39,10 +66,11 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class AfiliShopRepository {
+class AfiliShopRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+    private val sessionStore = SessionStore(context.applicationContext)
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
@@ -52,6 +80,36 @@ class AfiliShopRepository {
 
     var session: AuthSession? = null
         private set
+
+    suspend fun restoreExternalSession(accessToken: String, refreshToken: String? = null): AuthSession? {
+        if (!configured || accessToken.isBlank()) return null
+        return runCatching {
+            val response = client.get("$supabaseUrl/auth/v1/user") {
+                header("apikey", anonKey)
+                bearerAuth(accessToken)
+            }
+            if (response.status.value !in 200..299) error("Link de recuperação expirado.")
+            val user = response.body<AuthUser>()
+            AuthSession(accessToken, refreshToken, user = user).also { session = it; sessionStore.write(it) }
+        }.getOrNull()
+    }
+
+    suspend fun restoreSession(): AuthSession? {
+        val stored = sessionStore.read() ?: return null
+        session = stored
+        return stored
+    }
+
+    suspend fun refreshSession(): Result<AuthSession> = runCatching {
+        val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
+        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(RefreshTokenRequest(refreshToken))
+        }
+        if (response.status.value !in 200..299) error("Não foi possível renovar a sessão.")
+        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
+    }
 
     suspend fun loadHome(): HomePayload {
         if (!configured) return DemoData.home
@@ -65,6 +123,19 @@ class AfiliShopRepository {
             val banners = getTable<Banner>("banners", mapOf("select" to "id,type,media_url,title,subtitle,link_url", "is_active" to "eq.true", "order" to "sort_order.asc"))
             HomePayload(products, categories, banners)
         }.getOrElse { DemoData.home }
+    }
+
+    suspend fun loadProductsByCategory(categoryId: String): List<Product> {
+        if (categoryId.isBlank()) return loadHome().products
+        if (!configured) return DemoData.home.products.filter { it.categoryId == categoryId }
+        return runCatching {
+            getTable<Product>("products", mapOf(
+                "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
+                "category_id" to "eq.$categoryId",
+                "order" to "priority_tier.desc,created_at.desc",
+                "limit" to "120"
+            ))
+        }.getOrElse { emptyList() }
     }
 
     suspend fun searchProducts(query: String): List<Product> {
@@ -111,7 +182,7 @@ class AfiliShopRepository {
             setBody(SignInRequest(email, password))
         }
         if (response.status != HttpStatusCode.OK) error("Não foi possível entrar (${response.status.value}).")
-        response.body<AuthSession>().also { session = it }
+        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
     suspend fun signUp(email: String, password: String, displayName: String): Result<AuthSession?> = runCatching {
@@ -122,7 +193,150 @@ class AfiliShopRepository {
             setBody(SignUpRequest(email, password, mapOf("display_name" to displayName)))
         }
         if (response.status.value !in 200..299) error("Não foi possível criar a conta (${response.status.value}).")
-        if (response.bodyAsText().isBlank()) null else response.body<AuthSession>().also { session = it }
+        if (response.bodyAsText().isBlank()) null else response.body<AuthSession>().also { session = it; sessionStore.write(it) }
+    }
+
+    suspend fun isFollowing(followerId: String, followingId: String): Boolean {
+        if (!configured || followerId.isBlank() || followingId.isBlank() || followerId == followingId) return false
+        return runCatching { getTable<FollowRow>("user_follows", mapOf("select" to "follower_id,following_id", "follower_id" to "eq.$followerId", "following_id" to "eq.$followingId", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
+    }
+
+    suspend fun toggleFollow(followerId: String, followingId: String): Result<Boolean> = runCatching {
+        require(followerId != followingId) { "Você não pode seguir a própria conta." }
+        val exists = isFollowing(followerId, followingId)
+        if (exists) {
+            if (!deleteTable("user_follows", mapOf("follower_id" to "eq.$followerId", "following_id" to "eq.$followingId"))) error("Não foi possível deixar de seguir.")
+        } else if (!postTable("user_follows", FollowPayload(followerId, followingId))) error("Não foi possível seguir o perfil.")
+        !exists
+    }
+
+    suspend fun loadFavoriteIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching { getTable<FavoriteRow>("favorites", mapOf("select" to "product_id", "user_id" to "eq.$userId", "limit" to "500")).map { it.productId }.toSet() }.getOrDefault(emptySet())
+    }
+
+    suspend fun toggleFavorite(userId: String, productId: String): Result<Boolean> = runCatching {
+        val exists = getTable<FavoriteRow>("favorites", mapOf("select" to "product_id", "user_id" to "eq.$userId", "product_id" to "eq.$productId", "limit" to "1")).isNotEmpty()
+        if (exists) {
+            if (!deleteTable("favorites", mapOf("user_id" to "eq.$userId", "product_id" to "eq.$productId"))) error("Não foi possível remover o favorito.")
+        } else if (!postTable("favorites", FavoriteTogglePayload(userId, productId))) error("Não foi possível salvar o favorito.")
+        !exists
+    }
+
+    suspend fun loadPoints(userId: String): PointBalance? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching { getTable<PointBalance>("user_points", mapOf("select" to "balance,updated_at", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+    }
+
+    suspend fun loadPointTransactions(userId: String): List<PointTransaction> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching { getTable<PointTransaction>("point_transactions", mapOf("select" to "id,delta,reason,ref_id,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadStore(slug: String): Store? {
+        if (!configured || slug.isBlank()) return null
+        return runCatching { getTable<Store>("stores", mapOf("select" to "id,name,slug,description,logo_url,banner_url,owner_id,is_verified,rating_avg,rating_count", "slug" to "eq.$slug", "is_active" to "eq.true", "limit" to "1")).firstOrNull() }.getOrNull()
+    }
+
+    suspend fun loadStoreProducts(storeId: String): List<Product> {
+        if (!configured || storeId.isBlank()) return emptyList()
+        return runCatching { getTable<Product>("products", mapOf("select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,store_id", "store_id" to "eq.$storeId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadProductOffers(productId: String): List<ProductOffer> {
+        if (!configured || productId.isBlank()) return emptyList()
+        return runCatching { getTable<ProductOffer>("product_offers", mapOf("select" to "id,store,url,price,currency", "product_id" to "eq.$productId", "order" to "price.asc")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadPriceHistory(productId: String): List<PricePoint> {
+        if (!configured || productId.isBlank()) return emptyList()
+        return runCatching { getTable<PricePoint>("price_history", mapOf("select" to "price,recorded_at", "product_id" to "eq.$productId", "order" to "recorded_at.desc", "limit" to "30")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadPlans(): List<SubscriptionPlan> {
+        if (!configured) return emptyList()
+        return runCatching { getTable<SubscriptionPlan>("subscription_plans", mapOf("select" to "id,code,name,price_brl,slots,tier,duration_days,is_active", "is_active" to "eq.true", "order" to "sort_order.asc")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun listProductComments(productId: String): List<ProductComment> {
+        if (!configured || productId.isBlank()) return emptyList()
+        return runCatching { getTable<ProductComment>("product_comments", mapOf("select" to "id,product_id,user_id,content,parent_id,likes_count,is_promoted,created_at", "product_id" to "eq.$productId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
+        if (content.isBlank()) return false
+        return postTable("product_comments", ProductCommentInsert(productId, userId, content, parentId))
+    }
+
+    suspend fun listVideoComments(videoId: String): List<VideoComment> {
+        if (!configured || videoId.isBlank()) return emptyList()
+        return runCatching { getTable<VideoComment>("video_comments", mapOf("select" to "id,video_id,user_id,content,parent_id,created_at", "video_id" to "eq.$videoId", "order" to "created_at.asc", "limit" to "100")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun addVideoComment(userId: String, videoId: String, content: String, parentId: String? = null): Boolean {
+        if (content.isBlank()) return false
+        return postTable("video_comments", VideoCommentInsert(videoId, userId, content, parentId))
+    }
+
+    suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val exists = getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
+        if (exists) deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+        !exists
+    }
+
+    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+
+    suspend fun recordProductClick(userId: String?, productId: String, source: String = "android"): Boolean {
+        if (!configured) return false
+        val payload = mapOf("user_id" to userId, "product_id" to productId, "source" to source)
+        return postTable("product_clicks", payload)
+    }
+
+    suspend fun requestPasswordReset(email: String): Boolean {
+        if (!configured || email.isBlank()) return false
+        val response = client.post("$supabaseUrl/auth/v1/recover") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(mapOf("email" to email))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun updatePassword(password: String): Boolean {
+        val token = session?.accessToken ?: return false
+        val response = client.post("$supabaseUrl/auth/v1/user") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(AuthUserUpdateRequest(password = password))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun updateProfile(userId: String, profile: ProfileUpdatePayload): Boolean {
+        if (!configured || userId.isBlank()) return false
+        return patchTable("profiles", profile, mapOf("id" to "eq.$userId"))
+    }
+
+    suspend fun loadProfile(userId: String): Profile? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching { getTable<Profile>("profiles", mapOf("select" to "id,display_name,avatar_url,bio,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+    }
+
+    suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
+        val token = session?.accessToken ?: error("Sessão administrativa ausente.")
+        val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token) }
+        val body = response.body<AdminResponse>()
+        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Acesso administrativo negado.")
+        body
+    }
+
+    suspend fun adminAction(request: AdminActionRequest): Result<Boolean> = runCatching {
+        val token = session?.accessToken ?: error("Sessão administrativa ausente.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token); header("Content-Type", "application/json"); setBody(request) }
+        val body = response.body<AdminResponse>()
+        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Ação administrativa rejeitada.")
+        true
     }
 
     suspend fun isAdmin(userId: String): Boolean {
@@ -135,6 +349,11 @@ class AfiliShopRepository {
         return runCatching {
             getTable<NotificationItem>("notifications", mapOf("select" to "id,title,body,type,link,is_read,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "60"))
         }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadNotificationPreferences(userId: String): NotificationPreferences? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching { getTable<NotificationPreferences>("notification_preferences", mapOf("select" to "push_enabled,email_enabled", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
     suspend fun registerPushToken(userId: String, token: String): Boolean {
@@ -195,13 +414,31 @@ class AfiliShopRepository {
 
     suspend fun listLiveRooms(): List<LiveRoom> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,viewer_count", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
+        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
     }
 
     suspend fun listLiveGifts(): List<LiveGift> {
         if (!configured) return emptyList()
         return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
     }
+
+    private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {
+        require(session?.accessToken != null) { "Entre para usar as lives." }
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/lives") {
+            header("Content-Type", "application/json")
+            session?.accessToken?.let { bearerAuth(it) }
+            setBody(request)
+        }
+        val body = response.body<LiveActionResponse>()
+        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Não foi possível executar a ação da live.")
+        body
+    }
+
+    suspend fun startLive(title: String, coverUrl: String? = null): Result<LiveActionResponse> = liveAction(LiveActionRequest("start", title = title, coverUrl = coverUrl))
+    suspend fun joinLive(liveId: String): Result<LiveActionResponse> = liveAction(LiveActionRequest("join", liveId = liveId))
+    suspend fun leaveLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("leave", liveId = liveId)).map { true }
+    suspend fun endLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("end", liveId = liveId)).map { true }
+    suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> = liveAction(LiveActionRequest("send-gift", liveId = liveId, giftId = giftId, quantity = quantity)).map { true }
 
     suspend fun activatePlayBilling(sku: String, purchaseToken: String): Result<String> = runCatching {
         val token = session?.accessToken ?: error("Faça login para ativar o plano VIP.")
@@ -219,6 +456,28 @@ class AfiliShopRepository {
         return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
+    private suspend fun deleteTable(table: String, params: Map<String, String>): Boolean {
+        val response = client.delete("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Prefer", "return=minimal")
+            params.forEach { (key, value) -> url.parameters.append(key, value) }
+        }
+        return response.status.value in 200..299
+    }
+
+    private suspend inline fun <reified T> patchTable(table: String, payload: T, params: Map<String, String>): Boolean {
+        val response = client.patch("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
+            params.forEach { (key, value) -> url.parameters.append(key, value) }
+            setBody(Json.encodeToString(payload))
+        }
+        return response.status.value in 200..299
+    }
+
     private suspend inline fun <reified T> postTable(table: String, payload: T, onConflict: String? = null): Boolean {
         val response = client.post("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
@@ -233,7 +492,7 @@ class AfiliShopRepository {
 
     private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)
 
-    fun signOut() { session = null }
+    suspend fun signOut() { session = null; sessionStore.clear() }
 
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {

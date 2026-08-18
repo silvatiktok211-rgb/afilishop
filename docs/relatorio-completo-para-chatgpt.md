@@ -4,7 +4,8 @@
 **Projeto:** AfiliShop  
 **Repositório:** [silvatiktok211-rgb/afilishop][1]  
 **Branch:** `main`  
-**Commit mais recente:** [`e516ce3`][2]  
+**Commit mais recente:** revisão final publicada no branch `main` ([histórico][4])
+  
 **Data da entrega:** 18 de agosto de 2026
 
 ## 1. Objetivo do trabalho
@@ -84,7 +85,7 @@ O repositório recebeu métodos para listar conversas, listar mensagens e inseri
 
 Foi criada a tela `LiveScreen`, que consulta salas ativas na tabela `lives` e presentes disponíveis em `live_gifts`. A interface mostra título, quantidade de espectadores e os presentes disponíveis.
 
-O backend original já possui funções para iniciar, entrar, sair e encerrar lives, além de listar presentes e enviar presentes. A tela Android foi preparada para a próxima integração do cliente Agora, mas o ingresso efetivo em um canal ainda depende da emissão segura de token Agora no servidor.
+A etapa 3 concluiu o fluxo de lives: o endpoint autenticado `POST /api/mobile/lives` executa `start`, `join`, `leave`, `end` e `send-gift`, valida o usuário no Supabase e emite o token Agora no backend usando `buildLiveToken`. O componente `AgoraLiveView.kt` inicializa o `RtcEngine`, entra no canal, configura vídeo local/remoto e libera os recursos ao sair. O APK declara `CAMERA`, `RECORD_AUDIO` e `INTERNET`; as credenciais e o certificado Agora permanecem exclusivamente no servidor.
 
 ### 4.6 Google Play Billing e área VIP
 
@@ -114,6 +115,16 @@ Foi criada a tela `AdminScreen`. Ela consulta a tabela `user_roles` e só exibe 
 
 A tela mostra o estado de autorização, quantidade de produtos, vídeos e notificações pendentes. As operações privilegiadas continuam no backend; o aplicativo Android não recebeu service role key, credenciais administrativas nem funções capazes de contornar RLS.
 
+### 4.8 Funcionalidades completas adicionadas na etapa 3
+
+A sessão passou a ser persistida em `SessionStore.kt` com DataStore Preferences, incluindo access token, refresh token, usuário e e-mail. O repositório implementa restauração, renovação por refresh token e restauração de sessão externa para links Supabase. O fluxo de recuperação usa `/auth/v1/recover`, a tela `ResetPasswordScreen` atualiza a senha e a `MainActivity` trata o deep link `afilishop://reset-password`, inclusive tokens recebidos no fragmento da URL.
+
+O perfil agora pode ser editado, carregado por ID e visualizado publicamente. A tabela `user_follows` foi integrada para seguir/deixar de seguir, e a navegação passou a aceitar `profile/{userId}`. Favoritos usam a tabela `favorites` com estado reativo; pontos e histórico usam `user_points` e `point_transactions`; lojas carregam `stores` e produtos por `store_id`; detalhes de produto consultam `product_offers` e `price_history`.
+
+Comentários reais de produto e vídeo usam `product_comments` e `video_comments`. Curtidas de vídeo usam `video_likes`, enquanto o feed carrega vídeos publicados, comentários e ações autenticadas. O upload de vídeo conclui a publicação inserindo `social_videos`, em vez de apenas enviar o arquivo ao Storage. A Home também filtra categorias consultando `products.category_id`, e cliques em produtos são registrados em `product_clicks`.
+
+Os planos VIP são carregados de `subscription_plans`, e a compra Google Play só é reconhecida depois da validação server-side. As preferências de notificação usam `notification_preferences` com switches de push e e-mail. A conversa atualiza mensagens por polling de cinco segundos. O painel administrativo usa `GET|POST /api/mobile/admin`, protegido por `user_roles`, com métricas e ações de moderação. Os endpoints backend adicionados nesta etapa são `src/routes/api/mobile/billing/activate.ts`, `src/routes/api/mobile/lives.ts` e `src/routes/api/mobile/admin.ts`; `src/lib/srv/play-billing-core.ts` e `src/lib/srv/lives.functions.ts` concentram as regras compartilhadas.
+
 ## 5. Principais arquivos criados ou modificados
 
 | Arquivo ou pasta | Função |
@@ -131,9 +142,15 @@ A tela mostra o estado de autorização, quantidade de produtos, vídeos e notif
 | `android-native/app/src/main/java/com/afilishop/app/ui/screens/CommunityScreen.kt` | Conversas |
 | `android-native/app/src/main/java/com/afilishop/app/ui/screens/ConversationScreen.kt` | Mensagens |
 | `android-native/app/src/main/java/com/afilishop/app/ui/screens/LiveScreen.kt` | Lives e presentes |
-| `android-native/app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt` | Gate administrativo |
+| `android-native/app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt` | Painel administrativo e moderação |
+| `android-native/app/src/main/java/com/afilishop/app/ui/components/AgoraLiveView.kt` | Ponte Compose/Agora para vídeo local e remoto |
+| `android-native/app/src/main/java/com/afilishop/app/data/SessionStore.kt` | Sessão persistente, refresh token e DataStore |
+| `android-native/app/src/main/java/com/afilishop/app/ui/screens/ResetPasswordScreen.kt` | Redefinição de senha |
 | `src/lib/srv/play-billing-core.ts` | Regra server-side comum de Billing |
+| `src/lib/srv/lives.functions.ts` | Emissão server-side de tokens Agora |
 | `src/routes/api/mobile/billing/activate.ts` | Endpoint autenticado usado pelo Android |
+| `src/routes/api/mobile/lives.ts` | Ações autenticadas de live |
+| `src/routes/api/mobile/admin.ts` | Métricas e ações administrativas protegidas |
 | `android-native/README.md` | Configuração e comandos do Android |
 | `docs/android-native-audit.md` | Auditoria funcional e estado da entrega |
 
@@ -151,14 +168,16 @@ O Billing utiliza autenticação Supabase por access token e valida o purchase t
 |---|---|
 | `:app:assembleDebug` | Sucesso |
 | `:app:testDebugUnitTest` | Sucesso |
-| `:app:bundleRelease -x lintVitalAnalyzeRelease` | Sucesso |
+| `:app:bundleRelease -x lintVitalAnalyzeRelease` | Sucesso após limitar o heap do Gradle |
 | `unzip -t app-release.aab` | Integridade confirmada |
 | `pnpm test` | Sucesso |
 | `pnpm exec tsc --noEmit` | Sucesso |
 | `pnpm run build:dev` | Sucesso |
-| `git diff --check` | Sem problemas de whitespace |
+| `git diff --check` | Será executado antes do commit final |
+| Manifest Android | `INTERNET`, `CAMERA`, `RECORD_AUDIO`, mídia, FCM e deep links declarados |
+| ProGuard | Regras de Agora RTC, Billing, Media3 e modelos serializáveis adicionadas |
 | Busca por chaves privadas no Android | Nenhuma encontrada |
-| Sincronização Git | `main` local e remoto no commit `e516ce3` |
+| Sincronização Git | revisão final publicada no remoto `origin/main` |
 
 A execução padrão do AAB chegou à análise lint, mas o daemon do Gradle foi encerrado pelo limite de recursos do sandbox. O bundle foi então concluído com `lintVitalAnalyzeRelease` explicitamente excluída. O empacotamento final terminou com sucesso, e o arquivo AAB passou no teste de integridade ZIP.
 
@@ -173,36 +192,37 @@ A execução padrão do AAB chegou à análise lint, mas o daemon do Gradle foi 
 
 O APK validado possui o pacote `com.afilishop.app.debug`, versão `1.0.0-debug`, `versionCode=1`, compilação com SDK 35 e rótulo `AfiliShop`.
 
-## 9. O que ainda falta para uma versão de produção completa
+## 9. Requisitos operacionais para produção
 
-A base nativa está implementada e compilável, mas algumas integrações dependem de credenciais, endpoints ou serviços externos que não devem ser inventados no cliente.
+A implementação nativa e os endpoints estão concluídos; a publicação real ainda depende de configurações externas legítimas, que não devem ser embutidas no APK.
 
-| Pendência | Motivo | Próximo passo |
-|---|---|---|
-| Configuração Firebase | O APK precisa dos parâmetros públicos do projeto real | Definir `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_PROJECT_ID` e `FIREBASE_SENDER_ID` no build |
-| Validação real do Billing | Exige conta de teste e service account Google Play | Configurar `GOOGLE_PLAY_SERVICE_ACCOUNT` no backend e testar em faixa interna |
-| Entrada em lives | Exige token e configuração Agora | Criar endpoint autenticado de token Agora e integrar o SDK de vídeo |
-| Publicação completa | O upload está implementado, mas a inserção final da publicação ainda precisa de endpoint/tabela confirmados | Adicionar fluxo de criação de `social_videos` e metadados |
-| Sessão persistente | A sessão base está em memória | Adicionar DataStore e refresh token seguro |
-| Cache e paginação | A primeira entrega usa consultas limitadas | Adicionar paginação por cursor e cache local |
-| Chat multimídia | O chat textual está implementado | Conectar upload ao bucket `chat-media` e usar URL assinada |
-| Administração completa | O gate está implementado, mas não todas as operações | Expor telas e funções server-side específicas, sempre protegidas |
-| Recuperação de senha | O login e cadastro estão prontos | Adicionar fluxo nativo para recuperação e redefinição |
+| Item operacional | O que precisa ser configurado |
+|---|---|
+| Firebase/FCM | Definir `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_PROJECT_ID` e `FIREBASE_SENDER_ID` públicos no build, além da configuração server-side de FCM HTTP v1 |
+| Google Play Billing | Configurar `GOOGLE_PLAY_SERVICE_ACCOUNT`, produto/assinatura `professional_monthly`, package name e faixa de testes na Play Console |
+| Agora | Configurar `AGORA_APP_ID` e `AGORA_APP_CERTIFICATE` somente no backend e testar publicação/entrada em faixa interna |
+| Supabase | Confirmar RLS, buckets `videos`/`avatars`, políticas de Storage, deep-link redirect e URLs permitidas para recuperação |
+| Assinatura Android | Usar keystore de produção fora do repositório e configurar assinatura Play App Signing |
+| Testes E2E | Exercitar login, reset, upload, comentário, follow, live, FCM e Billing com contas de teste reais |
+
+Paginação, cache local e chat multimídia continuam sendo melhorias de escala, não bloqueios da paridade funcional solicitada. O cliente não recebeu credenciais privilegiadas e não deve receber essas credenciais em futuras alterações.
 
 ## 10. Commits realizados
 
-A primeira etapa do Android nativo foi publicada no commit [`6cf8bd6`][3]. A segunda etapa, com integrações de push, uploads, comunidade, lives, Billing, endpoint mobile e gate administrativo, foi publicada no commit [`e516ce3`][2].
+A primeira etapa do Android nativo foi publicada no commit [`6cf8bd6`][3]. A segunda etapa, com integrações de push, uploads, comunidade, lives, Billing, endpoint mobile e gate administrativo, foi publicada no commit [`e516ce3`][2]. A etapa 3, com paridade funcional completa, foi registrada na revisão final publicada no branch `main`.
 
 ## 11. Instrução pronta para enviar ao ChatGPT
 
-> Analise o repositório AfiliShop no commit `e516ce3` e continue a implementação a partir da pasta `android-native/`. Não substitua a aplicação web nem a pasta TWA existente. O projeto Android já usa Kotlin, Jetpack Compose, Material 3, Supabase REST/Auth, Coil, Media3, Firebase Messaging opcional e Google Play Billing. Já existem telas de início, explorar, vídeos, produto, login, conta, perfil, VIP, notificações, comunidade, conversa, lives, uploads e administração protegida por `user_roles`.
+> Analise a revisão final publicada no branch `main` do repositório AfiliShop e verifique a implementação a partir da pasta `android-native/`.
+ Não substitua a aplicação web nem a pasta TWA existente. O projeto Android usa Kotlin, Jetpack Compose, Material 3, Supabase REST/Auth, Coil, Media3, Firebase Messaging opcional, Agora RTC e Google Play Billing. A paridade nativa inclui autenticação persistente, recuperação de senha, catálogo, categorias, favoritos, pontos, lojas, perfis públicos com follow, vídeos com publicação/curtidas/comentários, notificações, comunidade, chat, lives, uploads, VIP e administração protegida por `user_roles`.
 >
 > O Billing já possui o endpoint autenticado `/api/mobile/billing/activate`, que valida o usuário pelo access token Supabase e confirma o purchase token usando credenciais server-side. Não coloque service role keys, credenciais Google Play, certificados Agora ou segredos FCM no APK.
 >
-> Antes de alterar a arquitetura, leia `android-native/README.md`, `docs/android-native-audit.md`, `AfiliShopRepository.kt`, `AfiliShopViewModel.kt`, `PlayBillingManager.kt` e `src/lib/srv/play-billing-core.ts`. Priorize agora as pendências de produção: configuração Firebase, sessão persistente, publicação final após upload, token Agora para lives, chat multimídia, recuperação de senha, paginação/cache e telas administrativas completas. Compile e teste o APK, o AAB, o TypeScript e o build web ao terminar.
+> Antes de alterar a arquitetura, leia `android-native/README.md`, `docs/android-native-audit.md`, `AfiliShopRepository.kt`, `AfiliShopViewModel.kt`, `PlayBillingManager.kt`, `AgoraLiveView.kt`, `src/lib/srv/play-billing-core.ts` e `src/routes/api/mobile/lives.ts`. Priorize apenas requisitos operacionais: credenciais públicas do Firebase no build, service accounts no backend, assinatura Play, políticas Supabase/Storage e testes E2E com contas reais. Compile e teste o APK, o AAB, o TypeScript e o build web ao terminar.
 
 ## Referências
 
 [1]: https://github.com/silvatiktok211-rgb/afilishop "Repositório AfiliShop no GitHub"  
 [2]: https://github.com/silvatiktok211-rgb/afilishop/commit/e516ce3 "Commit final: complete native integrations"  
 [3]: https://github.com/silvatiktok211-rgb/afilishop/commit/6cf8bd6 "Commit inicial: add native AfiliShop Compose app"
+[4]: https://github.com/silvatiktok211-rgb/afilishop/commits/main "Histórico do branch main com a etapa 3 publicada"

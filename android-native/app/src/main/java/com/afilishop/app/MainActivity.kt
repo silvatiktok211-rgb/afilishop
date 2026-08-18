@@ -12,7 +12,7 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.theme.AfiliShopTheme
 
 class MainActivity : ComponentActivity() {
-    private val repository by lazy { AfiliShopRepository() }
+    private val repository by lazy { AfiliShopRepository(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

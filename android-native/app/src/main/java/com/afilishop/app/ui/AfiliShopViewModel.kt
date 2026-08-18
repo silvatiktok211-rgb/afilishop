@@ -3,9 +3,25 @@ package com.afilishop.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.model.Profile
+import com.afilishop.app.model.FavoriteTogglePayload
+import com.afilishop.app.model.PointBalance
+import com.afilishop.app.model.PointTransaction
+import com.afilishop.app.model.PricePoint
+import com.afilishop.app.model.ProductComment
+import com.afilishop.app.model.ProductOffer
+import com.afilishop.app.model.NotificationPreferences
+import com.afilishop.app.model.ProfileUpdatePayload
+import com.afilishop.app.model.SocialVideoInsert
+import com.afilishop.app.model.Store
+import com.afilishop.app.model.SubscriptionPlan
+import com.afilishop.app.model.VideoComment
+import com.afilishop.app.model.AdminActionRequest
+import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
 import com.afilishop.app.model.NotificationItem
@@ -27,25 +43,67 @@ data class AfiliShopUiState(
     val selectedProduct: Product? = null,
     val query: String = "",
     val user: AuthUser? = null,
+    val profile: Profile? = null,
+    val publicProfileId: String? = null,
+    val isFollowingPublicProfile: Boolean = false,
+    val favoriteIds: Set<String> = emptySet(),
+    val points: PointBalance? = null,
+    val pointTransactions: List<PointTransaction> = emptyList(),
+    val store: Store? = null,
+    val storeProducts: List<Product> = emptyList(),
+    val productOffers: List<ProductOffer> = emptyList(),
+    val priceHistory: List<PricePoint> = emptyList(),
+    val plans: List<SubscriptionPlan> = emptyList(),
+    val productComments: List<ProductComment> = emptyList(),
+    val videoComments: List<VideoComment> = emptyList(),
     val error: String? = null,
     val authMessage: String? = null,
     val notifications: List<NotificationItem> = emptyList(),
+    val notificationPreferences: NotificationPreferences = NotificationPreferences(),
     val conversations: List<Conversation> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
     val liveRooms: List<LiveRoom> = emptyList(),
     val liveGifts: List<LiveGift> = emptyList(),
+    val activeLive: LiveActionResponse? = null,
+    val liveMessage: String? = null,
     val subscription: UserSubscription? = null,
     val uploadUrl: String? = null,
     val isUploading: Boolean = false,
     val billingMessage: String? = null,
-    val isAdmin: Boolean = false
+    val isAdmin: Boolean = false,
+    val adminData: AdminResponse? = null,
+    val accountMessage: String? = null,
+    val publishMessage: String? = null
 )
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
-    init { refresh() }
+    init {
+        restoreSession()
+        refresh()
+    }
+
+    fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
+        viewModelScope.launch {
+            val session = repository.restoreExternalSession(accessToken, refreshToken)
+            if (session?.user != null) {
+                _uiState.update { it.copy(user = session.user, authMessage = "Link de recuperação validado.") }
+                loadAccountData()
+            } else _uiState.update { it.copy(authMessage = "O link de recuperação expirou.") }
+        }
+    }
+
+    fun restoreSession() {
+        viewModelScope.launch {
+            val session = repository.restoreSession()
+            if (session?.user != null) {
+                _uiState.update { it.copy(user = session.user) }
+                loadAccountData()
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -54,6 +112,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val videos = repository.loadVideos()
             _uiState.update { it.copy(isLoading = false, home = home, videos = videos) }
         }
+    }
+
+    fun filterCategory(categoryId: String) {
+        viewModelScope.launch {
+            val products = repository.loadProductsByCategory(categoryId)
+            _uiState.update { it.copy(home = it.home.copy(products = products), query = "") }
+        }
+    }
+
+    fun clearCategoryFilter() {
+        refresh()
     }
 
     fun search(query: String) {
@@ -97,14 +166,127 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun loadFavorites() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { _uiState.update { it.copy(favoriteIds = repository.loadFavoriteIds(userId)) } }
+    }
+
+    fun toggleFavorite(productId: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            repository.toggleFavorite(userId, productId).onSuccess { added ->
+                _uiState.update { state -> state.copy(favoriteIds = if (added) state.favoriteIds + productId else state.favoriteIds - productId) }
+            }
+        }
+    }
+
+    fun loadPoints() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { _uiState.update { it.copy(points = repository.loadPoints(userId), pointTransactions = repository.loadPointTransactions(userId)) } }
+    }
+
+    fun loadStore(slug: String) {
+        viewModelScope.launch {
+            val store = repository.loadStore(slug)
+            _uiState.update { it.copy(store = store, storeProducts = store?.let { repository.loadStoreProducts(it.id) } ?: emptyList()) }
+        }
+    }
+
+    fun loadProductExtras(productId: String) {
+        viewModelScope.launch { _uiState.update { it.copy(productOffers = repository.loadProductOffers(productId), priceHistory = repository.loadPriceHistory(productId), productComments = repository.listProductComments(productId)) } }
+    }
+
+    fun recordProductClick(productId: String) {
+        val userId = _uiState.value.user?.id
+        viewModelScope.launch { repository.recordProductClick(userId, productId) }
+    }
+
+    fun addProductComment(productId: String, content: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
+    }
+
+    fun toggleVideoLike(videoId: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { repository.toggleVideoLike(userId, videoId) }
+    }
+
+    fun loadVideoComments(videoId: String) {
+        viewModelScope.launch { _uiState.update { it.copy(videoComments = repository.listVideoComments(videoId)) } }
+    }
+
+    fun addVideoComment(videoId: String, content: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { if (repository.addVideoComment(userId, videoId, content)) loadVideoComments(videoId) }
+    }
+
+    fun requestPasswordReset(email: String) {
+        viewModelScope.launch {
+            val ok = repository.requestPasswordReset(email)
+            _uiState.update { it.copy(authMessage = if (ok) "Confira seu e-mail para redefinir a senha." else "Não foi possível enviar o e-mail de recuperação.") }
+        }
+    }
+
+    fun updatePassword(password: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = repository.updatePassword(password)
+            _uiState.update { it.copy(accountMessage = if (ok) "Senha atualizada." else "Não foi possível atualizar a senha.") }
+            if (ok) onDone()
+        }
+    }
+
+    fun loadPublicProfile(userId: String) {
+        val viewerId = _uiState.value.user?.id
+        viewModelScope.launch {
+            val profile = repository.loadProfile(userId)
+            val following = if (viewerId != null) repository.isFollowing(viewerId, userId) else false
+            _uiState.update { it.copy(profile = profile, publicProfileId = userId, isFollowingPublicProfile = following) }
+        }
+    }
+
+    fun toggleFollow(userId: String) {
+        val viewerId = _uiState.value.user?.id ?: return
+        viewModelScope.launch { repository.toggleFollow(viewerId, userId).onSuccess { following -> _uiState.update { it.copy(isFollowingPublicProfile = following) } } }
+    }
+
+    fun updateProfile(displayName: String, bio: String, avatarUrl: String? = null) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            val ok = repository.updateProfile(userId, ProfileUpdatePayload(displayName, bio, avatarUrl))
+            val profile = repository.loadProfile(userId)
+            _uiState.update { it.copy(profile = profile, accountMessage = if (ok) "Perfil atualizado." else "Não foi possível atualizar o perfil.") }
+        }
+    }
+
+    fun loadAdminData() {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch { repository.loadAdminData().onSuccess { response -> _uiState.update { it.copy(adminData = response) } } }
+    }
+
+    fun adminDeactivateVideo(videoId: String) {
+        viewModelScope.launch { repository.adminAction(AdminActionRequest("deactivate_video", id = videoId)).onSuccess { loadAdminData() } }
+    }
+
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             val notifications = repository.loadNotifications(userId)
+            val notificationPreferences = repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
             val conversations = repository.listConversations(userId)
             val subscription = repository.loadSubscription(userId)
             val isAdmin = repository.isAdmin(userId)
-            _uiState.update { it.copy(notifications = notifications, conversations = conversations, subscription = subscription, isAdmin = isAdmin) }
+            val profile = repository.loadProfile(userId)
+            val favoriteIds = repository.loadFavoriteIds(userId)
+            val points = repository.loadPoints(userId)
+            val pointTransactions = repository.loadPointTransactions(userId)
+            _uiState.update { it.copy(notifications = notifications, notificationPreferences = notificationPreferences, conversations = conversations, subscription = subscription, isAdmin = isAdmin, profile = profile, favoriteIds = favoriteIds, points = points, pointTransactions = pointTransactions) }
+        }
+    }
+
+    fun updateNotificationPreferences(pushEnabled: Boolean, emailEnabled: Boolean) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            if (repository.updateNotificationPreferences(userId, pushEnabled, emailEnabled)) _uiState.update { it.copy(notificationPreferences = NotificationPreferences(pushEnabled, emailEnabled)) }
         }
     }
 
@@ -130,12 +312,36 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun startLive(title: String) {
+        viewModelScope.launch { repository.startLive(title).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Live iniciada no canal ${response.channel}.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+    }
+
+    fun joinLive(liveId: String) {
+        viewModelScope.launch { repository.joinLive(liveId).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Entrada autorizada na live.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+    }
+
+    fun leaveLive(liveId: String) {
+        viewModelScope.launch { repository.leaveLive(liveId).onSuccess { _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Você saiu da live.") } } }
+    }
+
+    fun endLive(liveId: String) {
+        viewModelScope.launch { repository.endLive(liveId).onSuccess { _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Live encerrada.") }; loadLives() }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+    }
+
+    fun sendLiveGift(liveId: String, giftId: String) {
+        viewModelScope.launch { repository.sendLiveGift(liveId, giftId, 1).onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+    }
+
     fun loadLives() {
         viewModelScope.launch {
             val rooms = repository.listLiveRooms()
             val gifts = repository.listLiveGifts()
             _uiState.update { it.copy(liveRooms = rooms, liveGifts = gifts) }
         }
+    }
+
+    fun loadPlans() {
+        viewModelScope.launch { _uiState.update { it.copy(plans = repository.loadPlans()) } }
     }
 
     fun activatePlayBilling(sku: String, purchaseToken: String, acknowledge: () -> Unit) {
@@ -149,6 +355,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun publishVideo(description: String, product: Product? = null) {
+        val userId = _uiState.value.user?.id ?: return
+        val videoUrl = _uiState.value.uploadUrl ?: return
+        viewModelScope.launch {
+            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, null))
+            _uiState.update { it.copy(publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.") }
+            if (ok.getOrDefault(false)) refresh()
+        }
+    }
+
     fun uploadMedia(bucket: String, path: String, bytes: ByteArray, contentType: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isUploading = true, uploadUrl = null) }
@@ -158,8 +374,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun signOut() {
-        repository.signOut()
-        _uiState.update { it.copy(user = null, authMessage = null, billingMessage = null, isAdmin = false, notifications = emptyList(), conversations = emptyList(), messages = emptyList(), subscription = null) }
+        viewModelScope.launch {
+            repository.signOut()
+            _uiState.update { it.copy(user = null, profile = null, publicProfileId = null, isFollowingPublicProfile = false, favoriteIds = emptySet(), points = null, pointTransactions = emptyList(), authMessage = null, accountMessage = null, publishMessage = null, billingMessage = null, liveMessage = null, activeLive = null, adminData = null, isAdmin = false, notifications = emptyList(), conversations = emptyList(), messages = emptyList(), subscription = null) }
+        }
     }
 
     fun clearMessage() { _uiState.update { it.copy(authMessage = null, error = null) } }

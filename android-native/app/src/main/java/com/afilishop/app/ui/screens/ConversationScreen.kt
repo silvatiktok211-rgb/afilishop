@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import com.afilishop.app.ui.AfiliShopViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,7 +36,12 @@ import com.afilishop.app.ui.AfiliShopViewModel
 fun ConversationScreen(viewModel: AfiliShopViewModel, conversationId: String, padding: PaddingValues, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var content by remember { mutableStateOf("") }
-    LaunchedEffect(conversationId) { viewModel.loadConversation(conversationId) }
+    LaunchedEffect(conversationId) {
+        while (true) {
+            viewModel.loadConversation(conversationId)
+            delay(5_000)
+        }
+    }
     Scaffold(modifier = Modifier.padding(padding), topBar = {
         TopAppBar(title = { Text("Conversa") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } })
     }) { inner ->

@@ -80,8 +80,9 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
                     Text("Categorias", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item { AssistChip(onClick = viewModel::clearCategoryFilter, label = { Text("Todas") }, leadingIcon = { Icon(Icons.Default.LocalOffer, null) }) }
                         items(state.home.categories.take(12)) { category ->
-                            AssistChip(onClick = {}, label = { Text(category.name) }, leadingIcon = { Icon(Icons.Default.LocalOffer, null) })
+                            AssistChip(onClick = { viewModel.filterCategory(category.id) }, label = { Text(category.name) }, leadingIcon = { Icon(Icons.Default.LocalOffer, null) })
                         }
                     }
                 }

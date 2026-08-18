@@ -24,34 +24,43 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.ui.AfiliShopViewModel
 
+enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onDone: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var signUp by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text(if (signUp) "Criar conta" else "Entrar") }) }) { inner ->
-        Column(
-            Modifier.fillMaxSize().padding(inner).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(if (signUp) "Faça parte da comunidade AfiliShop." else "Entre para salvar favoritos, seguir criadores e acessar sua área VIP.")
-            if (signUp) OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nome") }, singleLine = true)
+    Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text(when (mode) { AuthMode.SIGN_UP -> "Criar conta"; AuthMode.RECOVER -> "Recuperar senha"; else -> "Entrar" }) }) }) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(when (mode) {
+                AuthMode.SIGN_UP -> "Faça parte da comunidade AfiliShop."
+                AuthMode.RECOVER -> "Informe seu e-mail e enviaremos um link seguro para redefinir sua senha."
+                else -> "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
+            })
+            if (mode == AuthMode.SIGN_UP) OutlinedTextField(value = name, onValueChange = { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nome") }, singleLine = true)
             OutlinedTextField(value = email, onValueChange = { email = it }, modifier = Modifier.fillMaxWidth(), label = { Text("E-mail") }, singleLine = true)
-            OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Senha") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            if (mode != AuthMode.RECOVER) OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Senha") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(
                 onClick = {
-                    if (signUp) viewModel.signUp(email, password, name, onDone) else viewModel.signIn(email, password, onDone)
+                    when (mode) {
+                        AuthMode.SIGN_UP -> viewModel.signUp(email.trim(), password, name.trim(), onDone)
+                        AuthMode.RECOVER -> viewModel.requestPasswordReset(email.trim())
+                        AuthMode.LOGIN -> viewModel.signIn(email.trim(), password, onDone)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !state.isLoading && email.isNotBlank() && password.length >= 6
-            ) { Text(if (signUp) "Criar conta" else "Entrar") }
+                enabled = !state.isLoading && email.isNotBlank() && (mode == AuthMode.RECOVER || password.length >= 6)
+            ) { Text(when (mode) { AuthMode.SIGN_UP -> "Criar conta"; AuthMode.RECOVER -> "Enviar link"; else -> "Entrar" }) }
             state.authMessage?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
-            TextButton(onClick = { signUp = !signUp; viewModel.clearMessage() }) {
-                Text(if (signUp) "Já tenho uma conta" else "Ainda não tenho uma conta")
+            if (mode == AuthMode.LOGIN) TextButton(onClick = { mode = AuthMode.RECOVER; viewModel.clearMessage() }) { Text("Esqueci minha senha") }
+            TextButton(onClick = { mode = if (mode == AuthMode.SIGN_UP) AuthMode.LOGIN else AuthMode.SIGN_UP; viewModel.clearMessage() }) {
+                Text(if (mode == AuthMode.SIGN_UP) "Já tenho uma conta" else "Ainda não tenho uma conta")
             }
+            if (mode == AuthMode.RECOVER) TextButton(onClick = { mode = AuthMode.LOGIN; viewModel.clearMessage() }) { Text("Voltar para o login") }
         }
     }
 }
