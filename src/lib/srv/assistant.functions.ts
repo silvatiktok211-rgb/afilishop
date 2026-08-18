@@ -106,7 +106,7 @@ function getAdmin() {
 }
 
 // Limites diários de IA por plano (0=Free, 1=Empreendedor, 2=Professional, 3=Dominante)
-const DAILY_LIMIT_BY_TIER: Record<number, number> = { 0: 5, 1: 30, 2: 100, 3: 300 };
+const DAILY_LIMIT_BY_TIER: Record<number, number> = { 0: 5, 1: 20, 2: 35, 3: 300 };
 
 /** Tier efetivo validado pelo banco (considera expiração e cargos). */
 async function getUserTier(userId: string): Promise<number> {
