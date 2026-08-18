@@ -70,7 +70,7 @@ function Consent() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-b from-orange-50 via-background to-background">
+    <main className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-b from-orange-50 dark:from-background via-background to-background">
       <div className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-lg space-y-4">
         <div className="flex items-center gap-2 text-primary">
           <ShieldCheck className="h-5 w-5" />

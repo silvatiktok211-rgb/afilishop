@@ -402,7 +402,7 @@ export function VipAssistant() {
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-hidden mb-4">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-100 bg-gradient-to-r from-orange-50 to-white">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-100 bg-gradient-to-r from-orange-50 to-white dark:from-card dark:to-card">
         <div className="relative">
           <AiAvatar url={avatarUrl} size="md" />
           <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-yellow-400 border-2 border-white flex items-center justify-center">

@@ -112,7 +112,7 @@ function LoginPage() {
 
   const containerClass = isFullBg
     ? "relative min-h-screen w-full bg-cover bg-center"
-    : "relative min-h-screen w-full bg-gradient-to-b from-orange-50 via-white to-white";
+    : "relative min-h-screen w-full bg-gradient-to-b from-orange-50 via-white to-white dark:from-background dark:via-background dark:to-background";
 
   const cardClass = isFullBg
     ? "backdrop-blur-xl bg-white/85 dark:bg-black/60 shadow-2xl border border-white/40 rounded-3xl p-7"

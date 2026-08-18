@@ -207,7 +207,7 @@ function AdminDashboard() {
           <p className="font-bold">Conteúdo</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Textos e Alertas</p>
         </Link>
-        <Link to="/admin/planos" className="group p-4 rounded-2xl border-2 border-yellow-300 bg-gradient-to-br from-yellow-50 to-orange-50 hover:border-yellow-500 transition-all shadow-md">
+        <Link to="/admin/planos" className="group p-4 rounded-2xl border-2 border-yellow-300 bg-gradient-to-br from-yellow-50 to-orange-50 dark:from-card dark:to-card hover:border-yellow-500 transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-yellow-400 to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Crown className="h-6 w-6" />
           </div>
@@ -221,7 +221,7 @@ function AdminDashboard() {
           <p className="font-bold">Mercado Livre</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Integração API</p>
         </Link>
-        <Link to="/dashboard-vip" className="group p-4 rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-primary/5 to-orange-50 hover:border-primary transition-all shadow-md">
+        <Link to="/dashboard-vip" className="group p-4 rounded-2xl border-2 border-primary/30 bg-gradient-to-br from-primary/5 to-orange-50 dark:to-card hover:border-primary transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-primary to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <BarChart3 className="h-6 w-6" />
           </div>
@@ -243,7 +243,7 @@ function AdminDashboard() {
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">SEO · Tendências · Moderação</p>
         </Link>
 
-        <Link to="/admin/gifts" className="group p-4 rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 to-orange-50 hover:border-amber-500 transition-all shadow-md">
+        <Link to="/admin/gifts" className="group p-4 rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 to-orange-50 dark:from-card dark:to-card hover:border-amber-500 transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
             <Gift className="h-6 w-6" />
           </div>

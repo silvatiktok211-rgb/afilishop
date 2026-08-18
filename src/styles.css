@@ -317,14 +317,3 @@
 .dark :is(.bg-\[\#F5F5F5\], .bg-\[\#F5F5F6\], .bg-\[\#EFEFF2\], .bg-\[\#F1F1F4\]) :is(svg, span, p, h1, h2, h3) {
   color: inherit;
 }
-
-/* Gradientes claros (from-white / to-orange-50 …) no tema escuro */
-.dark :is(.from-white, .from-zinc-50, .from-gray-50, .from-slate-50, .from-orange-50, .from-amber-50) {
-  --tw-gradient-from: var(--card) !important;
-}
-.dark :is(.via-white, .via-zinc-50, .via-gray-50, .via-slate-50, .via-orange-50, .via-amber-50) {
-  --tw-gradient-via: var(--card) !important;
-}
-.dark :is(.to-white, .to-zinc-50, .to-gray-50, .to-slate-50, .to-orange-50, .to-amber-50) {
-  --tw-gradient-to: var(--card) !important;
-}
