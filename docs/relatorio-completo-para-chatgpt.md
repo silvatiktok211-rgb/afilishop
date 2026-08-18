@@ -172,7 +172,11 @@ O Billing utiliza autenticação Supabase por access token e valida o purchase t
 | `unzip -t app-release.aab` | Integridade confirmada |
 | `pnpm test` | Sucesso |
 | `pnpm exec tsc --noEmit` | Sucesso |
-| `pnpm run build:dev` | Sucesso |
+| `pnpm run build:dev` | O Vite concluiu os assets; o SSR foi encerrado pelo limite de heap do sandbox, sem erro de TypeScript |
+| `node android/scripts/validate-config.mjs` | Sucesso |
+| TWA `:app:assembleDebug` | Sucesso |
+| TWA `:app:bundleRelease` | Sucesso com R8 |
+| TWA `unzip -t app-release.aab` | Integridade confirmada |
 | `git diff --check` | Será executado antes do commit final |
 | Manifest Android | `INTERNET`, `CAMERA`, `RECORD_AUDIO`, mídia, FCM e deep links declarados |
 | ProGuard | Regras de Agora RTC, Billing, Media3 e modelos serializáveis adicionadas |
@@ -185,12 +189,16 @@ A execução padrão do AAB chegou à análise lint, mas o daemon do Gradle foi 
 
 | Artefato | Localização |
 |---|---|
-| APK debug | `android-native/app/build/outputs/apk/debug/app-debug.apk` |
-| AAB release | `android-native/app/build/outputs/bundle/release/app-release.aab` |
-| Documentação Android | `android-native/README.md` |
-| Auditoria | `docs/android-native-audit.md` |
+| APK debug nativo | `android-native/app/build/outputs/apk/debug/app-debug.apk` |
+| AAB release nativo | `android-native/app/build/outputs/bundle/release/app-release.aab` |
+| APK debug TWA | `android/app/build/outputs/apk/debug/app-debug.apk` |
+| AAB release TWA | `android/app/build/outputs/bundle/release/app-release.aab` |
+| Documentação TWA | `android/README.md` |
+| Evidências TWA | `docs/twa-validation-findings.md` |
+| Documentação Android nativo | `android-native/README.md` |
+| Auditoria nativa | `docs/android-native-audit.md` |
 
-O APK validado possui o pacote `com.afilishop.app.debug`, versão `1.0.0-debug`, `versionCode=1`, compilação com SDK 35 e rótulo `AfiliShop`.
+O APK nativo anterior possui o pacote `com.afilishop.app.debug`. O TWA validado possui o package `app.lovable.afilishop.twa`, versão `1.1.0`, `versionCode=2`, compile/target SDK 36 e rótulo `AfiliShop`. O AAB TWA gerado localmente permanece sem assinatura de produção porque o keystore correspondente ao fingerprint publicado não está disponível no sandbox; o README documenta como assinar fora do repositório.
 
 ## 9. Requisitos operacionais para produção
 
@@ -203,22 +211,34 @@ A implementação nativa e os endpoints estão concluídos; a publicação real 
 | Agora | Configurar `AGORA_APP_ID` e `AGORA_APP_CERTIFICATE` somente no backend e testar publicação/entrada em faixa interna |
 | Supabase | Confirmar RLS, buckets `videos`/`avatars`, políticas de Storage, deep-link redirect e URLs permitidas para recuperação |
 | Assinatura Android | Usar keystore de produção fora do repositório e configurar assinatura Play App Signing |
-| Testes E2E | Exercitar login, reset, upload, comentário, follow, live, FCM e Billing com contas de teste reais |
+| TWA e Digital Asset Links | Manter `app.lovable.afilishop.twa` e o fingerprint do keystore de produção exatamente iguais ao `public/.well-known/assetlinks.json` |
+| TWA e assinatura | Fornecer `TWA_KEYSTORE_PATH`, `TWA_KEYSTORE_PASSWORD`, `TWA_KEY_ALIAS` e `TWA_KEY_PASSWORD` somente no ambiente de publicação |
+| Notificações TWA | O usuário precisa conceder `POST_NOTIFICATIONS`/permissão Web Push; o service worker FCM está publicado e o TWA habilita delegação Android |
+| Testes E2E | Exercitar login, reset, upload, comentário, follow, live, FCM, links externos e Billing com contas de teste reais |
 
 Paginação, cache local e chat multimídia continuam sendo melhorias de escala, não bloqueios da paridade funcional solicitada. O cliente não recebeu credenciais privilegiadas e não deve receber essas credenciais em futuras alterações.
 
-## 10. Commits realizados
+## 10. TWA moderno para a Play Store
+
+O módulo `android/` foi modernizado como uma **Trusted Web Activity** que abre `https://afilishop.lovable.app` em tela cheia e reutiliza o mesmo site, autenticação, Supabase, Mercado Livre, VIP e notificações. O package permanece `app.lovable.afilishop.twa`, o domínio permanece `afilishop.lovable.app`, e o Manifest PWA publicado está acessível pelo HTTPS.
+
+A barra de URL não aparece quando o Android consegue validar a relação entre o domínio e o aplicativo por meio do `assetlinks.json` e o AAB foi assinado pelo keystore cujo SHA-256 está publicado. Se a assinatura for feita com outra chave, o TWA continuará abrindo, mas poderá cair no fallback Custom Tabs e exibir elementos do navegador. Por isso, o fingerprint não foi alterado nem uma chave aleatória foi criada.
+
+As notificações usam o fluxo existente Web Push/FCM: a PWA registra `firebase-messaging-sw.js`, obtém o token Web FCM, grava-o em `user_push_tokens`, e o serviço de delegação do TWA com `enableNotifications=true` encaminha a permissão e a exibição para o Android. Com a permissão concedida, as notificações aparecem no painel do sistema mesmo quando o app não está em primeiro plano, respeitando as limitações de permissão e suporte do navegador/Android.
+
+O TWA foi configurado com atividade redimensionável, `enableOnBackInvokedCallback`, splash, atalhos de busca/favoritos, compartilhamento para a busca, Billing Digital Goods e fallback Custom Tabs. A versão foi atualizada para `1.1.0`/`versionCode 2`, e regras ProGuard foram ligadas ao release.
+
+## 11. Commits realizados
 
 A primeira etapa do Android nativo foi publicada no commit [`6cf8bd6`][3]. A segunda etapa, com integrações de push, uploads, comunidade, lives, Billing, endpoint mobile e gate administrativo, foi publicada no commit [`e516ce3`][2]. A etapa 3, com paridade funcional completa, foi registrada na revisão final publicada no branch `main`.
 
-## 11. Instrução pronta para enviar ao ChatGPT
+## 12. Instrução pronta para enviar ao ChatGPT
 
-> Analise a revisão final publicada no branch `main` do repositório AfiliShop e verifique a implementação a partir da pasta `android-native/`.
- Não substitua a aplicação web nem a pasta TWA existente. O projeto Android usa Kotlin, Jetpack Compose, Material 3, Supabase REST/Auth, Coil, Media3, Firebase Messaging opcional, Agora RTC e Google Play Billing. A paridade nativa inclui autenticação persistente, recuperação de senha, catálogo, categorias, favoritos, pontos, lojas, perfis públicos com follow, vídeos com publicação/curtidas/comentários, notificações, comunidade, chat, lives, uploads, VIP e administração protegida por `user_roles`.
+> Analise a revisão final publicada no branch `main` do repositório AfiliShop e verifique os módulos `android/` e `android-native/`. O caminho recomendado para a Play Store é o TWA em `android/`, que abre `https://afilishop.lovable.app` em tela cheia, depende de Digital Asset Links para ocultar a URL e usa Web Push/FCM delegado. Não substitua a aplicação web nem crie outro package. O Android nativo em `android-native/` permanece disponível como implementação separada, com Kotlin, Jetpack Compose, Material 3, Supabase REST/Auth, Coil, Media3, Firebase Messaging, Agora RTC e Google Play Billing.
 >
 > O Billing já possui o endpoint autenticado `/api/mobile/billing/activate`, que valida o usuário pelo access token Supabase e confirma o purchase token usando credenciais server-side. Não coloque service role keys, credenciais Google Play, certificados Agora ou segredos FCM no APK.
 >
-> Antes de alterar a arquitetura, leia `android-native/README.md`, `docs/android-native-audit.md`, `AfiliShopRepository.kt`, `AfiliShopViewModel.kt`, `PlayBillingManager.kt`, `AgoraLiveView.kt`, `src/lib/srv/play-billing-core.ts` e `src/routes/api/mobile/lives.ts`. Priorize apenas requisitos operacionais: credenciais públicas do Firebase no build, service accounts no backend, assinatura Play, políticas Supabase/Storage e testes E2E com contas reais. Compile e teste o APK, o AAB, o TypeScript e o build web ao terminar.
+> Antes de alterar a arquitetura, leia `android/README.md`, `android/twa-manifest.json`, `android/scripts/validate-config.mjs`, `public/.well-known/assetlinks.json`, `android-native/README.md` e `docs/android-native-audit.md`. Priorize apenas os requisitos operacionais do TWA: recuperar a keystore do fingerprint publicado, configurar as quatro variáveis de assinatura fora do Git, confirmar Digital Asset Links e testar Web Push com o app fechado. Compile o APK, o AAB, o TypeScript e o build web ao terminar.
 
 ## Referências
 

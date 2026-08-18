@@ -36,6 +36,8 @@
         android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         
         android:supportsRtl="true"
+        android:resizeableActivity="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Translucent.NoTitleBar">
 
         <meta-data
