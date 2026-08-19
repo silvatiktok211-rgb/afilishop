@@ -52,18 +52,76 @@ export const consumeFeature = createServerFn({ method: "POST" })
     return { ok: true, ...(row as Record<string, unknown>) };
   });
 
-/** Ativação manual: o banco deriva tier, slots e validade do catálogo selecionado. */
+/**
+ * Ativação manual pelo ADM: o banco deriva tier, slots e validade do catálogo.
+ * Assim que a assinatura é gravada, o Realtime atualiza plano/benefícios no
+ * cliente e o usuário recebe um aviso oficial pela mesma central de notificações.
+ */
 export const activateSubscriptionPlan = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) =>
     z.object({ userId: z.string().uuid(), planId: z.string().uuid() }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { data: subscription, error } = await context.supabase.rpc("activate_subscription_plan" as any, {
-      _user_id: data.userId,
-      _plan_id: data.planId,
-    });
+    const { supabase } = context;
+
+    const { data: subscription, error } = await supabase.rpc(
+      "activate_subscription_plan" as any,
+      {
+        _user_id: data.userId,
+        _plan_id: data.planId,
+      },
+    );
     if (error) throw new Error(error.message);
+
+    const { data: plan } = await supabase
+      .from("subscription_plans")
+      .select("id,name,tier,slots,duration_days")
+      .eq("id", data.planId)
+      .maybeSingle();
+
+    if (plan) {
+      const expiresAt = (subscription as any)?.expires_at ?? null;
+      const expiryText = expiresAt
+        ? new Date(expiresAt).toLocaleDateString("pt-BR")
+        : null;
+
+      const body = [
+        `Seu plano ${plan.name} foi ativado e os benefícios já estão liberados.`,
+        `${plan.slots} produtos disponíveis no plano.`,
+        expiryText ? `Válido até ${expiryText}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const { error: notificationError } = await supabase
+        .from("notifications")
+        .insert({
+          user_id: data.userId,
+          title: `Plano ${plan.name} ativado!`,
+          body,
+          type: "admin",
+          link: "/planos",
+          is_system_protected: true,
+        });
+
+      if (notificationError) {
+        console.warn(
+          "[activateSubscriptionPlan] plano ativado, mas aviso falhou:",
+          notificationError,
+        );
+      }
+
+      return {
+        ok: true,
+        subscription,
+        planName: plan.name,
+        tier: plan.tier,
+        slots: plan.slots,
+        expiresAt,
+      };
+    }
+
     return { ok: true, subscription };
   });
 
