@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Film,
   Plus,
+  Zap,
 } from "lucide-react";
 import { lazy, Suspense, useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FabMenu } from "@/components/FabMenu";
+import { ExtraSearchCreditsDialog } from "@/components/vip/ExtraSearchCreditsDialog";
 import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
 import afilishopLight from "@/assets/afilishop-light.png.asset.json";
 
@@ -38,6 +40,7 @@ export function Layout() {
   const { user, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
   const [loadPushPrompt, setLoadPushPrompt] = useState(false);
+  const [extraSearchOpen, setExtraSearchOpen] = useState(false);
   // Shared cache: one request for the whole app instead of one per component.
   const { settings, refresh: refreshSettings } = useSettings();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -162,6 +165,7 @@ export function Layout() {
   const isChatDetail = /^\/mensagens\/[^/]+/.test(path);
   const isPostar = path.startsWith("/postar");
   const hideOverlays = isVideos || isChatDetail || isPostar;
+  const showExtraSearchButton = Boolean(user) && path.startsWith("/planos") && !hideOverlays;
 
   // Push notifications pull Firebase into the browser. Load that optional chunk
   // only after the critical interface is interactive.
@@ -213,6 +217,26 @@ export function Layout() {
         </div>
       )}
       {!hideOverlays && <FabMenu />}
+
+      {showExtraSearchButton && (
+        <button
+          type="button"
+          onClick={() => setExtraSearchOpen(true)}
+          className="fixed bottom-[88px] left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-orange-300/40 bg-zinc-950 px-4 py-2.5 text-xs font-bold text-white shadow-xl shadow-orange-500/25 transition hover:scale-105 active:scale-95 md:bottom-6"
+          aria-label="Comprar buscas extras"
+        >
+          <Zap className="h-4 w-4 text-orange-400" fill="currentColor" />
+          <span>Comprar extras</span>
+          <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[10px] text-orange-300">
+            R$ 3/busca
+          </span>
+        </button>
+      )}
+
+      <ExtraSearchCreditsDialog
+        open={extraSearchOpen}
+        onOpenChange={setExtraSearchOpen}
+      />
 
       {waHref && !hideOverlays && (
         <a
