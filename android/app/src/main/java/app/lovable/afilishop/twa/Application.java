@@ -21,6 +21,10 @@ public class Application extends android.app.Application {
         initializeFirebase();
     }
 
+    private boolean empty(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
@@ -36,10 +40,10 @@ public class Application extends android.app.Application {
     }
 
     private void initializeFirebase() {
-        if (BuildConfig.FIREBASE_API_KEY.isBlank()
-                || BuildConfig.FIREBASE_APP_ID.isBlank()
-                || BuildConfig.FIREBASE_PROJECT_ID.isBlank()
-                || BuildConfig.FIREBASE_SENDER_ID.isBlank()) {
+        if (empty(BuildConfig.FIREBASE_API_KEY)
+                || empty(BuildConfig.FIREBASE_APP_ID)
+                || empty(BuildConfig.FIREBASE_PROJECT_ID)
+                || empty(BuildConfig.FIREBASE_SENDER_ID)) {
             return;
         }
 
@@ -55,7 +59,7 @@ public class Application extends android.app.Application {
             }
 
             FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
-                if (token == null || token.isBlank()) return;
+                if (empty(token)) return;
                 getSharedPreferences(PUSH_PREFS, Context.MODE_PRIVATE)
                         .edit()
                         .putString(PUSH_TOKEN_KEY, token)
