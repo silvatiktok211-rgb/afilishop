@@ -161,10 +161,12 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
             ) { entry ->
                 ConversationScreen(
-                    viewModel,
-                    entry.arguments?.getString("id").orEmpty(),
-                    padding,
+                    viewModel = viewModel,
+                    conversationId = entry.arguments?.getString("id").orEmpty(),
+                    padding = padding,
                     onBack = { navController.popBackStack() },
+                    onProfile = { userId -> navController.navigate("profile/$userId") },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
                 )
             }
             composable("lives") {
