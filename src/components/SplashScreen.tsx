@@ -39,10 +39,7 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
             <motion.img
               initial={{ scale: 1.01, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{
-                duration: 0.5,
-                ease: [0.22, 1, 0.36, 1],
-              }}
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
               src={AFILISHOP_SPLASH_IMAGE}
               alt="Bem-vindo ao AfiliShop"
               decoding="async"
@@ -58,9 +55,7 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
               className="flex flex-col items-center justify-center px-6 text-center text-white"
             >
               <span className="font-display text-7xl font-extrabold">A</span>
-              <span className="mt-2 font-display text-4xl font-extrabold">
-                AfiliShop
-              </span>
+              <span className="mt-2 font-display text-4xl font-extrabold">AfiliShop</span>
               <span className="mt-3 text-sm font-medium text-white/85">
                 Simples. Rápido. Para você.
               </span>
