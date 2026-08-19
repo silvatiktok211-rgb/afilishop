@@ -22,12 +22,16 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,7 +42,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,9 +65,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
+import com.afilishop.app.data.AdminControlRepository
+import com.afilishop.app.data.AdminControlSnapshot
+import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "automotivo" to "/categories/automotivo.webp",
@@ -90,6 +107,16 @@ private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "video-gamer" to "/categories/games.webp",
 )
 
+private data class SystemAlertUi(
+    val message: String,
+    val destructive: Boolean,
+)
+
+private data class SiteLogoUi(
+    val imageUrl: String? = null,
+    val fullName: String? = null,
+)
+
 @Composable
 fun HomeScreen(
     viewModel: AfiliShopViewModel,
@@ -102,12 +129,27 @@ fun HomeScreen(
     val context = LocalContext.current
     val screenWidth = LocalConfiguration.current.screenWidthDp
     val gridColumns = if (screenWidth >= 390) 3 else 2
+    var adminControl by remember { mutableStateOf(AdminControlSnapshot()) }
+
+    // Re-read the public ADM configuration after each Home refresh. Changes made
+    // in the web admin therefore reach the native app without a new APK.
+    LaunchedEffect(state.isLoading) {
+        if (!state.isLoading) adminControl = AdminControlRepository.load()
+    }
+
+    val systemAlert = remember(adminControl.contentSettings) {
+        parseSystemAlert(adminControl.contentSettings["system_alert"])
+    }
+    val siteLogo = remember(adminControl.siteSettings) {
+        parseSiteLogo(adminControl.siteSettings)
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             HomeHeader(
+                logo = siteLogo,
                 onSearch = onSearch,
                 onNotifications = onNotifications,
             )
@@ -125,13 +167,26 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (systemAlert != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    SystemAlertCard(systemAlert)
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }) {
-                val firstBanner = state.home.banners.firstOrNull()
-                PremiumHero(
-                    imageUrl = firstBanner?.mediaUrl,
-                    title = firstBanner?.title ?: "Afiliados Premium",
-                    subtitle = firstBanner?.subtitle
-                        ?: "Descubra os melhores produtos publicados pelos nossos criadores verificados.",
+                PremiumHeroCarousel(
+                    banners = state.home.banners,
+                    onOpenLink = { link ->
+                        if (link.isNullOrBlank()) return@PremiumHeroCarousel
+                        val target = if (link.startsWith("http://") || link.startsWith("https://")) {
+                            link
+                        } else {
+                            BuildConfig.API_BASE_URL.trimEnd('/') + "/" + link.trimStart('/')
+                        }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                        }
+                    },
                 )
             }
 
@@ -214,6 +269,7 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(
+    logo: SiteLogoUi,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
 ) {
@@ -229,13 +285,24 @@ private fun HomeHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher),
-                contentDescription = "AfiliShop",
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape),
-            )
+            if (!logo.imageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = logo.imageUrl,
+                    contentDescription = logo.fullName ?: "AfiliShop",
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = logo.fullName ?: "AfiliShop",
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape),
+                )
+            }
 
             Surface(
                 modifier = Modifier
@@ -275,6 +342,45 @@ private fun HomeHeader(
                     contentDescription = "Notificações",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SystemAlertCard(alert: SystemAlertUi) {
+    val icon = if (alert.destructive) Icons.Default.ReportProblem else Icons.Default.Info
+    val accent = if (alert.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = accent.copy(alpha = 0.08f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(19.dp),
+            )
+            Column(Modifier.padding(start = 10.dp)) {
+                Text(
+                    "Aviso do Sistema",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    alert.message,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -363,15 +469,94 @@ private fun categoryArtworkUrl(category: Category): String? {
 }
 
 @Composable
+private fun PremiumHeroCarousel(
+    banners: List<Banner>,
+    onOpenLink: (String?) -> Unit,
+) {
+    val slides = if (banners.isNotEmpty()) banners else listOf(
+        Banner(
+            id = "default-premium",
+            title = "Afiliados Premium",
+            subtitle = "Descubra os melhores produtos publicados pelos nossos criadores verificados.",
+            linkUrl = "/planos",
+        ),
+        Banner(
+            id = "default-offers",
+            title = "Ofertas exclusivas",
+            subtitle = "Cupons, frete grátis e descontos selecionados por afiliados VIP.",
+            linkUrl = "/busca",
+        ),
+        Banner(
+            id = "default-vip",
+            title = "Torne-se VIP",
+            subtitle = "Publique seus links, ganhe destaque e aumente sua comissão.",
+            linkUrl = "/planos",
+        ),
+    )
+    val pagerState = rememberPagerState(pageCount = { slides.size })
+
+    LaunchedEffect(slides.size, pagerState.currentPage) {
+        if (slides.size <= 1) return@LaunchedEffect
+        delay(5_500)
+        pagerState.animateScrollToPage((pagerState.currentPage + 1) % slides.size)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val banner = slides[page]
+            PremiumHero(
+                imageUrl = banner.mediaUrl.takeUnless { banner.type.equals("video", ignoreCase = true) },
+                title = banner.title ?: "Destaque AfiliShop",
+                subtitle = banner.subtitle,
+                onClick = { onOpenLink(banner.linkUrl) },
+            )
+        }
+
+        if (slides.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                slides.indices.forEach { index ->
+                    Box(
+                        modifier = Modifier
+                            .size(
+                                width = if (index == pagerState.currentPage) 22.dp else 6.dp,
+                                height = 6.dp,
+                            )
+                            .clip(CircleShape)
+                            .background(
+                                if (index == pagerState.currentPage) Color.White
+                                else Color.White.copy(alpha = 0.52f),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PremiumHero(
     imageUrl: String?,
     title: String,
     subtitle: String?,
+    onClick: () -> Unit,
 ) {
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp),
+            .fillMaxSize()
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
@@ -483,4 +668,34 @@ private fun PremiumHero(
             }
         }
     }
+}
+
+private fun parseSystemAlert(value: JsonElement?): SystemAlertUi? {
+    val obj = runCatching { value?.jsonObject }.getOrNull() ?: return null
+    val enabled = runCatching { obj["enabled"]?.jsonPrimitive?.booleanOrNull }.getOrNull() ?: false
+    if (!enabled) return null
+    val message = runCatching { obj["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()?.trim().orEmpty()
+    if (message.isBlank()) return null
+    val type = runCatching { obj["type"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+    return SystemAlertUi(
+        message = message,
+        destructive = type.equals("destructive", ignoreCase = true),
+    )
+}
+
+private fun parseSiteLogo(settings: Map<String, JsonElement>): SiteLogoUi {
+    val logo = runCatching { settings["site_logo"]?.jsonObject }.getOrNull()
+    val logoType = runCatching { logo?.get("type")?.jsonPrimitive?.contentOrNull }.getOrNull()
+    val logoContent = runCatching { logo?.get("content")?.jsonPrimitive?.contentOrNull }.getOrNull()
+    val fullName = runCatching { logo?.get("full_name")?.jsonPrimitive?.contentOrNull }.getOrNull()
+    val appIcon = runCatching { settings["app_icon_url"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+
+    return SiteLogoUi(
+        imageUrl = when {
+            logoType.equals("image", ignoreCase = true) && !logoContent.isNullOrBlank() -> logoContent
+            !appIcon.isNullOrBlank() -> appIcon
+            else -> null
+        },
+        fullName = fullName,
+    )
 }
