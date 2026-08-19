@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "android/**"
+      - "src/components/NativeAndroidPushBridge.tsx"
+      - "src/lib/push-notifications.ts"
+      - "src/lib/push-token.functions.ts"
+      - "src/routes/_app.tsx"
       - "public/manifest.json"
       - "public/.well-known/assetlinks.json"
       - ".github/workflows/android-twa.yml"
@@ -13,10 +17,10 @@ permissions:
   contents: read
 
 jobs:
-  validate-and-build-debug:
-    name: Validate and build debug APK
+  validate-and-build:
+    name: Validate APK and Play AAB
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -44,11 +48,22 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Validate release AAB
+        working-directory: android
+        run: ./gradlew --no-daemon bundleRelease
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-android-debug
+          name: afilishop-pwa-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload release AAB validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: afilishop-pwa-release-aab-unsigned
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14

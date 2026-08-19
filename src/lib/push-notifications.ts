@@ -3,6 +3,15 @@ import { saveFcmToken } from "@/lib/push-token.functions";
 
 export const FCM_SW_SCOPE = "/firebase-cloud-messaging-push-scope/";
 
+function isNativeAndroidShell() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("afilishop_native_shell") === "1";
+  } catch {
+    return false;
+  }
+}
+
 async function loadFirebaseMessaging() {
   const [{ initializeApp, getApps, getApp }, { getMessaging, getToken, onMessage, isSupported }] = await Promise.all([
     import("firebase/app"),
@@ -24,13 +33,13 @@ async function registerSW(): Promise<ServiceWorkerRegistration | null> {
   }
 }
 
-/**
- * Solicita permissão e salva o token FCM no perfil. O SDK do Firebase é
- * importado apenas quando o usuário ativa notificações.
- */
 export async function requestPushPermissionAndSaveToken(userId: string): Promise<string | null> {
   try {
+    // Dentro do APK/TWA o push é 100% nativo via FirebaseMessagingService.
+    // Não solicita Notification API nem registra o service worker de push do navegador.
+    if (isNativeAndroidShell()) return null;
     if (typeof window === "undefined" || !("Notification" in window)) return null;
+
     const { messaging, getToken, onMessage, isSupported } = await loadFirebaseMessaging();
     if (!(await isSupported())) return null;
 
@@ -47,13 +56,12 @@ export async function requestPushPermissionAndSaveToken(userId: string): Promise
     });
     if (!token) return null;
 
-    await saveFcmToken({ data: { token } });
+    await saveFcmToken({ data: { token, platform: "web" } });
     try {
       localStorage.setItem(`afilishop_push_enabled_${userId}`, "1");
       localStorage.setItem(`afilishop_fcm_token_${userId}`, token);
     } catch {}
 
-    // A assinatura realtime já exibe a notificação dentro do aplicativo.
     onMessage(messaging, () => {
       /* handled by realtime notifications */
     });
