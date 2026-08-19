@@ -1,54 +1,51 @@
-/*
- * Copyright 2020 Google Inc.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
 package app.lovable.afilishop.twa;
 
+import android.Manifest;
+import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 
-
-
-public class LauncherActivity
-        extends com.google.androidbrowserhelper.trusted.LauncherActivity {
-    
-
-    
+public class LauncherActivity extends com.google.androidbrowserhelper.trusted.LauncherActivity {
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 4102;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Setting an orientation crashes the app due to the transparent background on Android 8.0
-        // Oreo and below. We only set the orientation on Oreo and above. This only affects the
-        // splash screen and Chrome will still respect the orientation.
-        // See https://github.com/GoogleChromeLabs/bubblewrap/issues/496 for details.
+
         if (Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         }
+
+        requestNativeNotificationPermission();
+    }
+
+    private void requestNativeNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
     }
 
     @Override
     protected Uri getLaunchingUrl() {
-        // Get the original launch Url.
         Uri uri = super.getLaunchingUrl();
+        if (uri == null) uri = Uri.parse("https://afilishop.lovable.app/?source=android");
 
-        
+        Uri.Builder builder = uri.buildUpon();
+        if (uri.getQueryParameter("native_shell") == null) {
+            builder.appendQueryParameter("native_shell", "1");
+        }
 
-        return uri;
+        String token = getSharedPreferences(Application.PUSH_PREFS, Context.MODE_PRIVATE)
+                .getString(Application.PUSH_TOKEN_KEY, null);
+        if (token != null && !token.trim().isEmpty() && uri.getQueryParameter("native_push_token") == null) {
+            builder.appendQueryParameter("native_push_token", token);
+        }
+
+        return builder.build();
     }
 }
