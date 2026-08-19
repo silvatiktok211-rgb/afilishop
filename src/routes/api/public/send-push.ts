@@ -102,18 +102,38 @@ async function collectTokens(
     const preference = preferenceResult.data as PreferenceRow | null;
     if (!allowsType(type, preference ?? undefined)) return [];
 
-    const tokens = new Set<string>();
-    for (const row of (deviceResult.data ?? []) as DeviceRow[]) {
-      if (row.token && row.token.length > 10) tokens.add(row.token);
-    }
-    const legacy = (legacyResult.data as LegacyTokenRow | null)?.fcm_token;
-    if (legacy && legacy.length > 10) tokens.add(legacy);
-    return [...tokens];
+    const canonicalTokens = Array.from(
+      new Set(
+        ((deviceResult.data ?? []) as DeviceRow[])
+          .map((row) => row.token?.trim())
+          .filter((token): token is string => !!token && token.length > 10),
+      ),
+    );
+
+    // Once the user has canonical device rows, never mix the legacy profile
+    // field back in. This prevents the same/stale token from being delivered via
+    // two stores.
+    if (canonicalTokens.length > 0) return canonicalTokens;
+
+    const legacy = (legacyResult.data as LegacyTokenRow | null)?.fcm_token?.trim();
+    if (!legacy || legacy.length <= 10) return [];
+
+    // If this legacy token already has a canonical owner, only that owner may
+    // receive pushes through it. This avoids cross-account delivery after a
+    // device changes login.
+    const { data: owner, error: ownerError } = await admin
+      .from("user_push_tokens")
+      .select("user_id")
+      .eq("token", legacy)
+      .maybeSingle();
+    if (ownerError) throw new Error(ownerError.message);
+    if (owner && owner.user_id !== userId) return [];
+
+    return [legacy];
   }
 
-  // Broadcast: fetch every registered device, then apply each user's own
-  // notification preferences before sending. The old profiles.fcm_token is
-  // retained only as a backwards-compatible fallback.
+  // Broadcast: user_push_tokens is canonical. profiles.fcm_token is considered
+  // only when a token has no canonical owner yet (rolling migration fallback).
   const [devices, legacyProfiles, preferences] = await Promise.all([
     fetchPaged<DeviceRow>((from, to) =>
       admin
@@ -139,25 +159,27 @@ async function collectTokens(
   const preferencesByUser = new Map(
     preferences.map((row) => [row.user_id, row] as const),
   );
+  const canonicalTokenOwners = new Map<string, string>();
   const tokens = new Set<string>();
 
   for (const row of devices) {
-    if (
-      row.token &&
-      row.token.length > 10 &&
-      allowsType(type, preferencesByUser.get(row.user_id))
-    ) {
-      tokens.add(row.token);
+    const token = row.token?.trim();
+    if (!token || token.length <= 10) continue;
+    canonicalTokenOwners.set(token, row.user_id);
+    if (allowsType(type, preferencesByUser.get(row.user_id))) {
+      tokens.add(token);
     }
   }
 
   for (const row of legacyProfiles) {
-    if (
-      row.fcm_token &&
-      row.fcm_token.length > 10 &&
-      allowsType(type, preferencesByUser.get(row.id))
-    ) {
-      tokens.add(row.fcm_token);
+    const token = row.fcm_token?.trim();
+    if (!token || token.length <= 10) continue;
+
+    // A canonical owner always wins over a possibly stale profiles.fcm_token.
+    if (canonicalTokenOwners.has(token)) continue;
+
+    if (allowsType(type, preferencesByUser.get(row.id))) {
+      tokens.add(token);
     }
   }
 
