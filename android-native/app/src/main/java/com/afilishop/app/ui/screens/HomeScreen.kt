@@ -272,7 +272,7 @@ private fun CategoryTile(
 }
 
 private fun categoryArtworkUrl(category: Category): String? {
-    val configured = CATEGORY_ARTWORK_BY_SLUG[category.slug]
+    val configured = category.slug?.let { CATEGORY_ARTWORK_BY_SLUG[it] }
     val raw = configured ?: category.icon ?: return null
     return when {
         raw.startsWith("http://") || raw.startsWith("https://") -> raw
