@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Users
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,9 +38,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityRepository
@@ -75,6 +75,7 @@ fun CommunityScreen(
     onConversation: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val repository = remember { CommunityRepository(context) }
     var loading by remember { mutableStateOf(true) }
     var conversations by remember { mutableStateOf<List<CommunityConversation>>(emptyList()) }
@@ -95,7 +96,7 @@ fun CommunityScreen(
         }
     }
 
-    val userId = viewModel.uiState.value.user?.id
+    val userId = state.user?.id
     val accepted = conversations.filter { it.status == "accepted" }
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
@@ -115,7 +116,7 @@ fun CommunityScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Default.Users,
+                            Icons.Default.ChatBubbleOutline,
                             null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(21.dp),
