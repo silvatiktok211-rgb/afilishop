@@ -50,6 +50,22 @@ export function useEntitlements() {
     void reload();
   }, [reload]);
 
+  // Qualquer confirmação de pagamento, upgrade, ativação pelo ADM ou
+  // vencimento deve recalcular os benefícios imediatamente no cliente.
+  useEffect(() => {
+    const handleSubscriptionChange = () => void reload();
+    window.addEventListener(
+      "afilishop:subscription-changed",
+      handleSubscriptionChange,
+    );
+    return () => {
+      window.removeEventListener(
+        "afilishop:subscription-changed",
+        handleSubscriptionChange,
+      );
+    };
+  }, [reload]);
+
   // O catálogo devolvido pelo backend espelha `plan_features`, a fonte de
   // verdade persistida. A interface apenas reflete a decisão do servidor.
   const can = useCallback(
