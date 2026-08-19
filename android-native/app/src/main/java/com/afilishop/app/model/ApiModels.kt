@@ -2,6 +2,7 @@ package com.afilishop.app.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class Product(
@@ -41,10 +42,17 @@ data class Banner(
 )
 
 @Serializable
+data class SettingRow(
+    val key: String,
+    val value: JsonElement
+)
+
+@Serializable
 data class Profile(
     val id: String,
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    val username: String? = null,
     val bio: String? = null,
     @SerialName("followers_count") val followersCount: Int? = 0,
     @SerialName("following_count") val followingCount: Int? = 0
@@ -97,5 +105,7 @@ data class SignUpRequest(val email: String, val password: String, val data: Map<
 data class HomePayload(
     val products: List<Product> = emptyList(),
     val categories: List<Category> = emptyList(),
-    val banners: List<Banner> = emptyList()
+    val banners: List<Banner> = emptyList(),
+    val contentSettings: Map<String, JsonElement> = emptyMap(),
+    val siteSettings: Map<String, JsonElement> = emptyMap()
 )
