@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +27,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,17 +36,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -197,7 +194,6 @@ fun ProductDetailScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
             contentPadding = PaddingValues(bottom = if (purchaseLink.isNullOrBlank()) 24.dp else 96.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             item {
                 ProductGallery(product = product, gallery = gallery)
@@ -215,13 +211,15 @@ fun ProductDetailScreen(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        product.oldPrice?.takeIf { old -> product.price != null && old > product.price }?.let { old ->
-                            Text(
-                                formatter.format(old),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textDecoration = TextDecoration.LineThrough,
-                            )
+                        product.price?.let { currentPrice ->
+                            product.oldPrice?.takeIf { it > currentPrice }?.let { old ->
+                                Text(
+                                    formatter.format(old),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textDecoration = TextDecoration.LineThrough,
+                                )
+                            }
                         }
 
                         Row(
@@ -280,10 +278,11 @@ fun ProductDetailScreen(
                     )
                 }
                 items(
-                    state.productOffers.sortedWith(compareBy(nullsLast()) { it.price }),
+                    state.productOffers.sortedBy { it.price ?: Double.POSITIVE_INFINITY },
                     key = { it.id },
                 ) { offer ->
-                    val isBest = offer.price != null && offer.price == state.productOffers.mapNotNull { it.price }.minOrNull()
+                    val bestPrice = state.productOffers.mapNotNull { it.price }.minOrNull()
+                    val isBest = offer.price != null && offer.price == bestPrice
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                         shape = RoundedCornerShape(16.dp),
@@ -488,7 +487,7 @@ private fun TrustRow() {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TrustItem(Icons.Default.Shield, "Compra segura")
+            TrustItem(Icons.Default.Security, "Compra segura")
             TrustItem(Icons.Default.CheckCircle, "Oferta verificada")
         }
     }
