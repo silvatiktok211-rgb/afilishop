@@ -3,6 +3,55 @@ import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import { assistantSearch as baseAssistantSearch } from "@/lib/srv/assistant.functions";
 
+const PRODUCT_HELP_MESSAGE =
+  "Não consegui identificar o produto. Vá ao Mercado Livre, copie o nome do produto e cole aqui que eu te ajudo.";
+
+function normalizeText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isClearlyVagueProductQuery(value: string) {
+  const query = normalizeText(value);
+  if (query.length < 3) return true;
+
+  const exactVague = new Set([
+    "oi",
+    "ola",
+    "opa",
+    "bom dia",
+    "boa tarde",
+    "boa noite",
+    "tudo bem",
+    "e ai",
+    "me ajuda",
+    "ajuda",
+    "preciso de ajuda",
+    "nao sei",
+    "sei la",
+    "qualquer coisa",
+    "alguma coisa",
+    "uma coisa",
+    "algo",
+    "produto",
+    "um produto",
+    "qualquer produto",
+    "quero publicar",
+    "quero vender",
+    "o que eu publico",
+    "o que vamos publicar",
+  ]);
+
+  if (exactVague.has(query)) return true;
+
+  return /^(oi|ola|opa|bom dia|boa tarde|boa noite|me ajuda|ajuda|nao sei|sei la)[\s.!?]*$/i.test(query);
+}
+
 function positive(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -123,8 +172,8 @@ async function resolveCatalogPrice(catalogId: string) {
 
 /**
  * Mantém toda a busca/ranking existente intacta e apenas completa preços
- * ausentes nos resultados finais. Qualquer falha no enriquecimento devolve o
- * resultado original, portanto nunca derruba uma busca que já funcionava.
+ * ausentes nos resultados finais. Entradas claramente vagas são barradas antes
+ * do motor de busca para não consumir o limite diário do usuário.
  */
 export const assistantSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
@@ -135,6 +184,14 @@ export const assistantSearch = createServerFn({ method: "POST" })
     }).parse(data),
   )
   .handler(async ({ data }) => {
+    if (!data.expand && isClearlyVagueProductQuery(data.query)) {
+      return {
+        ok: false as const,
+        error: "product_not_identified" as const,
+        message: PRODUCT_HELP_MESSAGE,
+      };
+    }
+
     const base: any = await baseAssistantSearch({ data });
     if (!base?.ok || !Array.isArray(base.results) || !base.results.length) return base;
 
