@@ -2,12 +2,6 @@ package com.afilishop.app.ui
 
 import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -187,15 +181,20 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 )
             }
             composable("profile") {
-                ProfileScreen(viewModel, padding, onUpload = { navController.navigate("upload") })
+                ProfileScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onUpload = { navController.navigate("upload") },
+                    onSettings = { navController.navigate("settings") },
+                )
             }
             composable(
                 "profile/{userId}",
                 arguments = listOf(navArgument("userId") { type = NavType.StringType }),
             ) { entry ->
                 ProfileScreen(
-                    viewModel,
-                    padding,
+                    viewModel = viewModel,
+                    padding = padding,
                     onUpload = {},
                     publicUserId = entry.arguments?.getString("userId"),
                 )
