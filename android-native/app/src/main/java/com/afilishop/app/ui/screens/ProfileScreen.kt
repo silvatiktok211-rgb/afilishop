@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Crown
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,7 @@ fun ProfileScreen(
     padding: PaddingValues,
     onUpload: () -> Unit,
     onSettings: (() -> Unit)? = null,
+    onNotifications: (() -> Unit)? = null,
     publicUserId: String? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,6 +91,13 @@ fun ProfileScreen(
         .ifBlank { "afilishop" }
     val ownVideos = state.videos.filter { it.userId == profileUserId }
     val totalLikes = ownVideos.sumOf { it.likesCount ?: 0 }
+    val tier = state.subscription?.tier ?: 0
+    val tierLabel = when {
+        tier >= 3 -> "VIP"
+        tier >= 2 -> "PRO"
+        tier >= 1 -> "VERIFICADO"
+        else -> "FREE"
+    }
 
     fun shareProfile() {
         val url = "${BuildConfig.API_BASE_URL.trimEnd('/')}/perfil/${profileUserId.orEmpty()}"
@@ -102,11 +113,23 @@ fun ProfileScreen(
         modifier = Modifier.padding(padding),
         topBar = {
             TopAppBar(
-                title = { Text(if (isOwn) "Meu perfil" else "Perfil") },
+                title = {
+                    Text(
+                        if (isOwn) "@$handle" else shownName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 actions = {
-                    IconButton(onClick = ::shareProfile) { Icon(Icons.Default.Share, "Compartilhar perfil") }
+                    if (isOwn && onNotifications != null) {
+                        IconButton(onClick = onNotifications) {
+                            Icon(Icons.Default.NotificationsNone, "Notificações")
+                        }
+                    }
                     if (isOwn && onSettings != null) {
-                        IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Configurações") }
+                        IconButton(onClick = onSettings) {
+                            Icon(Icons.Default.Settings, "Configurações")
+                        }
                     }
                 },
             )
@@ -122,23 +145,31 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (!profile?.avatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = profile?.avatarUrl,
-                            contentDescription = "Foto de perfil",
-                            modifier = Modifier
-                                .size(96.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Icon(
-                            Icons.Default.AccountCircle,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(96.dp),
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF6A00)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!profile?.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = profile?.avatarUrl,
+                                contentDescription = "Foto de perfil",
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.AccountCircle,
+                                null,
+                                tint = Color.White,
+                                modifier = Modifier.size(92.dp),
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(10.dp))
@@ -148,13 +179,47 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!profile?.bio.isNullOrBlank()) {
+
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            profile?.bio.orEmpty(),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = 10.dp),
+                            text = tierLabel,
+                            color = if (tier >= 2) Color.White else Color(0xFFFF6A00),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (tier >= 2) Color(0xFF111827) else Color(0xFFFFF1E6))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
+                        if (tier >= 3) {
+                            Icon(
+                                Icons.Default.Crown,
+                                contentDescription = "VIP",
+                                tint = Color(0xFFFFB000),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (state.isAdmin) {
+                            Text(
+                                "Administrador",
+                                color = Color(0xFFFF6A00),
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
+
+                    Text(
+                        profile?.bio?.takeIf { it.isNotBlank() }
+                            ?: if (isOwn) "Adicione uma bio para contar quem você é." else "",
+                        textAlign = TextAlign.Center,
+                        color = if (profile?.bio.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
                 }
             }
 
@@ -163,8 +228,8 @@ fun ProfileScreen(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    ProfileMetric("Seguindo", (profile?.followingCount ?: 0).toString())
-                    ProfileMetric("Seguidores", (profile?.followersCount ?: 0).toString())
+                    ProfileMetric("Seguindo", formatMetric(profile?.followingCount ?: 0))
+                    ProfileMetric("Seguidores", formatMetric(profile?.followersCount ?: 0))
                     ProfileMetric("Curtidas", formatMetric(totalLikes))
                 }
             }
@@ -175,14 +240,20 @@ fun ProfileScreen(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = { editing = !editing },
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.Edit, null)
                             Text("Editar perfil", modifier = Modifier.padding(start = 6.dp))
                         }
-                        Button(onClick = onUpload, modifier = Modifier.weight(1f)) { Text("Publicar") }
+                        OutlinedButton(
+                            onClick = ::shareProfile,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Share, null)
+                            Text("Compartilhar", modifier = Modifier.padding(start = 6.dp))
+                        }
                     }
                 } else if (state.user != null && publicUserId != null) {
                     Button(
@@ -209,14 +280,14 @@ fun ProfileScreen(
                                 value = displayName,
                                 onValueChange = { displayName = it.take(50) },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Nome exibido") },
+                                label = { Text("Nome de exibição") },
                                 singleLine = true,
                             )
                             OutlinedTextField(
                                 value = bio,
                                 onValueChange = { bio = it.take(160) },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Biografia") },
+                                label = { Text("Bio") },
                                 supportingText = { Text("${bio.length}/160") },
                                 maxLines = 4,
                             )
@@ -294,11 +365,11 @@ fun ProfileScreen(
                                     }
                                     Text(
                                         "♥ ${formatMetric(video.likesCount ?: 0)}",
-                                        color = androidx.compose.ui.graphics.Color.White,
+                                        color = Color.White,
                                         style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
-                                            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                                            .background(Color.Black.copy(alpha = 0.45f))
                                             .padding(horizontal = 8.dp, vertical = 5.dp),
                                     )
                                 }
