@@ -1,21 +1,27 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,14 +31,22 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.afilishop.app.ui.AfiliShopViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,91 +65,213 @@ fun AccountScreen(
     onSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.user?.id) { if (state.user != null) viewModel.loadAccountData() }
+    LaunchedEffect(state.user?.id) {
+        if (state.user != null) viewModel.loadAccountData()
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
-        topBar = { TopAppBar(title = { Text("Conta") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Conta", fontWeight = FontWeight.Bold) },
+            )
+        },
     ) { inner ->
         Column(
-            Modifier.fillMaxSize().padding(inner).padding(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.user == null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("Tenha uma experiência personalizada", style = MaterialTheme.typography.titleLarge)
-                        Text("Salve favoritos, siga criadores e acompanhe seus pontos.", modifier = Modifier.padding(top = 6.dp))
-                        Button(onClick = onLogin, modifier = Modifier.padding(top = 14.dp)) { Text("Entrar ou cadastrar") }
-                    }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Icon(Icons.Default.AccountCircle, null, modifier = Modifier.padding(end = 12.dp))
-                    Column {
+                    Column(Modifier.padding(20.dp)) {
                         Text(
-                            state.profile?.displayName ?: state.user?.email ?: "Usuário AfiliShop",
+                            "Sua AfiliShop fica melhor com você dentro",
                             style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                         )
-                        val subscription = state.subscription
-                        if (subscription?.status == "active") {
-                            Text(
-                                "VIP ativo • ${subscription.slotsTotal ?: 0} buscas/dia",
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        } else {
-                            Text("Conta ativa", color = MaterialTheme.colorScheme.tertiary)
+                        Text(
+                            "Salve produtos, siga criadores, participe da comunidade e use seus benefícios VIP.",
+                            modifier = Modifier.padding(top = 7.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = onLogin,
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        ) {
+                            Text("Entrar ou criar conta", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                OutlinedButton(onClick = onProfile, modifier = Modifier.fillMaxWidth()) { Text("Ver meu perfil") }
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!state.profile?.avatarUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = state.profile?.avatarUrl,
+                                        contentDescription = state.profile?.displayName,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
+                                    Text(
+                                        (state.profile?.displayName ?: state.user?.email ?: "A")
+                                            .take(1)
+                                            .uppercase(),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f).padding(start = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    state.profile?.displayName ?: "Usuário AfiliShop",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                state.user?.email?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                val subscription = state.subscription
+                                if (subscription?.status == "active") {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0xFFFFF1E6),
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.WorkspacePremium,
+                                                null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            Text(
+                                                "VIP ativo • ${subscription.slotsTotal ?: 0} buscas/dia",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(start = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            AccountMetric("Favoritos", state.favoriteIds.size.toString())
+                            AccountMetric("Pontos", (state.points?.balance ?: 0).toString())
+                            AccountMetric(
+                                "Plano",
+                                if (state.subscription?.status == "active") "VIP" else "Free",
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onProfile,
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                        ) {
+                            Text("Ver meu perfil", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Sua AfiliShop",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+            ) {
                 Column {
-                    ListItem(
-                        headlineContent = { Text("Favoritos") },
-                        leadingContent = { Icon(Icons.Default.FavoriteBorder, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onFavorites),
-                    )
-                    ListItem(
-                        headlineContent = { Text("Pontos e ranking") },
-                        leadingContent = { Icon(Icons.Default.StarOutline, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onPoints),
-                    )
-                    ListItem(
-                        headlineContent = { Text("Notificações") },
-                        leadingContent = { Icon(Icons.Default.NotificationsNone, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onNotifications),
-                    )
-                    ListItem(
-                        headlineContent = { Text("Comunidade e mensagens") },
-                        leadingContent = { Icon(Icons.Default.ChatBubbleOutline, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onCommunity),
-                    )
-                    ListItem(
-                        headlineContent = { Text("Lives") },
-                        leadingContent = { Icon(Icons.Default.LiveTv, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onLives),
-                    )
-                    ListItem(
-                        headlineContent = { Text("Configurações e privacidade") },
-                        supportingContent = { Text("Conta, privacidade, notificações e segurança") },
-                        leadingContent = { Icon(Icons.Default.Settings, null) },
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onSettings),
+                    AccountMenuItem("Favoritos", Icons.Default.FavoriteBorder, onFavorites)
+                    AccountMenuItem("Pontos e ranking", Icons.Default.StarOutline, onPoints)
+                    AccountMenuItem("Notificações", Icons.Default.NotificationsNone, onNotifications)
+                    AccountMenuItem("Comunidade e mensagens", Icons.Default.ChatBubbleOutline, onCommunity)
+                    AccountMenuItem("Lives", Icons.Default.LiveTv, onLives)
+                    AccountMenuItem(
+                        title = "Configurações e privacidade",
+                        icon = Icons.Default.Settings,
+                        onClick = onSettings,
+                        subtitle = "Conta, privacidade, notificações e segurança",
                     )
                     if (state.isAdmin) {
-                        ListItem(
-                            headlineContent = { Text("Painel administrativo") },
-                            leadingContent = { Icon(Icons.Default.Settings, null) },
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = onAdmin),
+                        AccountMenuItem(
+                            "Painel administrativo",
+                            Icons.Default.AdminPanelSettings,
+                            onAdmin,
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AccountMetric(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AccountMenuItem(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+) {
+    ListItem(
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+        supportingContent = subtitle?.let { text -> { Text(text) } },
+        leadingContent = {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        },
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    )
 }
