@@ -3,6 +3,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { saveFcmToken } from "@/lib/push-token.functions";
 
 const NATIVE_SHELL_KEY = "afilishop_native_shell";
+const PENDING_NATIVE_TOKEN_KEY = "afilishop_pending_native_fcm";
 
 export function NativeAndroidPushBridge() {
   const { user } = useAuth();
@@ -12,39 +13,35 @@ export function NativeAndroidPushBridge() {
 
     const url = new URL(window.location.href);
     const nativeShell = url.searchParams.get("native_shell") === "1";
-    const token = url.searchParams.get("native_push_token");
+    const tokenFromUrl = url.searchParams.get("native_push_token");
 
-    if (nativeShell) {
-      try {
-        window.localStorage.setItem(NATIVE_SHELL_KEY, "1");
-      } catch {}
-    }
+    try {
+      if (nativeShell) window.localStorage.setItem(NATIVE_SHELL_KEY, "1");
+      if (tokenFromUrl) window.localStorage.setItem(PENDING_NATIVE_TOKEN_KEY, tokenFromUrl);
+    } catch {}
 
-    if (!nativeShell && !token) return;
-
-    const cleanUrl = () => {
+    if (nativeShell || tokenFromUrl) {
       url.searchParams.delete("native_shell");
       url.searchParams.delete("native_push_token");
       window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    };
-
-    if (!token) {
-      cleanUrl();
-      return;
     }
 
-    // Mantém o token na URL somente enquanto não houver usuário autenticado.
-    // Assim, após login, o mesmo componente consegue associar o dispositivo à conta.
     if (!user?.id) return;
+
+    let token: string | null = tokenFromUrl;
+    try {
+      token = token || window.localStorage.getItem(PENDING_NATIVE_TOKEN_KEY);
+    } catch {}
+    if (!token) return;
 
     let cancelled = false;
     void saveFcmToken({ data: { token, platform: "android" } })
       .then(() => {
         if (cancelled) return;
         try {
-          window.localStorage.setItem(`afilishop_native_fcm_${user.id}`, token);
+          window.localStorage.setItem(`afilishop_native_fcm_${user.id}`, token!);
+          window.localStorage.removeItem(PENDING_NATIVE_TOKEN_KEY);
         } catch {}
-        cleanUrl();
       })
       .catch((error) => {
         console.warn("Native Android push token registration failed:", error);
