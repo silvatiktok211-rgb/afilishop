@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSharedResource } from "@/lib/shared-store";
@@ -54,12 +55,43 @@ export function useSubscription() {
     { ttl: 120_000, fallback: EMPTY_SUB },
   );
 
+  // A assinatura precisa refletir imediatamente pagamentos, ativações do ADM,
+  // upgrades, suspensões e vencimentos. O Realtime elimina a necessidade de
+  // sair/entrar novamente ou aguardar o cache expirar.
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel(`subscription:${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_subscriptions",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          void refresh();
+          window.dispatchEvent(new CustomEvent("afilishop:subscription-changed"));
+        },
+      )
+      .subscribe();
+
+    const handleLocalChange = () => void refresh();
+    window.addEventListener("afilishop:subscription-refresh", handleLocalChange);
+
+    return () => {
+      window.removeEventListener("afilishop:subscription-refresh", handleLocalChange);
+      void supabase.removeChannel(channel);
+    };
+  }, [refresh, user]);
+
   const sub = data.sub;
   const plan = data.plan;
   const slotsLeft = sub ? Math.max(sub.slots_total - sub.slots_used, 0) : 0;
   return { sub, plan, slotsLeft, loading, reload: refresh };
 }
-
 
 export const TIER_LABELS: Record<number, { label: string; color: string; ring: string }> = {
   0: { label: "Free", color: "bg-zinc-200 text-zinc-700", ring: "" },
