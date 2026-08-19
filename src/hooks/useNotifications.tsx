@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
+import { BellRing, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 
@@ -59,6 +60,71 @@ function isAllowedByPreferences(
     return preferences.allow_price_alerts;
   }
   return true;
+}
+
+function notificationLabel(type: string) {
+  if (PROMO_TYPES.has(type)) return "Oferta";
+  if (PRICE_TYPES.has(type)) return "Preço";
+  if (type === "message" || type === "new_message") return "Mensagem";
+  if (type === "follow" || type === "new_follower") return "Social";
+  return "AfiliShop";
+}
+
+function showNotificationToast(notification: Notification) {
+  toast.custom(
+    (toastId) => (
+      <div className="relative w-[calc(100vw-24px)] max-w-[430px] overflow-hidden rounded-2xl border border-orange-200/70 bg-background/95 shadow-[0_20px_65px_-24px_rgba(0,0,0,0.55)] backdrop-blur-xl dark:border-orange-500/20">
+        <div className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-orange-400 via-orange-500 to-orange-600" />
+        <div className="flex items-start gap-3 p-4 pl-5">
+          <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white shadow-md shadow-orange-500/25">
+            <BellRing className="h-5 w-5" />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.08em] text-orange-600 dark:text-orange-400">
+                {notificationLabel(notification.type)}
+              </span>
+              <span className="text-[10px] font-medium text-muted-foreground">Agora</span>
+            </div>
+
+            <p className="pr-6 text-sm font-extrabold leading-snug tracking-[-0.01em] text-foreground">
+              {notification.title}
+            </p>
+
+            {notification.body && (
+              <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                {notification.body}
+              </p>
+            )}
+
+            {notification.link && (
+              <button
+                type="button"
+                className="mt-3 inline-flex h-8 items-center justify-center rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground shadow-sm transition-transform active:scale-95"
+                onClick={() => {
+                  toast.dismiss(toastId);
+                  window.location.assign(notification.link!);
+                }}
+              >
+                Ver agora
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Fechar notificação"
+            className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-muted/80 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            onClick={() => toast.dismiss(toastId)}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    ),
+    { duration: 6500 },
+  );
 }
 
 export function useNotifications() {
@@ -185,9 +251,7 @@ export function useNotifications() {
             notification,
             ...prev.filter((item) => item.id !== notification.id),
           ]);
-          toast(notification.title, {
-            description: notification.body ?? undefined,
-          });
+          showNotificationToast(notification);
         }
       },
     );
