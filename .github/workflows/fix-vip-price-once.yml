@@ -1,3 +1,4 @@
+# one-shot workflow: remove after successful patch
 name: Fix VIP price once
 
 on:
