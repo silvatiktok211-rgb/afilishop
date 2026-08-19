@@ -37,7 +37,7 @@ class ProductSearchRepository {
                 header("apikey", anonKey)
                 url.parameters.append(
                     "select",
-                    "id,title,price,currency,image_url,images,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                    "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
                 )
                 query.trim().takeIf { it.isNotBlank() }?.let {
                     url.parameters.append("title", "ilike.*$it*")
