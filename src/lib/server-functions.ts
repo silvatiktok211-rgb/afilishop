@@ -49,8 +49,8 @@ export {
   assistantSelectProduct,
   assistantValidateAffiliate,
   assistantPublish,
-  assistantChat,
 } from "@/lib/srv/assistant.functions";
+export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
 export { assistantSearch } from "@/lib/srv/assistant-search-price.functions";
 export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
 export {
