@@ -47,12 +47,12 @@ export {
   assistantGetUsage,
   assistantGetSearchDebug,
   assistantSelectProduct,
-  assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,
   assistantChat,
 } from "@/lib/srv/assistant.functions";
 export { assistantSearch } from "@/lib/srv/assistant-search-price.functions";
+export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
 export {
   runSeoAgent,
   runTrendsAgent,
