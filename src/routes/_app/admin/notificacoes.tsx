@@ -8,9 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Search, User, Users, CheckSquare, Trash2, ExternalLink } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { sendAdminNotification, listUsersWithRoles, deleteNotification } from "@/lib/server-functions";
 
 export const Route = createFileRoute("/_app/admin/notificacoes")({
@@ -24,8 +23,8 @@ export const Route = createFileRoute("/_app/admin/notificacoes")({
 function AdminNotifPage() {
   const send = useServerFn(sendAdminNotification);
   const del = useServerFn(deleteNotification);
-  const { data: usersData, isLoading: usersLoading } = useQuery({ 
-    queryKey: ["admin_users"], 
+  const { data: usersData, isLoading: usersLoading } = useQuery({
+    queryKey: ["admin_users"],
     queryFn: () => listUsersWithRoles(),
     staleTime: 60 * 1000,
   });
@@ -55,14 +54,14 @@ function AdminNotifPage() {
   const filteredUsers = useMemo(() => {
     if (!usersData?.users) return [];
     const term = searchTerm.toLowerCase();
-    return usersData.users.filter((u: any) => 
-      (u.display_name?.toLowerCase().includes(term)) || 
+    return usersData.users.filter((u: any) =>
+      (u.display_name?.toLowerCase().includes(term)) ||
       (u.email?.toLowerCase().includes(term))
     );
   }, [usersData, searchTerm]);
 
   const toggleUser = (id: string) => {
-    setSelectedUserIds(prev => 
+    setSelectedUserIds(prev =>
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
     );
   };
@@ -77,15 +76,21 @@ function AdminNotifPage() {
     if (!title.trim()) return;
     setLoading(true);
     try {
-      await send({ data: { 
-        title, 
-        body: body || undefined, 
-        target, 
-        userEmail: target === "user" ? email : undefined, 
+      const result = await send({ data: {
+        title,
+        body: body || undefined,
+        target,
+        userEmail: target === "user" ? email : undefined,
         userIds: target === "multiple" ? selectedUserIds : undefined,
         type,
         link: link || undefined
       } });
+
+      if (!result.ok) {
+        toast.error(result.error || "Falha ao enviar notificação");
+        return;
+      }
+
       toast.success("Notificação enviada");
       setTitle(""); setBody(""); setEmail(""); setSelectedUserIds([]); setLink("");
       refetchNotifs();
@@ -110,8 +115,8 @@ function AdminNotifPage() {
                 onClick={() => setType(t)}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${type === t ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card"}`}
               >
-                {t === "admin" ? "Aviso" : 
-                 t === "promo" ? "Promoção" : 
+                {t === "admin" ? "Aviso" :
+                 t === "promo" ? "Promoção" :
                  t === "new_product" ? "Novo produto" :
                  t === "price_reduction" ? "Preço reduzido" :
                  t === "abandoned_cart" ? "Carrinho" : "Favorito"}
@@ -123,23 +128,23 @@ function AdminNotifPage() {
         <div>
           <Label>Destino</Label>
           <div className="mt-1 flex flex-wrap gap-2">
-            <button 
-              type="button" 
-              onClick={() => setTarget("all")} 
+            <button
+              type="button"
+              onClick={() => setTarget("all")}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all ${target === "all" ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card"}`}
             >
               <Users className="h-3.5 w-3.5" /> Enviar para Todos
             </button>
-            <button 
-              type="button" 
-              onClick={() => setTarget("user")} 
+            <button
+              type="button"
+              onClick={() => setTarget("user")}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all ${target === "user" ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card"}`}
             >
               <User className="h-3.5 w-3.5" /> Usuário específico
             </button>
-            <button 
-              type="button" 
-              onClick={() => setTarget("multiple")} 
+            <button
+              type="button"
+              onClick={() => setTarget("multiple")}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all ${target === "multiple" ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card"}`}
             >
               <CheckSquare className="h-3.5 w-3.5" /> Selecionar Múltiplos
@@ -152,24 +157,24 @@ function AdminNotifPage() {
             <div className="flex items-center gap-2 justify-between">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  placeholder="Buscar por nome ou email..." 
+                <Input
+                  placeholder="Buscar por nome ou email..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-9 h-9 rounded-full bg-background"
                 />
               </div>
-              <Button 
-                type="button" 
-                variant="outline" 
-                size="sm" 
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 onClick={selectAllFiltered}
                 className="rounded-full text-xs h-9"
               >
                 Marcar Filtro ({filteredUsers.length})
               </Button>
             </div>
-            
+
             <div className="max-h-60 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
               {usersLoading ? (
                 <div className="py-10 text-center">
@@ -179,8 +184,8 @@ function AdminNotifPage() {
               ) : filteredUsers.map((u: any) => {
                 const isSelected = selectedUserIds.includes(u.id);
                 return (
-                  <div 
-                    key={u.id} 
+                  <div
+                    key={u.id}
                     className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-lg cursor-pointer transition-colors"
                     onClick={(e) => {
                       e.preventDefault();
@@ -264,9 +269,9 @@ function AdminNotifPage() {
                   <span className="text-[10px] text-muted-foreground block mt-1">ID Produto: {n.product_id}</span>
                 )}
               </div>
-              <Button 
-                variant="ghost" 
-                size="icon" 
+              <Button
+                variant="ghost"
+                size="icon"
                 className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
                 onClick={async () => {
                   if (!confirm("Excluir esta notificação para todos os destinatários?")) return;
