@@ -2,7 +2,9 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,33 +25,38 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.R
 import com.afilishop.app.model.Category
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
@@ -83,65 +90,62 @@ private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "video-gamer" to "/categories/games.webp",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct: (String) -> Unit) {
+fun HomeScreen(
+    viewModel: AfiliShopViewModel,
+    padding: PaddingValues,
+    onProduct: (String) -> Unit,
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val gridColumns = if (screenWidth >= 390) 3 else 2
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("AfiliShop", fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            "Vitrine dos Afiliados Premium",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Default.Refresh, "Atualizar")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            HomeHeader(
+                onSearch = onSearch,
+                onNotifications = onNotifications,
             )
         },
     ) { inner ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(156.dp),
+            columns = GridCells.Fixed(gridColumns),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 12.dp),
             contentPadding = PaddingValues(
-                top = inner.calculateTopPadding() + 6.dp,
+                top = inner.calculateTopPadding() + 12.dp,
                 bottom = 24.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (state.home.banners.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    BannerCarouselPreview(
-                        imageUrl = state.home.banners.first().mediaUrl,
-                        title = state.home.banners.first().title ?: "Achados em destaque",
-                        subtitle = state.home.banners.first().subtitle,
-                    )
-                }
-            } else {
-                item(span = { GridItemSpan(maxLineSpan) }) { WelcomeHero() }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                val firstBanner = state.home.banners.firstOrNull()
+                PremiumHero(
+                    imageUrl = firstBanner?.mediaUrl,
+                    title = firstBanner?.title ?: "Afiliados Premium",
+                    subtitle = firstBanner?.subtitle
+                        ?: "Descubra os melhores produtos publicados pelos nossos criadores verificados.",
+                )
             }
 
             if (state.home.categories.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Text("Categorias", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Column(Modifier.padding(top = 8.dp)) {
+                        Text(
+                            "Categorias",
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
                         Spacer(Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item {
                                 CategoryTile(
                                     name = "Todas",
@@ -164,26 +168,26 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Ofertas para você", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Produtos publicados pelos criadores da AfiliShop",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                Column(Modifier.padding(top = 6.dp, bottom = 2.dp)) {
+                    Text(
+                        "Ofertas para você",
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        "Produtos publicados pelos criadores da AfiliShop",
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
             items(state.home.products, key = { it.id }) { product ->
                 ProductCard(
                     product = product,
+                    compact = true,
                     onClick = { onProduct(product.id) },
                     favorite = product.id in state.favoriteIds,
                     onFavorite = if (state.user != null) {
@@ -209,6 +213,75 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
 }
 
 @Composable
+private fun HomeHeader(
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        shadowElevation = 1.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher),
+                contentDescription = "AfiliShop",
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape),
+            )
+
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clickable(onClick = onSearch),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondary,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Buscar produtos, categorias ou usuários...",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onNotifications,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    Icons.Default.Notifications,
+                    contentDescription = "Notificações",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CategoryTile(
     name: String,
     imageUrl: String?,
@@ -217,11 +290,11 @@ private fun CategoryTile(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.size(width = 78.dp, height = 104.dp),
+        modifier = Modifier.size(width = 68.dp, height = 88.dp),
     ) {
         Card(
             onClick = onClick,
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier.size(58.dp),
             shape = CircleShape,
             colors = CardDefaults.cardColors(containerColor = Color.White),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -229,7 +302,7 @@ private fun CategoryTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(6.dp),
+                    .padding(5.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!imageUrl.isNullOrBlank()) {
@@ -244,16 +317,22 @@ private fun CategoryTile(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (name == "Todas") {
-                            Icon(Icons.Default.LocalOffer, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.LocalOffer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
                         } else {
                             Text(
                                 fallback.take(2),
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
                             )
                         }
                     }
@@ -262,7 +341,9 @@ private fun CategoryTile(
         }
         Text(
             text = name,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -282,52 +363,123 @@ private fun categoryArtworkUrl(category: Category): String? {
 }
 
 @Composable
-private fun WelcomeHero() {
+private fun PremiumHero(
+    imageUrl: String?,
+    title: String,
+    subtitle: String?,
+) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
-        Row(
-            Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Descubra os melhores achados", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text("Ofertas, cupons e produtos publicados por criadores verificados.")
-            }
-            Icon(Icons.Default.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun BannerCarouselPreview(imageUrl: String?, title: String, subtitle: String?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(22.dp),
-    ) {
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Column(Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp),
+        Box(Modifier.fillMaxSize()) {
+            if (!imageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
                 )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFFFF7A1A),
+                                    Color(0xFFFF6A00),
+                                    Color(0xFFFF9A3D),
+                                ),
+                            ),
+                        ),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.24f),
+                                Color.Black.copy(alpha = 0.78f),
+                            ),
+                        ),
+                    ),
+            )
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(18.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.16f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFFDE68A),
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            "VITRINE DOS AFILIADOS",
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp,
+                            modifier = Modifier.padding(start = 5.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 10.dp),
+                ) {
+                    Text(
+                        "Ver mais",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
