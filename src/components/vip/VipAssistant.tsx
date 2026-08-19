@@ -62,6 +62,13 @@ function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+function greetingForLocalDevice() {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return "Bom dia! O que vamos publicar hoje?";
+  if (hour >= 12 && hour < 18) return "Boa tarde! O que vamos publicar hoje?";
+  return "Boa noite! O que vamos publicar hoje?";
+}
+
 type ProductDetail = {
   productId: string;
   title: string;
@@ -129,19 +136,15 @@ export function VipAssistant() {
   const pushUser = (text: string) =>
     setMessages((m) => [...m, { id: uid(), role: "user", text }]);
 
-  // Greeting on mount + fetch usage
+  // A saudação usa a hora local do próprio aparelho. Não precisa de GPS nem
+  // permissão de localização e funciona corretamente em qualquer fuso horário.
   useEffect(() => {
     (async () => {
       try {
         const u: any = await getUsage();
         setUsage({ used: u.used, limit: u.limit, remaining: u.remaining });
       } catch {}
-      try {
-        const r: any = await chat({ data: { stage: "greeting" } });
-        pushAssistant(r?.message || "Oba, o que vamos publicar hoje?");
-      } catch {
-        pushAssistant("Oba, o que vamos publicar hoje?");
-      }
+      pushAssistant(greetingForLocalDevice());
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -227,7 +230,6 @@ export function VipAssistant() {
     await runSearch(q, q);
   };
 
-
   // Volta para a lista de resultados (desfaz a seleção acidental de um produto)
   const backToResults = () => {
     setSelectedProduct(null);
@@ -249,7 +251,7 @@ export function VipAssistant() {
     setMessages([]);
     setInput("");
     setStage("greeting");
-    pushAssistant("Oba, o que vamos publicar hoje?");
+    pushAssistant(greetingForLocalDevice());
   };
 
   const onSelect = async (p: SearchResult) => {
@@ -355,7 +357,7 @@ export function VipAssistant() {
       }
       const r: any = await chat({ data: { stage: "published" } });
       pushAssistant(r?.message || `🚀 Publicado no slot ${res.slot}!`);
-      toast.success("Produto publicado!");
+      toast.success("Produto publicado na Home e na categoria correta!");
       setLastPublished({ slot: Number(res.slot), title: String(res.title || selectedProduct?.title || "Produto") });
       setStage("done");
       // Limpa estado para permitir novo cadastro; usuário pode desfazer via botão
@@ -844,7 +846,7 @@ export function VipAssistant() {
             </button>
           )}
           <p className="text-[10px] text-center text-zinc-400">
-            O produto será adicionado aos seus links VIP no próximo slot livre.
+            O produto será adicionado à Home e à categoria correta no próximo slot livre do seu plano.
           </p>
         </div>
       )}
