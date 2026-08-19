@@ -186,6 +186,7 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                     padding = padding,
                     onUpload = { navController.navigate("upload") },
                     onSettings = { navController.navigate("settings") },
+                    onNotifications = { navController.navigate("notifications") },
                 )
             }
             composable(
