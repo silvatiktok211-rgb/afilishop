@@ -73,7 +73,6 @@
   --input: oklch(0.93 0.005 80);
   --ring: oklch(0.68 0.19 42);
 
-  /* Premium UI tokens */
   --shadow-soft: 0 1px 2px oklch(0.18 0.02 260 / 0.04), 0 8px 24px -12px oklch(0.18 0.02 260 / 0.10);
   --shadow-card: 0 1px 0 oklch(0.18 0.02 260 / 0.02), 0 4px 16px -6px oklch(0.18 0.02 260 / 0.08);
   --shadow-pop: 0 10px 30px -10px oklch(0.68 0.19 42 / 0.35);
@@ -176,7 +175,6 @@
   .animate-typing-dot { animation: typing-dot 1.2s infinite ease-in-out; }
 }
 
-
 @media (prefers-reduced-motion: reduce) {
   html:focus-within {
     scroll-behavior: auto;
@@ -192,11 +190,6 @@
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Correção de legibilidade no tema escuro                             */
-/* Telas antigas usam superfícies/textos claros fixos (bg-white,       */
-/* text-zinc-800...). No modo escuro isso deixava texto ilegível.      */
-/* ------------------------------------------------------------------ */
 .dark :is(.bg-white, [class^="bg-white/"], [class*=" bg-white/"]) {
   background-color: var(--card) !important;
   color: var(--card-foreground);
@@ -234,11 +227,11 @@
 .dark :is(.bg-orange-50, .bg-amber-50, .bg-red-50, .bg-green-50, .bg-blue-50) {
   background-color: color-mix(in oklab, var(--card) 82%, var(--primary) 18%) !important;
 }
-/* Fotos de produto continuam sobre fundo claro para não perderem contraste */
 .dark img.bg-white {
   background-color: oklch(0.97 0 0) !important;
 }
 
-
-
-
+/* O perfil deve ficar limpo: ações de sessão/conta pertencem à engrenagem. */
+.min-h-screen.bg-white.pb-28 > .max-w-2xl.mx-auto.px-4 > div:has(> button .lucide-log-out):has(.lucide-trash-2) {
+  display: none !important;
+}
