@@ -1,29 +1,29 @@
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { useSplashConfig } from "@/hooks/useVisualConfig";
+import { AFILISHOP_SPLASH_IMAGE } from "@/assets/splash/splash-image";
 
 export function SplashScreen({ onDone }: { onDone?: () => void }) {
   const [show, setShow] = useState(true);
-  const splash = useSplashConfig();
+  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
-    if (splash.loading) return;
-    // Mantém a identidade visual sem bloquear desnecessariamente a primeira interação.
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const duration = reduceMotion ? 250 : splash.enabled && splash.image_url ? 1400 : 850;
-    const t = setTimeout(() => {
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const duration = reduceMotion ? 250 : 1400;
+
+    const timer = window.setTimeout(() => {
       setShow(false);
-      setTimeout(() => onDone?.(), 350);
+      window.setTimeout(() => onDone?.(), 350);
     }, duration);
-    return () => clearTimeout(t);
-  }, [onDone, splash.loading, splash.enabled, splash.image_url]);
+
+    return () => window.clearTimeout(timer);
+  }, [onDone]);
 
   const handleTap = () => {
     setShow(false);
-    setTimeout(() => onDone?.(), 200);
+    window.setTimeout(() => onDone?.(), 200);
   };
-
-  const showCustomImage = splash.enabled && splash.image_url;
 
   return (
     <AnimatePresence>
@@ -33,52 +33,41 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.4 }}
           onClick={handleTap}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-background cursor-pointer"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-[#ff6a00] cursor-pointer"
         >
-          {showCustomImage ? (
+          {!imageFailed ? (
             <motion.img
-              initial={{ scale: 1.02, opacity: 0 }}
+              initial={{ scale: 1.01, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              src={splash.image_url}
-              alt="Splash"
+              transition={{
+                duration: 0.5,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              src={AFILISHOP_SPLASH_IMAGE}
+              alt="Bem-vindo ao AfiliShop"
               decoding="async"
               fetchPriority="high"
-              className="h-full w-full object-cover"
+              draggable={false}
+              onError={() => setImageFailed(true)}
+              className="block h-full w-full max-h-full max-w-full select-none object-contain"
             />
           ) : (
-            <div className="flex flex-col items-center">
-              <div className="flex items-baseline overflow-hidden">
-                <motion.span
-                  initial={{ scale: 0.4, opacity: 0, rotate: -8 }}
-                  animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                  transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                  className="font-display font-extrabold text-7xl text-primary"
-                  style={{ letterSpacing: "-0.04em" }}
-                >
-                  A
-                </motion.span>
-                <motion.span
-                  initial={{ x: -20, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ delay: 0.5, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                  className="font-display font-extrabold text-5xl text-foreground"
-                  style={{ letterSpacing: "-0.03em" }}
-                >
-                  filishop
-                </motion.span>
-              </div>
-              <motion.div
-                initial={{ scaleX: 0, opacity: 0 }}
-                animate={{ scaleX: 1, opacity: 1 }}
-                transition={{ delay: 0.9, duration: 0.5, ease: "easeOut" }}
-                className="mt-4 h-1 w-32 origin-left rounded-full bg-gradient-to-r from-primary to-primary/40"
-              />
-            </div>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex flex-col items-center justify-center px-6 text-center text-white"
+            >
+              <span className="font-display text-7xl font-extrabold">A</span>
+              <span className="mt-2 font-display text-4xl font-extrabold">
+                AfiliShop
+              </span>
+              <span className="mt-3 text-sm font-medium text-white/85">
+                Simples. Rápido. Para você.
+              </span>
+            </motion.div>
           )}
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
-
