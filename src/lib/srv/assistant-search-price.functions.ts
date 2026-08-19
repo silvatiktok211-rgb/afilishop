@@ -6,6 +6,9 @@ import { assistantSearch as baseAssistantSearch } from "@/lib/srv/assistant.func
 const PRODUCT_HELP_MESSAGE =
   "Não consegui identificar o produto. Vá ao Mercado Livre, copie o nome do produto e cole aqui que eu te ajudo.";
 
+type MlCaller = (path: string, init?: RequestInit) => Promise<Response>;
+type PriceResult = { price: number; original_price: number | null };
+
 function normalizeText(value: string) {
   return value
     .normalize("NFD")
@@ -48,7 +51,6 @@ function isClearlyVagueProductQuery(value: string) {
   ]);
 
   if (exactVague.has(query)) return true;
-
   return /^(oi|ola|opa|bom dia|boa tarde|boa noite|me ajuda|ajuda|nao sei|sei la)[\s.!?]*$/i.test(query);
 }
 
@@ -57,9 +59,24 @@ function positive(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-function priceFromPayload(payload: any): { price: number; original_price: number | null } {
+function normalizeMlbId(value: unknown): string {
+  const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const match = raw.match(/MLB\d{6,15}/);
+  return match?.[0] || "";
+}
+
+function mlbIdFromUrl(value: unknown): string {
+  const match = String(value || "").toUpperCase().match(/MLB-?(\d{6,15})/);
+  return match ? `MLB${match[1]}` : "";
+}
+
+function priceFromPayload(payload: any): PriceResult {
   let price = positive(payload?.amount ?? payload?.price);
   let original = positive(payload?.regular_amount ?? payload?.original_price) || null;
+
+  const sale = payload?.sale_price;
+  if (!price && sale) price = positive(sale?.amount ?? sale?.price);
+  if (!original && sale) original = positive(sale?.regular_amount) || null;
 
   const winner = payload?.buy_box_winner ?? payload?.winner ?? null;
   if (!price && winner) {
@@ -67,7 +84,11 @@ function priceFromPayload(payload: any): { price: number; original_price: number
     original = positive(winner?.regular_amount ?? winner?.original_price) || original;
   }
 
-  const prices = Array.isArray(payload?.prices) ? payload.prices : Array.isArray(payload?.prices?.prices) ? payload.prices.prices : [];
+  const prices = Array.isArray(payload?.prices)
+    ? payload.prices
+    : Array.isArray(payload?.prices?.prices)
+      ? payload.prices.prices
+      : [];
   if (!price && prices.length) {
     const promo = prices.find((p: any) => p?.type === "promotion" && positive(p?.amount));
     const standard = prices.find((p: any) => p?.type === "standard" && positive(p?.amount));
@@ -76,6 +97,12 @@ function priceFromPayload(payload: any): { price: number; original_price: number
     const standardAmount = positive(standard?.amount);
     if (!original && promo && standardAmount > price) original = standardAmount;
     if (!original) original = positive(chosen?.regular_amount) || null;
+  }
+
+  if (!price && payload?.installments) {
+    const installment = positive(payload.installments.amount);
+    const quantity = Number(payload.installments.quantity || 0);
+    if (installment > 0 && quantity > 0) price = Number((installment * quantity).toFixed(2));
   }
 
   return {
@@ -93,48 +120,34 @@ async function readJson(response: Response): Promise<any | null> {
   }
 }
 
-async function resolveItemPrice(itemId: string, callML: (path: string, init?: RequestInit) => Promise<Response>) {
-  if (!/^MLB\d{6,15}$/i.test(itemId)) return { price: 0, original_price: null as number | null };
+async function resolveItemPrice(itemId: string, callML: MlCaller): Promise<PriceResult> {
+  const id = normalizeMlbId(itemId);
+  if (!id) return { price: 0, original_price: null };
 
-  try {
-    // API oficial recomendada para o preço de venda atual.
-    const sale = await readJson(
-      await callML(`/items/${itemId}/sale_price`, { signal: AbortSignal.timeout(7000) }),
-    );
-    const salePrice = priceFromPayload(sale);
-    if (salePrice.price > 0) return salePrice;
-  } catch {}
-
-  try {
-    const prices = await readJson(
-      await callML(`/items/${itemId}/prices`, { signal: AbortSignal.timeout(7000) }),
-    );
-    const pricesValue = priceFromPayload(prices);
-    if (pricesValue.price > 0) return pricesValue;
-  } catch {}
-
-  try {
-    const item = await readJson(
-      await callML(`/items/${itemId}`, { signal: AbortSignal.timeout(7000) }),
-    );
-    return priceFromPayload(item);
-  } catch {
-    return { price: 0, original_price: null as number | null };
+  for (const path of [`/items/${id}/sale_price`, `/items/${id}/prices`, `/items/${id}`]) {
+    try {
+      const payload = await readJson(await callML(path, { signal: AbortSignal.timeout(7000) }));
+      const resolved = priceFromPayload(payload);
+      if (resolved.price > 0) return resolved;
+    } catch {}
   }
+
+  return { price: 0, original_price: null };
 }
 
-async function resolveCatalogPrice(catalogId: string) {
-  const { callML } = await import("@/lib/srv/ml.functions");
+async function resolveCatalogPrice(catalogId: string, callML: MlCaller): Promise<PriceResult> {
+  const id = normalizeMlbId(catalogId);
+  if (!id) return { price: 0, original_price: null };
 
   try {
     const detail = await readJson(
-      await callML(`/products/${catalogId}`, { signal: AbortSignal.timeout(7000) }),
+      await callML(`/products/${id}`, { signal: AbortSignal.timeout(7000) }),
     );
     if (detail) {
       const direct = priceFromPayload(detail);
       if (direct.price > 0) return direct;
 
-      const winnerId = String(detail?.buy_box_winner?.item_id || detail?.buy_box_winner?.id || "");
+      const winnerId = normalizeMlbId(detail?.buy_box_winner?.item_id || detail?.buy_box_winner?.id);
       if (winnerId) {
         const winnerPrice = await resolveItemPrice(winnerId, callML);
         if (winnerPrice.price > 0) return winnerPrice;
@@ -142,11 +155,9 @@ async function resolveCatalogPrice(catalogId: string) {
     }
   } catch {}
 
-  // Produto-pai pode não ter buy_box_winner. Nesse caso buscamos as ofertas
-  // associadas ao produto e resolvemos o preço pelo primeiro anúncio válido.
   try {
     const offers = await readJson(
-      await callML(`/products/${catalogId}/items`, { signal: AbortSignal.timeout(8000) }),
+      await callML(`/products/${id}/items`, { signal: AbortSignal.timeout(8000) }),
     );
     const list = Array.isArray(offers)
       ? offers
@@ -156,24 +167,55 @@ async function resolveCatalogPrice(catalogId: string) {
           ? offers.items
           : [];
 
-    for (const offer of list.slice(0, 5)) {
+    for (const offer of list.slice(0, 8)) {
       const direct = priceFromPayload(offer);
       if (direct.price > 0) return direct;
 
-      const itemId = String(offer?.item_id || offer?.id || "");
-      if (!itemId) continue;
-      const itemPrice = await resolveItemPrice(itemId, callML);
+      const offerId = normalizeMlbId(offer?.item_id || offer?.id);
+      if (!offerId) continue;
+      const itemPrice = await resolveItemPrice(offerId, callML);
       if (itemPrice.price > 0) return itemPrice;
     }
   } catch {}
 
-  return { price: 0, original_price: null as number | null };
+  return { price: 0, original_price: null };
+}
+
+async function resolveProductPrice(product: any, callML: MlCaller): Promise<PriceResult> {
+  const current = priceFromPayload(product);
+  if (current.price > 0) return current;
+
+  const id = normalizeMlbId(product?.id);
+  const catalogId = normalizeMlbId(product?.catalog_product_id);
+  const permalinkId = mlbIdFromUrl(product?.permalink);
+  const itemCandidates = Array.from(new Set([permalinkId, id].filter(Boolean)));
+
+  // Quando a busca informa explicitamente catalog_product_id, o resultado pode ser
+  // um produto-pai. Tenta o catálogo e depois qualquer anúncio conhecido.
+  if (catalogId) {
+    const catalogPrice = await resolveCatalogPrice(catalogId, callML);
+    if (catalogPrice.price > 0) return catalogPrice;
+  }
+
+  // Sem catalog_product_id, o id normalmente representa um anúncio real. Antes o
+  // wrapper tratava todo MLB... como catálogo, deixando vários resultados sem preço.
+  for (const itemId of itemCandidates) {
+    const itemPrice = await resolveItemPrice(itemId, callML);
+    if (itemPrice.price > 0) return itemPrice;
+  }
+
+  // Último fallback: alguns retornos usam o mesmo formato MLB para produto-pai.
+  if (id && id !== catalogId) {
+    const catalogPrice = await resolveCatalogPrice(id, callML);
+    if (catalogPrice.price > 0) return catalogPrice;
+  }
+
+  return { price: 0, original_price: null };
 }
 
 /**
- * Mantém toda a busca/ranking existente intacta e apenas completa preços
- * ausentes nos resultados finais. Entradas claramente vagas são barradas antes
- * do motor de busca para não consumir o limite diário do usuário.
+ * Mantém busca/ranking existentes e completa o preço dos resultados finais sem
+ * consumir uma segunda busca. Entradas vagas são barradas antes do motor.
  */
 export const assistantSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
@@ -195,14 +237,12 @@ export const assistantSearch = createServerFn({ method: "POST" })
     const base: any = await baseAssistantSearch({ data });
     if (!base?.ok || !Array.isArray(base.results) || !base.results.length) return base;
 
+    const { callML } = await import("@/lib/srv/ml.functions");
     const results = await Promise.all(
       base.results.map(async (product: any) => {
         if (positive(product?.price) > 0) return product;
 
-        const catalogId = String(product?.catalog_product_id || product?.id || "");
-        if (!/^MLB\d{6,15}$/i.test(catalogId)) return product;
-
-        const resolved = await resolveCatalogPrice(catalogId);
+        const resolved = await resolveProductPrice(product, callML);
         if (resolved.price <= 0) return product;
 
         return {
