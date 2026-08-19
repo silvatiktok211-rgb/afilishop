@@ -9,6 +9,9 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -25,6 +28,12 @@ private data class VipUsageRow(
 private data class VipExtraCreditsRow(
     val balance: Int = 0,
     @SerialName("total_purchased") val totalPurchased: Int = 0,
+)
+
+@Serializable
+private data class ExtraSearchRequestPayload(
+    @SerialName("_quantity") val quantity: Int,
+    @SerialName("_provider") val provider: String = "manual",
 )
 
 data class VipStatusSnapshot(
@@ -77,6 +86,21 @@ class VipStatusRepository(context: Context) {
             extraCredits = credits?.balance ?: 0,
             totalExtraPurchased = credits?.totalPurchased ?: 0,
         )
+    }
+
+    suspend fun createExtraSearchRequest(quantity: Int): Result<Unit> = runCatching {
+        require(configured) { "AfiliShop não configurada." }
+        require(quantity in 1..100) { "Escolha entre 1 e 100 buscas extras." }
+        val session = sessionStore.read() ?: error("Faça login para solicitar buscas extras.")
+
+        val response = client.post("$supabaseUrl/rest/v1/rpc/create_extra_search_request") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            setBody(ExtraSearchRequestPayload(quantity))
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Não foi possível criar a solicitação." })
+        }
     }
 
     fun close() {
