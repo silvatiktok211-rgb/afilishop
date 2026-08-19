@@ -7,8 +7,14 @@ const ROLE_PUBLISHER = 1;
 const ROLE_SUBSCRIBER = 2;
 const TOKEN_TTL_SECONDS = 60 * 60 * 4;
 
-function rand(len = 8) {
-  return Math.random().toString(36).slice(2, 2 + len);
+function secureUid() {
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  return (values[0] % 1_000_000) + 1;
+}
+
+function secureChannel(userId: string) {
+  return `live_${userId.slice(0, 8)}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
 export async function buildLiveToken(channel: string, uid: number, role: number) {
@@ -81,7 +87,7 @@ export const startLive = createServerFn({ method: "POST" })
       .eq("host_id", userId)
       .eq("is_live", true);
 
-    const channel = `live_${userId.slice(0, 8)}_${rand(6)}`;
+    const channel = secureChannel(userId);
     const { data: row, error } = await supabaseAdmin
       .from("lives")
       .insert({ host_id: userId, channel, title: data.title || "Live", cover_url: data.coverUrl ?? null })
@@ -89,7 +95,7 @@ export const startLive = createServerFn({ method: "POST" })
       .single();
     if (error) throw error;
 
-    const uid = Math.floor(Math.random() * 1_000_000) + 1;
+    const uid = secureUid();
     const { appId, token } = await buildLiveToken(channel, uid, ROLE_PUBLISHER);
     return { live: row, appId, token, uid, channel };
   });
@@ -101,7 +107,7 @@ export const joinLive = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", data.liveId).maybeSingle();
     if (!live || !live.is_live) throw new Error("Live não está mais no ar");
-    const uid = Math.floor(Math.random() * 1_000_000) + 1;
+    const uid = secureUid();
     const { appId, token } = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
     const newCount = (live.viewers_count || 0) + 1;
     await supabaseAdmin
@@ -112,6 +118,7 @@ export const joinLive = createServerFn({ method: "POST" })
   });
 
 export const leaveLive = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ liveId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -230,41 +237,23 @@ export const sendGift = createServerFn({ method: "POST" })
     z.object({ liveId: z.string().uuid(), giftId: z.string().uuid(), quantity: z.number().int().min(1).max(99).default(1) }).parse(input),
   )
   .handler(async ({ context, data }) => {
-    const { supabase, userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: result, error } = await (supabaseAdmin as any).rpc("send_live_gift_guarded", {
+      _user_id: context.userId,
+      _live_id: data.liveId,
+      _gift_id: data.giftId,
+      _quantity: data.quantity,
+    });
 
-    const { data: gift } = await supabaseAdmin
-      .from("live_gifts")
-      .select("*")
-      .eq("id", data.giftId)
-      .eq("is_active", true)
-      .maybeSingle();
-    if (!gift) throw new Error("Presente indisponível");
-
-    const totalCost = (gift.cost_points || 0) * data.quantity;
-    if (totalCost > 0) {
-      const { data: pts } = await supabase
-        .from("user_points")
-        .select("balance")
-        .eq("user_id", userId)
-        .maybeSingle();
-      const bal = pts?.balance || 0;
-      if (bal < totalCost) throw new Error(`Pontos insuficientes (necessário ${totalCost}, você tem ${bal}).`);
-      const { error: txErr } = await (supabaseAdmin as any).from("point_transactions").insert({
-        user_id: userId,
-        delta: -totalCost,
-        reason: "live_gift",
-        ref_id: data.liveId,
-      });
-      if (txErr) throw txErr;
+    if (error) throw new Error("Não foi possível enviar o presente.");
+    if (!result?.ok) {
+      if (result?.error === "insufficient_points") {
+        throw new Error(`Pontos insuficientes (necessário ${result.required}, você tem ${result.balance}).`);
+      }
+      if (result?.error === "live_not_active") throw new Error("Live não está mais no ar");
+      if (result?.error === "gift_unavailable") throw new Error("Presente indisponível");
+      throw new Error("Não foi possível enviar o presente.");
     }
 
-    const { error } = await (supabaseAdmin as any).from("live_gift_sends").insert({
-      live_id: data.liveId,
-      sender_id: userId,
-      gift_id: data.giftId,
-      quantity: data.quantity,
-    });
-    if (error) throw error;
     return { ok: true };
   });
