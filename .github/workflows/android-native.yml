@@ -11,6 +11,9 @@ on:
       - "android-native/**"
       - ".github/workflows/android-native.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,11 +38,17 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x ./gradlew
 
+      - name: Android lint
+        run: ./gradlew lintDebug --stacktrace
+
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
+
+      - name: Validate release build with R8
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -47,3 +56,4 @@ jobs:
           name: afilishop-native-debug
           path: android-native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
