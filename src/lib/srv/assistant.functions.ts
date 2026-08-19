@@ -102,8 +102,8 @@ function getAdmin() {
   });
 }
 
-// Limites diários de IA por plano (0=Free, 1=Empreendedor, 2=Professional, 3=Dominante)
-const DAILY_LIMIT_BY_TIER: Record<number, number> = { 0: 5, 1: 30, 2: 100, 3: 300 };
+// Limite diário de buscas IA vem de public.vip_ai_daily_limit(_user_id).
+// Reflete automaticamente os slots do plano efetivo do usuário, sem mapa hardcoded.
 
 /** Tier efetivo validado pelo banco (considera expiração e cargos). */
 async function getUserTier(userId: string): Promise<number> {
