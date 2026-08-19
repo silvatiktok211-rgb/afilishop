@@ -16,7 +16,7 @@ export {
   mlRefreshNow,
   mlDisconnect,
 } from "@/lib/srv/ml-oauth.functions";
-export { saveMLProduct, deleteMLProduct, listMyMLProducts, backfillMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
+export { saveMLProduct, listMyMLProducts, backfillMLProducts, getMLProductDetail } from "@/lib/srv/ml.functions";
 export { awardPoints } from "@/lib/srv/points.functions";
 export {
   getMyEntitlements,
@@ -47,12 +47,15 @@ export {
   assistantGetUsage,
   assistantGetSearchDebug,
   assistantSelectProduct,
-  assistantValidateAffiliate,
-  assistantPublish,
 } from "@/lib/srv/assistant.functions";
 export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
 export { assistantSearch } from "@/lib/srv/assistant-search-price.functions";
 export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
+export {
+  assistantValidateAffiliate,
+  assistantPublish,
+  deleteMLProduct,
+} from "@/lib/srv/assistant-publication-ux.functions";
 export {
   runSeoAgent,
   runTrendsAgent,
