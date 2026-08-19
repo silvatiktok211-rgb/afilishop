@@ -28,8 +28,8 @@ export { trackProductView } from "@/lib/srv/tracking.functions";
 export { getMLEnrichment } from "@/lib/srv/ml.functions";
 export { addComment, listComments, promoteComment, deleteComment } from "@/lib/srv/comments.functions";
 export { saveAiKeys, getAiKeys, extractWithAI, aiStrategyChat } from "@/lib/srv/ai.functions";
+export { sendAdminNotification } from "@/lib/srv/admin-notification-dispatch.functions";
 export {
-  sendAdminNotification,
   setUserRole,
   listUsersWithRoles,
   setUserVerification,
@@ -61,4 +61,3 @@ export {
   listAiSuggestions,
   reviewAiSuggestion,
 } from "@/lib/srv/ai-director.functions";
-
