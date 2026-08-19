@@ -1,19 +1,226 @@
-// Public endpoint called by the DB trigger (dispatch_push_on_notification)
-// whenever a new row lands in public.notifications. Authorized via the
-// x-dispatch-secret header (PUSH_DISPATCH_SECRET env / app_secrets).
+// Authoritative push dispatcher for rows in public.notifications.
+// Called only by the Supabase DB trigger and protected by PUSH_DISPATCH_SECRET.
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
 import { sendFcmToTokens } from "@/lib/srv/fcm.server";
 
 type Payload = {
-  user_id?: string;
+  user_id?: string | null;
   title?: string;
   body?: string;
   link?: string;
   type?: string;
   notification_id?: string;
 };
+
+type PreferenceRow = {
+  user_id: string;
+  allow_promo: boolean | null;
+  allow_price_alerts: boolean | null;
+};
+
+type DeviceRow = { user_id: string; token: string | null };
+type LegacyTokenRow = { id: string; fcm_token: string | null };
+
+type NotificationRow = {
+  id: string;
+  user_id: string | null;
+  title: string;
+  body: string | null;
+  link: string | null;
+  type: string;
+  count: number | null;
+  created_at: string;
+};
+
+const PROMO_TYPES = new Set([
+  "promo",
+  "new_product",
+  "abandoned_cart",
+  "opportunity",
+  "upgrade_suggestion",
+]);
+
+const PRICE_TYPES = new Set([
+  "price_drop",
+  "price_up",
+  "product_back",
+  "price_reduction",
+  "favorite_discount",
+]);
+
+function allowsType(type: string, preference?: PreferenceRow) {
+  if (type === "admin") return true;
+  if (PROMO_TYPES.has(type)) return preference?.allow_promo !== false;
+  if (PRICE_TYPES.has(type)) return preference?.allow_price_alerts !== false;
+  return true;
+}
+
+async function fetchPaged<T>(
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  const pageSize = 1000;
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throw new Error(error.message || "Falha ao paginar tokens push");
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return rows;
+}
+
+async function collectTokens(
+  admin: ReturnType<typeof createClient>,
+  userId: string | null,
+  type: string,
+): Promise<string[]> {
+  if (userId) {
+    const [deviceResult, legacyResult, preferenceResult] = await Promise.all([
+      admin
+        .from("user_push_tokens")
+        .select("user_id,token")
+        .eq("user_id", userId),
+      admin.from("profiles").select("id,fcm_token").eq("id", userId).maybeSingle(),
+      admin
+        .from("notification_preferences")
+        .select("user_id,allow_promo,allow_price_alerts")
+        .eq("user_id", userId)
+        .maybeSingle(),
+    ]);
+
+    if (deviceResult.error) throw new Error(deviceResult.error.message);
+    if (legacyResult.error) throw new Error(legacyResult.error.message);
+    if (preferenceResult.error) throw new Error(preferenceResult.error.message);
+
+    const preference = preferenceResult.data as PreferenceRow | null;
+    if (!allowsType(type, preference ?? undefined)) return [];
+
+    const tokens = new Set<string>();
+    for (const row of (deviceResult.data ?? []) as DeviceRow[]) {
+      if (row.token && row.token.length > 10) tokens.add(row.token);
+    }
+    const legacy = (legacyResult.data as LegacyTokenRow | null)?.fcm_token;
+    if (legacy && legacy.length > 10) tokens.add(legacy);
+    return [...tokens];
+  }
+
+  // Broadcast: fetch every registered device, then apply each user's own
+  // notification preferences before sending. The old profiles.fcm_token is
+  // retained only as a backwards-compatible fallback.
+  const [devices, legacyProfiles, preferences] = await Promise.all([
+    fetchPaged<DeviceRow>((from, to) =>
+      admin
+        .from("user_push_tokens")
+        .select("user_id,token")
+        .range(from, to),
+    ),
+    fetchPaged<LegacyTokenRow>((from, to) =>
+      admin
+        .from("profiles")
+        .select("id,fcm_token")
+        .not("fcm_token", "is", null)
+        .range(from, to),
+    ),
+    fetchPaged<PreferenceRow>((from, to) =>
+      admin
+        .from("notification_preferences")
+        .select("user_id,allow_promo,allow_price_alerts")
+        .range(from, to),
+    ),
+  ]);
+
+  const preferencesByUser = new Map(
+    preferences.map((row) => [row.user_id, row] as const),
+  );
+  const tokens = new Set<string>();
+
+  for (const row of devices) {
+    if (
+      row.token &&
+      row.token.length > 10 &&
+      allowsType(type, preferencesByUser.get(row.user_id))
+    ) {
+      tokens.add(row.token);
+    }
+  }
+
+  for (const row of legacyProfiles) {
+    if (
+      row.fcm_token &&
+      row.fcm_token.length > 10 &&
+      allowsType(type, preferencesByUser.get(row.id))
+    ) {
+      tokens.add(row.fcm_token);
+    }
+  }
+
+  return [...tokens];
+}
+
+async function acquireReceipt(
+  admin: ReturnType<typeof createClient>,
+  dispatchKey: string,
+  notificationId: string | null,
+) {
+  const { error } = await admin.from("push_dispatch_receipts").insert({
+    dispatch_key: dispatchKey,
+    notification_id: notificationId,
+    status: "processing",
+  });
+
+  if (!error) return true;
+  if ((error as { code?: string }).code === "23505") return false;
+
+  // During a rolling deploy the migration can briefly lag behind the app.
+  // Delivery remains available, but without the persistent retry guard.
+  if ((error as { code?: string }).code === "42P01") {
+    console.warn("[push] receipt table not applied yet; continuing without receipt");
+    return true;
+  }
+
+  throw new Error(error.message);
+}
+
+async function completeReceipt(
+  admin: ReturnType<typeof createClient>,
+  dispatchKey: string,
+  result: { sent?: number; failed?: number },
+) {
+  const { error } = await admin
+    .from("push_dispatch_receipts")
+    .update({
+      status: "done",
+      sent: result.sent ?? 0,
+      failed: result.failed ?? 0,
+      completed_at: new Date().toISOString(),
+    })
+    .eq("dispatch_key", dispatchKey);
+
+  if (error && (error as { code?: string }).code !== "42P01") {
+    console.warn("[push] failed to complete receipt:", error.message);
+  }
+}
+
+async function releaseReceipt(
+  admin: ReturnType<typeof createClient>,
+  dispatchKey: string,
+) {
+  const { error } = await admin
+    .from("push_dispatch_receipts")
+    .delete()
+    .eq("dispatch_key", dispatchKey)
+    .eq("status", "processing");
+  if (error && (error as { code?: string }).code !== "42P01") {
+    console.warn("[push] failed to release receipt:", error.message);
+  }
+}
 
 export const Route = createFileRoute("/api/public/send-push")({
   server: {
@@ -32,53 +239,81 @@ export const Route = createFileRoute("/api/public/send-push")({
           return new Response("bad json", { status: 400 });
         }
 
-        const userId = payload.user_id;
-        const title = (payload.title || "Afilishop").slice(0, 120);
-        const bodyText = (payload.body || "").slice(0, 300);
-        const link = payload.link || "/";
-        const type = payload.type || "admin";
-
-        if (!userId) return Response.json({ ok: false, reason: "no user_id" });
-
         const url = process.env.SUPABASE_URL;
         const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (!url || !key) return Response.json({ ok: false, reason: "no supabase env" });
+        if (!url || !key) {
+          return Response.json({ ok: false, reason: "no supabase env" }, { status: 503 });
+        }
 
-        const admin = createClient<Database>(url, key, {
+        // Untyped here intentionally: push_dispatch_receipts is introduced by the
+        // accompanying migration and generated Supabase types may lag one deploy.
+        const admin = createClient(url, key, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
-        // Collect tokens from both stores.
-        const [profRes, tokensRes] = await Promise.all([
-          admin.from("profiles").select("fcm_token").eq("id", userId).maybeSingle(),
-          admin.from("user_push_tokens").select("token").eq("user_id", userId),
-        ]);
+        let canonical: NotificationRow | null = null;
+        if (payload.notification_id) {
+          const { data, error } = await admin
+            .from("notifications")
+            .select("id,user_id,title,body,link,type,count,created_at")
+            .eq("id", payload.notification_id)
+            .maybeSingle();
+          if (error) {
+            return Response.json({ ok: false, reason: "notification lookup failed" }, { status: 500 });
+          }
+          canonical = data as NotificationRow | null;
+        }
 
-        const tokens = new Set<string>();
-        if (profRes.data?.fcm_token) tokens.add(profRes.data.fcm_token);
-        for (const row of tokensRes.data ?? []) if (row.token) tokens.add(row.token);
+        const userId = canonical?.user_id ?? payload.user_id ?? null;
+        const title = (canonical?.title || payload.title || "AfiliShop").slice(0, 120);
+        const bodyText = (canonical?.body || payload.body || "").slice(0, 500);
+        const link = canonical?.link || payload.link || "/";
+        const type = canonical?.type || payload.type || "admin";
+        const notificationId = canonical?.id || payload.notification_id || null;
 
-        if (tokens.size === 0) return Response.json({ ok: true, sent: 0 });
+        // count + created_at changes whenever a grouped unread notification is
+        // refreshed. This means each real group increment can push once, while
+        // retries of the same DB event are suppressed.
+        const revision = canonical
+          ? `${canonical.count ?? 1}:${canonical.created_at}`
+          : "1";
+        const dispatchKey = `${notificationId || "legacy"}:${revision}`;
 
-        const result = await sendFcmToTokens([...tokens], {
-          title,
-          body: bodyText,
-          link,
-          type,
-        });
+        let receiptAcquired = false;
+        try {
+          receiptAcquired = await acquireReceipt(admin, dispatchKey, notificationId);
+          if (!receiptAcquired) {
+            return Response.json({ ok: true, duplicate: true, sent: 0, failed: 0 });
+          }
 
-        return Response.json({ ok: true, ...result });
+          const tokens = await collectTokens(admin, userId, type);
+          if (tokens.length === 0) {
+            await completeReceipt(admin, dispatchKey, { sent: 0, failed: 0 });
+            return Response.json({ ok: true, sent: 0, failed: 0, recipients: 0 });
+          }
+
+          const result = await sendFcmToTokens(tokens, {
+            title,
+            body: bodyText,
+            link,
+            type,
+          });
+
+          await completeReceipt(admin, dispatchKey, result);
+          return Response.json({
+            ok: true,
+            recipients: tokens.length,
+            broadcast: userId === null,
+            ...result,
+          });
+        } catch (error) {
+          if (receiptAcquired) await releaseReceipt(admin, dispatchKey);
+          console.error("[push] dispatcher failed:", error);
+          return Response.json({ ok: false, reason: "dispatch failed" }, { status: 500 });
+        }
       },
 
-      OPTIONS: async () =>
-        new Response(null, {
-          status: 204,
-          headers: {
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "POST, OPTIONS",
-            "Access-Control-Allow-Headers": "content-type, x-dispatch-secret",
-          },
-        }),
+      OPTIONS: async () => new Response(null, { status: 204 }),
     },
   },
 });
