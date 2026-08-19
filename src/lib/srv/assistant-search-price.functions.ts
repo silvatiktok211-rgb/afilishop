@@ -190,21 +190,31 @@ async function resolveProductPrice(product: any, callML: MlCaller): Promise<Pric
   const permalinkId = mlbIdFromUrl(product?.permalink);
   const itemCandidates = Array.from(new Set([permalinkId, id].filter(Boolean)));
 
-  // Quando a busca informa explicitamente catalog_product_id, o resultado pode ser
-  // um produto-pai. Tenta o catálogo e depois qualquer anúncio conhecido.
+  // Se o resultado tem um id diferente do catalog_product_id, ele representa
+  // um anúncio/oferta específica. O preço desse anúncio é mais fiel ao card que
+  // o usuário escolheu e deve vir antes do preço genérico/buy-box do catálogo.
+  if (id && (!catalogId || id !== catalogId)) {
+    for (const itemId of itemCandidates) {
+      const itemPrice = await resolveItemPrice(itemId, callML);
+      if (itemPrice.price > 0) return itemPrice;
+    }
+  }
+
+  // Produto-pai de catálogo ou fallback quando o anúncio não devolveu preço.
   if (catalogId) {
     const catalogPrice = await resolveCatalogPrice(catalogId, callML);
     if (catalogPrice.price > 0) return catalogPrice;
   }
 
-  // Sem catalog_product_id, o id normalmente representa um anúncio real. Antes o
-  // wrapper tratava todo MLB... como catálogo, deixando vários resultados sem preço.
-  for (const itemId of itemCandidates) {
-    const itemPrice = await resolveItemPrice(itemId, callML);
-    if (itemPrice.price > 0) return itemPrice;
+  // Alguns retornos não informam catalog_product_id; ainda tentamos o id como
+  // anúncio antes de assumir que ele é um produto-pai.
+  if (!catalogId || id === catalogId) {
+    for (const itemId of itemCandidates) {
+      const itemPrice = await resolveItemPrice(itemId, callML);
+      if (itemPrice.price > 0) return itemPrice;
+    }
   }
 
-  // Último fallback: alguns retornos usam o mesmo formato MLB para produto-pai.
   if (id && id !== catalogId) {
     const catalogPrice = await resolveCatalogPrice(id, callML);
     if (catalogPrice.price > 0) return catalogPrice;
