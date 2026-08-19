@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +64,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
@@ -75,10 +77,30 @@ fun VideosScreen(
     onProfile: (String) -> Unit,
     onProduct: (String) -> Unit,
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val feedRepository = remember { VideoFeedRepository() }
+    var videos by remember { mutableStateOf<List<SocialVideo>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
 
-    if (state.videos.isEmpty()) {
+    LaunchedEffect(Unit) {
+        videos = feedRepository.loadVideos()
+        loading = false
+    }
+    DisposableEffect(feedRepository) {
+        onDispose { feedRepository.close() }
+    }
+
+    if (loading) {
+        Box(
+            Modifier.fillMaxSize().padding(padding).background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+
+    if (videos.isEmpty()) {
         Box(
             Modifier.fillMaxSize().padding(padding).background(Color.Black),
             contentAlignment = Alignment.Center,
@@ -88,14 +110,14 @@ fun VideosScreen(
         return
     }
 
-    val pagerState = rememberPagerState(pageCount = { state.videos.size })
+    val pagerState = rememberPagerState(pageCount = { videos.size })
 
     VerticalPager(
         state = pagerState,
         modifier = Modifier.fillMaxSize().padding(padding).background(Color.Black),
         beyondViewportPageCount = 1,
     ) { page ->
-        val video = state.videos[page]
+        val video = videos[page]
         VideoFeedItem(
             video = video,
             viewModel = viewModel,
