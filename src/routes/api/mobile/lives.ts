@@ -1,18 +1,29 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
 import { buildLiveToken } from "@/lib/srv/lives.functions";
 
 const MIN_FOLLOWERS = 500;
 const ROLE_PUBLISHER = 1;
 const ROLE_SUBSCRIBER = 2;
 
-function randomUid() {
-  return Math.floor(Math.random() * 1_000_000) + 1;
+function secureUid() {
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  return (values[0] % 1_000_000) + 1;
 }
 
-function randomChannel(userId: string) {
-  return `live_${userId.slice(0, 8)}_${Math.random().toString(36).slice(2, 8)}`;
+function secureChannel(userId: string) {
+  return `live_${userId.slice(0, 8)}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
+
+const payloadSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start"), title: z.string().max(120).optional(), coverUrl: z.string().max(500).optional() }),
+  z.object({ action: z.literal("join"), liveId: z.string().uuid() }),
+  z.object({ action: z.literal("leave"), liveId: z.string().uuid() }),
+  z.object({ action: z.literal("end"), liveId: z.string().uuid() }),
+  z.object({ action: z.literal("send-gift"), liveId: z.string().uuid(), giftId: z.string().uuid(), quantity: z.number().int().min(1).max(99).default(1) }),
+]);
 
 export const Route = createFileRoute("/api/mobile/lives")({
   server: {
@@ -21,13 +32,28 @@ export const Route = createFileRoute("/api/mobile/lives")({
         const authHeader = request.headers.get("authorization") || "";
         const accessToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
         if (!accessToken) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-        const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+
+        const url = process.env.SUPABASE_URL;
+        const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+        if (!url || !key) return Response.json({ ok: false, error: "server_not_configured" }, { status: 503 });
+
+        const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
         if (userError || !userData.user) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-        let payload: { action?: string; liveId?: string; title?: string; coverUrl?: string; giftId?: string; quantity?: number };
-        try { payload = (await request.json()) as typeof payload; } catch { return Response.json({ ok: false, error: "bad_json" }, { status: 400 }); }
+
+        let raw: unknown;
+        try {
+          raw = await request.json();
+        } catch {
+          return Response.json({ ok: false, error: "bad_json" }, { status: 400 });
+        }
+        const parsed = payloadSchema.safeParse(raw);
+        if (!parsed.success) return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
+
+        const payload = parsed.data;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const userId = userData.user.id;
+
         try {
           if (payload.action === "start") {
             const [{ data: role }, { data: profile }, { count }] = await Promise.all([
@@ -35,56 +61,60 @@ export const Route = createFileRoute("/api/mobile/lives")({
               supabase.from("profiles").select("live_permission").eq("id", userId).maybeSingle(),
               supabase.from("user_follows").select("*", { count: "exact", head: true }).eq("following_id", userId),
             ]);
-            if (role?.role !== "admin" && !profile?.live_permission && (count || 0) < MIN_FOLLOWERS) return Response.json({ ok: false, error: `Você precisa de ${MIN_FOLLOWERS} seguidores para iniciar uma live.` }, { status: 403 });
+            if (role?.role !== "admin" && !profile?.live_permission && (count || 0) < MIN_FOLLOWERS) {
+              return Response.json({ ok: false, error: "live_permission_required" }, { status: 403 });
+            }
+
             await supabaseAdmin.from("lives").update({ is_live: false, ended_at: new Date().toISOString() }).eq("host_id", userId).eq("is_live", true);
-            const channel = randomChannel(userId);
-            const { data: live, error } = await supabaseAdmin.from("lives").insert({ host_id: userId, channel, title: payload.title?.slice(0, 120) || "Live", cover_url: payload.coverUrl?.slice(0, 500) || null }).select("*").single();
+            const channel = secureChannel(userId);
+            const { data: live, error } = await supabaseAdmin
+              .from("lives")
+              .insert({ host_id: userId, channel, title: payload.title || "Live", cover_url: payload.coverUrl || null })
+              .select("*")
+              .single();
             if (error) throw error;
-            const uid = randomUid();
+
+            const uid = secureUid();
             const agora = await buildLiveToken(channel, uid, ROLE_PUBLISHER);
             return Response.json({ ok: true, live, ...agora, uid, channel });
           }
+
           if (payload.action === "join") {
-            if (!payload.liveId) return Response.json({ ok: false, error: "liveId_required" }, { status: 400 });
             const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", payload.liveId).maybeSingle();
             if (!live || !live.is_live) return Response.json({ ok: false, error: "live_not_active" }, { status: 404 });
-            const uid = randomUid();
+            const uid = secureUid();
             const agora = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
             const viewers = (live.viewers_count || 0) + 1;
             await supabaseAdmin.from("lives").update({ viewers_count: viewers, peak_viewers: Math.max(live.peak_viewers || 0, viewers) }).eq("id", live.id);
             return Response.json({ ok: true, live, ...agora, uid, channel: live.channel });
           }
+
           if (payload.action === "leave") {
-            if (!payload.liveId) return Response.json({ ok: false, error: "liveId_required" }, { status: 400 });
             const { data: live } = await supabaseAdmin.from("lives").select("viewers_count").eq("id", payload.liveId).maybeSingle();
             if (live) await supabaseAdmin.from("lives").update({ viewers_count: Math.max((live.viewers_count || 1) - 1, 0) }).eq("id", payload.liveId);
             return Response.json({ ok: true });
           }
+
           if (payload.action === "end") {
-            if (!payload.liveId) return Response.json({ ok: false, error: "liveId_required" }, { status: 400 });
             const { error } = await supabaseAdmin.from("lives").update({ is_live: false, ended_at: new Date().toISOString() }).eq("id", payload.liveId).eq("host_id", userId);
             if (error) throw error;
             return Response.json({ ok: true });
           }
-          if (payload.action === "send-gift") {
-            if (!payload.liveId || !payload.giftId) return Response.json({ ok: false, error: "gift_required" }, { status: 400 });
-            const quantity = Math.max(1, Math.min(99, Number(payload.quantity || 1)));
-            const { data: gift } = await supabaseAdmin.from("live_gifts").select("id,cost_points,is_active").eq("id", payload.giftId).eq("is_active", true).maybeSingle();
-            if (!gift) return Response.json({ ok: false, error: "gift_unavailable" }, { status: 404 });
-            const total = (gift.cost_points || 0) * quantity;
-            if (total > 0) {
-              const { data: points } = await supabase.from("user_points").select("balance").eq("user_id", userId).maybeSingle();
-              if ((points?.balance || 0) < total) return Response.json({ ok: false, error: "insufficient_points" }, { status: 400 });
-              const { error: pointsError } = await supabaseAdmin.from("point_transactions").insert({ user_id: userId, delta: -total, reason: "live_gift", ref_id: payload.liveId });
-              if (pointsError) throw pointsError;
-            }
-            const { error } = await supabaseAdmin.from("live_gift_sends").insert({ live_id: payload.liveId, sender_id: userId, gift_id: payload.giftId, quantity });
-            if (error) throw error;
-            return Response.json({ ok: true });
+
+          const { data: result, error } = await (supabaseAdmin as any).rpc("send_live_gift_guarded", {
+            _user_id: userId,
+            _live_id: payload.liveId,
+            _gift_id: payload.giftId,
+            _quantity: payload.quantity,
+          });
+          if (error) throw error;
+          if (!result?.ok) {
+            const status = result?.error === "insufficient_points" ? 400 : result?.error === "live_not_active" ? 404 : 400;
+            return Response.json({ ok: false, error: result?.error || "gift_failed" }, { status });
           }
-          return Response.json({ ok: false, error: "unknown_action" }, { status: 400 });
-        } catch (error: any) {
-          return Response.json({ ok: false, error: error?.message || "live_action_failed" }, { status: 400 });
+          return Response.json({ ok: true });
+        } catch {
+          return Response.json({ ok: false, error: "live_action_failed" }, { status: 400 });
         }
       },
     },
