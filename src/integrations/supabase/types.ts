@@ -2915,6 +2915,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
