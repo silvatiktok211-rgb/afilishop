@@ -1,0 +1,2 @@
+Android native security/release validation trigger.
+This file exists only on the validation branch and must not be merged.
