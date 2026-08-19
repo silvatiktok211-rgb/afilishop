@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import {
   ArrowLeft,
   ArrowUpRight,
-  BadgeCheck,
   CalendarDays,
   Check,
   Crown,
@@ -47,7 +46,7 @@ function formatExpiry(value: string | null | undefined) {
   if (Number.isNaN(date.getTime())) return "Vencimento indisponível";
   return date.toLocaleDateString("pt-BR", {
     day: "2-digit",
-    month: "long",
+    month: "short",
     year: "numeric",
   });
 }
@@ -58,7 +57,6 @@ function PlanosPage() {
   const {
     sub,
     plan: currentPlan,
-    slotsLeft,
     loading: subscriptionLoading,
     reload,
   } = useSubscription();
@@ -196,10 +194,6 @@ function PlanosPage() {
     () => buildPlanComparisonRows(plans, planFeatures),
     [plans, planFeatures],
   );
-  const currentFeatures = useMemo(
-    () => (currentPlan ? getFeaturesForTier(currentPlan.tier, planFeatures) : []),
-    [currentPlan, planFeatures],
-  );
   const upgradePlans = useMemo(
     () =>
       paidPlans.filter((plan) =>
@@ -207,6 +201,7 @@ function PlanosPage() {
       ),
     [currentPlan, paidPlans],
   );
+  const nextUpgradePlan = upgradePlans[0] ?? null;
 
   const loading = vipLoading || subscriptionLoading;
 
@@ -215,8 +210,7 @@ function PlanosPage() {
       <div className="min-h-screen bg-background pb-24" aria-busy="true" aria-live="polite">
         <VipTopBar onBack={() => navigate({ to: "/" })} />
         <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
-          <div className="h-36 animate-pulse rounded-3xl bg-muted" />
-          <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+          <div className="h-20 animate-pulse rounded-2xl bg-muted" />
           <div className="h-56 animate-pulse rounded-2xl bg-muted" />
         </div>
       </div>
@@ -228,168 +222,49 @@ function PlanosPage() {
       <div className="min-h-screen bg-background pb-24">
         <VipTopBar onBack={() => navigate({ to: "/" })} />
 
-        <div className="mx-auto max-w-xl space-y-4 px-4 py-4">
+        <div className="mx-auto max-w-xl space-y-3 px-4 py-4">
           {currentPlan && sub ? (
-            <>
-              <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-zinc-950 via-zinc-900 to-orange-950 p-5 text-white shadow-xl">
-                <div className="absolute -right-14 -top-14 h-40 w-40 rounded-full bg-orange-500/30 blur-3xl" />
-                <div className="absolute -bottom-16 -left-10 h-36 w-36 rounded-full bg-amber-400/15 blur-3xl" />
-
-                <div className="relative">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white/90">
-                        <BadgeCheck className="h-3.5 w-3.5 text-emerald-400" />
-                        Plano ativo
-                      </div>
-                      <p className="text-xs font-semibold text-white/60">Seu plano atual</p>
-                      <h2 className="mt-0.5 text-2xl font-black tracking-tight">
-                        {currentPlan.name}
-                      </h2>
-                    </div>
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 shadow-lg shadow-orange-500/30">
-                      <Crown className="h-6 w-6 text-white" />
-                    </div>
-                  </div>
-
-                  <div className="mt-5 grid grid-cols-2 gap-2">
-                    <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-                        <CalendarDays className="h-3.5 w-3.5" /> Vencimento
-                      </div>
-                      <p className="mt-1 text-sm font-bold capitalize">
-                        {formatExpiry(sub.expires_at)}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
-                        <Sparkles className="h-3.5 w-3.5" /> Produtos
-                      </div>
-                      <p className="mt-1 text-sm font-bold">
-                        {slotsLeft} de {sub.slots_total} disponíveis
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border bg-card p-4 shadow-sm">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-black">Seus benefícios ativos</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Liberados automaticamente pelo seu plano.
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-600">
-                    ATIVOS
-                  </span>
+            <section className="rounded-2xl border border-orange-500/20 bg-card px-3.5 py-3 shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 shadow-sm shadow-orange-500/25">
+                  <Crown className="h-5 w-5 text-white" />
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="flex items-start gap-2 rounded-xl bg-secondary/50 p-2.5">
-                    <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15">
-                      <Check className="h-3 w-3 text-emerald-600" />
-                    </div>
-                    <span className="text-xs font-medium">
-                      {currentPlan.slots} produtos ativos
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-black">{currentPlan.name}</p>
+                    <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-600">
+                      Ativo
                     </span>
                   </div>
-                  {currentFeatures.map((feature) => (
-                    <div key={feature.key} className="flex items-start gap-2 rounded-xl bg-secondary/50 p-2.5">
-                      <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15">
-                        <Check className="h-3 w-3 text-emerald-600" />
-                      </div>
-                      <span className="text-xs font-medium">
-                        {feature.name}
-                        {feature.limit_value != null
-                          ? ` · ${feature.limit_value}${
-                              feature.limit_period === "day"
-                                ? "/dia"
-                                : feature.limit_period === "week"
-                                  ? "/semana"
-                                  : feature.limit_period === "month"
-                                    ? "/mês"
-                                    : ""
-                            }`
-                          : ""}
-                      </span>
-                    </div>
-                  ))}
+                  <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <CalendarDays className="h-3 w-3" />
+                    Vence em {formatExpiry(sub.expires_at)}
+                  </p>
                 </div>
-              </section>
-            </>
+
+                {nextUpgradePlan && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setDetailPlan(nextUpgradePlan)}
+                    className="h-8 shrink-0 rounded-full px-3 text-[11px] font-bold"
+                  >
+                    Upgrade
+                    <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            </section>
           ) : (
-            <section className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-              <p className="text-sm font-bold">Acesso VIP administrativo</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Sua conta tem acesso privilegiado ao Assistente VIP.
+            <section className="rounded-2xl border border-primary/20 bg-primary/5 p-3">
+              <p className="text-xs font-semibold text-muted-foreground">
+                Acesso VIP administrativo
               </p>
             </section>
           )}
 
           <VipAssistant />
-
-          {currentPlan && upgradePlans.length > 0 && (
-            <section className="rounded-3xl border bg-card p-4 shadow-sm">
-              <div className="mb-4 flex items-start justify-between gap-3">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary">
-                    <ArrowUpRight className="h-3.5 w-3.5" /> Upgrade
-                  </div>
-                  <h3 className="mt-2 text-lg font-black tracking-tight">
-                    Quer liberar ainda mais?
-                  </h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Compare os próximos níveis e escolha quando quiser evoluir.
-                  </p>
-                </div>
-                <Crown className="h-8 w-8 shrink-0 text-amber-500" />
-              </div>
-
-              <div className="space-y-3">
-                {upgradePlans.map((plan) => {
-                  const features = getFeaturesForTier(plan.tier, planFeatures);
-                  const newFeatures = features.filter(
-                    (feature) => !currentFeatures.some((current) => current.key === feature.key),
-                  );
-                  return (
-                    <div key={plan.id} className="rounded-2xl border border-primary/15 bg-gradient-to-br from-background to-primary/5 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-black">{plan.name}</p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {plan.slots} produtos · {PLAN_META[plan.tier]?.tagline}
-                          </p>
-                          <p className="mt-2 text-xl font-black text-primary">
-                            R$ {Number(plan.price_brl).toFixed(2).replace(".", ",")}
-                            <span className="text-[10px] font-semibold text-muted-foreground">/mês</span>
-                          </p>
-                          {newFeatures.length > 0 && (
-                            <div className="mt-2 space-y-1">
-                              {newFeatures.slice(0, 3).map((feature) => (
-                                <p key={feature.key} className="flex items-center gap-1.5 text-[11px] font-medium">
-                                  <Sparkles className="h-3 w-3 shrink-0 text-primary" />
-                                  {feature.name}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                        <Button
-                          type="button"
-                          onClick={() => setDetailPlan(plan)}
-                          className="shrink-0 rounded-full px-4 text-xs font-bold"
-                        >
-                          Ver upgrade
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
         </div>
 
         <PlanDetailDialog
@@ -597,7 +472,7 @@ function VipTopBar({ onBack }: { onBack: () => void }) {
           <Crown className="h-5 w-5 text-primary" />
           <div>
             <h1 className="text-sm font-black leading-tight">VIP AfiliShop</h1>
-            <p className="text-[10px] leading-tight text-muted-foreground">Plano, benefícios e Assistente IA</p>
+            <p className="text-[10px] leading-tight text-muted-foreground">Assistente IA e seu plano</p>
           </div>
         </div>
       </div>
