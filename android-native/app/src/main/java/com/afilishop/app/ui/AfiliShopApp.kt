@@ -94,7 +94,12 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
             }
             composable("videos") {
-                VideosScreen(viewModel, padding, onProfile = { navController.navigate("profile") })
+                VideosScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onProfile = { userId -> navController.navigate("profile/$userId") },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
+                )
             }
             composable("vip") {
                 VipScreen(viewModel, padding, onLogin = { navController.navigate("login") })
