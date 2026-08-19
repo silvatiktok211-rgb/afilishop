@@ -46,13 +46,13 @@ export {
 export {
   assistantGetUsage,
   assistantGetSearchDebug,
-  assistantSearch,
   assistantSelectProduct,
   assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,
   assistantChat,
 } from "@/lib/srv/assistant.functions";
+export { assistantSearch } from "@/lib/srv/assistant-search-price.functions";
 export {
   runSeoAgent,
   runTrendsAgent,
