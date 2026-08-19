@@ -56,7 +56,12 @@ private const val EXTRA_SEARCH_PRICE_BRL = 3.0
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: () -> Unit) {
+fun VipScreen(
+    viewModel: AfiliShopViewModel,
+    padding: PaddingValues,
+    onLogin: () -> Unit,
+    onAssistant: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
@@ -124,6 +129,17 @@ fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: ()
                             "IA especializada em produtos do Mercado Livre, ranking de ofertas e ferramentas para afiliados.",
                             modifier = Modifier.padding(top = 6.dp),
                         )
+                        Button(
+                            onClick = if (state.user != null) onAssistant else onLogin,
+                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, null)
+                            Text(
+                                if (state.user != null) "Usar IA VIP" else "Entrar para usar a IA",
+                                modifier = Modifier.padding(start = 7.dp),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }
