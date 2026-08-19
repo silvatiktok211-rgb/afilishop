@@ -872,13 +872,57 @@ export const assistantSearch = createServerFn({ method: "POST" })
     }
 
     // 4) Rotação: evita repetir o que o usuário já viu, sem sacrificar precisão.
-    // A busca retorna somente o resumo leve do catálogo. Fotos, descrição,
-    // preço final e avaliações são buscados na publicação do item escolhido.
+    // A busca retorna somente o resumo leve do catálogo. Fotos e descrição
+    // completa continuam sendo buscadas apenas quando o usuário escolhe o item.
     const fresh = engineOut.accepted.filter((it) => !recentlyShown.has(it.id));
     const workingPool = fresh.length >= 3 ? fresh : engineOut.accepted;
 
     // 5) Máximo 5 — precisão acima de quantidade
-    const results = diversifyTopResults(workingPool, context.userId, 5).slice(0, 5);
+    const rankedResults = diversifyTopResults(workingPool, context.userId, 5).slice(0, 5);
+
+    // O endpoint /products/search pode omitir o preço no resumo do catálogo.
+    // Enriquecemos somente os até 5 resultados finais sem preço; se a API de
+    // detalhe falhar, mantemos o resultado original e a busca continua normal.
+    const { callML } = await import("@/lib/srv/ml.functions");
+    const results = await Promise.all(
+      rankedResults.map(async (result) => {
+        if (Number(result.price) > 0) return result;
+        try {
+          const catalogId = result.catalog_product_id || result.id;
+          const isCatalog = Boolean(result.catalog_product_id) || /^MLB\d{6,15}$/i.test(result.id);
+          const endpoint = isCatalog ? `/products/${catalogId}` : `/items/${result.id}`;
+          const detailRes = await callML(endpoint, { signal: AbortSignal.timeout(7000) });
+          if (!detailRes.ok) return result;
+
+          const detail: any = await detailRes.json();
+          let priceInfo = extractMLPrice(detail);
+
+          // Alguns produtos de catálogo apontam para o anúncio vencedor sem
+          // trazer o preço no nível superior; nesse caso consultamos só ele.
+          const winnerItemId = String(
+            detail?.buy_box_winner?.item_id || detail?.buy_box_winner?.id || "",
+          );
+          if (priceInfo.price <= 0 && winnerItemId) {
+            const winnerRes = await callML(`/items/${winnerItemId}`, {
+              signal: AbortSignal.timeout(7000),
+            });
+            if (winnerRes.ok) {
+              const winner: any = await winnerRes.json();
+              priceInfo = extractMLPrice(winner);
+            }
+          }
+
+          if (priceInfo.price <= 0) return result;
+          return {
+            ...result,
+            price: priceInfo.price,
+            original_price: priceInfo.original_price ?? result.original_price,
+          };
+        } catch {
+          return result;
+        }
+      }),
+    );
 
     const consumed = await consumeSearchUsage(context.userId, usage.limit);
     if (!consumed.allowed) {
