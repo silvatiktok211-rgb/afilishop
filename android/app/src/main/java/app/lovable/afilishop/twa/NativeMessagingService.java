@@ -30,7 +30,8 @@ public class NativeMessagingService extends FirebaseMessagingService {
     public void onMessageReceived(RemoteMessage message) {
         String title = message.getData().get("title");
         String body = message.getData().get("body");
-        String link = message.getData().get("link");
+        String link = message.getData().get("url");
+        if (link == null || link.trim().isEmpty()) link = message.getData().get("link");
 
         if ((title == null || title.trim().isEmpty()) && message.getNotification() != null) {
             title = message.getNotification().getTitle();
