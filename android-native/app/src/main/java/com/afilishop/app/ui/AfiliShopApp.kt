@@ -33,6 +33,7 @@ import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
+import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
 
 @Composable
@@ -102,7 +103,18 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 )
             }
             composable("vip") {
-                VipScreen(viewModel, padding, onLogin = { navController.navigate("login") })
+                VipScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onLogin = { navController.navigate("login") },
+                    onAssistant = { navController.navigate("vip-assistant") },
+                )
+            }
+            composable("vip-assistant") {
+                VipAssistantScreen(
+                    padding = padding,
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable("account") {
                 AccountScreen(
