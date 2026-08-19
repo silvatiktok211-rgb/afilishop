@@ -7,6 +7,7 @@ import { sendFcmToTokens } from "@/lib/srv/fcm.server";
 
 const saveFcmTokenSchema = z.object({
   token: z.string().min(20).max(4096),
+  platform: z.enum(["web", "android"]).default("web"),
 });
 
 function getAdmin() {
@@ -26,21 +27,19 @@ export const saveFcmToken = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const admin = getAdmin();
 
-    // Keep profiles.fcm_token for backwards compatibility (single most-recent device).
     const { error: profErr } = await admin
       .from("profiles")
       .update({ fcm_token: data.token, updated_at: new Date().toISOString() })
       .eq("id", context.userId);
     if (profErr) throw new Error(`Não foi possível salvar o token push: ${profErr.message}`);
 
-    // Multi-device support: upsert into user_push_tokens.
     const { error: tokenErr } = await admin
       .from("user_push_tokens")
       .upsert(
         {
           user_id: context.userId,
           token: data.token,
-          platform: "web",
+          platform: data.platform,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "token" },
@@ -50,10 +49,6 @@ export const saveFcmToken = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/**
- * Envia um push real (via FCM HTTP v1) para o próprio usuário logado.
- * Permite confirmar que a entrega funciona com o app em segundo plano / Android.
- */
 export const sendTestPushToSelf = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .handler(async ({ context }) => {
