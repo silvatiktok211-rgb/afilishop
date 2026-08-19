@@ -2686,6 +2686,75 @@ export type Database = {
         }
         Relationships: []
       }
+      vip_extra_search_credits: {
+        Row: {
+          balance: number
+          created_at: string
+          total_purchased: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          created_at?: string
+          total_purchased?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          created_at?: string
+          total_purchased?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      vip_extra_search_purchases: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          provider?: string
+          quantity: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          provider?: string
+          quantity?: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl?: number
+          unit_price_brl?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       vip_pending_publications: {
         Row: {
           created_at: string
@@ -2752,6 +2821,29 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      admin_approve_extra_search_request: {
+        Args: { _request_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       admin_approve_seller_application: {
         Args: {
           _application_id: string
@@ -2771,6 +2863,29 @@ export type Database = {
       admin_delete_video: {
         Args: { _ip?: string; _reason?: string; _video_id: string }
         Returns: undefined
+      }
+      admin_reject_extra_search_request: {
+        Args: { _notes?: string; _request_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       admin_set_video_metrics: {
         Args: {
@@ -2802,6 +2917,29 @@ export type Database = {
           used: number
         }[]
       }
+      create_extra_search_request: {
+        Args: { _provider?: string; _quantity: number }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       delete_user_account: { Args: never; Returns: undefined }
       effective_tier: { Args: { _user_id: string }; Returns: number }
       expire_subscriptions: { Args: never; Returns: number }
@@ -2816,6 +2954,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_my_extra_search_credits: { Args: never; Returns: number }
       get_my_private_profile: {
         Args: never
         Returns: {
@@ -2916,6 +3055,7 @@ export type Database = {
         Returns: undefined
       }
       vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
+      vip_extra_search_unit_price: { Args: never; Returns: number }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
