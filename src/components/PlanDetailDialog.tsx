@@ -1,4 +1,4 @@
-import { Check, Crown, Sparkles, ShieldCheck } from "lucide-react";
+import { Check, Crown, Sparkles, ShieldCheck, Zap } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { Plan } from "@/hooks/useSubscription";
@@ -79,6 +79,14 @@ export function PlanDetailDialog({
                   </span>
                 </li>
               )}
+              <li className="flex items-start gap-2.5 text-sm">
+                <div className="mt-0.5 h-5 w-5 rounded-full bg-orange-500/15 flex items-center justify-center shrink-0">
+                  <Zap className="h-3 w-3 text-orange-500" />
+                </div>
+                <span>
+                  Buscas extras por <strong>R$ 3,00 cada</strong> quando o limite acabar
+                </span>
+              </li>
               {features.map((feature) => (
                 <li key={feature.key} className="flex items-start gap-2.5 text-sm">
                   <div className="mt-0.5 h-5 w-5 rounded-full bg-emerald-500/15 flex items-center justify-center shrink-0">
