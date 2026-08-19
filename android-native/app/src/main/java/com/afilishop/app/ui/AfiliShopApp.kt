@@ -135,7 +135,13 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 )
             }
             composable("notifications") {
-                NotificationsScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                NotificationsScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onBack = { navController.popBackStack() },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
+                    onConversation = { conversationId -> navController.navigate("conversation/$conversationId") },
+                )
             }
             composable("favorites") {
                 FavoritesScreen(
