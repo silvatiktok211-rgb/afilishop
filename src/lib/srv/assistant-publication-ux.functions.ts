@@ -197,12 +197,13 @@ async function getLocalCategoryId(admin: ReturnType<typeof getAdmin>, mlItemId: 
 async function ensurePlanHasHomeSlot(admin: ReturnType<typeof getAdmin>, userId: string) {
   const { data: sub } = await admin
     .from("user_subscriptions")
-    .select("slots_total,slots_used,status,expires_at")
+    .select("slots_total,slots_used,extra_slots,status,expires_at")
     .eq("user_id", userId)
     .maybeSingle();
   if (!sub || (sub as any).status !== "active") return false;
   if ((sub as any).expires_at && new Date((sub as any).expires_at).getTime() <= Date.now()) return false;
-  return Number((sub as any).slots_used || 0) < Number((sub as any).slots_total || 0);
+  const capacity = Math.max(0, Number((sub as any).slots_total || 0) + Number((sub as any).extra_slots || 0));
+  return Number((sub as any).slots_used || 0) < capacity;
 }
 
 async function mirrorVipPublicationToHome(userId: string, slot: number) {
@@ -236,12 +237,14 @@ async function mirrorVipPublicationToHome(userId: string, slot: number) {
     free_shipping: Boolean(item?.shipping?.free_shipping),
   };
 
-  const { data: existing } = await admin
+  const { data: existing, error: existingError } = await admin
     .from("products")
     .select("id")
     .eq("created_by", userId)
     .eq("affiliate_url", ml.affiliate_link)
+    .limit(1)
     .maybeSingle();
+  if (existingError) throw new Error(existingError.message);
 
   if (existing) {
     const { error } = await admin.from("products").update(payload).eq("id", (existing as any).id);
@@ -291,8 +294,6 @@ export const assistantPublish = createServerFn({ method: "POST" })
       const homeProductId = await mirrorVipPublicationToHome(context.userId, Number(published.slot));
       return { ...published, homeProductId, homePublished: true as const };
     } catch (error: any) {
-      // Não informa sucesso falso. A publicação VIP permanece salva para não
-      // perder dados, mas a UI recebe erro claro para suporte/correção.
       return {
         ok: false as const,
         error: "home_publish_failed" as const,
