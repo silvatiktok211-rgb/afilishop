@@ -11,14 +11,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,11 +30,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.data.PlayBillingManager
@@ -42,8 +49,10 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.max
+import kotlinx.coroutines.launch
 
 private const val FALLBACK_SKU = "professional_monthly"
+private const val EXTRA_SEARCH_PRICE_BRL = 3.0
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,8 +60,12 @@ fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: ()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
     var availableSkus by remember { mutableStateOf(emptySet<String>()) }
     var vipStatus by remember { mutableStateOf(VipStatusSnapshot()) }
+    var extraQuantity by remember { mutableIntStateOf(1) }
+    var extraRequestMessage by remember { mutableStateOf<String?>(null) }
+    var requestingExtra by remember { mutableStateOf(false) }
     val statusRepository = remember { VipStatusRepository(context) }
     val manager = remember {
         PlayBillingManager(context) { sku, token, acknowledge ->
@@ -84,6 +97,7 @@ fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: ()
     val baseLimit = subscription?.slotsTotal ?: plans.firstOrNull { it.tier == (subscription?.tier ?: 0) }?.slots ?: 0
     val normalRemaining = max(baseLimit - vipStatus.usedToday, 0)
     val totalRemaining = normalRemaining + vipStatus.extraCredits
+    val currencyFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -118,7 +132,7 @@ fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: ()
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary)
                                 Text(
                                     "Seu uso de IA hoje",
@@ -139,6 +153,79 @@ fun VipScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onLogin: ()
                                     "Total de buscas extras adquiridas: ${vipStatus.totalExtraPurchased}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("Buscas extras", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "R$ 3,00 por busca. O saldo só é usado depois que o limite diário do plano termina.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { extraQuantity = (extraQuantity - 1).coerceAtLeast(1) },
+                                        enabled = extraQuantity > 1 && !requestingExtra,
+                                    ) { Icon(Icons.Default.Remove, "Diminuir") }
+                                    Text(
+                                        extraQuantity.toString(),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                    )
+                                    IconButton(
+                                        onClick = { extraQuantity = (extraQuantity + 1).coerceAtMost(100) },
+                                        enabled = extraQuantity < 100 && !requestingExtra,
+                                    ) { Icon(Icons.Default.Add, "Aumentar") }
+                                }
+                                Text(
+                                    currencyFormatter.format(extraQuantity * EXTRA_SEARCH_PRICE_BRL),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    requestingExtra = true
+                                    extraRequestMessage = null
+                                    scope.launch {
+                                        statusRepository.createExtraSearchRequest(extraQuantity)
+                                            .onSuccess {
+                                                extraRequestMessage = "Solicitação criada. As buscas serão liberadas após a confirmação do pagamento."
+                                            }
+                                            .onFailure {
+                                                extraRequestMessage = it.message ?: "Não foi possível solicitar as buscas extras."
+                                            }
+                                        requestingExtra = false
+                                    }
+                                },
+                                enabled = !requestingExtra,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (requestingExtra) "Enviando…" else "Solicitar $extraQuantity busca${if (extraQuantity > 1) "s" else ""} extra${if (extraQuantity > 1) "s" else ""}")
+                            }
+
+                            extraRequestMessage?.let {
+                                Text(
+                                    it,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
                         }
@@ -246,7 +333,7 @@ private fun PlanCard(
 private fun RowBenefit(text: String) {
     Row(
         Modifier.fillMaxWidth(),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
         Text(text, modifier = Modifier.padding(start = 10.dp))
