@@ -28,10 +28,17 @@ export function ExtraSearchCreditsDialog({
 
   useEffect(() => {
     if (!open || !user) return;
-    void supabase
-      .rpc("get_my_extra_search_credits" as any)
-      .then(({ data }) => setBalance(Number(data ?? 0)))
-      .catch(() => setBalance(null));
+
+    void (async () => {
+      const { data, error } = await supabase.rpc(
+        "get_my_extra_search_credits" as any,
+      );
+      if (error) {
+        setBalance(null);
+        return;
+      }
+      setBalance(Number(data ?? 0));
+    })();
   }, [open, user?.id]);
 
   const total = quantity * UNIT_PRICE;
