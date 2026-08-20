@@ -4,6 +4,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
+import { motion } from "framer-motion";
 import {
   Search,
   Home,
@@ -286,12 +287,28 @@ export function Layout() {
                     decoding="async"
                     className="hidden h-8 w-8 rounded-full object-cover dark:block"
                   />
-                  <span className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white">
-                    {logo?.full_name?.split("SHOP")[0] || "AFILE"}
-                    <span className="text-primary">
-                      {logo?.full_name?.includes("SHOP") ? "SHOP" : ""}
-                    </span>
-                  </span>
+                  <motion.span
+                    initial={{
+                      opacity: 0,
+                      y: 30,
+                      letterSpacing: "-0.1em"
+                    }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      letterSpacing: "-0.02em"
+                    }}
+                    transition={{
+                      duration: 0.7,
+                      ease: "easeOut"
+                    }}
+                    className="hidden text-lg font-display font-black tracking-tighter sm:inline dark:text-white"
+                    style={{
+                      textShadow: "0 0 20px rgba(255, 106, 0, 0.3)"
+                    }}
+                  >
+                    {logo?.full_name || "Afilishop"}
+                  </motion.span>
                 </>
               )}
             </Link>
