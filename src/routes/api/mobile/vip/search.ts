@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
         }
 
         try {
-          const { assistantSearch } = await import("@/lib/srv/assistant-search-price.functions");
+          const { assistantSearch } = await import("@/lib/srv/assistant-search-v2.functions");
           const result = await assistantSearch({ data: parsed.data });
           return Response.json(result, {
             headers: {
