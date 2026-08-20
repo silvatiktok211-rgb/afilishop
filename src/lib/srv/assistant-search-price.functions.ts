@@ -61,6 +61,14 @@ function positive(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function firstPositive(...values: unknown[]): number {
+  for (const value of values) {
+    const n = positive(value);
+    if (n > 0) return n;
+  }
+  return 0;
+}
+
 function normalizeMlbId(value: unknown): string {
   const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const match = raw.match(/MLB\d{6,15}/);
@@ -95,22 +103,25 @@ function normalizeOriginal(original: number | null, price: number): number | nul
 function priceFromPayload(payload: any): PriceResult {
   if (!payload || typeof payload !== "object") return { ...EMPTY_PRICE };
 
-  let price = positive(
-    payload?.amount ??
-      payload?.price ??
-      payload?.current_price ??
-      payload?.base_price,
+  let price = firstPositive(
+    payload?.amount,
+    payload?.price,
+    payload?.current_price,
+    payload?.base_price,
   );
-  let original = positive(
-    payload?.regular_amount ??
-      payload?.original_price ??
+  let original =
+    firstPositive(
+      payload?.regular_amount,
+      payload?.original_price,
       payload?.list_price,
-  ) || null;
+    ) || null;
 
   const sale = payload?.sale_price;
-  if (!price && sale) price = positive(sale?.amount ?? sale?.price);
+  if (!price && sale) {
+    price = firstPositive(sale?.amount, sale?.price, sale?.current_price);
+  }
   if (!original && sale) {
-    original = positive(sale?.regular_amount ?? sale?.original_price) || null;
+    original = firstPositive(sale?.regular_amount, sale?.original_price) || null;
   }
 
   const nestedCandidates = [
@@ -122,14 +133,20 @@ function priceFromPayload(payload: any): PriceResult {
   ].filter(Boolean);
 
   for (const nested of nestedCandidates) {
-    const nestedPrice = positive(
-      nested?.amount ?? nested?.price ?? nested?.current_price ?? nested?.base_price,
+    const nestedPrice = firstPositive(
+      nested?.amount,
+      nested?.price,
+      nested?.current_price,
+      nested?.base_price,
     );
     if (!price && nestedPrice) price = nestedPrice;
     if (!original) {
-      original = positive(
-        nested?.regular_amount ?? nested?.original_price ?? nested?.base_price,
-      ) || null;
+      original =
+        firstPositive(
+          nested?.regular_amount,
+          nested?.original_price,
+          nested?.base_price,
+        ) || null;
     }
     if (price > 0) break;
   }
@@ -143,11 +160,19 @@ function priceFromPayload(payload: any): PriceResult {
   if (!price && prices.length) {
     const marketplacePrices = prices.filter((p: any) => {
       const restrictions = p?.conditions?.context_restrictions;
-      return !Array.isArray(restrictions) || restrictions.length === 0 || restrictions.includes("channel_marketplace");
+      return (
+        !Array.isArray(restrictions) ||
+        restrictions.length === 0 ||
+        restrictions.includes("channel_marketplace")
+      );
     });
     const pool = marketplacePrices.length ? marketplacePrices : prices;
-    const promo = pool.find((p: any) => p?.type === "promotion" && positive(p?.amount));
-    const standard = pool.find((p: any) => p?.type === "standard" && positive(p?.amount));
+    const promo = pool.find(
+      (p: any) => p?.type === "promotion" && positive(p?.amount),
+    );
+    const standard = pool.find(
+      (p: any) => p?.type === "standard" && positive(p?.amount),
+    );
     const chosen = promo || standard || pool.find((p: any) => positive(p?.amount));
     if (chosen) price = positive(chosen.amount);
     const standardAmount = positive(standard?.amount);
@@ -156,16 +181,22 @@ function priceFromPayload(payload: any): PriceResult {
   }
 
   if (!price) {
-    price = positive(
-      payload?.price_range?.min?.amount ??
-        payload?.price_range?.minimum_price ??
-        payload?.minimum_price,
+    price = firstPositive(
+      payload?.price_range?.min?.amount,
+      payload?.price_range?.minimum_price,
+      payload?.minimum_price,
     );
   }
 
   if (!price && Array.isArray(payload?.variations)) {
     const variationPrices = payload.variations
-      .map((variation: any) => positive(variation?.price ?? variation?.sale_price?.amount))
+      .map((variation: any) =>
+        firstPositive(
+          variation?.price,
+          variation?.sale_price?.amount,
+          variation?.base_price,
+        ),
+      )
       .filter((value: number) => value > 0);
     if (variationPrices.length) price = Math.min(...variationPrices);
   }
@@ -197,11 +228,10 @@ async function resolveItemPrice(itemId: string, callML: MlCaller): Promise<Price
   const id = normalizeMlbId(itemId);
   if (!id) return { ...EMPTY_PRICE };
 
-  // O endpoint oficial de preço atual usa o contexto do canal. Sem esse
-  // contexto alguns anúncios retornam 400/sem preço mesmo com token válido.
   const paths = [
     `/items/${id}/sale_price?context=channel_marketplace`,
     `/items/${id}/prices`,
+    `/items/${id}/price_to_win?version=v2`,
     `/items/${id}`,
   ];
 
@@ -218,12 +248,13 @@ async function resolveItemPrice(itemId: string, callML: MlCaller): Promise<Price
   return { ...EMPTY_PRICE };
 }
 
-async function resolveCatalogPrice(catalogId: string, callML: MlCaller): Promise<PriceResult> {
+async function resolveCatalogPrice(
+  catalogId: string,
+  callML: MlCaller,
+): Promise<PriceResult> {
   const id = normalizeMlbId(catalogId);
   if (!id) return { ...EMPTY_PRICE };
 
-  // Primeiro tenta o detalhe da PDP. Quando há buy-box, ele já pode trazer o
-  // preço e o item vencedor.
   try {
     const detail = await readJson(
       await callML(`/products/${id}`, { signal: AbortSignal.timeout(7000) }),
@@ -245,8 +276,6 @@ async function resolveCatalogPrice(catalogId: string, callML: MlCaller): Promise
     }
   } catch {}
 
-  // A API oficial de competição do catálogo retorna os anúncios associados em
-  // results[] e normalmente inclui price diretamente em cada oferta.
   try {
     const offers = await readJson(
       await callML(`/products/${id}/items?limit=20`, {
@@ -266,7 +295,6 @@ async function resolveCatalogPrice(catalogId: string, callML: MlCaller): Promise
       if (direct.price > 0) return direct;
     }
 
-    // Se a lista só trouxe IDs, resolve alguns anúncios individualmente.
     for (const offer of list.slice(0, 5)) {
       const offerId = normalizeMlbId(
         typeof offer === "string" ? offer : offer?.item_id || offer?.id,
@@ -290,20 +318,25 @@ async function resolveUserProductPrice(
 
   let resolvedSellerId = String(sellerId || "").replace(/\D/g, "");
 
-  // User Product (MLBU) não é o anúncio de venda em si. Tentamos obter os
-  // metadados para descobrir o vendedor e, depois, os MLBs ligados a ele.
   try {
     const detail = await readJson(
-      await callML(`/user-products/${upId}`, { signal: AbortSignal.timeout(7000) }),
+      await callML(`/user-products/${upId}`, {
+        signal: AbortSignal.timeout(7000),
+      }),
     );
     const direct = priceFromPayload(detail);
     if (direct.price > 0) return direct;
     if (!resolvedSellerId) {
-      resolvedSellerId = String(detail?.seller_id || detail?.user_id || "").replace(/\D/g, "");
+      resolvedSellerId = String(detail?.seller_id || detail?.user_id || "").replace(
+        /\D/g,
+        "",
+      );
     }
 
     const directItemId = normalizeMlbId(
-      detail?.item_id || detail?.buy_box_winner?.item_id || detail?.winner?.item_id,
+      detail?.item_id ||
+        detail?.buy_box_winner?.item_id ||
+        detail?.winner?.item_id,
     );
     if (directItemId) {
       const itemPrice = await resolveItemPrice(directItemId, callML);
@@ -322,7 +355,9 @@ async function resolveUserProductPrice(
     );
     const results = Array.isArray(search?.results) ? search.results : [];
     for (const entry of results.slice(0, 5)) {
-      const itemId = normalizeMlbId(typeof entry === "string" ? entry : entry?.id || entry?.item_id);
+      const itemId = normalizeMlbId(
+        typeof entry === "string" ? entry : entry?.id || entry?.item_id,
+      );
       if (!itemId) continue;
       const itemPrice = await resolveItemPrice(itemId, callML);
       if (itemPrice.price > 0) return itemPrice;
@@ -349,14 +384,14 @@ async function resolveProductPrice(product: any, callML: MlCaller): Promise<Pric
   );
 
   const catalogEvidence = Boolean(explicitCatalogId) || isCatalogPermalink(rawPermalink);
-  const itemEvidence = Boolean(explicitItemId || winnerItemId) || isItemPermalink(rawPermalink);
+  const itemEvidence =
+    Boolean(explicitItemId || winnerItemId) || isItemPermalink(rawPermalink);
 
   const catalogCandidates = Array.from(
     new Set(
-      [
-        explicitCatalogId,
-        catalogEvidence && !explicitCatalogId ? id : "",
-      ].filter(Boolean),
+      [explicitCatalogId, catalogEvidence && !explicitCatalogId ? id : ""].filter(
+        Boolean,
+      ),
     ),
   );
 
@@ -371,8 +406,6 @@ async function resolveProductPrice(product: any, callML: MlCaller): Promise<Pric
     ),
   );
 
-  // Se temos evidência de anúncio específico, ele representa melhor o card que
-  // o usuário escolheu e deve ser consultado antes do preço genérico da PDP.
   for (const itemId of itemCandidates) {
     const itemPrice = await resolveItemPrice(itemId, callML);
     if (itemPrice.price > 0) return itemPrice;
@@ -392,8 +425,6 @@ async function resolveProductPrice(product: any, callML: MlCaller): Promise<Pric
     if (upPrice.price > 0) return upPrice;
   }
 
-  // Último fallback para retornos antigos que chegam apenas com um MLB sem
-  // indicar se é item ou catálogo: testa os dois formatos, sem assumir errado.
   if (id && !itemCandidates.includes(id)) {
     const itemPrice = await resolveItemPrice(id, callML);
     if (itemPrice.price > 0) return itemPrice;
@@ -413,10 +444,12 @@ async function resolveProductPrice(product: any, callML: MlCaller): Promise<Pric
 export const assistantSearch = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((data: unknown) =>
-    z.object({
-      query: z.string().trim().min(2).max(1000),
-      expand: z.boolean().optional(),
-    }).parse(data),
+    z
+      .object({
+        query: z.string().trim().min(2).max(1000),
+        expand: z.boolean().optional(),
+      })
+      .parse(data),
   )
   .handler(async ({ data }) => {
     if (!data.expand && isClearlyVagueProductQuery(data.query)) {
@@ -431,7 +464,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
     if (!base?.ok || !Array.isArray(base.results) || !base.results.length) return base;
 
     const { callML } = await import("@/lib/srv/ml.functions");
-    const results = await Promise.all(
+    const resolvedResults = await Promise.all(
       base.results.map(async (product: any) => {
         if (positive(product?.price) > 0) return product;
 
@@ -441,10 +474,35 @@ export const assistantSearch = createServerFn({ method: "POST" })
         return {
           ...product,
           price: resolved.price,
-          original_price: resolved.original_price ?? product.original_price ?? null,
+          original_price:
+            resolved.original_price ?? product.original_price ?? null,
         };
       }),
     );
+
+    // Catálogo sem winner/oferta ativa não possui preço comprável. Não exibimos
+    // card quebrado com R$ 0,00 nem inventamos preço: só seguem resultados com
+    // preço confirmado pela API do Mercado Livre.
+    const results = resolvedResults
+      .filter((product: any) => positive(product?.price) > 0)
+      .slice(0, 5);
+
+    if (!results.length) {
+      return {
+        ...base,
+        results,
+        message:
+          "Encontrei produtos compatíveis, mas eles estão sem oferta ativa e sem preço confirmado no Mercado Livre agora. Tente novamente ou use um termo mais específico.",
+      };
+    }
+
+    if (results.length < resolvedResults.length) {
+      return {
+        ...base,
+        results,
+        message: `Encontrei ${results.length} opção(ões) com preço confirmado no Mercado Livre. Removi resultados de catálogo que estavam sem oferta ativa para não mostrar preço incorreto.`,
+      };
+    }
 
     return { ...base, results };
   });
