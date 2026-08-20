@@ -49,7 +49,7 @@ export {
   assistantSelectProduct,
 } from "@/lib/srv/assistant.functions";
 export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
-export { assistantSearch } from "@/lib/srv/assistant-search-v3.functions";
+export { assistantSearch } from "@/lib/srv/assistant-search-v4.functions";
 export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
 export {
   assistantValidateAffiliate,
