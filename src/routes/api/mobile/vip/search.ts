@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 const payloadSchema = z.object({
-  query: z.string().trim().min(2).max(250),
+  query: z.string().trim().min(2).max(2048),
   expand: z.boolean().optional().default(false),
 });
 
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
         }
 
         try {
-          const { assistantSearch } = await import("@/lib/srv/assistant-search-v2.functions");
+          const { assistantSearch } = await import("@/lib/srv/assistant-search-v3.functions");
           const result = await assistantSearch({ data: parsed.data });
           return Response.json(result, {
             headers: {
