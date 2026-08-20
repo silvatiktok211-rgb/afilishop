@@ -884,32 +884,70 @@ export const assistantSearch = createServerFn({ method: "POST" })
     // Enriquecemos somente os até 5 resultados finais sem preço; se a API de
     // detalhe falhar, mantemos o resultado original e a busca continua normal.
     const { callML } = await import("@/lib/srv/ml.functions");
+
+    /** Busca o preço de um anúncio específico (MLB de item). */
+    const priceFromItem = async (itemId: string) => {
+      if (!itemId) return { price: 0, original_price: null as number | null };
+      try {
+        const res = await callML(`/items/${itemId}`, { signal: AbortSignal.timeout(7000) });
+        if (!res.ok) return { price: 0, original_price: null };
+        return extractMLPrice(await res.json());
+      } catch {
+        return { price: 0, original_price: null };
+      }
+    };
+
     const results = await Promise.all(
       rankedResults.map(async (result) => {
         if (Number(result.price) > 0) return result;
         try {
           const catalogId = result.catalog_product_id || result.id;
           const isCatalog = Boolean(result.catalog_product_id) || /^MLB\d{6,15}$/i.test(result.id);
-          const endpoint = isCatalog ? `/products/${catalogId}` : `/items/${result.id}`;
-          const detailRes = await callML(endpoint, { signal: AbortSignal.timeout(7000) });
-          if (!detailRes.ok) return result;
+          let priceInfo = { price: 0, original_price: null as number | null };
 
-          const detail: any = await detailRes.json();
-          let priceInfo = extractMLPrice(detail);
-
-          // Alguns produtos de catálogo apontam para o anúncio vencedor sem
-          // trazer o preço no nível superior; nesse caso consultamos só ele.
-          const winnerItemId = String(
-            detail?.buy_box_winner?.item_id || detail?.buy_box_winner?.id || "",
-          );
-          if (priceInfo.price <= 0 && winnerItemId) {
-            const winnerRes = await callML(`/items/${winnerItemId}`, {
+          if (isCatalog) {
+            const detailRes = await callML(`/products/${catalogId}`, {
               signal: AbortSignal.timeout(7000),
             });
-            if (winnerRes.ok) {
-              const winner: any = await winnerRes.json();
-              priceInfo = extractMLPrice(winner);
+            if (detailRes.ok) {
+              const detail: any = await detailRes.json();
+              priceInfo = extractMLPrice(detail);
+
+              // Produtos de catálogo costumam trazer o preço só no anúncio vencedor.
+              if (priceInfo.price <= 0) {
+                const winnerItemId = String(
+                  detail?.buy_box_winner?.item_id || detail?.buy_box_winner?.id || "",
+                );
+                if (winnerItemId) priceInfo = await priceFromItem(winnerItemId);
+              }
             }
+
+            // Último recurso: lista de ofertas vinculadas ao produto de catálogo.
+            if (priceInfo.price <= 0) {
+              try {
+                const offersRes = await callML(`/products/${catalogId}/items?limit=10`, {
+                  signal: AbortSignal.timeout(7000),
+                });
+                if (offersRes.ok) {
+                  const offers: any = await offersRes.json();
+                  const list: any[] = Array.isArray(offers?.results) ? offers.results : [];
+                  for (const offer of list) {
+                    const found = extractMLPrice(offer);
+                    if (found.price > 0) {
+                      priceInfo = found;
+                      break;
+                    }
+                  }
+                  if (priceInfo.price <= 0 && list[0]?.item_id) {
+                    priceInfo = await priceFromItem(String(list[0].item_id));
+                  }
+                }
+              } catch {
+                /* mantém sem preço */
+              }
+            }
+          } else {
+            priceInfo = await priceFromItem(result.id);
           }
 
           if (priceInfo.price <= 0) return result;
@@ -923,6 +961,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
         }
       }),
     );
+
 
     const consumed = await consumeSearchUsage(context.userId, usage.limit);
     if (!consumed.allowed) {
