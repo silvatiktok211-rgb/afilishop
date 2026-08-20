@@ -2,6 +2,10 @@
 // Called only by the Supabase DB trigger and protected by PUSH_DISPATCH_SECRET.
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
+
+// Generic admin client alias: table types are resolved at runtime here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AdminClient = ReturnType<typeof createClient<any, any, any>>;
 import { sendFcmToTokens } from "@/lib/srv/fcm.server";
 
 type Payload = {
@@ -77,7 +81,7 @@ async function fetchPaged<T>(
 }
 
 async function collectTokens(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   userId: string | null,
   type: string,
 ): Promise<string[]> {
@@ -127,7 +131,7 @@ async function collectTokens(
       .eq("token", legacy)
       .maybeSingle();
     if (ownerError) throw new Error(ownerError.message);
-    if (owner && owner.user_id !== userId) return [];
+    if (owner && (owner as { user_id: string }).user_id !== userId) return [];
 
     return [legacy];
   }
@@ -187,7 +191,7 @@ async function collectTokens(
 }
 
 async function acquireReceipt(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   dispatchKey: string,
   notificationId: string | null,
 ) {
@@ -211,7 +215,7 @@ async function acquireReceipt(
 }
 
 async function completeReceipt(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   dispatchKey: string,
   result: { sent?: number; failed?: number },
 ) {
@@ -231,7 +235,7 @@ async function completeReceipt(
 }
 
 async function releaseReceipt(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   dispatchKey: string,
 ) {
   const { error } = await admin
