@@ -975,6 +975,7 @@ export type Database = {
           current_price: number
           description: string | null
           discount_percentage: number | null
+          free_shipping: boolean
           id: string
           images: Json
           last_updated: string
@@ -987,7 +988,6 @@ export type Database = {
           reviews: Json
           slot_number: number
           sold_quantity: number
-          free_shipping: boolean
           thumbnail: string | null
           title: string
           user_id: string
@@ -1000,6 +1000,7 @@ export type Database = {
           current_price: number
           description?: string | null
           discount_percentage?: number | null
+          free_shipping?: boolean
           id?: string
           images?: Json
           last_updated?: string
@@ -1012,7 +1013,6 @@ export type Database = {
           reviews?: Json
           slot_number: number
           sold_quantity?: number
-          free_shipping?: boolean
           thumbnail?: string | null
           title: string
           user_id: string
@@ -1025,6 +1025,7 @@ export type Database = {
           current_price?: number
           description?: string | null
           discount_percentage?: number | null
+          free_shipping?: boolean
           id?: string
           images?: Json
           last_updated?: string
@@ -1037,7 +1038,6 @@ export type Database = {
           reviews?: Json
           slot_number?: number
           sold_quantity?: number
-          free_shipping?: boolean
           thumbnail?: string | null
           title?: string
           user_id?: string
@@ -2587,6 +2587,63 @@ export type Database = {
         }
         Relationships: []
       }
+      vip_ai_search_events: {
+        Row: {
+          api_candidates: number
+          created_at: string
+          duration_ms: number | null
+          error_code: string | null
+          error_summary: string | null
+          filters: Json
+          final_results: number
+          hard_filtered: number
+          intent: Json | null
+          original_query: string
+          product_head: string | null
+          ranked_candidates: number
+          rejection_stats: Json
+          request_id: string
+          strategy: string
+          user_id: string
+        }
+        Insert: {
+          api_candidates?: number
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          error_summary?: string | null
+          filters?: Json
+          final_results?: number
+          hard_filtered?: number
+          intent?: Json | null
+          original_query: string
+          product_head?: string | null
+          ranked_candidates?: number
+          rejection_stats?: Json
+          request_id: string
+          strategy?: string
+          user_id: string
+        }
+        Update: {
+          api_candidates?: number
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          error_summary?: string | null
+          filters?: Json
+          final_results?: number
+          hard_filtered?: number
+          intent?: Json | null
+          original_query?: string
+          product_head?: string | null
+          ranked_candidates?: number
+          rejection_stats?: Json
+          request_id?: string
+          strategy?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       vip_ai_search_history: {
         Row: {
           id: string
@@ -2624,6 +2681,75 @@ export type Database = {
         Update: {
           count?: number
           day?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      vip_extra_search_credits: {
+        Row: {
+          balance: number
+          created_at: string
+          total_purchased: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          created_at?: string
+          total_purchased?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          created_at?: string
+          total_purchased?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      vip_extra_search_purchases: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          provider?: string
+          quantity: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          provider?: string
+          quantity?: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+          total_brl?: number
+          unit_price_brl?: number
           updated_at?: string
           user_id?: string
         }
@@ -2671,6 +2797,53 @@ export type Database = {
     }
     Functions: {
       accept_conversation: { Args: { conv_id: string }; Returns: undefined }
+      activate_subscription_plan: {
+        Args: { _plan_id: string; _user_id: string }
+        Returns: {
+          activated_at: string
+          activated_by: string | null
+          created_at: string
+          expires_at: string | null
+          extra_slots: number
+          id: string
+          plan_id: string
+          slots_total: number
+          slots_used: number
+          status: string
+          tier: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_subscriptions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      admin_approve_extra_search_request: {
+        Args: { _request_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       admin_approve_seller_application: {
         Args: {
           _application_id: string
@@ -2690,6 +2863,29 @@ export type Database = {
       admin_delete_video: {
         Args: { _ip?: string; _reason?: string; _video_id: string }
         Returns: undefined
+      }
+      admin_reject_extra_search_request: {
+        Args: { _notes?: string; _request_id: string }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       admin_set_video_metrics: {
         Args: {
@@ -2714,9 +2910,40 @@ export type Database = {
           used: number
         }[]
       }
+      consume_vip_ai_search: {
+        Args: { _day: string; _limit: number; _user_id: string }
+        Returns: {
+          allowed: boolean
+          used: number
+        }[]
+      }
+      create_extra_search_request: {
+        Args: { _provider?: string; _quantity: number }
+        Returns: {
+          created_at: string
+          id: string
+          notes: string | null
+          provider: string
+          quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+          total_brl: number
+          unit_price_brl: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vip_extra_search_purchases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       delete_user_account: { Args: never; Returns: undefined }
       effective_tier: { Args: { _user_id: string }; Returns: number }
       expire_subscriptions: { Args: never; Returns: number }
+      get_creator_vip_analytics: { Args: { _since?: string }; Returns: Json }
       get_monthly_ranking: {
         Args: { _limit?: number; _mes: string }
         Returns: {
@@ -2727,6 +2954,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_my_extra_search_credits: { Args: never; Returns: number }
       get_my_private_profile: {
         Args: never
         Returns: {
@@ -2742,6 +2970,13 @@ export type Database = {
           planos_acima_count: number
           posicao: number
           total_vendedores: number
+        }[]
+      }
+      get_store_contact: {
+        Args: { _store_id: string }
+        Returns: {
+          contact_email: string
+          contact_phone: string
         }[]
       }
       has_any_role: {
@@ -2777,6 +3012,11 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      prune_vip_ai_search_history: {
+        Args: { _max_rows?: number; _retention_days?: number; _user_id: string }
+        Returns: undefined
+      }
+      reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
       set_video_metric_goal: {
         Args: {
           _duration_minutes: number
@@ -2814,6 +3054,9 @@ export type Database = {
         }
         Returns: undefined
       }
+      vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
+      vip_ai_plan_daily_limit: { Args: { _user_id: string }; Returns: number }
+      vip_extra_search_unit_price: { Args: never; Returns: number }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
