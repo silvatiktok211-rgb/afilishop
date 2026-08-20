@@ -191,9 +191,11 @@ function VideosFeed() {
       const userIds = Array.from(new Set((data as SocialVideo[]).map((video) => video.user_id)));
       if (userIds.length) {
         const profiles = await profileCache.getBatch(userIds, supabase);
-        const profileMap = new Map(
-          profiles.map((p, i) => [userIds[i], p]).filter(([_, p]) => p)
-        );
+        const profileMap = new Map<string, SocialVideo["profile"]>();
+        profiles.forEach((p, i) => {
+          const id = userIds[i];
+          if (id && p) profileMap.set(id, p as SocialVideo["profile"]);
+        });
         data.forEach((video: any) => {
           video.profile = profileMap.get(video.user_id) || null;
         });
