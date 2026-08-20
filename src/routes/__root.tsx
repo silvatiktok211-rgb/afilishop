@@ -1,9 +1,8 @@
 import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
-const SplashScreen = lazy(async () => ({ default: (await import("@/components/SplashScreen")).SplashScreen }));
 
 function makeQueryClient() {
   return new QueryClient({
@@ -135,7 +134,6 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const [queryClient] = useState(() => makeQueryClient());
-  const [showSplash, setShowSplash] = useState(false);
 
 
 
@@ -149,11 +147,6 @@ function RootComponent() {
     if (code && code.startsWith("TG-") && onRoot && localStorage.getItem("ml_pkce_verifier")) {
       window.location.replace(`/admin/integracoes/ml?code=${encodeURIComponent(code)}`);
       return;
-    }
-
-    if (!sessionStorage.getItem("afilishop_splash_seen")) {
-      setShowSplash(true);
-      sessionStorage.setItem("afilishop_splash_seen", "1");
     }
 
     // PWA service worker registration — only in production, outside iframes/preview
@@ -178,11 +171,6 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        {showSplash && (
-          <Suspense fallback={null}>
-            <SplashScreen onDone={() => setShowSplash(false)} />
-          </Suspense>
-        )}
         <Outlet />
         <Toaster position="top-center" />
       </AuthProvider>
