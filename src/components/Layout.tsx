@@ -351,7 +351,13 @@ export function Layout() {
         </header>
       )}
 
-      <main className={isVideos ? "min-w-0" : "mx-auto min-w-0 max-w-6xl"}>
+      <main
+        className={
+          isVideos
+            ? "min-w-0"
+            : "mx-auto w-full min-w-0 max-w-6xl xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]"
+        }
+      >
         <Outlet />
       </main>
 
