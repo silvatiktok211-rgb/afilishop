@@ -253,7 +253,7 @@ export function Layout() {
       {!hideOverlays && <OfflineBanner />}
       {!hideOverlays && (
         <header className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70">
-          <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5 xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
                 <img
