@@ -40,6 +40,8 @@ type SearchResult = {
   original_price: number | null;
   thumbnail: string;
   permalink: string;
+  affiliate_url?: string;
+  source_affiliate_url?: string;
   free_shipping: boolean;
   sold_quantity: number;
   rating: number | null;
@@ -269,6 +271,8 @@ export function VipAssistant() {
   };
 
   const onSelect = async (p: SearchResult) => {
+    const rememberedAffiliate = p.affiliate_url?.trim() || "";
+    if (rememberedAffiliate) setAffiliate(rememberedAffiliate);
     setLoading(true);
     setDetail(null);
     setPhotoIdx(0);
@@ -291,7 +295,11 @@ export function VipAssistant() {
       );
       pushUser(`Selecionei: ${p.title.slice(0, 60)}`);
       const r: any = await chat({ data: { stage: "ask_affiliate" } });
-      pushAssistant(r?.message || "Carreguei os dados do produto. Confira abaixo e cole o link de afiliado.");
+      pushAssistant(
+        rememberedAffiliate
+          ? "Link de afiliado reconhecido automaticamente. Confira os dados e valide para publicar."
+          : r?.message || "Carreguei os dados do produto. Confira abaixo e cole o link de afiliado.",
+      );
       setStage("ask_affiliate");
       setChecklist((c) => ({ ...c, found: true }));
       // Fetch full product detail (photos, description, reviews) — hidden permalink usage
