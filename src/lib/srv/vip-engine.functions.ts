@@ -4,15 +4,17 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import { mapMLCategoryToLocal } from "@/lib/srv/ml-category";
 import {
   affiliateEvidence,
-  categoryPath,
   isDirectMercadoLivreInput,
   isSafeMercadoLivreUrl,
   normalizeMLB,
-  resolveDirectInput,
   resolveItem,
-  searchMercadoLivreByName,
   type VipResolvedProduct,
 } from "@/lib/srv/vip-ml.server";
+import {
+  categoryPathAuthenticated,
+  resolveDirectInputAuthenticated,
+  searchMercadoLivreByNameAuthenticated,
+} from "@/lib/srv/vip-ml-auth.server";
 
 const searchSchema = z.object({
   query: z.string().trim().min(2).max(2048),
@@ -137,27 +139,25 @@ function snapshotSeed(value: any) {
   };
 }
 
-async function resolveSelectedProduct(productId: string, pending: any): Promise<VipResolvedProduct | null> {
-  const seed = {
-    ...snapshotSeed(pending?.product_snapshot),
-    title: pending?.title || pending?.product_snapshot?.title,
-    thumbnail: pending?.thumbnail || pending?.product_snapshot?.thumbnail,
-    price: Number(pending?.price || pending?.product_snapshot?.price || 0),
-    permalink: pending?.permalink || pending?.product_snapshot?.sourceUrl,
-  };
-
-  const direct = await resolveItem(productId, seed).catch(() => null);
-  if (direct) return direct;
-
-  const permalink = String(pending?.permalink || "");
+async function resolveSelectedProduct(db: any, productId: string, pending: any): Promise<VipResolvedProduct | null> {
+  const permalink = String(pending?.permalink || pending?.product_snapshot?.sourceUrl || "");
   if (permalink && isSafeMercadoLivreUrl(permalink)) {
-    const products = await resolveDirectInput(permalink).catch(() => []);
+    const products = await resolveDirectInputAuthenticated(db, permalink).catch(() => []);
     const exact = products.find((p) => p.itemId === normalizeMLB(productId));
     if (exact) return exact;
     if (products[0]) return products[0];
   }
 
-  return null;
+  // Último fallback para anúncios cujo /items continua público. Não é a rota
+  // principal do VIP reconstruído.
+  const seed = {
+    ...snapshotSeed(pending?.product_snapshot),
+    title: pending?.title || pending?.product_snapshot?.title,
+    thumbnail: pending?.thumbnail || pending?.product_snapshot?.thumbnail,
+    price: Number(pending?.price || pending?.product_snapshot?.price || 0),
+    permalink,
+  };
+  return resolveItem(productId, seed).catch(() => null);
 }
 
 async function loadPending(db: any, userId: string, pendingId: string) {
@@ -193,7 +193,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
         };
       }
 
-      const products = await searchMercadoLivreByName(data.query);
+      const products = await searchMercadoLivreByNameAuthenticated(context.supabase as any, data.query);
       if (!products.length) {
         return {
           ok: true as const,
@@ -216,7 +216,7 @@ export const assistantSearch = createServerFn({ method: "POST" })
     }
 
     const usage = await getUsage(context.supabase).catch(() => undefined);
-    const products = await resolveDirectInput(data.query);
+    const products = await resolveDirectInputAuthenticated(context.supabase as any, data.query);
     if (!products.length) {
       return {
         ok: true as const,
@@ -283,7 +283,7 @@ export const assistantFetchProductDetail = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => detailSchema.parse(data))
   .handler(async ({ data, context }) => {
     const pending = data.pendingId ? await loadPending(context.supabase, context.userId, data.pendingId) : null;
-    const product = await resolveSelectedProduct(data.productId, pending);
+    const product = await resolveSelectedProduct(context.supabase as any, data.productId, pending);
     if (!product) {
       return {
         ok: false as const,
@@ -391,7 +391,7 @@ export const assistantPublish = createServerFn({ method: "POST" })
 
     // Reconfirma o anúncio imediatamente antes de publicar. Se o endpoint estiver
     // indisponível, só reutiliza um snapshot recente já confirmado no fluxo.
-    let product = await resolveSelectedProduct(String(pending.ml_product_id), pending).catch(() => null);
+    let product = await resolveSelectedProduct(context.supabase as any, String(pending.ml_product_id), pending).catch(() => null);
     if (!product) {
       const snap = pending.product_snapshot;
       const age = snap?.resolvedAt ? Date.now() - new Date(snap.resolvedAt).getTime() : Number.POSITIVE_INFINITY;
@@ -432,7 +432,7 @@ export const assistantPublish = createServerFn({ method: "POST" })
       };
     }
 
-    const path = await categoryPath(product.categoryId);
+    const path = await categoryPathAuthenticated(context.supabase as any, product.categoryId);
     let localCategoryId = await mapMLCategoryToLocal(context.supabase as any, path);
     if (!localCategoryId) {
       const { data: fallback } = await context.supabase.from("categories").select("id").eq("slug", "outros").maybeSingle();
