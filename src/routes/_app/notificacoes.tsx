@@ -18,6 +18,7 @@ import {
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ type ActorProfile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  is_admin: boolean | null;
 };
 
 type SocialFields = {
@@ -110,6 +112,7 @@ function actionBadge(type: string) {
     return { Icon: MessageCircle, className: "bg-sky-500" };
   if (type === "follow" || type === "new_follower")
     return { Icon: UserPlus, className: "bg-violet-500" };
+  if (type === "new_message") return { Icon: MessageCircle, className: "bg-emerald-500" };
   return { Icon: Megaphone, className: "bg-[#FF6B00]" };
 }
 
@@ -146,7 +149,7 @@ function NotifPage() {
 
     supabase
       .from("profiles")
-      .select("id,display_name,avatar_url")
+      .select("id,display_name,avatar_url,is_admin")
       .in("id", actorIds)
       .then(({ data, error }) => {
         if (cancelled) return;
@@ -218,7 +221,6 @@ function NotifPage() {
               (notification.user_id === null && !social.actor_id);
             const hasActor = Boolean(social.actor_id);
             const Badge = actionBadge(notification.type);
-            const initial = (actor?.display_name || "U").trim().slice(0, 1).toUpperCase();
 
             const avatar = isSystem ? (
               <div className="relative h-11 w-11 shrink-0">
@@ -232,20 +234,15 @@ function NotifPage() {
                 </span>
               </div>
             ) : hasActor ? (
-              <div className="relative h-11 w-11 shrink-0">
-                {actor?.avatar_url ? (
-                  <img
-                    src={actor.avatar_url}
-                    alt={actor.display_name || "Usuário"}
-                    className="h-11 w-11 rounded-full border border-border object-cover"
-                  />
-                ) : (
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-sm font-black text-muted-foreground">
-                    {initial}
-                  </div>
-                )}
+              <div className="relative h-11 w-11 shrink-0 overflow-visible">
+                <ProfileAvatar
+                  avatarUrl={actor?.avatar_url}
+                  displayName={actor?.display_name}
+                  isAdmin={actor?.is_admin}
+                  className="h-11 w-11"
+                />
                 <span
-                  className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white ring-2 ring-background ${Badge.className}`}
+                  className={`absolute -bottom-0.5 -right-0.5 z-20 flex h-5 w-5 items-center justify-center rounded-full text-white ring-2 ring-background ${Badge.className}`}
                 >
                   <Badge.Icon className="h-2.5 w-2.5" />
                 </span>
