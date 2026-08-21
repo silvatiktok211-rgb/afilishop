@@ -1035,13 +1035,16 @@ export const assistantSelectProduct = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const admin = getAdmin();
+    // Esta operação é do próprio usuário e já é protegida por RLS.
+    // Usar o client autenticado evita depender de SUPABASE_SERVICE_ROLE_KEY
+    // no Preview/dev server e impede crash por configuração ausente.
+    const db = context.supabase;
     // Clean up old pendings for this user (keep only latest)
-    await admin
+    await db
       .from("vip_pending_publications" as any)
       .delete()
       .eq("user_id", context.userId);
-    const { data: row, error } = await admin
+    const { data: row, error } = await db
       .from("vip_pending_publications" as any)
       .insert({
         user_id: context.userId,
