@@ -224,11 +224,13 @@ function NotifPage() {
 
             const avatar = isSystem ? (
               <div className="relative h-11 w-11 shrink-0">
-                <img
-                  src="/icon-192.png"
-                  alt="AfiliShop"
-                  className="h-11 w-11 rounded-full border border-orange-100 bg-white object-cover shadow-sm"
-                />
+                <div className="h-11 w-11 overflow-hidden rounded-full border border-orange-100 bg-white shadow-sm ring-1 ring-black/5">
+                  <img
+                    src="/icon-192.png"
+                    alt="AfiliShop"
+                    className="block h-full w-full rounded-full object-cover"
+                  />
+                </div>
                 <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#FF6B00] text-white ring-2 ring-background">
                   <Megaphone className="h-2.5 w-2.5" />
                 </span>
