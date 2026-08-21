@@ -23,6 +23,9 @@ type ProfileAvatarProps = {
 
 type ResolvedTheme = "light" | "dark";
 
+const OFFICIAL_ACCOUNT_NAME = "afilishopp";
+const AVATAR_TO_FRAME_RATIO = 0.48;
+
 function getResolvedTheme(): ResolvedTheme {
   if (typeof window === "undefined") return "light";
   return resolveTheme(readThemePreference());
@@ -39,7 +42,7 @@ export function ProfileAvatar({
 }: ProfileAvatarProps) {
   const normalizedName = (displayName || "").trim().toLowerCase();
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
-  const hasRoyalFrame = normalizedName === "afilishopp";
+  const hasRoyalFrame = normalizedName === OFFICIAL_ACCOUNT_NAME;
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
   useEffect(() => {
@@ -80,68 +83,70 @@ export function ProfileAvatar({
     };
   }, [hasRoyalFrame]);
 
-  const frameStyle: CSSProperties = {
-    position: "absolute",
-    left: "50%",
-    top: "50%",
-    width: "178%",
-    height: "178%",
-    maxWidth: "none",
-    maxHeight: "none",
-    minWidth: 0,
-    transform: "translate(-50%, -50%)",
-    objectFit: "contain",
-    pointerEvents: "none",
-    userSelect: "none",
-    zIndex: 20,
-    filter:
-      resolvedTheme === "dark"
-        ? "contrast(1.14) saturate(1.18) brightness(1.08) drop-shadow(0 3px 7px rgba(0,0,0,.42))"
-        : "contrast(1.1) saturate(1.12) drop-shadow(0 3px 6px rgba(31,41,55,.22))",
-  };
-
-  const frameSrc =
+  const activeFrame =
     resolvedTheme === "dark" ? ADMIN_FRAME_DARK : ADMIN_FRAME_LIGHT;
+  const avatarPercent = `${AVATAR_TO_FRAME_RATIO * 100}%`;
+
+  const photo = avatarUrl ? (
+    <img
+      src={avatarUrl}
+      alt={alt || displayName || "Foto do perfil"}
+      loading="lazy"
+      decoding="async"
+      className={cn("block h-full w-full rounded-full object-cover", imageClassName)}
+    />
+  ) : fallback ? (
+    fallback
+  ) : (
+    <span
+      className={cn(
+        "font-black text-muted-foreground",
+        hasRoyalFrame ? "text-[0.5em]" : "text-[0.72em]",
+      )}
+    >
+      {initial}
+    </span>
+  );
+
+  if (!hasRoyalFrame) {
+    return (
+      <div
+        className={cn("relative shrink-0 overflow-visible rounded-full", className)}
+        style={style}
+      >
+        <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
+          {photo}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
-      className={cn(
-        "relative shrink-0 overflow-visible rounded-full",
-        hasRoyalFrame && "z-[1]",
-        className,
-      )}
+      className={cn("relative shrink-0 overflow-visible", className)}
       style={style}
-      data-admin-frame={hasRoyalFrame ? "true" : undefined}
-      data-frame-theme={hasRoyalFrame ? resolvedTheme : undefined}
+      data-admin-frame="true"
+      data-frame-theme={resolvedTheme}
     >
-      <div className="relative z-0 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
-        {avatarUrl ? (
-          <img
-            src={avatarUrl}
-            alt={alt || displayName || "Foto do perfil"}
-            loading="lazy"
-            decoding="async"
-            className={cn("block rounded-full object-cover", imageClassName)}
-            style={{ width: "100%", height: "100%", maxWidth: "100%" }}
-          />
-        ) : fallback ? (
-          fallback
-        ) : (
-          <span className="text-[0.72em] font-black text-muted-foreground">{initial}</span>
-        )}
+      <div
+        className="absolute left-1/2 top-1/2 flex items-center justify-center overflow-hidden rounded-full bg-muted"
+        style={{
+          width: avatarPercent,
+          height: avatarPercent,
+          transform: "translate(-50%, -50%)",
+        }}
+      >
+        {photo}
       </div>
 
-      {hasRoyalFrame ? (
-        <img
-          key={resolvedTheme}
-          src={frameSrc}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="absolute block"
-          style={frameStyle}
-        />
-      ) : null}
+      <img
+        key={resolvedTheme}
+        src={activeFrame}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 z-20 h-full w-full select-none object-contain"
+      />
     </div>
   );
 }
