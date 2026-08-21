@@ -111,22 +111,35 @@
 
 @layer base {
   * { border-color: var(--color-border); }
-  html, body {
+  html, body, #root {
     height: 100%;
+    width: 100%;
     max-width: 100%;
+    min-width: 0;
   }
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
-  body {
-    min-width: 0;
+  body, #root {
     overflow-x: hidden;
     overflow-x: clip;
+  }
+  body {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+  img, video, canvas {
+    max-width: 100%;
+  }
+  img, video {
+    height: auto;
+  }
+  button, input, textarea, select {
+    min-width: 0;
+    max-width: 100%;
   }
   h1, h2, h3, h4 {
     font-family: var(--font-display);
@@ -234,4 +247,42 @@
 /* O perfil deve ficar limpo: ações de sessão/conta pertencem à engrenagem. */
 .min-h-screen.bg-white.pb-28 > .max-w-2xl.mx-auto.px-4 > div:has(> button .lucide-log-out):has(.lucide-trash-2) {
   display: none !important;
+}
+
+/* Proteções responsivas para telas estreitas. */
+@media (max-width: 640px) {
+  .min-h-screen.bg-white.pb-28,
+  .min-h-screen.bg-white.pb-28 > .max-w-2xl,
+  .min-h-screen.bg-white.pb-28 > .max-w-2xl > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .min-h-screen.bg-white.pb-28 .mt-7.border-b > .flex {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .min-h-screen.bg-white.pb-28 .mt-7.border-b > .flex > button {
+    min-width: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+
+  .min-h-screen.bg-white.pb-28 .mt-7.border-b > .flex > button span {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10px;
+  }
+
+  .min-h-screen.bg-white.pb-28 .mt-5.flex.items-center.justify-center.gap-2 {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .min-h-screen.bg-white.pb-28 .mt-5.flex.items-center.justify-center.gap-2 > button {
+    flex: 1 1 138px;
+  }
 }
