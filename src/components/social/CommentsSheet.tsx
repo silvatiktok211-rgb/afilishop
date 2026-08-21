@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { Send, Trash2, CornerDownRight, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -14,7 +15,11 @@ type Comment = {
   content: string;
   created_at: string;
   parent_id: string | null;
-  profile?: { display_name: string | null; avatar_url: string | null } | null;
+  profile?: {
+    display_name: string | null;
+    avatar_url: string | null;
+    is_admin: boolean | null;
+  } | null;
 };
 
 export function CommentsSheet({
@@ -45,7 +50,7 @@ export function CommentsSheet({
     if (ids.length) {
       const { data: profs } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url")
+        .select("id,display_name,avatar_url,is_admin")
         .in("id", ids);
       const map = new Map((profs || []).map((p: any) => [p.id, p]));
       list.forEach((c) => (c.profile = map.get(c.user_id) || null));
@@ -74,7 +79,6 @@ export function CommentsSheet({
         roots.push(c);
       }
     });
-    // newest roots first
     roots.sort((a, b) => b.created_at.localeCompare(a.created_at));
     return { roots, repliesByParent };
   }, [items]);
@@ -107,11 +111,14 @@ export function CommentsSheet({
         to="/perfil/$userId"
         params={{ userId: c.user_id }}
         onClick={() => onOpenChange(false)}
-        className="h-9 w-9 rounded-full bg-orange-100 overflow-hidden shrink-0 hover:ring-2 hover:ring-orange-400 transition"
+        className="relative h-9 w-9 shrink-0 overflow-visible rounded-full transition hover:scale-[1.03]"
       >
-        {c.profile?.avatar_url && (
-          <img src={c.profile.avatar_url} className="h-full w-full object-cover" />
-        )}
+        <ProfileAvatar
+          avatarUrl={c.profile?.avatar_url}
+          displayName={c.profile?.display_name}
+          isAdmin={c.profile?.is_admin}
+          className="h-9 w-9"
+        />
       </Link>
       <div className="flex-1 min-w-0">
         <Link
