@@ -12,10 +12,10 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { FollowButton } from "@/components/social/FollowButton";
 import { VerificationBadge } from "@/components/VerificationBadge";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 export const Route = createFileRoute("/_app/perfil/$userId")({
   head: ({ params }) => {
@@ -46,6 +46,7 @@ type Profile = {
   avatar_url: string | null;
   bio: string | null;
   verification_type: string | null;
+  is_admin: boolean | null;
 };
 
 type Video = {
@@ -100,7 +101,7 @@ function PublicProfile() {
       ] = await Promise.all([
         supabase
           .from("profiles")
-          .select("id,display_name,avatar_url,bio,verification_type")
+          .select("id,display_name,avatar_url,bio,verification_type,is_admin")
           .eq("id", userId)
           .maybeSingle(),
         supabase
@@ -217,16 +218,13 @@ function PublicProfile() {
       </header>
 
       <main className="mx-auto max-w-2xl">
-        <section className="px-5 pb-5 pt-6 text-center">
-          <Avatar className="mx-auto h-24 w-24 border border-[#E5E7EB]">
-            <AvatarImage
-              src={profile.avatar_url || undefined}
-              alt={profile.display_name || "Foto do perfil"}
-            />
-            <AvatarFallback className="bg-[#F5F5F6] text-2xl font-black text-[#111827]">
-              {profile.display_name?.charAt(0)?.toUpperCase() || "U"}
-            </AvatarFallback>
-          </Avatar>
+        <section className={`px-5 pb-5 text-center ${profile.is_admin ? "pt-10" : "pt-6"}`}>
+          <ProfileAvatar
+            avatarUrl={profile.avatar_url}
+            displayName={profile.display_name}
+            isAdmin={profile.is_admin}
+            className="mx-auto h-24 w-24 text-2xl"
+          />
 
           <div className="mt-3 flex items-center justify-center gap-1.5">
             <h1 className="text-lg font-black tracking-tight text-[#111827]">
