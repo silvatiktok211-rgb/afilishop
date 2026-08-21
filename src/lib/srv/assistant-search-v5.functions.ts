@@ -193,7 +193,36 @@ async function enrichCatalogOffer(product: SearchProduct): Promise<SearchProduct
       .filter((entry: any) => entry.info.price > 0)
       .sort((a: any, b: any) => a.info.price - b.info.price);
 
-    const best = offers[0];
+    let best = offers[0];
+    if (!best) {
+      // Algumas respostas de /products/{id}/items trazem somente o item_id,
+      // sem o preço. Confirme o preço atual da oferta antes de descartá-la.
+      for (const offer of list.slice(0, 6)) {
+        const itemId = normalizeMLB(
+          typeof offer === "string" ? offer : offer?.item_id || offer?.id,
+        );
+        if (!itemId) continue;
+
+        const [saleResponse, itemResponse] = await Promise.all([
+          callML(`/items/${itemId}/sale_price?context=channel_marketplace`, {
+            signal: AbortSignal.timeout(7000),
+          }).then(readJson).catch(() => null),
+          callML(`/items/${itemId}`, {
+            signal: AbortSignal.timeout(7000),
+          }).then(readJson).catch(() => null),
+        ]);
+        const saleInfo = priceFromPayload(saleResponse);
+        const itemInfo = priceFromPayload(itemResponse);
+        const info = saleInfo.price > 0 ? saleInfo : itemInfo;
+        if (info.price <= 0) continue;
+
+        best = {
+          offer: { ...(typeof offer === "object" ? offer : {}), ...itemResponse, item_id: itemId },
+          info,
+        };
+        break;
+      }
+    }
     if (!best) return product;
 
     const itemId = normalizeMLB(best.offer?.item_id || best.offer?.id);
@@ -261,9 +290,7 @@ async function officialDomainFallback(query: string): Promise<SearchProduct[]> {
     }
 
     const enriched = await Promise.all(unique.map(enrichCatalogOffer));
-    const priced = enriched.filter((product) => product.price > 0);
-    const unpriced = enriched.filter((product) => product.price <= 0);
-    return [...priced, ...unpriced].slice(0, 3);
+    return enriched.filter((product) => product.price > 0).slice(0, 3);
   } catch {
     return [];
   }

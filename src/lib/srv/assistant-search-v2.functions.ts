@@ -269,7 +269,13 @@ async function resolveCatalog(
   // em seguida, confirmamos o preço oficial do item MLB em /sale_price.
   const ordered = list
     .slice(0, 20)
-    .sort((a: any, b: any) => priceFromPayload(b).price - priceFromPayload(a).price);
+    // A API não garante a ordem das ofertas. Use primeiro a oferta ativa de
+    // menor preço, em vez de escolher acidentalmente a mais cara do catálogo.
+    .sort((a: any, b: any) => {
+      const priceA = priceFromPayload(a).price || Number.POSITIVE_INFINITY;
+      const priceB = priceFromPayload(b).price || Number.POSITIVE_INFINITY;
+      return priceA - priceB;
+    });
 
   for (const offer of ordered.slice(0, 6)) {
     const itemId = normalizeMLB(

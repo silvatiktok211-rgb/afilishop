@@ -902,7 +902,10 @@ export const assistantSearch = createServerFn({ method: "POST" })
         if (Number(result.price) > 0) return result;
         try {
           const catalogId = result.catalog_product_id || result.id;
-          const isCatalog = Boolean(result.catalog_product_id) || /^MLB\d{6,15}$/i.test(result.id);
+          // IDs de anúncio e de catálogo usam o mesmo formato MLB + números.
+          // Portanto, o formato do ID não distingue os dois recursos: apenas a
+          // presença explícita de catalog_product_id indica resultado de catálogo.
+          const isCatalog = Boolean(result.catalog_product_id);
           let priceInfo = { price: 0, original_price: null as number | null };
 
           if (isCatalog) {
