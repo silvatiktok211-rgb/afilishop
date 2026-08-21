@@ -46,8 +46,8 @@ export {
 export {
   assistantGetUsage,
   assistantGetSearchDebug,
-  assistantSelectProduct,
 } from "@/lib/srv/assistant.functions";
+export { assistantSelectProduct } from "@/lib/srv/assistant-select-safe.functions";
 export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
 export { assistantSearch } from "@/lib/srv/assistant-search-v5.functions";
 export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
