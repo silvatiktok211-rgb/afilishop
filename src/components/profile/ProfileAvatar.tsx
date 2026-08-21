@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 type ProfileAvatarProps = {
@@ -9,6 +9,7 @@ type ProfileAvatarProps = {
   imageClassName?: string;
   fallback?: ReactNode;
   alt?: string;
+  style?: CSSProperties;
 };
 
 /**
@@ -17,9 +18,8 @@ type ProfileAvatarProps = {
  * - Usuários comuns mantêm o avatar circular normal.
  * - A moldura real é exclusiva do perfil oficial Afilishopp.
  * - A moldura troca automaticamente com a classe global `dark`.
- *
- * A moldura cresce para fora do avatar, então a foto continua legível em
- * perfil, comentários, notificações e conversas sem alterar o layout da linha.
+ * - As imagens da moldura são backgrounds absolutos: se um asset falhar,
+ *   ele nunca cria uma caixa de imagem quebrada nem altera o layout.
  */
 export function ProfileAvatar({
   avatarUrl,
@@ -29,11 +29,25 @@ export function ProfileAvatar({
   imageClassName,
   fallback,
   alt,
+  style,
 }: ProfileAvatarProps) {
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
   const hasRoyalFrame =
     Boolean(isAdmin) &&
     (displayName || "").trim().toLowerCase() === "afilishopp";
+
+  const frameStyle = (src: string): CSSProperties => ({
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    width: "168%",
+    height: "168%",
+    transform: "translate(-50%, -50%)",
+    backgroundImage: `url(${src})`,
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "center",
+    backgroundSize: "contain",
+  });
 
   return (
     <div
@@ -42,8 +56,16 @@ export function ProfileAvatar({
         hasRoyalFrame && "z-[1]",
         className,
       )}
+      style={style}
       data-admin-frame={hasRoyalFrame ? "true" : undefined}
     >
+      {hasRoyalFrame ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-[5%] z-[-1] rounded-full ring-2 ring-amber-400/45 dark:ring-sky-400/40"
+        />
+      ) : null}
+
       <div className="relative z-0 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
         {avatarUrl ? (
           <img
@@ -51,7 +73,7 @@ export function ProfileAvatar({
             alt={alt || displayName || "Foto do perfil"}
             loading="lazy"
             decoding="async"
-            className={cn("h-full w-full object-cover", imageClassName)}
+            className={cn("block h-full w-full rounded-full object-cover", imageClassName)}
           />
         ) : fallback ? (
           fallback
@@ -62,19 +84,15 @@ export function ProfileAvatar({
 
       {hasRoyalFrame ? (
         <>
-          <img
-            src="/frames/admin-frame-light.webp"
-            alt=""
+          <span
             aria-hidden="true"
-            draggable={false}
-            className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-[168%] w-[168%] max-w-none -translate-x-1/2 -translate-y-1/2 select-none object-contain dark:hidden"
+            className="pointer-events-none absolute z-10 block select-none dark:hidden"
+            style={frameStyle("/frames/admin-frame-light.webp?v=3")}
           />
-          <img
-            src="/frames/admin-frame-dark.webp"
-            alt=""
+          <span
             aria-hidden="true"
-            draggable={false}
-            className="pointer-events-none absolute left-1/2 top-1/2 z-10 hidden h-[168%] w-[168%] max-w-none -translate-x-1/2 -translate-y-1/2 select-none object-contain dark:block"
+            className="pointer-events-none absolute z-10 hidden select-none dark:block"
+            style={frameStyle("/frames/admin-frame-dark.webp?v=3")}
           />
         </>
       ) : null}
