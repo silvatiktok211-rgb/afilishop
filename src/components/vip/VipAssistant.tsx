@@ -485,7 +485,7 @@ export function VipAssistant() {
     pushAssistant("🧪 Iniciando teste de categorias no Mercado Livre...");
 
     try {
-      const result: any = await mlTestCategoriesFn({ data: {} });
+      const result: any = await mlTestCategoriesFn();
 
       if (!result.ok) {
         pushAssistant(`❌ Erro no teste: ${result.error}`);
