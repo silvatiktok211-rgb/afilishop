@@ -1,0 +1,65 @@
+name: Apply tested ML search fix
+
+on:
+  push:
+    paths:
+      - .github/workflows/apply-tested-ml-fix.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply-fix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply tested TanStack server function fixes
+        shell: bash
+        run: |
+          python <<'PY'
+          from pathlib import Path
+
+          vip = Path('src/components/vip/VipAssistant.tsx')
+          s = vip.read_text()
+          old = 'const result: any = await mlSearchByNameOrLinkFn({ input: inputQuery });'
+          new = 'const result: any = await mlSearchByNameOrLinkFn({ data: { input: inputQuery } });'
+          assert old in s, 'old mlSearchByNameOrLinkFn call not found'
+          s = s.replace(old, new, 1)
+          old = 'const result: any = await mlTestCategoriesFn();'
+          new = 'const result: any = await mlTestCategoriesFn({ data: {} });'
+          assert old in s, 'old mlTestCategoriesFn call not found'
+          s = s.replace(old, new, 1)
+          vip.write_text(s)
+
+          ml = Path('src/lib/srv/assistant-ml-link-search.functions.ts')
+          s = ml.read_text()
+          old = '.inputValidator((data: unknown) =>'
+          new = '.inputValidator((d: unknown) =>'
+          assert old in s, 'old inputValidator signature not found'
+          s = s.replace(old, new, 1)
+          old = '      .parse(data)\n  )'
+          new = '      .parse(d)\n  )'
+          assert old in s, 'old parse(data) not found'
+          s = s.replace(old, new, 1)
+          old = '      const input = data.input.trim();\n      const limit = data.limit || 10;'
+          new = '      const input = (data as { input: string; limit?: number }).input.trim();\n      const limit = (data as { input: string; limit?: number }).limit || 10;'
+          assert old in s, 'old data access not found'
+          s = s.replace(old, new, 1)
+          ml.write_text(s)
+          PY
+
+      - name: Remove one-time workflow
+        run: rm .github/workflows/apply-tested-ml-fix.yml
+
+      - name: Commit tested fix
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/components/vip/VipAssistant.tsx src/lib/srv/assistant-ml-link-search.functions.ts .github/workflows/apply-tested-ml-fix.yml
+          git commit -m "fix: apply tested ML search server function calls"
+          git push origin HEAD:main
