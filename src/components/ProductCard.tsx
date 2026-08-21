@@ -72,9 +72,11 @@ export const ProductCard = memo(function ProductCard({
 
   const tier = product.priority_tier ?? 0;
   const badge = TIER_BADGE[tier];
+  // Para publicações VIP, o destino de compra deve ser o link de afiliado salvo.
+  // A URL original fica apenas como fallback técnico quando não houver afiliado.
   const href =
-    product.original_affiliate_url ||
     product.affiliate_url ||
+    product.original_affiliate_url ||
     settings.global_affiliate_link;
 
   const hasRating =
@@ -188,12 +190,8 @@ export const ProductCard = memo(function ProductCard({
                 {product.rating!.toFixed(1)}
               </span>
             ) : null}
-            {hasRating && hasSales ? (
-              <span className="opacity-50">•</span>
-            ) : null}
-            {hasSales ? (
-              <span>{formatCompact(product.sales_count!)} vendidos</span>
-            ) : null}
+            {hasRating && hasSales ? <span className="opacity-50">•</span> : null}
+            {hasSales ? <span>{formatCompact(product.sales_count!)} vendidos</span> : null}
           </div>
         ) : null}
 
