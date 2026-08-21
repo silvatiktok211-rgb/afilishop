@@ -43,19 +43,24 @@ export {
   requestExtraSlots,
   getPremiumSettings,
 } from "@/lib/srv/premium.functions";
+
+// VIP rebuilt engine: one source of truth for search, selection, detail,
+// affiliate validation, publication and deletion. The old V2/V3/V4/V5
+// cascade is intentionally bypassed here.
 export {
   assistantGetUsage,
-  assistantGetSearchDebug,
-} from "@/lib/srv/assistant.functions";
-export { assistantSelectProduct } from "@/lib/srv/assistant-select-safe.functions";
-export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
-export { assistantSearch } from "@/lib/srv/assistant-search-v5.functions";
-export { assistantFetchProductDetail } from "@/lib/srv/assistant-detail-price.functions";
-export {
+  assistantSearch,
+  assistantSelectProduct,
+  assistantFetchProductDetail,
   assistantValidateAffiliate,
   assistantPublish,
   deleteMLProduct,
-} from "@/lib/srv/assistant-publication-ux.functions";
+} from "@/lib/srv/vip-engine.functions";
+
+// Debug/history remains available from the legacy module for admin tooling only.
+export { assistantGetSearchDebug } from "@/lib/srv/assistant.functions";
+export { assistantChat } from "@/lib/srv/assistant-chat-ux.functions";
+
 export {
   runSeoAgent,
   runTrendsAgent,
