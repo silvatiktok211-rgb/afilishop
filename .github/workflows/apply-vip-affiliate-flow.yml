@@ -1,3 +1,4 @@
+# Existing workflow trigger commit: the workflow is already present on main.
 name: Apply VIP affiliate flow
 
 on:
