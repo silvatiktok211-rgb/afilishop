@@ -74,7 +74,10 @@ export const assistantSearch = createServerFn({ method: "POST" })
     }
 
     const parsed = parseMLUrl(data.query);
-    const itemId = normalizeMLB(parsed.itemId || parsed.mlb || data.query);
+    const isCatalogPath = /^https?:\/\//i.test(data.query) && /\/p\/MLB-?\d{6,15}/i.test(data.query);
+    const itemId = normalizeMLB(
+      parsed.itemId || (!isCatalogPath ? parsed.mlb || data.query : ""),
+    );
 
     // MLBU puro não possui item_id até resolvermos o User Product. Deixe a V3
     // fazer a ponte MLBU -> seller -> items/search -> MLB.
@@ -91,6 +94,8 @@ export const assistantSearch = createServerFn({ method: "POST" })
       if (!response.ok) {
         const body = await response.text().catch(() => "");
         if (looksLikePermissionDenied(response.status, body)) {
+          const fallback: any = await previousAssistantSearch({ data }).catch(() => null);
+          if (Array.isArray(fallback?.results) && fallback.results.length > 0) return fallback;
           const usage = await getUsageSafely();
           return {
             ok: true as const,

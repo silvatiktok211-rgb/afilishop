@@ -171,7 +171,6 @@ function normalizeCatalogProduct(product: any, expectedDomain: string): SearchPr
 }
 
 async function enrichCatalogOffer(product: SearchProduct): Promise<SearchProduct> {
-  if (product.price > 0) return product;
   const catalogId = normalizeMLB(product.catalog_product_id || product.id);
   if (!catalogId) return product;
 
@@ -188,56 +187,74 @@ async function enrichCatalogOffer(product: SearchProduct): Promise<SearchProduct
           ? payload.items
           : [];
 
-    const offers = list
-      .map((offer: any) => ({ offer, info: priceFromPayload(offer) }))
-      .filter((entry: any) => entry.info.price > 0)
-      .sort((a: any, b: any) => a.info.price - b.info.price);
+    const candidates = list
+      .map((offer: any) => ({
+        offer,
+        itemId: normalizeMLB(typeof offer === "string" ? offer : offer?.item_id || offer?.id),
+      }))
+      .filter((entry: any) => Boolean(entry.itemId))
+      .slice(0, 6);
 
-    let best = offers[0];
-    if (!best) {
-      // Algumas respostas de /products/{id}/items trazem somente o item_id,
-      // sem o preço. Confirme o preço atual da oferta antes de descartá-la.
-      for (const offer of list.slice(0, 6)) {
-        const itemId = normalizeMLB(
-          typeof offer === "string" ? offer : offer?.item_id || offer?.id,
-        );
-        if (!itemId) continue;
-
-        const [saleResponse, itemResponse] = await Promise.all([
+    const resolved = await Promise.all(
+      candidates.map(async ({ offer, itemId }: any) => {
+        const [saleResponse, pricesResponse, itemResponse] = await Promise.all([
           callML(`/items/${itemId}/sale_price?context=channel_marketplace`, {
+            signal: AbortSignal.timeout(7000),
+          }).then(readJson).catch(() => null),
+          callML(`/items/${itemId}/prices`, {
             signal: AbortSignal.timeout(7000),
           }).then(readJson).catch(() => null),
           callML(`/items/${itemId}`, {
             signal: AbortSignal.timeout(7000),
           }).then(readJson).catch(() => null),
         ]);
-        const saleInfo = priceFromPayload(saleResponse);
-        const itemInfo = priceFromPayload(itemResponse);
-        const info = saleInfo.price > 0 ? saleInfo : itemInfo;
-        if (info.price <= 0) continue;
 
-        best = {
-          offer: { ...(typeof offer === "object" ? offer : {}), ...itemResponse, item_id: itemId },
-          info,
-        };
-        break;
-      }
-    }
+        const saleInfo = priceFromPayload(saleResponse);
+        const pricesInfo = priceFromPayload(pricesResponse);
+        const itemInfo = priceFromPayload(itemResponse);
+        const offerInfo = priceFromPayload(offer);
+        const info =
+          saleInfo.price > 0
+            ? saleInfo
+            : pricesInfo.price > 0
+              ? pricesInfo
+              : itemInfo.price > 0
+                ? itemInfo
+                : offerInfo;
+
+        if (info.price <= 0) return null;
+        return { offer, itemId, itemResponse, info };
+      }),
+    );
+
+    const best = resolved
+      .filter((entry): entry is any => Boolean(entry && entry.info.price > 0))
+      .sort((a, b) => a.info.price - b.info.price)[0];
+
     if (!best) return product;
 
-    const itemId = normalizeMLB(best.offer?.item_id || best.offer?.id);
     return {
       ...product,
-      id: itemId || product.id,
-      item_id: itemId || null,
+      id: best.itemId,
+      item_id: best.itemId,
       catalog_product_id: catalogId,
-      user_product_id: normalizeMLBU(best.offer?.user_product_id) || product.user_product_id || null,
+      user_product_id:
+        normalizeMLBU(best.itemResponse?.user_product_id || best.offer?.user_product_id) ||
+        product.user_product_id ||
+        null,
       price: best.info.price,
       original_price: best.info.original_price ?? product.original_price,
-      permalink: String(best.offer?.permalink || product.permalink).replace("http://", "https://"),
-      free_shipping: Boolean(best.offer?.shipping?.free_shipping ?? product.free_shipping),
-      seller_id: best.offer?.seller_id ?? null,
-      seller: best.offer?.seller?.nickname ?? product.seller,
+      permalink: String(
+        best.itemResponse?.permalink || best.offer?.permalink || product.permalink,
+      ).replace("http://", "https://"),
+      free_shipping: Boolean(
+        best.itemResponse?.shipping?.free_shipping ??
+          best.offer?.shipping?.free_shipping ??
+          product.free_shipping,
+      ),
+      seller_id: best.itemResponse?.seller_id ?? best.offer?.seller_id ?? null,
+      seller:
+        best.itemResponse?.seller?.nickname ?? best.offer?.seller?.nickname ?? product.seller,
     };
   } catch {
     return product;

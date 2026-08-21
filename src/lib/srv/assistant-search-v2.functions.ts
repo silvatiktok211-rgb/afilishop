@@ -227,20 +227,25 @@ async function resolveUserProduct(
     .catch(() => null);
 
   const itemIds = Array.isArray(search?.results) ? search.results : [];
-  for (const entry of itemIds.slice(0, 5)) {
-    const itemId = normalizeMLB(
-      typeof entry === "string" ? entry : entry?.id || entry?.item_id,
-    );
-    if (!itemId) continue;
-    const resolved = await resolveItem(itemId, callML, {
-      ...seed,
-      user_product_id: upId,
-      seller_id: resolvedSellerId,
-    });
-    if (resolved) return resolved;
-  }
+  const resolvedItems = await Promise.all(
+    itemIds.slice(0, 5).map(async (entry: any) => {
+      const itemId = normalizeMLB(
+        typeof entry === "string" ? entry : entry?.id || entry?.item_id,
+      );
+      if (!itemId) return null;
+      return resolveItem(itemId, callML, {
+        ...seed,
+        user_product_id: upId,
+        seller_id: resolvedSellerId,
+      });
+    }),
+  );
 
-  return null;
+  const pricedItems = resolvedItems
+    .filter((item): item is any => Boolean(item && positive(item.price) > 0))
+    .sort((a, b) => positive(a.price) - positive(b.price));
+
+  return pricedItems[0] || null;
 }
 
 async function resolveCatalog(
@@ -277,28 +282,32 @@ async function resolveCatalog(
       return priceA - priceB;
     });
 
-  for (const offer of ordered.slice(0, 6)) {
-    const itemId = normalizeMLB(
-      typeof offer === "string" ? offer : offer?.item_id || offer?.id,
-    );
-    if (!itemId) continue;
+  const resolvedOffers = await Promise.all(
+    ordered.slice(0, 6).map(async (offer: any) => {
+      const itemId = normalizeMLB(
+        typeof offer === "string" ? offer : offer?.item_id || offer?.id,
+      );
+      if (!itemId) return null;
 
-    const resolved = await resolveItem(itemId, callML, {
-      ...seed,
-      ...offer,
-      catalog_product_id: id,
-      user_product_id: normalizeMLBU(offer?.user_product_id) || seed?.user_product_id,
-      seller_id: offer?.seller_id ?? seed?.seller_id,
-      price: priceFromPayload(offer).price || seed?.price,
-      original_price:
-        priceFromPayload(offer).original_price ?? seed?.original_price ?? null,
-    });
-    if (resolved) return resolved;
-  }
+      return resolveItem(itemId, callML, {
+        ...seed,
+        ...(typeof offer === "object" ? offer : {}),
+        catalog_product_id: id,
+        user_product_id: normalizeMLBU(offer?.user_product_id) || seed?.user_product_id,
+        seller_id: offer?.seller_id ?? seed?.seller_id,
+        price: priceFromPayload(offer).price || seed?.price,
+        original_price:
+          priceFromPayload(offer).original_price ?? seed?.original_price ?? null,
+      });
+    }),
+  );
 
-  // Alguns produtos de catálogo não têm winner/oferta ativa. Nesse caso não
-  // inventamos preço e não devolvemos o card ao usuário.
-  return null;
+  const pricedOffers = resolvedOffers
+    .filter((item): item is any => Boolean(item && positive(item.price) > 0))
+    .sort((a, b) => positive(a.price) - positive(b.price));
+
+  // O valor final é o preço confirmado do item MLB, não o preço-resumo do catálogo.
+  return pricedOffers[0] || null;
 }
 
 async function resolveCandidate(candidate: any, callML: MlCaller): Promise<any | null> {

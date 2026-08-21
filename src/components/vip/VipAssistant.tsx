@@ -10,10 +10,6 @@ import {
   assistantPublish,
   assistantChat,
   deleteMLProduct,
-  mlSearchByNameOrLink,
-  mlTestMultipleCategories,
-  getExampleMlbProducts,
-  getTestCategories,
 } from "@/lib/server-functions";
 import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,6 +69,19 @@ function greetingForLocalDevice() {
   return "Boa noite! O que vamos publicar hoje?";
 }
 
+function isMercadoLivreDirectInput(value: string) {
+  const input = value.trim();
+  if (/^(?:MLB-?\d{6,15}|MLBU\d{6,18}|\d{6,15})$/i.test(input)) return true;
+  if (!/^https?:\/\//i.test(input)) return false;
+  try {
+    return /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i.test(
+      new URL(input).hostname,
+    );
+  } catch {
+    return false;
+  }
+}
+
 type ProductDetail = {
   productId: string;
   title: string;
@@ -100,8 +109,6 @@ export function VipAssistant() {
   const publish = useServerFn(assistantPublish);
   const chat = useServerFn(assistantChat);
   const delMl = useServerFn(deleteMLProduct);
-  const mlSearchByNameOrLinkFn = useServerFn(mlSearchByNameOrLink);
-  const mlTestCategoriesFn = useServerFn(mlTestMultipleCategories);
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
@@ -168,7 +175,8 @@ export function VipAssistant() {
 
 
   const runSearch = async (queryText: string, displayLabel?: string, expand = false) => {
-    if (usage && usage.remaining <= 0) {
+    const directMlInput = isMercadoLivreDirectInput(queryText);
+    if (usage && usage.remaining <= 0 && !directMlInput) {
       const r: any = await chat({ data: { stage: "limit_reached" } });
       pushAssistant(r?.message);
       setStage("limit");
@@ -182,7 +190,7 @@ export function VipAssistant() {
       if (!res.ok) {
         if (res.error === "daily_limit_reached") {
           setStage("limit");
-          setUsage(res.usage);
+          if (res.usage) setUsage(res.usage);
           pushAssistant(res.message);
         } else {
           setStage("greeting");
@@ -407,128 +415,19 @@ export function VipAssistant() {
     }
   };
 
-  /**
-   * Testa busca por nome ou link de compartilhamento
-   */
-  const onTestMlSearch = async (inputQuery: string) => {
-    if (!inputQuery.trim()) {
-      pushAssistant("❌ Por favor, digite um nome de produto ou cole um link do Mercado Livre.");
-      return;
-    }
-
-    setLoading(true);
-    pushUser(inputQuery);
-    pushAssistant("🔍 Buscando no Mercado Livre...");
-
+  const pasteSearchFromClipboard = async () => {
     try {
-      const result: any = await mlSearchByNameOrLinkFn({ data: { input: inputQuery } });
-
-      if (!result.ok) {
-        pushAssistant(`❌ ${result.message || "Erro na busca"}`);
-        setStage("greeting");
-        return;
-      }
-
-      if (!result.results || result.results.length === 0) {
-        pushAssistant(`❌ Nenhum produto encontrado para "${inputQuery}". Tente outro termo de busca.`);
-        setStage("greeting");
-        return;
-      }
-
-      const resultsMsg = result.results
-        .slice(0, 5)
-        .map(
-          (p: any, i: number) =>
-            `${i + 1}. *${p.title?.substring(0, 50)}...*\nPreço: R$ ${p.price?.toFixed(2).replace(".", ",") || "N/A"}`
-        )
-        .join("\n\n");
-
-      pushAssistant(
-        `✅ Encontrei ${result.resultCount} produto(s) em ${result.searchTime}ms:\n\n${resultsMsg}\n\nQual você gostaria de publicar? Clique para selecionar.`
-      );
-
-      setMessages((m) => [
-        ...m,
-        {
-          id: Math.random().toString(36).slice(2, 10),
-          role: "results" as const,
-          results: result.results.map((p: any) => ({
-            id: p.id,
-            title: p.title || "",
-            description: p.description,
-            price: p.price || 0,
-            original_price: p.original_price,
-            thumbnail: p.thumbnail || "",
-            permalink: p.permalink || "",
-            free_shipping: p.free_shipping || false,
-            sold_quantity: p.sold_quantity || 0,
-            rating: p.rating,
-            rating_count: p.rating_count,
-            seller: p.seller,
-          })),
-        },
-      ]);
-
-      setStage("results");
-    } catch (error) {
-      pushAssistant(`❌ Erro: ${(error as any)?.message || "Falha na busca"}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * Testa buscas em múltiplas categorias
-   */
-  const onTestCategories = async () => {
-    setLoading(true);
-    pushAssistant("🧪 Iniciando teste de categorias no Mercado Livre...");
-
-    try {
-      const result: any = await mlTestCategoriesFn();
-
-      if (!result.ok) {
-        pushAssistant(`❌ Erro no teste: ${result.error}`);
-        return;
-      }
-
-      let report = `✅ Teste concluído em ${result.totalTime}ms\n\n`;
-      report += `📊 Categorias testadas: ${result.categories}\n\n`;
-
-      for (const [categoryName, categoryData] of Object.entries(result.results)) {
-        const data = categoryData as any;
-
-        if (categoryName === "MLB Examples") {
-          report += `\n🔗 **Exemplos MLB (2 código):**\n`;
-          data.products?.forEach((p: any, i: number) => {
-            if (p.error) {
-              report += `  ${i + 1}. ❌ ${p.id} - ${p.error}\n`;
-            } else {
-              report += `  ${i + 1}. ✅ ${p.title?.substring(0, 40) || p.id} - R$ ${p.price}\n`;
-            }
-          });
-        } else {
-          report += `\n🏷️ **${categoryName}:**\n`;
-          let successCount = 0;
-          data.searches?.forEach((search: any) => {
-            if (search.found > 0) successCount++;
-            const status = search.found > 0 ? "✅" : "❌";
-            report += `  ${status} "${search.query}": ${search.found} encontrado(s)\n`;
-          });
-          report += `   Sucesso: ${successCount}/${data.searches?.length}\n`;
-        }
-      }
-
-      pushAssistant(report);
-    } catch (error) {
-      pushAssistant(`❌ Erro no teste: ${(error as any)?.message}`);
-    } finally {
-      setLoading(false);
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return;
+      setInput(text);
+      if (isMercadoLivreDirectInput(text)) toast.success("Link do Mercado Livre colado.");
+    } catch {
+      toast.info("Cole o link manualmente no campo de busca.");
     }
   };
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-hidden mb-4">
+    <div className="w-full min-w-0 max-w-full rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-x-hidden overflow-y-visible mb-4">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-100 bg-gradient-to-r from-orange-50 to-white">
         <div className="relative">
@@ -598,7 +497,7 @@ export function VipAssistant() {
             return (
               <div key={m.id} className="flex items-end gap-2">
                 <AiAvatar url={avatarUrl} size="sm" />
-                <div className="max-w-[80%] rounded-2xl rounded-bl-sm bg-white border border-zinc-100 px-3 py-2 text-sm text-zinc-800 shadow-sm">
+                <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm bg-white border border-zinc-100 px-3 py-2 text-sm text-zinc-800 shadow-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                   {m.text}
                 </div>
               </div>
@@ -607,7 +506,7 @@ export function VipAssistant() {
           if (m.role === "user") {
             return (
               <div key={m.id} className="flex justify-end">
-                <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-orange-100 text-zinc-900 px-3 py-2 text-sm shadow-sm">
+                <div className="min-w-0 max-w-[85%] rounded-2xl rounded-br-sm bg-orange-100 text-zinc-900 px-3 py-2 text-sm shadow-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                   {m.text}
                 </div>
               </div>
@@ -616,7 +515,7 @@ export function VipAssistant() {
           return (
             <div key={m.id} className="flex items-start gap-2">
               <AiAvatar url={avatarUrl} size="sm" />
-              <div className="flex-1 space-y-2">
+              <div className="flex-1 min-w-0 space-y-2">
                 {m.results.map((p) => {
                   const selected = m.selectedId === p.id;
                   const disabled = !!m.selectedId && !selected;
@@ -626,7 +525,7 @@ export function VipAssistant() {
                       type="button"
                       disabled={disabled || loading}
                       onClick={() => onSelect(p)}
-                      className={`w-full flex gap-3 items-start p-2.5 rounded-2xl border bg-white text-left transition ${
+                      className={`w-full min-w-0 overflow-hidden flex gap-2 sm:gap-3 items-start p-2 sm:p-2.5 rounded-2xl border bg-white text-left transition ${
                         selected
                           ? "border-[#FF6B00] shadow-md ring-2 ring-orange-200"
                           : disabled
@@ -634,7 +533,7 @@ export function VipAssistant() {
                           : "border-zinc-200 hover:border-[#FF6B00]/60 hover:shadow-sm"
                       }`}
                     >
-                      <div className="relative h-20 w-20 rounded-xl overflow-hidden bg-white border border-zinc-100 shrink-0">
+                      <div className="relative h-16 w-16 sm:h-20 sm:w-20 rounded-xl overflow-hidden bg-white border border-zinc-100 shrink-0">
                         {p.thumbnail && (
                           <img src={p.thumbnail} alt="" className="h-full w-full object-contain p-1" />
                         )}
@@ -645,9 +544,9 @@ export function VipAssistant() {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold line-clamp-2 text-zinc-800">{p.title}</p>
+                        <p className="text-[11px] sm:text-xs font-semibold line-clamp-2 text-zinc-800 break-words [overflow-wrap:anywhere]">{p.title}</p>
                         {p.description && (
-                          <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5">{p.description}</p>
+                          <p className="text-[10px] text-zinc-500 line-clamp-2 mt-0.5 break-words [overflow-wrap:anywhere]">{p.description}</p>
                         )}
                         {p.price > 0 && <p className="text-sm font-black text-[#FF6B00] mt-0.5">{brl(p.price)}</p>}
                         {p.price <= 0 && (
@@ -769,7 +668,7 @@ export function VipAssistant() {
               </div>
 
               <div className="px-3 py-2.5 border-b border-zinc-100">
-                <p className="text-sm font-semibold text-zinc-900 line-clamp-2">{detail?.title || selectedProduct.title}</p>
+                <p className="text-sm font-semibold text-zinc-900 line-clamp-2 break-words [overflow-wrap:anywhere]">{detail?.title || selectedProduct.title}</p>
                 <div className="flex items-baseline gap-2 mt-1">
                   {detail?.original_price && detail.original_price > (detail?.price ?? 0) && (
                     <span className="text-xs text-zinc-400 line-through">{brl(detail.original_price)}</span>
@@ -849,7 +748,7 @@ export function VipAssistant() {
                   <div className="space-y-2">
                     {detailLoading && !detail && <p className="text-zinc-400">Carregando descrição...</p>}
                     {detail?.description ? (
-                      <p className="whitespace-pre-wrap leading-relaxed">{detail.description}</p>
+                      <p className="whitespace-pre-wrap leading-relaxed break-words [overflow-wrap:anywhere]">{detail.description}</p>
                     ) : (
                       !detailLoading && <p className="text-zinc-400">Sem descrição disponível.</p>
                     )}
@@ -972,7 +871,7 @@ export function VipAssistant() {
 
       {lastPublished && (
         <div className="p-3 border-t border-emerald-100 bg-emerald-50/70 space-y-2">
-          <p className="text-xs font-semibold text-emerald-800">
+          <p className="text-xs font-semibold text-emerald-800 break-words [overflow-wrap:anywhere]">
             ✅ Publicado no slot {lastPublished.slot}: <span className="font-normal">{lastPublished.title}</span>
           </p>
           <div className="flex gap-2">
@@ -1020,42 +919,34 @@ export function VipAssistant() {
               onKeyDown={(e) => {
                 if (e.key === "Enter") onSearch();
               }}
-              disabled={loading || stage === "limit"}
+              disabled={loading}
               placeholder={
                 stage === "limit"
-                  ? "Limite diário atingido — use o modo manual abaixo"
-                  : "Digite o nome do produto..."
+                  ? "Limite de IA atingido — cole um link do Mercado Livre"
+                  : "Nome do produto ou link do Mercado Livre..."
               }
-              className="w-full h-11 pl-4 pr-12 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:border-[#FF6B00] disabled:bg-zinc-50 disabled:text-zinc-400"
+              className="w-full h-11 pl-4 pr-20 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:border-[#FF6B00] disabled:bg-zinc-50 disabled:text-zinc-400"
             />
             <button
+              type="button"
+              onClick={pasteSearchFromClipboard}
+              disabled={loading}
+              title="Colar link do Mercado Livre"
+              className="absolute right-10 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 inline-flex items-center justify-center"
+            >
+              <Clipboard className="h-4 w-4" />
+            </button>
+            <button
               onClick={onSearch}
-              disabled={loading || input.trim().length < 2 || stage === "limit"}
+              disabled={loading || input.trim().length < 2 || (stage === "limit" && !isMercadoLivreDirectInput(input))}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg bg-[#FF6B00] hover:bg-orange-600 disabled:opacity-40 text-white inline-flex items-center justify-center"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </button>
           </div>
-          <div className="flex gap-1.5 mt-2">
-            <button
-              onClick={() => onTestMlSearch(input)}
-              disabled={loading || input.trim().length < 2}
-              className="flex-1 h-8 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1"
-              title="Testar busca por nome ou link"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              Buscar por Link
-            </button>
-            <button
-              onClick={onTestCategories}
-              disabled={loading}
-              className="flex-1 h-8 rounded-lg bg-purple-500 hover:bg-purple-600 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1"
-              title="Testar buscas em múltiplas categorias"
-            >
-              <Star className="h-3.5 w-3.5" />
-              Testar Categorias
-            </button>
-          </div>
+          <p className="mt-1.5 px-1 text-[10px] text-zinc-400 break-words [overflow-wrap:anywhere]">
+            Aceita nome, link compartilhado, MLB ou MLBU.
+          </p>
         </div>
       )}
     </div>
