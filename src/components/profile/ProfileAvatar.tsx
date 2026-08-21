@@ -18,10 +18,8 @@ type ProfileAvatarProps = {
 
 /**
  * Avatar social reutilizável da AfiliShop.
- *
- * A moldura da identidade oficial Afilishopp é uma decoração absoluta,
- * independente do fluxo da página. Os assets ficam embutidos no bundle para
- * não depender de /public, CDN ou cache do preview.
+ * A moldura Afilishopp é uma camada absoluta, embutida no bundle e independente
+ * de /public, CDN, cache ou carregamento externo.
  */
 export function ProfileAvatar({
   avatarUrl,
@@ -43,6 +41,7 @@ export function ProfileAvatar({
     width: "168%",
     height: "168%",
     maxWidth: "none",
+    minWidth: 0,
     transform: "translate(-50%, -50%)",
     objectFit: "contain",
     pointerEvents: "none",
@@ -58,6 +57,7 @@ export function ProfileAvatar({
       )}
       style={style}
       data-admin-frame={hasRoyalFrame ? "true" : undefined}
+      data-frame-source={hasRoyalFrame ? "embedded" : undefined}
     >
       <div className="relative z-0 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
         {avatarUrl ? (
@@ -66,7 +66,7 @@ export function ProfileAvatar({
             alt={alt || displayName || "Foto do perfil"}
             loading="lazy"
             decoding="async"
-            className={cn("block h-full w-full rounded-full object-cover", imageClassName)}
+            className={cn("block rounded-full object-cover", imageClassName)}
             style={{ width: "100%", height: "100%", maxWidth: "100%" }}
           />
         ) : fallback ? (
