@@ -48,6 +48,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useServerFn } from "@tanstack/react-start";
 import { moderateChatMessage } from "@/lib/srv/chat-moderation.functions";
 import { SharedProductCard } from "@/components/chat/SharedProductCard";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 
 // Lightweight ping using WebAudio — no asset needed
 let _audioCtx: AudioContext | null = null;
@@ -314,7 +315,7 @@ function ChatPage() {
 
       const profileRequest = supabase
         .from("profiles")
-        .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen")
+        .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen,is_admin")
         .eq("id", otherId)
         .maybeSingle();
       const ownProfileRequest = supabase
@@ -380,7 +381,6 @@ function ChatPage() {
         { event: "*", schema: "public", table: "message_reactions" },
         async (payload: any) => {
           const row = (payload.new || payload.old) as Reaction;
-          // accept only if message belongs to this conversation
           const inThis = messageIdsRef.current.has(row.message_id);
           if (!inThis) return;
           if (payload.eventType === "DELETE") {
@@ -450,7 +450,6 @@ function ChatPage() {
 
   const send = async () => {
     if (!input.trim() || !user || sending) return;
-    // Anti-spam: max 5 msgs in 10s client-side
     const now = Date.now();
     const recent = messages.filter((m) => m.sender_id === user.id && now - new Date(m.created_at).getTime() < 10_000);
     if (recent.length >= 5) {
@@ -475,7 +474,6 @@ function ChatPage() {
       setInput("");
       setReplyTo(null);
       broadcastTyping(true);
-      // fire and forget moderation
       if (data?.id) {
         moderate({
           data: {
@@ -654,10 +652,15 @@ function ChatPage() {
               params={{ userId: other.id }}
               className="flex items-center gap-2 flex-1 min-w-0 hover:opacity-80 transition"
             >
-              <div className="relative h-9 w-9 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                {other?.avatar_url && <img src={other.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
+              <div className="relative h-9 w-9 shrink-0 overflow-visible">
+                <ProfileAvatar
+                  avatarUrl={other?.avatar_url}
+                  displayName={other?.display_name}
+                  isAdmin={other?.is_admin}
+                  className="h-9 w-9"
+                />
                 {onlineNow && (
-                  <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
+                  <span className="absolute bottom-0 right-0 z-20 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white" />
                 )}
               </div>
               <div className="flex-1 min-w-0">
@@ -717,7 +720,7 @@ function ChatPage() {
                 <Eraser className="h-4 w-4 mr-2" /> Limpar conversa
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setReportOpen(true)} className="text-red-600 focus:text-red-600">
-                <Flag className="h-4 w-4 mr-2" /> Denunciar
+                <Flag className="h-4 w-4 mr-2" /> Denunciar usuário
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -750,7 +753,6 @@ function ChatPage() {
             </button>
           </div>
         )}
-        {/* WhatsApp-style privacy banner */}
         <div className="flex justify-center pt-1 pb-3">
           <div className="max-w-[85%] rounded-xl bg-[#FFF9E5] border border-[#FDE68A] text-[#92400E] text-[11px] leading-relaxed px-3 py-2 text-center shadow-sm flex items-start gap-2">
             <Lock className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
@@ -775,6 +777,8 @@ function ChatPage() {
           const isLastOfRun = !next || next.sender_id !== m.sender_id;
           const avatarUrl = mine ? profile?.avatar_url : other?.avatar_url;
           const avatarUserId = mine ? user.id : other?.id;
+          const avatarName = mine ? profile?.display_name : other?.display_name;
+          const avatarIsAdmin = mine ? profile?.is_admin : other?.is_admin;
           return (
             <div key={m.id} className={`group flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`flex items-end gap-2 max-w-[85%] ${mine ? "flex-row-reverse" : ""}`}>
@@ -783,16 +787,15 @@ function ChatPage() {
                     <Link
                       to="/perfil/$userId"
                       params={{ userId: avatarUserId }}
-                      className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0 ring-1 ring-black/5 hover:opacity-80 transition"
+                      className="h-7 w-7 shrink-0 overflow-visible rounded-full hover:opacity-80 transition"
                       aria-label="Ver perfil"
                     >
-                      {avatarUrl ? (
-                        <img src={avatarUrl} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />
-                      ) : (
-                        <div className="h-full w-full flex items-center justify-center text-[10px] font-bold text-[#FF6B00]">
-                          {(mine ? profile?.display_name : other?.display_name)?.[0]?.toUpperCase() || "?"}
-                        </div>
-                      )}
+                      <ProfileAvatar
+                        avatarUrl={avatarUrl}
+                        displayName={avatarName}
+                        isAdmin={avatarIsAdmin}
+                        className="h-7 w-7 text-[10px]"
+                      />
                     </Link>
                   ) : (
                     <div className="h-7 w-7 flex-shrink-0" />
@@ -900,9 +903,12 @@ function ChatPage() {
         {otherTyping && (
           <div className="flex justify-start animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div className="flex items-end gap-2">
-              <div className="h-7 w-7 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                {other?.avatar_url && <img src={other.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
-              </div>
+              <ProfileAvatar
+                avatarUrl={other?.avatar_url}
+                displayName={other?.display_name}
+                isAdmin={other?.is_admin}
+                className="h-7 w-7"
+              />
               <div className="bg-white border border-[#E5E7EB] rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "0ms" }} />
                 <span className="h-2 w-2 rounded-full bg-[#FF6B00] animate-typing-dot" style={{ animationDelay: "150ms" }} />
@@ -941,7 +947,6 @@ function ChatPage() {
               </button>
             </div>
           )}
-          {/* Quick reactions row (TikTok-style) */}
           <div className="max-w-2xl mx-auto px-3 pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
             {["❤️","😂","👍","🔥","😮","🎁"].map((e) => (
               <button
@@ -1089,5 +1094,3 @@ function ChatMedia({ path, kind }: { path: string; kind: "image" | "video" }) {
     </a>
   );
 }
-
-
