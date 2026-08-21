@@ -3,19 +3,20 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Search } from "lucide-react";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { toast } from "sonner";
 
 type Profile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  is_admin: boolean | null;
 };
 
 type Props = {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title?: string;
-  /** Called with the conversation id after start_conversation succeeds */
   onPick: (conversationId: string, targetUser: Profile) => void;
 };
 
@@ -34,7 +35,7 @@ export function UserPickerDialog({ open, onOpenChange, title = "Nova conversa", 
       const term = q.trim();
       const query = supabase
         .from("profiles")
-        .select("id,display_name,avatar_url")
+        .select("id,display_name,avatar_url,is_admin")
         .neq("id", user.id)
         .eq("is_banned", false)
         .order("display_name", { ascending: true })
@@ -102,9 +103,12 @@ export function UserPickerDialog({ open, onOpenChange, title = "Nova conversa", 
                 disabled={picking === p.id}
                 className="w-full flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-[#FFF1E6] transition text-left disabled:opacity-50"
               >
-                <div className="h-10 w-10 rounded-full bg-[#FFF1E6] overflow-hidden flex-shrink-0">
-                  {p.avatar_url && <img src={p.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />}
-                </div>
+                <ProfileAvatar
+                  avatarUrl={p.avatar_url}
+                  displayName={p.display_name}
+                  isAdmin={p.is_admin}
+                  className="h-10 w-10"
+                />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate">{p.display_name || "Usuário"}</p>
                   <p className="text-[11px] text-muted-foreground truncate">@{(p.display_name || "user").toLowerCase().replace(/\s+/g, "")}</p>
