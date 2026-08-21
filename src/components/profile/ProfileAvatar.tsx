@@ -16,7 +16,10 @@ type ProfileAvatarProps = {
  * Avatar social reutilizável da AfiliShop.
  *
  * - Usuários comuns mantêm o avatar circular normal.
- * - A moldura real é exclusiva do perfil oficial Afilishopp.
+ * - A moldura real é exclusiva da identidade oficial Afilishopp.
+ * - A identificação visual não depende do objeto parcial de perfil carregar
+ *   `is_admin`, evitando desaparecer em telas como /conta.
+ * - Permissões administrativas continuam sendo decididas fora deste componente.
  * - A moldura troca automaticamente com a classe global `dark`.
  * - As imagens da moldura são backgrounds absolutos: se um asset falhar,
  *   ele nunca cria uma caixa de imagem quebrada nem altera o layout.
@@ -24,17 +27,15 @@ type ProfileAvatarProps = {
 export function ProfileAvatar({
   avatarUrl,
   displayName,
-  isAdmin = false,
   className,
   imageClassName,
   fallback,
   alt,
   style,
 }: ProfileAvatarProps) {
+  const normalizedName = (displayName || "").trim().toLowerCase();
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
-  const hasRoyalFrame =
-    Boolean(isAdmin) &&
-    (displayName || "").trim().toLowerCase() === "afilishopp";
+  const hasRoyalFrame = normalizedName === "afilishopp";
 
   const frameStyle = (src: string): CSSProperties => ({
     position: "absolute",
@@ -87,12 +88,12 @@ export function ProfileAvatar({
           <span
             aria-hidden="true"
             className="pointer-events-none absolute z-10 block select-none dark:hidden"
-            style={frameStyle("/frames/admin-frame-light.webp?v=3")}
+            style={frameStyle("/frames/admin-frame-light.webp?v=4")}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute z-10 hidden select-none dark:block"
-            style={frameStyle("/frames/admin-frame-dark.webp?v=3")}
+            style={frameStyle("/frames/admin-frame-dark.webp?v=4")}
           />
         </>
       ) : null}
