@@ -34,7 +34,7 @@ import { useSubscription } from "@/hooks/useSubscription";
 import { useVip } from "@/hooks/useVip";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -364,6 +364,10 @@ function AccountPage() {
     { k: "sobre", label: "Sobre", icon: Info },
   ];
 
+  const hasRoyalFrame =
+    Boolean(profile?.is_admin) &&
+    (profile?.display_name || "").trim().toLowerCase() === "afilishopp";
+
   return (
     <div className="min-h-screen bg-white pb-28">
       {/* Top bar minimal */}
@@ -391,20 +395,17 @@ function AccountPage() {
 
       <div className="max-w-2xl mx-auto px-4">
         {/* ===== Header estilo TikTok: avatar centralizado ===== */}
-        <div className="pt-6 flex flex-col items-center text-center">
-          <div className="relative">
-            <div className="p-[3px] rounded-full bg-gradient-to-br from-[#FF6A00] to-[#FF8A3D]">
-              <Avatar className="h-24 w-24 border-4 border-white">
-                <AvatarImage src={avatarUrl || undefined} />
-                <AvatarFallback className="bg-[#FFF1E6] text-[#FF6A00] text-3xl font-black">
-                  {profile?.display_name?.charAt(0)?.toUpperCase() ||
-                    user.email?.charAt(0).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-            </div>
+        <div className={`${hasRoyalFrame ? "pt-12" : "pt-6"} flex flex-col items-center text-center`}>
+          <div className="relative overflow-visible">
+            <ProfileAvatar
+              avatarUrl={avatarUrl || profile?.avatar_url}
+              displayName={profile?.display_name}
+              isAdmin={profile?.is_admin}
+              className="h-28 w-28 text-3xl"
+            />
             {isEditing && (
               <label
-                className="absolute bottom-0 right-0 p-2 bg-[#FF6A00] text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform"
+                className="absolute -bottom-1 -right-1 z-30 p-2 bg-[#FF6A00] text-white rounded-full cursor-pointer shadow-lg hover:scale-110 transition-transform"
                 onClick={() => fileRef.current?.click()}
               >
                 <Camera className="h-4 w-4" />
@@ -420,7 +421,7 @@ function AccountPage() {
             )}
           </div>
 
-          <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
+          <div className={`${hasRoyalFrame ? "mt-10" : "mt-3"} flex items-center justify-center gap-1.5 flex-wrap`}>
             <h1 className="text-lg font-black text-[#111827] tracking-tight">
               {profile?.display_name || "Usuário"}
             </h1>
