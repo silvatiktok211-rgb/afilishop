@@ -28,13 +28,6 @@ function getResolvedTheme(): ResolvedTheme {
   return resolveTheme(readThemePreference());
 }
 
-/**
- * Avatar social reutilizável da AfiliShop.
- *
- * A moldura oficial da conta Afilishopp fica fora do fluxo do layout e
- * acompanha proporcionalmente o avatar. O tema é resolvido pelo mesmo sistema
- * usado pela AfiliShop, sem depender das variantes dark:* do Tailwind.
- */
 export function ProfileAvatar({
   avatarUrl,
   displayName,
@@ -56,7 +49,13 @@ export function ProfileAvatar({
     const handleThemeChange = (event: Event) => {
       const resolved = (event as CustomEvent<{ resolved?: ResolvedTheme }>).detail
         ?.resolved;
-      setResolvedTheme(resolved === "dark" ? "dark" : resolved === "light" ? "light" : getResolvedTheme());
+      setResolvedTheme(
+        resolved === "dark"
+          ? "dark"
+          : resolved === "light"
+            ? "light"
+            : getResolvedTheme(),
+      );
     };
 
     syncTheme();
@@ -95,9 +94,14 @@ export function ProfileAvatar({
     pointerEvents: "none",
     userSelect: "none",
     zIndex: 20,
+    filter:
+      resolvedTheme === "dark"
+        ? "contrast(1.14) saturate(1.18) brightness(1.08) drop-shadow(0 3px 7px rgba(0,0,0,.42))"
+        : "contrast(1.1) saturate(1.12) drop-shadow(0 3px 6px rgba(31,41,55,.22))",
   };
 
-  const frameSrc = resolvedTheme === "dark" ? ADMIN_FRAME_DARK : ADMIN_FRAME_LIGHT;
+  const frameSrc =
+    resolvedTheme === "dark" ? ADMIN_FRAME_DARK : ADMIN_FRAME_LIGHT;
 
   return (
     <div
