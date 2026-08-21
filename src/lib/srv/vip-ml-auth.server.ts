@@ -182,11 +182,20 @@ async function resolveCatalogWithPreferredItem(db: SupabaseLike, catalogId: stri
   return offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
 }
 
+async function discoverDomain(db: SupabaseLike, query: string): Promise<string | null> {
+  const data = await proxyJson(db, `/sites/MLB/domain_discovery/search?q=${encodeURIComponent(query)}`);
+  if (!Array.isArray(data)) return null;
+  const first = data.find((row: any) => /^MLB-[A-Z0-9_]+$/i.test(String(row?.domain_id || "")));
+  return first?.domain_id ? String(first.domain_id) : null;
+}
+
 async function findCatalogForItem(db: SupabaseLike, itemId: string, queryHint: string, sourceUrl = "") {
   if (!itemId || !queryHint) return null;
-  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(queryHint)}&limit=20`);
+  const domain = await discoverDomain(db, queryHint);
+  const domainFilter = domain ? `&domain_id=${encodeURIComponent(domain)}` : "";
+  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(queryHint)}&limit=20${domainFilter}`);
   const rows = Array.isArray(search?.results) ? search.results : [];
-  for (const row of rows.slice(0, 8)) {
+  for (const row of rows.slice(0, 10)) {
     const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
     if (!catalogId) continue;
     const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
@@ -201,8 +210,8 @@ async function findCatalogForItem(db: SupabaseLike, itemId: string, queryHint: s
 export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: string): Promise<VipResolvedProduct[]> {
   const parsed = parseDirectInput(input);
 
-  // Regra principal: links /p/ trazem catálogo + item. O catálogo é a fonte
-  // de fotos/descrição e /products/{catalog}/items escolhe exatamente a oferta wid.
+  // Links /p/ trazem catálogo + item. O catálogo fornece fotos/descrição e
+  // /products/{catalog}/items escolhe exatamente a oferta indicada por wid/item_id.
   if (parsed.catalogId) {
     const product = await resolveCatalogWithPreferredItem(db, parsed.catalogId, parsed.itemId, input);
     if (product) return [product];
@@ -233,8 +242,10 @@ function normalizeText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const STOP_WORDS = new Set(["de", "da", "do", "das", "dos", "com", "para", "por", "em", "uma", "uns", "umas", "que", "e", "o", "a"]);
+
 function relevance(title: string, query: string): number {
-  const wanted = normalizeText(query).split(" ").filter((x) => x.length > 2);
+  const wanted = normalizeText(query).split(" ").filter((x) => x.length > 2 && !STOP_WORDS.has(x));
   if (!wanted.length) return 0;
   const titleNorm = normalizeText(title);
   const hits = wanted.filter((token) => titleNorm.includes(token)).length;
@@ -242,13 +253,17 @@ function relevance(title: string, query: string): number {
 }
 
 export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, query: string): Promise<VipResolvedProduct[]> {
-  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=30`);
+  const domain = await discoverDomain(db, query);
+  const domainFilter = domain ? `&domain_id=${encodeURIComponent(domain)}` : "";
+  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=40${domainFilter}`);
   const rows = Array.isArray(search?.results) ? search.results : [];
+
   const ranked = rows
+    .filter((row: any) => !domain || !row?.domain_id || String(row.domain_id) === domain)
     .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
-    .filter((x: any) => x.score >= 0.34)
+    .filter((x: any) => x.score >= (domain ? 0.2 : 0.5))
     .sort((a: any, b: any) => b.score - a.score)
-    .slice(0, 8);
+    .slice(0, 10);
 
   const resolved = await Promise.all(ranked.map(async ({ row }) => {
     const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
