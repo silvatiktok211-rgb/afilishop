@@ -3,7 +3,7 @@ name: Apply VIP affiliate flow
 on:
   push:
     paths:
-      - scripts/_apply_vip_affiliate_flow.py
+      - scripts/_trigger_vip_affiliate_flow.txt
 
 permissions:
   contents: write
@@ -31,10 +31,10 @@ jobs:
       - name: Commit validated flow
         shell: bash
         run: |
-          rm -f .github/workflows/apply-vip-affiliate-flow.yml scripts/_apply_vip_affiliate_flow.py
+          rm -f .github/workflows/apply-vip-affiliate-flow.yml scripts/_apply_vip_affiliate_flow.py scripts/_trigger_vip_affiliate_flow.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- src/components/vip/VipAssistant.tsx .github/workflows/apply-vip-affiliate-flow.yml scripts/_apply_vip_affiliate_flow.py
+          git add -A -- src/components/vip/VipAssistant.tsx .github/workflows/apply-vip-affiliate-flow.yml scripts/_apply_vip_affiliate_flow.py scripts/_trigger_vip_affiliate_flow.txt
           git commit -m "feat(vip): require affiliate link modal before plan publication"
           git pull --rebase origin main
           git push origin HEAD:main
