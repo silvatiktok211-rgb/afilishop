@@ -1,0 +1,51 @@
+name: Validate final VIP fix
+
+on:
+  push:
+    paths:
+      - .github/workflows/validate-vip-fix.yml
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate and record result
+        shell: bash
+        run: |
+          set +e
+          REPORT=.github/vip-validation.txt
+          : > "$REPORT"
+          echo "commit=$(git rev-parse HEAD)" >> "$REPORT"
+          echo "=== npm ci ===" >> "$REPORT"
+          npm ci >> "$REPORT" 2>&1
+          INSTALL=$?
+          echo "INSTALL_EXIT=$INSTALL" >> "$REPORT"
+
+          if [ "$INSTALL" -eq 0 ]; then
+            echo "=== npm test ===" >> "$REPORT"
+            npm test >> "$REPORT" 2>&1
+            TEST=$?
+            echo "TEST_EXIT=$TEST" >> "$REPORT"
+
+            echo "=== npm run build ===" >> "$REPORT"
+            npm run build >> "$REPORT" 2>&1
+            BUILD=$?
+            echo "BUILD_EXIT=$BUILD" >> "$REPORT"
+          else
+            echo "TEST_EXIT=99" >> "$REPORT"
+            echo "BUILD_EXIT=99" >> "$REPORT"
+          fi
+
+          rm .github/workflows/validate-vip-fix.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/vip-validation.txt .github/workflows/validate-vip-fix.yml
+          git commit -m "chore: record VIP validation"
+          git push origin HEAD:main
