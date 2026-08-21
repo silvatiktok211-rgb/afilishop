@@ -1,20 +1,48 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Bell,
+  BellRing,
+  CheckCheck,
+  Heart,
+  Megaphone,
+  MessageCircle,
+  Radio,
+  Sparkles,
+  Tag,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  UserPlus,
+} from "lucide-react";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
-import { Bell, BellRing, Tag, TrendingDown, TrendingUp, Sparkles, Megaphone, CheckCheck, Trash2, UserPlus, Heart, MessageCircle, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useEffect, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
 import { requestPushPermissionAndSaveToken } from "@/lib/push-notifications";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/notificacoes")({
   component: NotifPage,
 });
 
+type ActorProfile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+};
+
+type SocialFields = {
+  actor_id?: string | null;
+  count?: number | null;
+  is_system_protected?: boolean;
+};
+
 function PushOptIn({ userId }: { userId: string }) {
   const [perm, setPerm] = useState<NotificationPermission | "unsupported">(
-    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported",
   );
   const [loading, setLoading] = useState(false);
   if (perm === "granted" || perm === "unsupported" || perm === "denied") return null;
@@ -24,7 +52,7 @@ function PushOptIn({ userId }: { userId: string }) {
       <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
         <BellRing className="h-5 w-5" />
       </div>
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Ativar notificações push</p>
         <p className="text-xs text-muted-foreground">Receba alertas mesmo com o app fechado.</p>
       </div>
@@ -59,13 +87,13 @@ const ICONS: Record<string, typeof Bell> = {
   price_up: TrendingUp,
   product_back: Bell,
   follow: UserPlus,
+  new_follower: UserPlus,
   video_like: Heart,
   video_comment: MessageCircle,
   video_reply: MessageCircle,
   live_started: Radio,
   new_message: MessageCircle,
 };
-
 
 function timeAgo(iso: string) {
   const d = new Date(iso).getTime();
@@ -76,29 +104,86 @@ function timeAgo(iso: string) {
   return `${Math.floor(diff / 86400)} d`;
 }
 
+function actionBadge(type: string) {
+  if (type === "video_like") return { Icon: Heart, className: "bg-rose-500" };
+  if (type === "video_comment" || type === "video_reply")
+    return { Icon: MessageCircle, className: "bg-sky-500" };
+  if (type === "follow" || type === "new_follower")
+    return { Icon: UserPlus, className: "bg-violet-500" };
+  return { Icon: Megaphone, className: "bg-[#FF6B00]" };
+}
+
 function NotifPage() {
   const { user, loading } = useAuth();
-  const { items, loading: lo, unreadCount, markAsRead, markAllRead, clearRead, deleteItem } = useNotifications();
+  const { items, loading: lo, unreadCount, markAsRead, markAllRead, deleteItem } =
+    useNotifications();
   const navigate = useNavigate();
+  const [actors, setActors] = useState<Record<string, ActorProfile>>({});
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
   }, [loading, user, navigate]);
+
+  const actorIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          items
+            .map((notification) => (notification as typeof notification & SocialFields).actor_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ).sort(),
+    [items],
+  );
+  const actorKey = actorIds.join("|");
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!actorIds.length) {
+      setActors({});
+      return;
+    }
+
+    supabase
+      .from("profiles")
+      .select("id,display_name,avatar_url")
+      .in("id", actorIds)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.warn("[notifications] actor profiles unavailable:", error.message);
+          return;
+        }
+        const next: Record<string, ActorProfile> = {};
+        for (const row of data ?? []) next[row.id] = row as ActorProfile;
+        setActors(next);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actorKey]);
 
   if (!user) return null;
 
   return (
     <div className="px-4 py-4">
       <PushOptIn userId={user.id} />
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between gap-2">
         <h1 className="text-2xl font-display font-bold">Notificações</h1>
         <div className="flex gap-1">
           {items.length > 0 && (
-            <Button variant="ghost" size="sm" className="rounded-full text-destructive hover:bg-destructive/10" onClick={() => {
-              if (confirm("Apagar todas as notificações?")) {
-                items.forEach(n => deleteItem(n.id));
-              }
-            }}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rounded-full text-destructive hover:bg-destructive/10"
+              onClick={() => {
+                if (confirm("Apagar todas as notificações?")) {
+                  items.forEach((notification) => deleteItem(notification.id));
+                }
+              }}
+            >
               <Trash2 className="mr-1.5 h-4 w-4" /> Apagar todas
             </Button>
           )}
@@ -112,8 +197,8 @@ function NotifPage() {
 
       {lo ? (
         <div className="space-y-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-20 animate-pulse rounded-2xl bg-muted" />
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="h-20 animate-pulse rounded-2xl bg-muted" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -122,43 +207,126 @@ function NotifPage() {
         </div>
       ) : (
         <ul className="space-y-2">
-          {items.map((n) => {
-            const Icon = ICONS[n.type] ?? Bell;
-            const unread = !n.read_at;
-            const inner = (
-              <div className={`group relative flex items-start gap-3 rounded-2xl border p-3 transition-colors ${unread ? "border-primary/40 bg-accent/40" : "border-border bg-card"}`}>
-                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${unread ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold">{n.title}</p>
-                    <span className="text-[10px] text-muted-foreground">{timeAgo(n.created_at)}</span>
+          {items.map((notification) => {
+            const social = notification as typeof notification & SocialFields;
+            const Icon = ICONS[notification.type] ?? Bell;
+            const unread = !notification.read_at;
+            const actor = social.actor_id ? actors[social.actor_id] : null;
+            const isSystem =
+              notification.type === "admin" ||
+              Boolean(social.is_system_protected) ||
+              (notification.user_id === null && !social.actor_id);
+            const hasActor = Boolean(social.actor_id);
+            const Badge = actionBadge(notification.type);
+            const initial = (actor?.display_name || "U").trim().slice(0, 1).toUpperCase();
+
+            const avatar = isSystem ? (
+              <div className="relative h-11 w-11 shrink-0">
+                <img
+                  src="/icon-192.png"
+                  alt="AfiliShop"
+                  className="h-11 w-11 rounded-full border border-orange-100 bg-white object-cover shadow-sm"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#FF6B00] text-white ring-2 ring-background">
+                  <Megaphone className="h-2.5 w-2.5" />
+                </span>
+              </div>
+            ) : hasActor ? (
+              <div className="relative h-11 w-11 shrink-0">
+                {actor?.avatar_url ? (
+                  <img
+                    src={actor.avatar_url}
+                    alt={actor.display_name || "Usuário"}
+                    className="h-11 w-11 rounded-full border border-border object-cover"
+                  />
+                ) : (
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-sm font-black text-muted-foreground">
+                    {initial}
                   </div>
-                  {n.body && <p className="mt-0.5 text-xs text-muted-foreground">{n.body}</p>}
-                </div>
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    deleteItem(n.id);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-1.5 text-muted-foreground hover:text-destructive transition-all"
+                )}
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full text-white ring-2 ring-background ${Badge.className}`}
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                  <Badge.Icon className="h-2.5 w-2.5" />
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
+                  unread ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Icon className="h-5 w-5" />
               </div>
             );
+
+            const inner = (
+              <div
+                className={`group relative flex items-start gap-3 rounded-2xl border p-3 transition-colors ${
+                  unread ? "border-primary/30 bg-accent/35" : "border-border bg-card"
+                }`}
+              >
+                {avatar}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-words text-sm font-semibold leading-snug">
+                      {notification.title}
+                    </p>
+                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                      {timeAgo(notification.created_at)}
+                    </span>
+                  </div>
+                  {notification.body && (
+                    <p className="mt-0.5 line-clamp-2 break-words text-xs leading-relaxed text-muted-foreground">
+                      {notification.body}
+                    </p>
+                  )}
+                  {(social.count ?? 0) > 1 && (
+                    <span className="mt-1.5 inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                      {social.count} atividades agrupadas
+                    </span>
+                  )}
+                </div>
+                {!social.is_system_protected && (
+                  <button
+                    type="button"
+                    aria-label="Excluir notificação"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      event.preventDefault();
+                      deleteItem(notification.id);
+                    }}
+                    className="p-1.5 text-muted-foreground opacity-60 transition-all hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+                {unread && (
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary" />
+                )}
+              </div>
+            );
+
             return (
-              <li key={n.id} onClick={() => unread && markAsRead(n.id)}>
-                {n.type === "new_message" && n.link?.startsWith("/mensagens/") ? (
-                  <Link to="/mensagens/$conversationId" params={{ conversationId: n.link.replace("/mensagens/", "") }}>{inner}</Link>
-                ) : n.product_id ? (
-                  <Link to="/produto/$id" params={{ id: n.product_id }}>{inner}</Link>
-                ) : n.link?.startsWith("/") ? (
-                  <a href={n.link}>{inner}</a>
-                ) : n.link ? (
-                  <a href={n.link} target="_blank" rel="noopener noreferrer">{inner}</a>
+              <li key={notification.id} onClick={() => unread && markAsRead(notification.id)}>
+                {notification.type === "new_message" &&
+                notification.link?.startsWith("/mensagens/") ? (
+                  <Link
+                    to="/mensagens/$conversationId"
+                    params={{ conversationId: notification.link.replace("/mensagens/", "") }}
+                  >
+                    {inner}
+                  </Link>
+                ) : notification.product_id ? (
+                  <Link to="/produto/$id" params={{ id: notification.product_id }}>
+                    {inner}
+                  </Link>
+                ) : notification.link?.startsWith("/") ? (
+                  <a href={notification.link}>{inner}</a>
+                ) : notification.link ? (
+                  <a href={notification.link} target="_blank" rel="noopener noreferrer">
+                    {inner}
+                  </a>
                 ) : (
                   inner
                 )}
