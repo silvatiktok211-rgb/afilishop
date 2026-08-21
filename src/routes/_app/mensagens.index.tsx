@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { ArrowLeft, Loader2, MessageCircle, Inbox, Pin, Search, Users, PenSquare } from "lucide-react";
 import { UserPickerDialog } from "@/components/chat/UserPickerDialog";
+import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 
 export const Route = createFileRoute("/_app/mensagens/")({
   component: ComunidadePage,
@@ -29,6 +30,7 @@ type Profile = {
   display_name: string | null;
   avatar_url: string | null;
   last_seen_at: string | null;
+  is_admin: boolean | null;
 };
 
 function timeAgo(iso: string | null) {
@@ -45,7 +47,7 @@ function timeAgo(iso: string | null) {
 
 function isOnline(lastSeen: string | null) {
   if (!lastSeen) return false;
-  return Date.now() - new Date(lastSeen).getTime() < 90_000; // 90s
+  return Date.now() - new Date(lastSeen).getTime() < 90_000;
 }
 
 function ComunidadePage() {
@@ -78,7 +80,7 @@ function ComunidadePage() {
     if (others.length) {
       const { data: profs } = await supabase
         .from("profiles")
-        .select("id,display_name,avatar_url,last_seen_at")
+        .select("id,display_name,avatar_url,last_seen_at,is_admin")
         .in("id", others);
       const map: Record<string, Profile> = {};
       (profs || []).forEach((p: any) => (map[p.id] = p));
@@ -119,7 +121,6 @@ function ComunidadePage() {
         scheduleLoad,
       )
       .subscribe();
-    // touch last_seen periodically
     const tick = () => {
       if (document.visibilityState !== "visible") return;
       return Promise.resolve(supabase.rpc("touch_last_seen")).catch(() => {});
@@ -151,7 +152,6 @@ function ComunidadePage() {
           );
         })
       : base;
-    // sort pinned first, then by last_message_at
     return [...matched].sort((a, b) => {
       const pa = (a.user_a === user?.id ? a.pinned_by_a : a.pinned_by_b) ? 1 : 0;
       const pb = (b.user_a === user?.id ? b.pinned_by_a : b.pinned_by_b) ? 1 : 0;
@@ -245,14 +245,16 @@ function ComunidadePage() {
                   params={{ conversationId: c.id }}
                   className="flex items-center gap-3 bg-white rounded-2xl p-3 border border-[#E5E7EB] hover:border-[#FF6B00]/40 hover:shadow-md transition"
                 >
-                  <div className="relative h-12 w-12 rounded-full bg-[#FFF1E6] overflow-hidden flex items-center justify-center flex-shrink-0">
-                    {p?.avatar_url ? (
-                      <img src={p.avatar_url} loading="lazy" decoding="async" className="h-full w-full object-cover" alt="" />
-                    ) : (
-                      <MessageCircle className="h-5 w-5 text-[#FF6B00]" />
-                    )}
+                  <div className="relative h-12 w-12 shrink-0 overflow-visible">
+                    <ProfileAvatar
+                      avatarUrl={p?.avatar_url}
+                      displayName={p?.display_name}
+                      isAdmin={p?.is_admin}
+                      className="h-12 w-12"
+                      fallback={<MessageCircle className="h-5 w-5 text-[#FF6B00]" />}
+                    />
                     {online && (
-                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white" />
+                      <span className="absolute bottom-0 right-0 z-20 h-3 w-3 rounded-full bg-green-500 border-2 border-white" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
