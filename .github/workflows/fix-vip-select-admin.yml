@@ -1,0 +1,49 @@
+name: Fix VIP select without service role
+
+on:
+  push:
+    paths:
+      - .github/workflows/fix-vip-select-admin.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Patch assistantSelectProduct
+        shell: bash
+        run: |
+          python <<'PY'
+          from pathlib import Path
+          p = Path('src/lib/srv/assistant.functions.ts')
+          s = p.read_text()
+          old = '''  .handler(async ({ data, context }) => {\n    const admin = getAdmin();\n    // Clean up old pendings for this user (keep only latest)\n    await admin\n      .from("vip_pending_publications" as any)\n      .delete()\n      .eq("user_id", context.userId);\n    const { data: row, error } = await admin\n      .from("vip_pending_publications" as any)\n      .insert({'''
+          new = '''  .handler(async ({ data, context }) => {\n    // Esta operação é do próprio usuário e já é protegida por RLS.\n    // Usar o client autenticado evita depender de SUPABASE_SERVICE_ROLE_KEY\n    // no Preview/dev server e impede crash por configuração ausente.\n    const db = context.supabase;\n    // Clean up old pendings for this user (keep only latest)\n    await db\n      .from("vip_pending_publications" as any)\n      .delete()\n      .eq("user_id", context.userId);\n    const { data: row, error } = await db\n      .from("vip_pending_publications" as any)\n      .insert({'''
+          assert old in s, 'assistantSelectProduct anchor not found'
+          p.write_text(s.replace(old, new, 1))
+          PY
+
+      - name: Install dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Commit final fix and remove workflow
+        shell: bash
+        run: |
+          rm .github/workflows/fix-vip-select-admin.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/lib/srv/assistant.functions.ts .github/workflows/fix-vip-select-admin.yml
+          git commit -m "fix(vip): select product without service role dependency"
+          git push origin HEAD:main
