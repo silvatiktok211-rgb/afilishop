@@ -14,6 +14,12 @@ function norm(s: string): string {
 
 type LocalCategory = { id: string; name: string; slug: string | null };
 
+type CategoryRule = {
+  slugs: string[];
+  strong: string[];
+  weak?: string[];
+};
+
 function existingSlug(cats: LocalCategory[], candidates: string[]) {
   for (const slug of candidates) {
     const found = cats.find((cat) => norm(cat.slug || "") === norm(slug));
@@ -22,16 +28,29 @@ function existingSlug(cats: LocalCategory[], candidates: string[]) {
   return null;
 }
 
+function countMatches(text: string, terms: string[]) {
+  let score = 0;
+  for (const term of terms) {
+    const key = norm(term);
+    if (key && text.includes(key)) score += 1;
+  }
+  return score;
+}
+
 /**
- * Mapeia a árvore oficial do Mercado Livre para uma categoria que realmente
- * exista na AfiliShop. Primeiro tenta nomes/slugs exatos; depois usa famílias
- * semânticas estáveis para diferenças como "Celulares e Telefones" → smartphones.
+ * Mapeia a árvore oficial do Mercado Livre para uma categoria existente da
+ * AfiliShop. A regra é determinística e prioriza a categoria mais específica.
+ *
+ * Ex.: "Casa, Móveis e Decoração > Cozinha > Armários" -> Casa e Cozinha
+ *      "Roupas e Acessórios > Vestidos" -> Moda Feminina
+ *      "Celulares e Telefones > Smartphones" -> Smartphones
  */
 export async function mapMLCategoryToLocal(
   admin: SupabaseClient,
   pathNames: string[],
 ): Promise<string | null> {
   if (!pathNames?.length) return null;
+
   const { data: rows } = await admin.from("categories").select("id,name,slug");
   const cats = ((rows || []) as LocalCategory[]).filter((cat) => cat.id);
   if (!cats.length) return null;
@@ -42,64 +61,159 @@ export async function mapMLCategoryToLocal(
     if (cat.slug) idx.set(norm(cat.slug), cat.id);
   }
 
-  // Folha primeiro, depois sobe a árvore oficial do ML.
+  // 1) Primeiro tenta correspondência exata com a folha e os pais oficiais.
   for (let i = pathNames.length - 1; i >= 0; i--) {
     const key = norm(pathNames[i]);
     if (idx.has(key)) return idx.get(key)!;
-    for (const [localName, id] of idx) {
-      if (key.length > 3 && localName.length > 3 && (localName.includes(key) || key.includes(localName))) {
-        return id;
-      }
+  }
+
+  const path = norm(pathNames.join(" > "));
+
+  // 2) Regras específicas. Termos "strong" valem mais que termos genéricos.
+  // A maior pontuação vence, evitando que um produto seja classificado só pela
+  // primeira palavra ampla encontrada na árvore do Mercado Livre.
+  const rules: CategoryRule[] = [
+    {
+      slugs: ["smartphones", "eletronicos"],
+      strong: ["smartphone", "celular", "iphone", "telefone celular"],
+      weak: ["telefonia"],
+    },
+    {
+      slugs: ["informatica", "eletronicos"],
+      strong: ["notebook", "laptop", "computador", "monitor", "impressora", "hardware", "ssd", "placa de video", "placa mae"],
+      weak: ["informatica", "perifericos", "acessorios para pc"],
+    },
+    {
+      slugs: ["games", "video-gamer", "eletronicos"],
+      strong: ["video game", "videogame", "console", "playstation", "xbox", "nintendo", "controle para console"],
+      weak: ["jogos", "gaming"],
+    },
+    {
+      slugs: ["automotivo"],
+      strong: ["autopecas", "acessorios para veiculos", "carro", "moto", "pneu", "veiculo"],
+      weak: ["automotivo"],
+    },
+    {
+      slugs: ["ferramentas"],
+      strong: ["ferramenta", "furadeira", "parafusadeira", "serra", "maquina de solda"],
+      weak: ["construcao", "industria"],
+    },
+    {
+      slugs: ["brinquedos"],
+      strong: ["brinquedo", "boneca", "carrinho", "lego", "quebra cabeca"],
+      weak: ["brincadeiras"],
+    },
+    {
+      slugs: ["moda-bebes-e-infantil", "bebes"],
+      strong: ["roupa para bebe", "roupa infantil", "moda infantil", "calcado infantil"],
+      weak: ["criancas", "meninas", "meninos"],
+    },
+    {
+      slugs: ["bebes", "moda-bebes-e-infantil"],
+      strong: ["bebe", "maternidade", "fralda", "carrinho de bebe", "berco", "mamadeira"],
+      weak: ["infantil"],
+    },
+    {
+      slugs: ["pet-shop"],
+      strong: ["pet shop", "cachorro", "gato", "racao", "animais"],
+      weak: ["pets"],
+    },
+    {
+      slugs: ["esportes"],
+      strong: ["fitness", "academia", "futebol", "camping", "bicicleta", "esporte"],
+      weak: ["atividade fisica"],
+    },
+    {
+      slugs: ["saude", "beleza-e-cuidados"],
+      strong: ["farmacia", "ortopedia", "medidor de pressao", "saude"],
+      weak: ["cuidados de saude"],
+    },
+    {
+      slugs: ["perfumaria", "beleza-e-cuidados"],
+      strong: ["perfume", "perfumaria", "fragrancia", "colonia"],
+      weak: [],
+    },
+    {
+      slugs: ["beleza-e-cuidados", "perfumaria"],
+      strong: ["maquiagem", "cosmetico", "cuidado pessoal", "skincare", "cabelo", "beleza"],
+      weak: ["higiene pessoal"],
+    },
+    {
+      slugs: ["calcados", "moda-feminina", "moda-masculina"],
+      strong: ["calcado", "tenis", "sapato", "sandalia", "chinelo", "bota"],
+      weak: [],
+    },
+    {
+      slugs: ["malas-e-bolsas", "moda-feminina", "moda-masculina"],
+      strong: ["bolsa", "mala", "mochila", "carteira"],
+      weak: [],
+    },
+    {
+      slugs: ["moda-feminina"],
+      strong: ["vestido", "saia", "lingerie", "sutia", "moda feminina", "roupa feminina"],
+      weak: ["mulher", "feminino"],
+    },
+    {
+      slugs: ["moda-masculina"],
+      strong: ["moda masculina", "roupa masculina", "terno", "cueca"],
+      weak: ["homem", "masculino"],
+    },
+    {
+      slugs: ["casa-e-cozinha", "casa-e-decoracao"],
+      strong: ["cozinha", "armario de cozinha", "panela", "talher", "utensilio de cozinha", "eletrodomestico"],
+      weak: ["casa", "utilidades domesticas"],
+    },
+    {
+      slugs: ["casa-e-decoracao", "casa-e-cozinha"],
+      strong: ["moveis", "decoracao", "jardim", "quarto", "sala", "banheiro", "cama mesa e banho"],
+      weak: ["casa"],
+    },
+    {
+      slugs: ["livros"],
+      strong: ["livro", "revista", "quadrinhos"],
+      weak: ["literatura"],
+    },
+    {
+      slugs: ["material-escolar"],
+      strong: ["material escolar", "papelaria", "caderno", "caneta", "lapis"],
+      weak: ["escritorio"],
+    },
+    {
+      slugs: ["eletronicos"],
+      strong: ["televisao", "tv", "audio", "fone de ouvido", "caixa de som", "camera", "projetor", "eletronico"],
+      weak: ["acessorios eletronicos"],
+    },
+  ];
+
+  let bestId: string | null = null;
+  let bestScore = 0;
+
+  for (const rule of rules) {
+    const strongMatches = countMatches(path, rule.strong);
+    const weakMatches = countMatches(path, rule.weak || []);
+    if (!strongMatches && !weakMatches) continue;
+
+    const score = strongMatches * 5 + weakMatches * 2;
+    const id = existingSlug(cats, rule.slugs);
+    if (id && score > bestScore) {
+      bestScore = score;
+      bestId = id;
     }
   }
 
-  const path = norm(pathNames.join(" "));
-  const has = (...terms: string[]) => terms.some((term) => path.includes(norm(term)));
+  if (bestId) return bestId;
 
-  if (has("celular", "smartphone", "telefone", "iphone"))
-    return existingSlug(cats, ["smartphones", "eletronicos"]);
-  if (has("computador", "informatica", "notebook", "laptop", "monitor", "impressora", "hardware"))
-    return existingSlug(cats, ["informatica", "eletronicos"]);
-  if (has("video game", "videogame", "console", "jogos", "gaming"))
-    return existingSlug(cats, ["games", "video-gamer", "eletronicos"]);
-  if (has("televis", "audio", "camera", "eletronico", "fone", "caixa de som"))
-    return existingSlug(cats, ["eletronicos"]);
-  if (has("auto", "carro", "moto", "veiculo", "automot"))
-    return existingSlug(cats, ["automotivo"]);
-  if (has("ferrament", "construcao", "industria"))
-    return existingSlug(cats, ["ferramentas"]);
-  if (has("bebe", "infantil", "maternidade"))
-    return existingSlug(cats, ["bebes", "moda-bebes-e-infantil"]);
-  if (has("brinquedo"))
-    return existingSlug(cats, ["brinquedos", "bebes"]);
-  if (has("pet", "cachorro", "gato", "animais"))
-    return existingSlug(cats, ["pet-shop"]);
-  if (has("esporte", "fitness", "academia", "camping", "futebol"))
-    return existingSlug(cats, ["esportes"]);
-  if (has("saude", "farmacia", "ortopedia"))
-    return existingSlug(cats, ["saude", "beleza-e-cuidados"]);
-  if (has("perfume", "perfumaria"))
-    return existingSlug(cats, ["perfumaria", "beleza-e-cuidados", "beleza"]);
-  if (has("beleza", "cuidado pessoal", "maquiagem", "cosmetico"))
-    return existingSlug(cats, ["beleza-e-cuidados", "beleza", "perfumaria"]);
-  if (has("calcado", "tenis", "sapato", "sandalia"))
-    return existingSlug(cats, ["calcados", "moda-feminina", "moda-masculina"]);
-  if (has("bolsa", "mala", "mochila"))
-    return existingSlug(cats, ["malas-e-bolsas", "moda-feminina", "moda-masculina"]);
-  if (has("moda feminina", "roupa feminina", "mulher"))
-    return existingSlug(cats, ["moda-feminina"]);
-  if (has("moda masculina", "roupa masculina", "homem"))
-    return existingSlug(cats, ["moda-masculina"]);
-  if (has("roupa", "moda", "vestuario"))
-    return existingSlug(cats, ["moda-feminina", "moda-masculina"]);
-  if (has("casa", "cozinha", "eletrodomest", "utilidades domesticas"))
-    return existingSlug(cats, ["casa-e-cozinha", "casa-e-decoracao"]);
-  if (has("decoracao", "moveis", "jardim"))
-    return existingSlug(cats, ["casa-e-decoracao", "casa-e-cozinha"]);
-  if (has("livro", "revista"))
-    return existingSlug(cats, ["livros"]);
-  if (has("papelaria", "material escolar", "escritorio"))
-    return existingSlug(cats, ["material-escolar"]);
+  // 3) Fallback semântico conservador: tenta nomes parecidos da própria árvore.
+  for (let i = pathNames.length - 1; i >= 0; i--) {
+    const key = norm(pathNames[i]);
+    if (key.length < 4) continue;
+    for (const [localName, id] of idx) {
+      if (localName.length < 4) continue;
+      if (localName.includes(key) || key.includes(localName)) return id;
+    }
+  }
 
-  return existingSlug(cats, ["outros"]);
+  // Se a árvore do ML não fornecer sinal suficiente, o fluxo chamador decide o
+  // fallback. Não classificamos aleatoriamente um produto em categoria errada.
+  return null;
 }
