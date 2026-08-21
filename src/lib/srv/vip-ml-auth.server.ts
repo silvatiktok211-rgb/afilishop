@@ -1,0 +1,281 @@
+import { isSafeMercadoLivreUrl, normalizeMLB, normalizeMLBU, type VipResolvedProduct } from "@/lib/srv/vip-ml.server";
+
+type SupabaseLike = { rpc: (fn: string, args?: any) => Promise<{ data: any; error: any }> };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function positive(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
+  const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
+  if (requestError || !requestId) return null;
+
+  for (let attempt = 0; attempt < 14; attempt++) {
+    if (attempt) await sleep(Math.min(80 + attempt * 35, 450));
+    const { data, error } = await db.rpc("vip_ml_proxy_response", { _request_id: Number(requestId) });
+    if (error) return null;
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.ready) continue;
+    if (Number(row.status_code) < 200 || Number(row.status_code) >= 300) return null;
+    try { return JSON.parse(String(row.content || "null")); } catch { return null; }
+  }
+  return null;
+}
+
+function parseDirectInput(input: string) {
+  let itemId = "";
+  let catalogId = "";
+  let userProductId = "";
+  let queryHint = "";
+
+  const raw = input.trim();
+  if (!/^https?:\/\//i.test(raw)) {
+    return {
+      itemId: normalizeMLB(raw),
+      catalogId: "",
+      userProductId: normalizeMLBU(raw),
+      queryHint: "",
+    };
+  }
+
+  try {
+    const url = new URL(raw);
+    if (!isSafeMercadoLivreUrl(raw)) return { itemId: "", catalogId: "", userProductId: "", queryHint: "" };
+
+    const params = new URLSearchParams(url.search);
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
+    const candidates = [
+      params.get("wid"), hash.get("wid"),
+      params.get("item_id"), hash.get("item_id"),
+      params.get("pdp_filters"), hash.get("pdp_filters"),
+    ];
+    for (const value of candidates) {
+      const id = normalizeMLB(value);
+      if (id) { itemId = id; break; }
+    }
+
+    const decodedPath = decodeURIComponent(url.pathname);
+    const catalogMatch = decodedPath.match(/\/p\/MLB-?(\d{6,15})(?:\/|$)/i);
+    if (catalogMatch) catalogId = `MLB${catalogMatch[1]}`;
+
+    const directMatch = decodedPath.match(/\/MLB-?(\d{6,15})(?:-|\/|$)/i);
+    if (!itemId && /produto\.mercadolivre\.com\.br$/i.test(url.hostname) && directMatch) {
+      itemId = `MLB${directMatch[1]}`;
+    }
+
+    const mlbuMatch = decodedPath.match(/\b(MLBU\d{4,18})\b/i);
+    if (mlbuMatch) userProductId = normalizeMLBU(mlbuMatch[1]);
+
+    queryHint = decodedPath
+      .replace(/^\//, "")
+      .replace(/MLB-?\d{6,15}/gi, " ")
+      .replace(/[_-]+/g, " ")
+      .replace(/\bp\b/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 180);
+  } catch {}
+
+  return { itemId, catalogId, userProductId, queryHint };
+}
+
+function catalogImages(product: any): string[] {
+  const pictures = Array.isArray(product?.pictures) ? product.pictures : [];
+  return Array.from(new Set(
+    pictures
+      .map((p: any) => String(p?.secure_url || p?.url || "").replace("http://", "https://"))
+      .filter(Boolean),
+  )).slice(0, 12);
+}
+
+function catalogAttributes(product: any) {
+  const attrs = Array.isArray(product?.attributes) ? product.attributes : [];
+  return attrs
+    .map((a: any) => ({ id: a?.id ? String(a.id) : undefined, name: String(a?.name || ""), value: String(a?.value_name ?? a?.value ?? "") }))
+    .filter((a: any) => a.name && a.value)
+    .slice(0, 30);
+}
+
+function catalogDescription(product: any) {
+  const short = String(product?.short_description?.content || "").trim();
+  if (short) return short.slice(0, 5000);
+  const features = Array.isArray(product?.main_features)
+    ? product.main_features.map((x: any) => String(x?.text || "").trim()).filter(Boolean)
+    : [];
+  return features.join("\n").slice(0, 5000);
+}
+
+function offerList(payload: any): any[] {
+  return Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.results)
+      ? payload.results
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+}
+
+function chooseOffer(payload: any, preferredItemId = "") {
+  const list = offerList(payload).filter((o: any) => normalizeMLB(o?.item_id || o?.id));
+  if (!list.length) return null;
+  if (preferredItemId) {
+    const exact = list.find((o: any) => normalizeMLB(o?.item_id || o?.id) === preferredItemId);
+    if (exact) return exact;
+  }
+  return list
+    .filter((o: any) => positive(o?.price) > 0)
+    .sort((a: any, b: any) => positive(a.price) - positive(b.price))[0] || list[0];
+}
+
+function productFromCatalogOffer(product: any, offer: any, sourceUrl = ""): VipResolvedProduct | null {
+  const itemId = normalizeMLB(offer?.item_id || offer?.id);
+  const catalogId = normalizeMLB(product?.catalog_product_id || product?.id);
+  const price = positive(offer?.price);
+  const original = positive(offer?.original_price);
+  const images = catalogImages(product);
+  const title = String(product?.name || product?.family_name || "").trim();
+  if (!itemId || !catalogId || !title || !price || !images.length) return null;
+
+  const permalink = sourceUrl && isSafeMercadoLivreUrl(sourceUrl)
+    ? sourceUrl
+    : `https://www.mercadolivre.com.br/p/${catalogId}?pdp_filters=item_id%3A${itemId}&wid=${itemId}`;
+
+  return {
+    itemId,
+    catalogProductId: catalogId,
+    userProductId: normalizeMLBU(offer?.user_product_id) || null,
+    title,
+    description: catalogDescription(product),
+    price,
+    originalPrice: original > price ? original : null,
+    currency: String(offer?.currency_id || "BRL"),
+    thumbnail: images[0],
+    images,
+    sourceUrl: permalink,
+    categoryId: offer?.category_id ? String(offer.category_id) : product?.category_id ? String(product.category_id) : null,
+    available: true,
+    availableQuantity: Math.max(1, Number(offer?.available_quantity || 1)),
+    freeShipping: Boolean(offer?.shipping?.free_shipping),
+    soldQuantity: Math.max(0, Number(offer?.sold_quantity || 0)),
+    seller: offer?.seller?.nickname || null,
+    sellerId: offer?.seller_id ?? null,
+    attributes: catalogAttributes(product),
+    ratingAverage: product?.reviews?.rating_average == null ? null : Number(product.reviews.rating_average),
+    ratingCount: product?.reviews?.total == null ? null : Number(product.reviews.total),
+    priceVerified: true,
+    resolvedAt: new Date().toISOString(),
+  };
+}
+
+async function resolveCatalogWithPreferredItem(db: SupabaseLike, catalogId: string, preferredItemId = "", sourceUrl = "") {
+  const id = normalizeMLB(catalogId);
+  if (!id) return null;
+  const [product, offers] = await Promise.all([
+    proxyJson(db, `/products/${id}`),
+    proxyJson(db, `/products/${id}/items?limit=20`),
+  ]);
+  if (!product || !offers) return null;
+  const offer = chooseOffer(offers, preferredItemId);
+  return offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
+}
+
+async function findCatalogForItem(db: SupabaseLike, itemId: string, queryHint: string, sourceUrl = "") {
+  if (!itemId || !queryHint) return null;
+  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(queryHint)}&limit=20`);
+  const rows = Array.isArray(search?.results) ? search.results : [];
+  for (const row of rows.slice(0, 8)) {
+    const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
+    if (!catalogId) continue;
+    const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
+    const exact = offerList(offers).find((o: any) => normalizeMLB(o?.item_id || o?.id) === itemId);
+    if (!exact) continue;
+    const product = row?.pictures ? row : await proxyJson(db, `/products/${catalogId}`);
+    if (product) return productFromCatalogOffer(product, exact, sourceUrl);
+  }
+  return null;
+}
+
+export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: string): Promise<VipResolvedProduct[]> {
+  const parsed = parseDirectInput(input);
+
+  // Regra principal: links /p/ trazem catálogo + item. O catálogo é a fonte
+  // de fotos/descrição e /products/{catalog}/items escolhe exatamente a oferta wid.
+  if (parsed.catalogId) {
+    const product = await resolveCatalogWithPreferredItem(db, parsed.catalogId, parsed.itemId, input);
+    if (product) return [product];
+  }
+
+  if (parsed.userProductId) {
+    const detail = await proxyJson(db, `/user-products/${parsed.userProductId}`);
+    const sellerId = String(detail?.seller_id || detail?.user_id || "").replace(/\D/g, "");
+    if (sellerId) {
+      const search = await proxyJson(db, `/users/${sellerId}/items/search?user_product_id=${encodeURIComponent(parsed.userProductId)}&limit=20`);
+      const ids = Array.isArray(search?.results) ? search.results.map((x: any) => normalizeMLB(typeof x === "string" ? x : x?.id || x?.item_id)).filter(Boolean) : [];
+      for (const itemId of ids.slice(0, 5)) {
+        const found = await findCatalogForItem(db, itemId, String(detail?.name || detail?.family_name || parsed.queryHint), input);
+        if (found) return [found];
+      }
+    }
+  }
+
+  if (parsed.itemId) {
+    const found = await findCatalogForItem(db, parsed.itemId, parsed.queryHint, input);
+    if (found) return [found];
+  }
+
+  return [];
+}
+
+function normalizeText(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function relevance(title: string, query: string): number {
+  const wanted = normalizeText(query).split(" ").filter((x) => x.length > 2);
+  if (!wanted.length) return 0;
+  const titleNorm = normalizeText(title);
+  const hits = wanted.filter((token) => titleNorm.includes(token)).length;
+  return hits / wanted.length;
+}
+
+export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, query: string): Promise<VipResolvedProduct[]> {
+  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=30`);
+  const rows = Array.isArray(search?.results) ? search.results : [];
+  const ranked = rows
+    .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
+    .filter((x: any) => x.score >= 0.34)
+    .sort((a: any, b: any) => b.score - a.score)
+    .slice(0, 8);
+
+  const resolved = await Promise.all(ranked.map(async ({ row }) => {
+    const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
+    if (!catalogId) return null;
+    const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
+    if (!offers) return null;
+    const offer = chooseOffer(offers);
+    if (!offer) return null;
+    const product = row?.pictures ? row : await proxyJson(db, `/products/${catalogId}`);
+    return product ? productFromCatalogOffer(product, offer) : null;
+  }));
+
+  const unique: VipResolvedProduct[] = [];
+  const seen = new Set<string>();
+  for (const product of resolved) {
+    if (!product || seen.has(product.itemId)) continue;
+    seen.add(product.itemId);
+    unique.push(product);
+    if (unique.length >= 3) break;
+  }
+  return unique;
+}
+
+export async function categoryPathAuthenticated(db: SupabaseLike, categoryId: string | null): Promise<string[]> {
+  if (!categoryId) return [];
+  const data = await proxyJson(db, `/categories/${encodeURIComponent(categoryId)}`);
+  return Array.isArray(data?.path_from_root)
+    ? data.path_from_root.map((row: any) => String(row?.name || "")).filter(Boolean)
+    : [];
+}
