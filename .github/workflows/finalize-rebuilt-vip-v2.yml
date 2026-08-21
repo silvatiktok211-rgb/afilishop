@@ -1,0 +1,118 @@
+name: Finalize rebuilt VIP engine v2
+
+on:
+  push:
+    paths:
+      - .github/workflows/finalize-rebuilt-vip-v2.yml
+
+permissions:
+  contents: write
+
+jobs:
+  finalize-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Harden Mercado Livre resolver
+        shell: bash
+        run: |
+          python <<'PY'
+          from pathlib import Path
+          p = Path('src/lib/srv/vip-ml.server.ts')
+          s = p.read_text()
+
+          old = '''      if (response.status >= 300 && response.status < 400) {\n        const location = response.headers.get("location");\n        if (!location) break;\n        const next = new URL(location, current).toString();\n        if (!isSafeMercadoLivreUrl(next)) return null;\n        current = next;\n        continue;\n      }\n\n      const type = response.headers.get("content-type") || "";'''
+          new = '''      const location = response.headers.get("location");\n      if (location) {\n        const next = new URL(location, current).toString();\n        if (!isSafeMercadoLivreUrl(next)) return null;\n        if (next !== current) {\n          current = next;\n          continue;\n        }\n      }\n\n      if (response.status >= 300 && response.status < 400) break;\n\n      const type = response.headers.get("content-type") || "";'''
+          assert old in s, 'resolveLink redirect anchor missing'
+          s = s.replace(old, new, 1)
+
+          old = '''  const [sale, prices, item, descriptionPayload] = await Promise.all([\n    mlJson(`/items/${id}/sale_price?context=channel_marketplace`),\n    mlJson(`/items/${id}/prices`),\n    mlJson(`/items/${id}`),\n    mlJson(`/items/${id}/description`),\n  ]);\n\n  const salePrice = priceFromPayload(sale);'''
+          new = '''  const [sale, prices, item, descriptionPayload] = await Promise.all([\n    mlJson(`/items/${id}/sale_price?context=channel_marketplace`),\n    mlJson(`/items/${id}/prices`),\n    mlJson(`/items/${id}`),\n    mlJson(`/items/${id}/description`),\n  ]);\n\n  const fallbackUrl = String(item?.permalink || seed?.permalink || "");\n  if (fallbackUrl && isSafeMercadoLivreUrl(fallbackUrl) && (!item || !descriptionPayload || (!sale && !prices))) {\n    const page = await resolveLink(fallbackUrl).catch(() => null);\n    if (page) seed = { ...page.seed, ...seed };\n  }\n\n  const salePrice = priceFromPayload(sale);'''
+          assert old in s, 'resolveItem page fallback anchor missing'
+          s = s.replace(old, new, 1)
+
+          start = s.index('export async function searchMercadoLivreByName')
+          end = s.index('export async function categoryPath', start)
+          replacement = r'''async function resolveSearchRows(rows: any[], source: "catalog" | "item", query: string): Promise<VipResolvedProduct[]> {
+  const ranked = rows
+    .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
+    .filter((x: any) => x.score >= 35)
+    .sort((a: any, b: any) => b.score - a.score)
+    .slice(0, 10);
+
+  const resolved = await Promise.all(ranked.map(async ({ row }) => {
+    const itemId = normalizeMLB(row?.item_id || (source === "item" ? row?.id : ""));
+    const catalogId = normalizeMLB(row?.catalog_product_id || (source === "catalog" ? row?.id : ""));
+    const seed = {
+      title: row?.name || row?.title,
+      description: row?.short_description?.content,
+      thumbnail: row?.thumbnail || row?.main_picture?.secure_url || row?.main_picture?.url,
+      images: Array.isArray(row?.pictures) ? row.pictures.map((p: any) => p?.secure_url || p?.url).filter(Boolean) : [],
+      price: row?.price,
+      original_price: row?.original_price,
+      permalink: row?.permalink,
+      category_id: row?.category_id,
+      sold_quantity: row?.sold_quantity,
+      free_shipping: row?.shipping?.free_shipping,
+      rating: row?.reviews?.rating_average,
+      rating_count: row?.reviews?.total,
+    };
+    if (itemId) return resolveItem(itemId, seed);
+    if (catalogId) return resolveCatalog(catalogId, seed);
+    return null;
+  }));
+
+  const unique: VipResolvedProduct[] = [];
+  const seen = new Set<string>();
+  for (const product of resolved) {
+    if (!product || !product.available || product.price <= 0 || seen.has(product.itemId)) continue;
+    seen.add(product.itemId);
+    unique.push(product);
+    if (unique.length >= 3) break;
+  }
+  return unique;
+}
+
+export async function searchMercadoLivreByName(query: string): Promise<VipResolvedProduct[]> {
+  const domain = await discoverDomain(query);
+
+  if (domain) {
+    const data = await mlJson(`/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=40&domain_id=${encodeURIComponent(domain)}`);
+    const catalogRows = Array.isArray(data?.results) ? data.results : [];
+    if (catalogRows.length) {
+      const fromCatalog = await resolveSearchRows(catalogRows, "catalog", query);
+      if (fromCatalog.length) return fromCatalog;
+    }
+  }
+
+  const siteData = await mlJson(`/sites/MLB/search?q=${encodeURIComponent(query)}&limit=30`);
+  const itemRows = Array.isArray(siteData?.results) ? siteData.results : [];
+  return resolveSearchRows(itemRows, "item", query);
+}
+
+'''
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+          PY
+
+      - name: Install dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Commit validated rebuilt VIP
+        shell: bash
+        run: |
+          rm -f .github/workflows/finalize-rebuilt-vip-v2.yml .github/workflows/finalize-rebuilt-vip.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- src/lib/srv/vip-ml.server.ts .github/workflows
+          git commit -m "fix(vip): harden rebuilt engine and validate build"
+          git push origin HEAD:main
