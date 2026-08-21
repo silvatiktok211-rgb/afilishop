@@ -421,7 +421,7 @@ export function VipAssistant() {
     pushAssistant("🔍 Buscando no Mercado Livre...");
 
     try {
-      const result: any = await mlSearchByNameOrLinkFn({ input: inputQuery });
+      const result: any = await mlSearchByNameOrLinkFn({ data: { input: inputQuery } });
 
       if (!result.ok) {
         pushAssistant(`❌ ${result.message || "Erro na busca"}`);
@@ -485,7 +485,7 @@ export function VipAssistant() {
     pushAssistant("🧪 Iniciando teste de categorias no Mercado Livre...");
 
     try {
-      const result: any = await mlTestCategoriesFn();
+      const result: any = await mlTestCategoriesFn({ data: {} });
 
       if (!result.ok) {
         pushAssistant(`❌ Erro no teste: ${result.error}`);

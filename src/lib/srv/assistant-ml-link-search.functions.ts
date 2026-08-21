@@ -267,21 +267,21 @@ const TEST_CATEGORIES = [
  */
 export const mlSearchByNameOrLink = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .inputValidator((d: unknown) =>
     z
       .object({
         input: z.string().trim().min(2).max(1000),
         limit: z.number().optional(),
       })
-      .parse(data)
+      .parse(d)
   )
   .handler(async ({ data }) => {
     const startTime = Date.now();
 
     try {
       const { callML } = await import("@/lib/srv/ml.functions");
-      const input = data.input.trim();
-      const limit = data.limit || 10;
+      const input = (data as { input: string; limit?: number }).input.trim();
+      const limit = (data as { input: string; limit?: number }).limit || 10;
 
       // ====== CASO 1: Input é um link ou MLB ID ======
       if (isLinkInput(input)) {
