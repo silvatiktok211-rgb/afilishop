@@ -567,12 +567,12 @@ export async function searchMercadoLivreByName(query: string): Promise<VipResolv
 
   if (domain) {
     const data = await mlJson(`/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=40&domain_id=${encodeURIComponent(domain)}`);
-    rows = Array.isArray(data?.results) ? data.results : [];
+    rows = Array.isArray(data?.results) ? data.results.map((row: any) => ({ ...row, __vip_source: "catalog" })) : [];
   }
 
   if (!rows.length) {
     const data = await mlJson(`/sites/MLB/search?q=${encodeURIComponent(query)}&limit=30`);
-    rows = Array.isArray(data?.results) ? data.results : [];
+    rows = Array.isArray(data?.results) ? data.results.map((row: any) => ({ ...row, __vip_source: "item" })) : [];
   }
 
   const ranked = rows
@@ -582,8 +582,8 @@ export async function searchMercadoLivreByName(query: string): Promise<VipResolv
     .slice(0, 10);
 
   const resolved = await Promise.all(ranked.map(async ({ row }) => {
-    const itemId = normalizeMLB(row?.item_id || (/^MLB\d{10,15}$/i.test(String(row?.id || "")) ? row.id : ""));
-    const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
+    const itemId = normalizeMLB(row?.item_id || (row?.__vip_source === "item" ? row?.id : ""));
+    const catalogId = normalizeMLB(row?.catalog_product_id || (row?.__vip_source === "catalog" ? row?.id : ""));
     const seed = {
       title: row?.name || row?.title,
       description: row?.short_description?.content,
