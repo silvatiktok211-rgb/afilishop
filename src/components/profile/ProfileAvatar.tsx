@@ -1,9 +1,14 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   ADMIN_FRAME_DARK,
   ADMIN_FRAME_LIGHT,
 } from "@/components/profile/adminFrameData";
+import {
+  readThemePreference,
+  resolveTheme,
+  THEME_CHANGE_EVENT,
+} from "@/lib/theme";
 
 type ProfileAvatarProps = {
   avatarUrl?: string | null;
@@ -16,10 +21,19 @@ type ProfileAvatarProps = {
   style?: CSSProperties;
 };
 
+type ResolvedTheme = "light" | "dark";
+
+function getResolvedTheme(): ResolvedTheme {
+  if (typeof window === "undefined") return "light";
+  return resolveTheme(readThemePreference());
+}
+
 /**
  * Avatar social reutilizável da AfiliShop.
- * A moldura Afilishopp é uma camada absoluta, embutida no bundle e independente
- * de /public, CDN, cache ou carregamento externo.
+ *
+ * A moldura oficial da conta Afilishopp fica fora do fluxo do layout e
+ * acompanha proporcionalmente o avatar. O tema é resolvido pelo mesmo sistema
+ * usado pela AfiliShop, sem depender das variantes dark:* do Tailwind.
  */
 export function ProfileAvatar({
   avatarUrl,
@@ -33,20 +47,57 @@ export function ProfileAvatar({
   const normalizedName = (displayName || "").trim().toLowerCase();
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
   const hasRoyalFrame = normalizedName === "afilishopp";
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
+
+  useEffect(() => {
+    if (!hasRoyalFrame || typeof window === "undefined") return;
+
+    const syncTheme = () => setResolvedTheme(getResolvedTheme());
+    const handleThemeChange = (event: Event) => {
+      const resolved = (event as CustomEvent<{ resolved?: ResolvedTheme }>).detail
+        ?.resolved;
+      setResolvedTheme(resolved === "dark" ? "dark" : resolved === "light" ? "light" : getResolvedTheme());
+    };
+
+    syncTheme();
+    window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleSystemTheme = () => {
+      if (readThemePreference() === "system") syncTheme();
+    };
+    media.addEventListener?.("change", handleSystemTheme);
+
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme-preference"],
+    });
+
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+      media.removeEventListener?.("change", handleSystemTheme);
+      observer.disconnect();
+    };
+  }, [hasRoyalFrame]);
 
   const frameStyle: CSSProperties = {
     position: "absolute",
     left: "50%",
     top: "50%",
-    width: "168%",
-    height: "168%",
+    width: "178%",
+    height: "178%",
     maxWidth: "none",
+    maxHeight: "none",
     minWidth: 0,
     transform: "translate(-50%, -50%)",
     objectFit: "contain",
     pointerEvents: "none",
     userSelect: "none",
+    zIndex: 20,
   };
+
+  const frameSrc = resolvedTheme === "dark" ? ADMIN_FRAME_DARK : ADMIN_FRAME_LIGHT;
 
   return (
     <div
@@ -57,7 +108,7 @@ export function ProfileAvatar({
       )}
       style={style}
       data-admin-frame={hasRoyalFrame ? "true" : undefined}
-      data-frame-source={hasRoyalFrame ? "embedded" : undefined}
+      data-frame-theme={hasRoyalFrame ? resolvedTheme : undefined}
     >
       <div className="relative z-0 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
         {avatarUrl ? (
@@ -77,24 +128,15 @@ export function ProfileAvatar({
       </div>
 
       {hasRoyalFrame ? (
-        <>
-          <img
-            src={ADMIN_FRAME_LIGHT}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="absolute z-20 block dark:hidden"
-            style={frameStyle}
-          />
-          <img
-            src={ADMIN_FRAME_DARK}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="absolute z-20 hidden dark:block"
-            style={frameStyle}
-          />
-        </>
+        <img
+          key={resolvedTheme}
+          src={frameSrc}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="absolute block"
+          style={frameStyle}
+        />
       ) : null}
     </div>
   );
