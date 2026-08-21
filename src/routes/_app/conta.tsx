@@ -365,12 +365,10 @@ function AccountPage() {
   ];
 
   const hasRoyalFrame =
-    Boolean(profile?.is_admin) &&
     (profile?.display_name || "").trim().toLowerCase() === "afilishopp";
 
   return (
     <div className="min-h-screen bg-white pb-28">
-      {/* Top bar minimal */}
       <div className="max-w-2xl mx-auto px-4 pt-4 flex items-center justify-between">
         <span className="max-w-[60%] truncate text-sm font-black tracking-tight text-[#111827]">
           @{username}
@@ -394,14 +392,13 @@ function AccountPage() {
       </div>
 
       <div className="max-w-2xl mx-auto px-4">
-        {/* ===== Header estilo TikTok: avatar centralizado ===== */}
-        <div className={`${hasRoyalFrame ? "pt-12" : "pt-6"} flex flex-col items-center text-center`}>
+        <div className={`${hasRoyalFrame ? "pt-14" : "pt-6"} flex flex-col items-center text-center`}>
           <div className="relative overflow-visible">
             <ProfileAvatar
               avatarUrl={avatarUrl || profile?.avatar_url}
               displayName={profile?.display_name}
-              isAdmin={profile?.is_admin}
-              className="h-28 w-28 text-3xl"
+              isAdmin={isAdmin}
+              className="h-[clamp(104px,24vw,128px)] w-[clamp(104px,24vw,128px)] text-3xl"
             />
             {isEditing && (
               <label
@@ -421,7 +418,7 @@ function AccountPage() {
             )}
           </div>
 
-          <div className={`${hasRoyalFrame ? "mt-10" : "mt-3"} flex items-center justify-center gap-1.5 flex-wrap`}>
+          <div className={`${hasRoyalFrame ? "mt-12" : "mt-3"} flex items-center justify-center gap-1.5 flex-wrap`}>
             <h1 className="text-lg font-black text-[#111827] tracking-tight">
               {profile?.display_name || "Usuário"}
             </h1>
@@ -463,7 +460,6 @@ function AccountPage() {
           </p>
         </div>
 
-        {/* ===== Estatísticas: uma única linha simples ===== */}
         <div className="mt-5 flex items-center justify-center gap-8">
           {[
             { label: "Seguindo", value: fmt(following) },
@@ -479,7 +475,6 @@ function AccountPage() {
           ))}
         </div>
 
-        {/* ===== Ações principais (pill) ===== */}
         {!isEditing ? (
           <div className="mt-5 flex items-center justify-center gap-2">
             <button
@@ -563,7 +558,6 @@ function AccountPage() {
           </div>
         )}
 
-        {/* ===== Abas estilo TikTok ===== */}
         <div className="mt-7 border-b border-[#E7E7EC]">
           <div className="flex">
             {tabs.map((t) => {
@@ -596,7 +590,6 @@ function AccountPage() {
           </div>
         </div>
 
-        {/* ===== Conteúdo das abas ===== */}
         <div className="mt-3">
           {activeTab === "videos" && (
             <div className="animate-fade-in">
@@ -798,7 +791,6 @@ function AccountPage() {
                 </div>
               </div>
 
-              {/* Nível / pontos */}
               <div className={`${cardCls} p-4 flex items-center gap-4`}>
                 <div className="h-12 w-12 shrink-0 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#FF8A3D] flex items-center justify-center">
                   <Trophy className="h-6 w-6 text-white" />
@@ -827,7 +819,6 @@ function AccountPage() {
                 </div>
               </div>
 
-              {/* Streak */}
               {streakDias > 0 && (
                 <div className={`${cardCls} p-4 flex items-center gap-4`}>
                   <div className="h-12 w-12 shrink-0 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#FF3D7F] flex items-center justify-center">
@@ -865,7 +856,6 @@ function AccountPage() {
                 </div>
               )}
 
-              {/* Atalhos rápidos */}
               <div className={`${cardCls} p-4`}>
                 <h2 className="text-sm font-black text-[#111827] mb-3">
                   Atalhos rápidos
@@ -897,7 +887,6 @@ function AccountPage() {
                 </div>
               </div>
 
-              {/* Engajamento */}
               {(canManageProducts || isVip || produtos > 0) && (
                 <div className="space-y-3">
                   {(profile as any)?.streak_atual > 0 && (
@@ -954,7 +943,6 @@ function AccountPage() {
           )}
         </div>
 
-        {/* Danger zone */}
         <div className="mt-8 space-y-3">
           <Button
             variant="outline"
