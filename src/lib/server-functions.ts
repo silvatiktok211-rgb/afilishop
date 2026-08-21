@@ -64,3 +64,9 @@ export {
   listAiSuggestions,
   reviewAiSuggestion,
 } from "@/lib/srv/ai-director.functions";
+export {
+  mlSearchByNameOrLink,
+  mlTestMultipleCategories,
+  getExampleMlbProducts,
+  getTestCategories,
+} from "@/lib/srv/assistant-ml-link-search.functions";

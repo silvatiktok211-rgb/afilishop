@@ -10,6 +10,10 @@ import {
   assistantPublish,
   assistantChat,
   deleteMLProduct,
+  mlSearchByNameOrLink,
+  mlTestMultipleCategories,
+  getExampleMlbProducts,
+  getTestCategories,
 } from "@/lib/server-functions";
 import { Bot, Send, Crown, Link2, Clipboard, Check, Loader2, Rocket, ShieldCheck, Star, Truck, ChevronLeft, ChevronRight, MessageCircle, FileText, Image as ImageIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -96,6 +100,8 @@ export function VipAssistant() {
   const publish = useServerFn(assistantPublish);
   const chat = useServerFn(assistantChat);
   const delMl = useServerFn(deleteMLProduct);
+  const mlSearchByNameOrLinkFn = useServerFn(mlSearchByNameOrLink);
+  const mlTestCategoriesFn = useServerFn(mlTestMultipleCategories);
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
@@ -401,6 +407,126 @@ export function VipAssistant() {
     }
   };
 
+  /**
+   * Testa busca por nome ou link de compartilhamento
+   */
+  const onTestMlSearch = async (inputQuery: string) => {
+    if (!inputQuery.trim()) {
+      pushAssistant("❌ Por favor, digite um nome de produto ou cole um link do Mercado Livre.");
+      return;
+    }
+
+    setLoading(true);
+    pushUser(inputQuery);
+    pushAssistant("🔍 Buscando no Mercado Livre...");
+
+    try {
+      const result: any = await mlSearchByNameOrLinkFn({ input: inputQuery });
+
+      if (!result.ok) {
+        pushAssistant(`❌ ${result.message || "Erro na busca"}`);
+        setStage("greeting");
+        return;
+      }
+
+      if (!result.results || result.results.length === 0) {
+        pushAssistant(`❌ Nenhum produto encontrado para "${inputQuery}". Tente outro termo de busca.`);
+        setStage("greeting");
+        return;
+      }
+
+      const resultsMsg = result.results
+        .slice(0, 5)
+        .map(
+          (p: any, i: number) =>
+            `${i + 1}. *${p.title?.substring(0, 50)}...*\nPreço: R$ ${p.price?.toFixed(2).replace(".", ",") || "N/A"}`
+        )
+        .join("\n\n");
+
+      pushAssistant(
+        `✅ Encontrei ${result.resultCount} produto(s) em ${result.searchTime}ms:\n\n${resultsMsg}\n\nQual você gostaria de publicar? Clique para selecionar.`
+      );
+
+      setMessages((m) => [
+        ...m,
+        {
+          id: Math.random().toString(36).slice(2, 10),
+          role: "results" as const,
+          results: result.results.map((p: any) => ({
+            id: p.id,
+            title: p.title || "",
+            description: p.description,
+            price: p.price || 0,
+            original_price: p.original_price,
+            thumbnail: p.thumbnail || "",
+            permalink: p.permalink || "",
+            free_shipping: p.free_shipping || false,
+            sold_quantity: p.sold_quantity || 0,
+            rating: p.rating,
+            rating_count: p.rating_count,
+            seller: p.seller,
+          })),
+        },
+      ]);
+
+      setStage("results");
+    } catch (error) {
+      pushAssistant(`❌ Erro: ${(error as any)?.message || "Falha na busca"}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Testa buscas em múltiplas categorias
+   */
+  const onTestCategories = async () => {
+    setLoading(true);
+    pushAssistant("🧪 Iniciando teste de categorias no Mercado Livre...");
+
+    try {
+      const result: any = await mlTestCategoriesFn();
+
+      if (!result.ok) {
+        pushAssistant(`❌ Erro no teste: ${result.error}`);
+        return;
+      }
+
+      let report = `✅ Teste concluído em ${result.totalTime}ms\n\n`;
+      report += `📊 Categorias testadas: ${result.categories}\n\n`;
+
+      for (const [categoryName, categoryData] of Object.entries(result.results)) {
+        const data = categoryData as any;
+
+        if (categoryName === "MLB Examples") {
+          report += `\n🔗 **Exemplos MLB (2 código):**\n`;
+          data.products?.forEach((p: any, i: number) => {
+            if (p.error) {
+              report += `  ${i + 1}. ❌ ${p.id} - ${p.error}\n`;
+            } else {
+              report += `  ${i + 1}. ✅ ${p.title?.substring(0, 40) || p.id} - R$ ${p.price}\n`;
+            }
+          });
+        } else {
+          report += `\n🏷️ **${categoryName}:**\n`;
+          let successCount = 0;
+          data.searches?.forEach((search: any) => {
+            if (search.found > 0) successCount++;
+            const status = search.found > 0 ? "✅" : "❌";
+            report += `  ${status} "${search.query}": ${search.found} encontrado(s)\n`;
+          });
+          report += `   Sucesso: ${successCount}/${data.searches?.length}\n`;
+        }
+      }
+
+      pushAssistant(report);
+    } catch (error) {
+      pushAssistant(`❌ Erro no teste: ${(error as any)?.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm overflow-hidden mb-4">
       {/* Header */}
@@ -487,7 +613,6 @@ export function VipAssistant() {
               </div>
             );
           }
-          // results
           return (
             <div key={m.id} className="flex items-start gap-2">
               <AiAvatar url={avatarUrl} size="sm" />
@@ -566,7 +691,6 @@ export function VipAssistant() {
         )}
       </div>
 
-      {/* Affiliate input (visible after selection) */}
       {(stage === "ask_affiliate" || stage === "validating" || stage === "ready" || stage === "publishing") && (
         <div className="p-4 border-t border-zinc-100 bg-white space-y-4">
           {selectedProduct && stage !== "publishing" && (
@@ -589,7 +713,6 @@ export function VipAssistant() {
           )}
           {selectedProduct && (
             <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden">
-              {/* Gallery */}
               <div className="relative bg-zinc-50 aspect-square">
                 {detailLoading && !detail && (
                   <div className="absolute inset-0 flex items-center justify-center text-zinc-400">
@@ -645,7 +768,6 @@ export function VipAssistant() {
                 })()}
               </div>
 
-              {/* Title + price */}
               <div className="px-3 py-2.5 border-b border-zinc-100">
                 <p className="text-sm font-semibold text-zinc-900 line-clamp-2">{detail?.title || selectedProduct.title}</p>
                 <div className="flex items-baseline gap-2 mt-1">
@@ -677,7 +799,6 @@ export function VipAssistant() {
                 </div>
               </div>
 
-              {/* Tabs */}
               <div className="flex border-b border-zinc-100 text-xs font-semibold">
                 {([
                   { k: "fotos", label: "Fotos", icon: ImageIcon, count: detail?.images.length ?? 0 },
@@ -698,7 +819,6 @@ export function VipAssistant() {
                 ))}
               </div>
 
-              {/* Tab content */}
               <div className="p-3 max-h-56 overflow-y-auto text-xs text-zinc-700">
                 {previewTab === "fotos" && (
                   <div className="grid grid-cols-4 gap-1.5">
@@ -798,7 +918,6 @@ export function VipAssistant() {
           </div>
 
 
-          {/* Checklist compacto (chips) */}
           {(stage === "validating" || stage === "ready" || stage === "publishing") && (
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -851,7 +970,6 @@ export function VipAssistant() {
         </div>
       )}
 
-      {/* Ação pós-publicação: ver na home ou excluir */}
       {lastPublished && (
         <div className="p-3 border-t border-emerald-100 bg-emerald-50/70 space-y-2">
           <p className="text-xs font-semibold text-emerald-800">
@@ -879,7 +997,6 @@ export function VipAssistant() {
       )}
 
 
-      {/* Search input (visible when awaiting product query) */}
       {(stage === "greeting" || stage === "refining" || stage === "searching" || stage === "results" || stage === "limit" || stage === "done") && (
         <div className="p-3 border-t border-zinc-100 bg-white">
           {canExpand && lastQuery && (
@@ -917,6 +1034,26 @@ export function VipAssistant() {
               className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg bg-[#FF6B00] hover:bg-orange-600 disabled:opacity-40 text-white inline-flex items-center justify-center"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </button>
+          </div>
+          <div className="flex gap-1.5 mt-2">
+            <button
+              onClick={() => onTestMlSearch(input)}
+              disabled={loading || input.trim().length < 2}
+              className="flex-1 h-8 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1"
+              title="Testar busca por nome ou link"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Buscar por Link
+            </button>
+            <button
+              onClick={onTestCategories}
+              disabled={loading}
+              className="flex-1 h-8 rounded-lg bg-purple-500 hover:bg-purple-600 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1"
+              title="Testar buscas em múltiplas categorias"
+            >
+              <Star className="h-3.5 w-3.5" />
+              Testar Categorias
             </button>
           </div>
         </div>
