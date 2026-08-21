@@ -1,10 +1,9 @@
-# Existing workflow trigger commit: the workflow is already present on main.
 name: Apply VIP affiliate flow
 
 on:
   push:
     paths:
-      - .github/workflows/apply-vip-affiliate-flow.yml
+      - scripts/_apply_vip_affiliate_flow.py
 
 permissions:
   contents: write
