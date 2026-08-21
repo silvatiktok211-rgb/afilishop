@@ -1,0 +1,63 @@
+name: Wire rebuilt VIP to OAuth resolver
+
+on:
+  push:
+    paths:
+      - .github/workflows/wire-vip-oauth-resolver.yml
+
+permissions:
+  contents: write
+
+jobs:
+  wire-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Patch VIP engine imports and calls
+        shell: bash
+        run: |
+          python <<'PY'
+          from pathlib import Path
+          p = Path('src/lib/srv/vip-engine.functions.ts')
+          s = p.read_text()
+
+          old = '''import {\n  affiliateEvidence,\n  categoryPath,\n  isDirectMercadoLivreInput,\n  isSafeMercadoLivreUrl,\n  normalizeMLB,\n  resolveDirectInput,\n  resolveItem,\n  searchMercadoLivreByName,\n  type VipResolvedProduct,\n} from "@/lib/srv/vip-ml.server";'''
+          new = '''import {\n  affiliateEvidence,\n  isDirectMercadoLivreInput,\n  isSafeMercadoLivreUrl,\n  normalizeMLB,\n  resolveItem,\n  type VipResolvedProduct,\n} from "@/lib/srv/vip-ml.server";\nimport {\n  categoryPathAuthenticated,\n  resolveDirectInputAuthenticated,\n  searchMercadoLivreByNameAuthenticated,\n} from "@/lib/srv/vip-ml-auth.server";'''
+          assert old in s, 'import anchor missing'
+          s = s.replace(old, new, 1)
+
+          old = '''async function resolveSelectedProduct(productId: string, pending: any): Promise<VipResolvedProduct | null> {\n  const seed = {\n    ...snapshotSeed(pending?.product_snapshot),\n    title: pending?.title || pending?.product_snapshot?.title,\n    thumbnail: pending?.thumbnail || pending?.product_snapshot?.thumbnail,\n    price: Number(pending?.price || pending?.product_snapshot?.price || 0),\n    permalink: pending?.permalink || pending?.product_snapshot?.sourceUrl,\n  };\n\n  const direct = await resolveItem(productId, seed).catch(() => null);\n  if (direct) return direct;\n\n  const permalink = String(pending?.permalink || "");\n  if (permalink && isSafeMercadoLivreUrl(permalink)) {\n    const products = await resolveDirectInput(permalink).catch(() => []);\n    const exact = products.find((p) => p.itemId === normalizeMLB(productId));\n    if (exact) return exact;\n    if (products[0]) return products[0];\n  }\n\n  return null;\n}'''
+          new = '''async function resolveSelectedProduct(db: any, productId: string, pending: any): Promise<VipResolvedProduct | null> {\n  const permalink = String(pending?.permalink || pending?.product_snapshot?.sourceUrl || "");\n  if (permalink && isSafeMercadoLivreUrl(permalink)) {\n    const products = await resolveDirectInputAuthenticated(db, permalink).catch(() => []);\n    const exact = products.find((p) => p.itemId === normalizeMLB(productId));\n    if (exact) return exact;\n    if (products[0]) return products[0];\n  }\n\n  // Último fallback para anúncios cujo /items continua público. Não é a rota\n  // principal do VIP reconstruído.\n  const seed = {\n    ...snapshotSeed(pending?.product_snapshot),\n    title: pending?.title || pending?.product_snapshot?.title,\n    thumbnail: pending?.thumbnail || pending?.product_snapshot?.thumbnail,\n    price: Number(pending?.price || pending?.product_snapshot?.price || 0),\n    permalink,\n  };\n  return resolveItem(productId, seed).catch(() => null);\n}'''
+          assert old in s, 'resolveSelectedProduct anchor missing'
+          s = s.replace(old, new, 1)
+
+          s = s.replace('const products = await searchMercadoLivreByName(data.query);', 'const products = await searchMercadoLivreByNameAuthenticated(context.supabase as any, data.query);')
+          s = s.replace('const products = await resolveDirectInput(data.query);', 'const products = await resolveDirectInputAuthenticated(context.supabase as any, data.query);')
+          s = s.replace('const product = await resolveSelectedProduct(data.productId, pending);', 'const product = await resolveSelectedProduct(context.supabase as any, data.productId, pending);')
+          s = s.replace('let product = await resolveSelectedProduct(String(pending.ml_product_id), pending).catch(() => null);', 'let product = await resolveSelectedProduct(context.supabase as any, String(pending.ml_product_id), pending).catch(() => null);')
+          s = s.replace('const path = await categoryPath(product.categoryId);', 'const path = await categoryPathAuthenticated(context.supabase as any, product.categoryId);')
+
+          p.write_text(s)
+          PY
+
+      - name: Install dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Commit validated OAuth resolver wiring
+        shell: bash
+        run: |
+          rm -f .github/workflows/wire-vip-oauth-resolver.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- src/lib/srv/vip-engine.functions.ts .github/workflows/wire-vip-oauth-resolver.yml
+          git commit -m "fix(vip): use secure OAuth resolver end to end"
+          git push origin HEAD:main
