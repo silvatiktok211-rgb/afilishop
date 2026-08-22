@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -99,14 +100,19 @@ function LoginPage() {
       const redirectTo = next
         ? new URL(next, window.location.origin).toString()
         : `${window.location.origin}/`;
+
+      if (provider === "google") {
+        const result = await lovable.auth.signInWithOAuth("google", {
+          redirect_uri: redirectTo,
+          extraParams: { prompt: "select_account" },
+        });
+        if (result.error) throw result.error;
+        return;
+      }
+
       const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo,
-          ...(provider === "google"
-            ? { queryParams: { prompt: "select_account" } }
-            : {}),
-        },
+        provider: "facebook",
+        options: { redirectTo },
       });
 
       if (oauthError) throw oauthError;
