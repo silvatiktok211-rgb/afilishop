@@ -95,9 +95,10 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
             result = await assistantSearch({
               data: { query: legacySearch.data.query, expand: legacySearch.data.expand },
             });
-          } else {
+          } else if (actionPayload.success) {
             const data = actionPayload.data;
             switch (data.action) {
+
               case "usage":
                 result = { ok: true, usage: await assistantGetUsage() };
                 break;
