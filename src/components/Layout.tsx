@@ -330,6 +330,7 @@ export function Layout() {
                   to="/conta/configuracoes"
                   className="inline-flex rounded-full p-2 text-foreground hover:bg-secondary"
                   aria-label="Configurações e privacidade"
+                  title="Configurações e privacidade"
                   activeProps={{ className: "bg-secondary text-primary" }}
                 >
                   <Settings className="h-5 w-5" />
