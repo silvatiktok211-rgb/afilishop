@@ -34,6 +34,7 @@ function getResolvedTheme(): ResolvedTheme {
 export function ProfileAvatar({
   avatarUrl,
   displayName,
+  isAdmin,
   className,
   imageClassName,
   fallback,
@@ -42,7 +43,9 @@ export function ProfileAvatar({
 }: ProfileAvatarProps) {
   const normalizedName = (displayName || "").trim().toLowerCase();
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
-  const hasRoyalFrame = normalizedName === OFFICIAL_ACCOUNT_NAME;
+  const hasKwaiFrame = Boolean(isAdmin);
+  const hasRoyalFrame = !hasKwaiFrame && normalizedName === OFFICIAL_ACCOUNT_NAME;
+
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
   useEffect(() => {
