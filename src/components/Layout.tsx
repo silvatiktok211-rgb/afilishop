@@ -4,7 +4,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Search,
   Home,
@@ -13,7 +13,7 @@ import {
   LogOut,
   Crown,
   MessageCircle,
-  Film,
+  Clapperboard,
   Plus,
   Zap,
   Settings,
@@ -30,6 +30,7 @@ import { FabMenu } from "@/components/FabMenu";
 import { ExtraSearchCreditsDialog } from "@/components/vip/ExtraSearchCreditsDialog";
 import afilishopDark from "@/assets/afilishop-dark.png.asset.json";
 import afilishopLight from "@/assets/afilishop-light.png.asset.json";
+import { appleSpring } from "@/components/motion/AppleMotion";
 
 const PushPermissionPrompt = lazy(() =>
   import("@/components/PushPermissionPrompt").then((module) => ({
@@ -130,28 +131,51 @@ export function Layout() {
     <Link
       key={to}
       to={to}
-      className={`group relative flex flex-1 flex-col items-center justify-end gap-1 pb-2 pt-1 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${active ? "text-primary" : "text-muted-foreground"}`}
+      aria-current={active ? "page" : undefined}
+      className={`group relative flex h-full flex-1 flex-col items-center justify-end gap-1 pb-2 pt-1 text-[10px] font-semibold outline-none transition-colors focus-visible:text-primary ${active ? "text-primary" : "text-muted-foreground"}`}
     >
-      <span
+      <motion.span
+        whileTap={{ scale: 0.9 }}
+        animate={{ y: active ? -2 : 0, scale: active ? 1.04 : 1 }}
+        transition={appleSpring}
         className={
           featured
-            ? `-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-pop ring-4 ring-background transition-transform duration-200 ${active ? "animate-nav-pop scale-105" : "group-hover:-translate-y-0.5"}`
-            : `flex h-8 w-11 items-center justify-center rounded-full transition-all duration-200 ${active ? "bg-primary/10 animate-nav-pop" : "group-hover:bg-secondary"}`
+            ? "-mt-5 relative flex h-12 w-14 items-center justify-center rounded-[15px] bg-foreground text-background shadow-[0_9px_22px_-8px_rgba(0,0,0,.55)]"
+            : "relative flex h-9 w-12 items-center justify-center rounded-2xl"
         }
       >
+        {active && !featured && (
+          <motion.span
+            layoutId="mobile-nav-active-pill"
+            className="absolute inset-0 rounded-2xl bg-primary/12"
+            transition={appleSpring}
+          />
+        )}
+        {featured && (
+          <>
+            <span aria-hidden className="absolute inset-y-1 -left-1.5 w-2 rounded-l-lg bg-[#25F4EE]/85" />
+            <span aria-hidden className="absolute inset-y-1 -right-1.5 w-2 rounded-r-lg bg-[#FE2C55]/80" />
+          </>
+        )}
         <Icon
-          className={featured ? "h-7 w-7" : "h-[22px] w-[22px]"}
-          strokeWidth={active || featured ? 2.45 : 1.9}
+          className={`relative z-10 ${featured ? "h-7 w-7" : "h-[22px] w-[22px]"}`}
+          strokeWidth={active || featured ? 2.6 : 2}
           fill={active && !featured ? "currentColor" : "none"}
         />
-      </span>
-      <span
-        className={`${featured ? "mt-0" : ""} ${active ? "font-black" : ""}`}
+      </motion.span>
+      <motion.span
+        animate={{ opacity: active ? 1 : 0.72, y: active ? -1 : 0 }}
+        transition={appleSpring}
+        className={active ? "font-black" : ""}
       >
         {label}
-      </span>
+      </motion.span>
       {active && !featured && (
-        <span className="absolute top-1 h-1 w-1 rounded-full bg-primary" />
+        <motion.span
+          layoutId="mobile-nav-dot"
+          className="absolute top-0.5 h-1 w-1 rounded-full bg-primary"
+          transition={appleSpring}
+        />
       )}
     </Link>
   );
@@ -254,7 +278,12 @@ export function Layout() {
 
       {!hideOverlays && <OfflineBanner />}
       {!hideOverlays && (
-        <header className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70">
+        <motion.header
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={appleSpring}
+          className="sticky top-0 z-40 border-b border-border/70 bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/70"
+        >
           <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5 xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               {logo?.type === "image" ? (
@@ -377,7 +406,7 @@ export function Layout() {
               )}
             </nav>
           </div>
-        </header>
+        </motion.header>
       )}
 
       <main
@@ -387,7 +416,17 @@ export function Layout() {
             : "mx-auto w-full min-w-0 max-w-6xl xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]"
         }
       >
-        <Outlet />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={path}
+            initial={hideOverlays ? false : { opacity: 0, y: 10, scale: 0.995 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={hideOverlays ? undefined : { opacity: 0, y: -6, scale: 0.998 }}
+            transition={appleSpring}
+          >
+            <Outlet />
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {!hideOverlays && loadPushPrompt && (
@@ -397,18 +436,23 @@ export function Layout() {
       )}
 
       {!hideOverlays && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[72px] items-end border-t border-border/70 bg-card/95 px-1 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-20px_oklch(0.18_0.02_260/0.35)] md:hidden">
+        <motion.nav
+          initial={{ y: 84, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={appleSpring}
+          className="fixed bottom-0 left-0 right-0 z-40 flex min-h-[72px] items-end border-t border-border/70 bg-card/90 px-1 backdrop-blur-2xl pb-[env(safe-area-inset-bottom)] shadow-[0_-14px_36px_-24px_oklch(0.18_0.02_260/0.55)] md:hidden"
+        >
           {navItem("/", Home, "Início", path === "/")}
-          {navItem("/videos", Film, "Vídeos", path.startsWith("/videos"))}
+          {navItem("/videos", Clapperboard, "Vídeos", path.startsWith("/videos"))}
           {navItem("/postar", Plus, "Postar", path.startsWith("/postar"), true)}
           {navItem("/planos", Crown, "VIP", path.startsWith("/planos"))}
           {navItem(
             user ? "/conta" : "/login",
             UserIcon,
-            user ? "Conta" : "Entrar",
+            user ? "Perfil" : "Entrar",
             path.startsWith("/conta") || path === "/login",
           )}
-        </nav>
+        </motion.nav>
       )}
     </div>
   );
