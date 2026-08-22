@@ -188,7 +188,7 @@ function SettingsPage() {
       const blocks = (blocksResult.data ?? []) as Array<{ blocked_id: string; created_at: string }>;
       const ids = blocks.map((item) => item.blocked_id);
       const profiles = ids.length
-        ? await supabase.from("profiles").select("id,display_name,avatar_url").in("id", ids)
+        ? await supabase.from("profiles_public").select("id,display_name,avatar_url").in("id", ids)
         : { data: [], error: null };
       if (profiles.error) throw profiles.error;
       if (!active) return;

@@ -2822,7 +2822,36 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      profiles_chat: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          display_name: string | null
+          hide_last_seen: boolean | null
+          id: string | null
+          is_admin: boolean | null
+          last_seen_at: string | null
+          verification_type: string | null
+        }
+        Relationships: []
+      }
+      profiles_public: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          city: string | null
+          display_name: string | null
+          followers_count: number | null
+          following_count: number | null
+          id: string | null
+          is_admin: boolean | null
+          is_seller: boolean | null
+          social_links: Json | null
+          state: string | null
+          verification_type: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       accept_conversation: { Args: { conv_id: string }; Returns: undefined }

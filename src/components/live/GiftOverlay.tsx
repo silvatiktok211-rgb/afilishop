@@ -248,7 +248,7 @@ function GiftOverlayImpl({ liveId }: Props) {
           let sender = senderCache.current.get(send.sender_id);
           if (!sender) {
             const { data: p } = await supabase
-              .from("profiles")
+              .from("profiles_public")
               .select("display_name,avatar_url")
               .eq("id", send.sender_id)
               .maybeSingle();

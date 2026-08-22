@@ -49,7 +49,7 @@ export function CommentsSheet({
     const ids = Array.from(new Set(list.map((c) => c.user_id)));
     if (ids.length) {
       const { data: profs } = await supabase
-        .from("profiles")
+        .from("profiles_public")
         .select("id,display_name,avatar_url,is_admin")
         .in("id", ids);
       const map = new Map((profs || []).map((p: any) => [p.id, p]));

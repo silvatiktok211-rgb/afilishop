@@ -37,7 +37,7 @@ export function PremiumVideosSection() {
         const uids = Array.from(new Set(list.map((v) => v.user_id)));
         if (uids.length) {
           const { data: profs } = await supabase
-            .from("profiles")
+            .from("profiles_public")
             .select("id,display_name,avatar_url")
             .in("id", uids);
           const m = new Map((profs || []).map((p: any) => [p.id, p]));

@@ -216,7 +216,7 @@ export function AgoraLive({
         async (payload) => {
           const g = payload.new as any;
           const [{ data: prof }, { data: gift }] = await Promise.all([
-            supabase.from("profiles").select("display_name").eq("id", g.sender_id).maybeSingle(),
+            supabase.from("profiles_public").select("display_name").eq("id", g.sender_id).maybeSingle(),
             supabase.from("live_gifts").select("name,emoji,image_url").eq("id", g.gift_id).maybeSingle(),
           ]);
           setTicker({

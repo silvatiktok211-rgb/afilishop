@@ -125,7 +125,7 @@ function StorePage() {
 
       const [{ data: p }, { count: fc }, { count: vc }] = await Promise.all([
         supabase
-          .from("profiles")
+          .from("profiles_public")
           .select("id,display_name,avatar_url,city,state")
           .eq("id", s.owner_id)
           .maybeSingle(),

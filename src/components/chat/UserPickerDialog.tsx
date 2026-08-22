@@ -34,10 +34,9 @@ export function UserPickerDialog({ open, onOpenChange, title = "Nova conversa", 
       setLoading(true);
       const term = q.trim();
       const query = supabase
-        .from("profiles")
+        .from("profiles_public")
         .select("id,display_name,avatar_url,is_admin")
         .neq("id", user.id)
-        .eq("is_banned", false)
         .order("display_name", { ascending: true })
         .limit(20);
       if (term) query.ilike("display_name", `%${term}%`);

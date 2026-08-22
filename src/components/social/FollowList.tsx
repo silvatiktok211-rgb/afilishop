@@ -25,7 +25,7 @@ export function FollowList({
     (async () => {
       setLoading(true);
       const { data: owner } = await supabase
-        .from("profiles")
+        .from("profiles_public")
         .select("display_name")
         .eq("id", userId)
         .maybeSingle();
@@ -45,7 +45,7 @@ export function FollowList({
         return;
       }
       const { data: profs } = await supabase
-        .from("profiles")
+        .from("profiles_public")
         .select("id,display_name,avatar_url")
         .in("id", ids);
       const list: Row[] = (profs || []).map((p: any) => ({

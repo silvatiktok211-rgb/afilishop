@@ -48,7 +48,7 @@ export function LiveChat({ liveId, extraTools }: { liveId: string; extraTools?: 
   const fetchProfile = async (uid: string) => {
     if (profileCache.current.has(uid)) return profileCache.current.get(uid)!;
     const { data } = await supabase
-      .from("profiles")
+      .from("profiles_public")
       .select("display_name,avatar_url")
       .eq("id", uid)
       .maybeSingle();
@@ -70,7 +70,7 @@ export function LiveChat({ liveId, extraTools }: { liveId: string; extraTools?: 
       if (!mounted || !data) return;
       const ids = Array.from(new Set(data.map((m: any) => m.user_id)));
       const { data: profs } = await supabase
-        .from("profiles")
+        .from("profiles_public")
         .select("id,display_name,avatar_url")
         .in("id", ids);
       (profs || []).forEach((p: any) =>

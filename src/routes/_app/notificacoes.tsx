@@ -148,7 +148,7 @@ function NotifPage() {
     }
 
     supabase
-      .from("profiles")
+      .from("profiles_public")
       .select("id,display_name,avatar_url,is_admin")
       .in("id", actorIds)
       .then(({ data, error }) => {

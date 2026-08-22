@@ -49,7 +49,7 @@ class ProfileCache {
         await this.requestInFlight.get(cacheKey);
       } else {
         const promise = supabase
-          .from('profiles')
+          .from("profiles_public")
           .select('id,display_name,avatar_url')
           .in('id', uncached)
           .limit(100);

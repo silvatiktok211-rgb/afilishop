@@ -79,7 +79,7 @@ function ComunidadePage() {
     const others = Array.from(new Set(list.map((c) => (c.user_a === user.id ? c.user_b : c.user_a))));
     if (others.length) {
       const { data: profs } = await supabase
-        .from("profiles")
+        .from("profiles_chat")
         .select("id,display_name,avatar_url,last_seen_at,is_admin")
         .in("id", others);
       const map: Record<string, Profile> = {};

@@ -314,7 +314,7 @@ function ChatPage() {
       setOtherPresent(false);
 
       const profileRequest = supabase
-        .from("profiles")
+        .from("profiles_chat")
         .select("id,display_name,avatar_url,last_seen_at,bio,hide_last_seen,is_admin")
         .eq("id", otherId)
         .maybeSingle();

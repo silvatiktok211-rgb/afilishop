@@ -114,7 +114,7 @@ class AccountSettingsRepository(context: Context) {
 
         val blockedAccounts = blocks.map { block ->
             val blockedProfile = getTable<BlockedProfileRow>(
-                table = "profiles",
+                table = "profiles_public",
                 token = session.accessToken,
                 params = mapOf(
                     "select" to "id,display_name,avatar_url",

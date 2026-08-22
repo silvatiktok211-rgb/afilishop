@@ -100,7 +100,7 @@ function PublicProfile() {
         { count: fgc },
       ] = await Promise.all([
         supabase
-          .from("profiles")
+          .from("profiles_public")
           .select("id,display_name,avatar_url,bio,verification_type,is_admin")
           .eq("id", userId)
           .maybeSingle(),

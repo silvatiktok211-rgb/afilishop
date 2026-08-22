@@ -56,7 +56,7 @@ class VideoFeedRepository {
         if (ids.isEmpty()) return videos
 
         val profiles = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles") {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
                 url.parameters.append("select", "id,display_name,avatar_url,bio,followers_count,following_count")
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")

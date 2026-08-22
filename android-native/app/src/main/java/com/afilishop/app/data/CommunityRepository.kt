@@ -232,7 +232,7 @@ class CommunityRepository(context: Context) {
 
     private suspend fun loadProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
-        val response = client.get("$supabaseUrl/rest/v1/profiles") {
+        val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
             commonHeaders(token)
             url.parameters.append("select", "id,display_name,avatar_url,last_seen_at")
             url.parameters.append("id", "in.(${ids.joinToString(",")})")
