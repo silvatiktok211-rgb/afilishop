@@ -5,7 +5,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -83,11 +82,18 @@ function SignupPage() {
     }
     setLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: window.location.origin,
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/`,
+          queryParams: { prompt: "select_account" },
+        },
       });
-      if (result.error) throw new Error(result.error.message || "Erro ao entrar com Google");
-      if (result.redirected) return;
+      if (error) throw error;
+      if (!data.url) {
+        throw new Error("Não foi possível abrir a autenticação. Tente novamente.");
+      }
+      window.location.assign(data.url);
     } catch (err: any) {
       console.error("Google signup error:", err);
       toast.error(err.message || "Erro ao entrar com Google");
