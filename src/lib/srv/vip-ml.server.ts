@@ -76,7 +76,8 @@ export function isSafeMercadoLivreUrl(value: string): boolean {
 export function isDirectMercadoLivreInput(value: string): boolean {
   const input = value.trim();
   if (/^(?:MLB-?\d{6,15}|MLBU\d{4,18})$/i.test(input)) return true;
-  return isSafeMercadoLivreUrl(input);
+  if (isSafeMercadoLivreUrl(input)) return true;
+  return Boolean(extractMercadoLivreUrl(input));
 }
 
 async function readJson(response: Response): Promise<any | null> {
