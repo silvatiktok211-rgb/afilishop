@@ -1,6 +1,18 @@
 const ML_API = "https://api.mercadolibre.com";
 
-const ML_HOST_RE = /(^|\.)(mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|meli\.la)$/i;
+const ML_HOST_RE =
+  /(^|\.)(mercadolivre\.com|mercadolivre\.com\.br|mercadolibre\.com|mercadolibre\.com\.[a-z]{2,3}|mercadolibre\.com\.br|meli\.la|mercadolivre\.com\.[a-z]{2,3})$/i;
+
+/** Extrai a primeira URL do Mercado Livre presente em um texto colado pelo usuário. */
+export function extractMercadoLivreUrl(value: string): string {
+  const text = String(value || "");
+  const matches = text.match(/https?:\/\/[^\s<>"')]+/gi) || [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;:!?]+$/, "");
+    if (isSafeMercadoLivreUrl(cleaned)) return cleaned;
+  }
+  return "";
+}
 
 export type VipResolvedProduct = {
   itemId: string;
