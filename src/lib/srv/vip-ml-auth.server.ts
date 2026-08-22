@@ -1,4 +1,12 @@
-import { isSafeMercadoLivreUrl, normalizeMLB, normalizeMLBU, type VipResolvedProduct } from "@/lib/srv/vip-ml.server";
+import {
+  extractMercadoLivreUrl,
+  isSafeMercadoLivreUrl,
+  normalizeMLB,
+  normalizeMLBU,
+  resolveDirectInput,
+  searchMercadoLivreByName,
+  type VipResolvedProduct,
+} from "@/lib/srv/vip-ml.server";
 
 type SupabaseLike = { rpc: (fn: string, args?: any) => Promise<{ data: any; error: any }> };
 
