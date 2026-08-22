@@ -120,7 +120,6 @@ export function ProfileAvatar({
       >
         <div className="kwai-frame-halo pointer-events-none absolute -inset-[6%] rounded-full" />
         <div className="kwai-frame-ring absolute -inset-[5%] rounded-full" />
-        <div className="absolute -inset-[5%] rounded-full [mask:radial-gradient(circle,transparent 62%,#000 63%)]" />
         <div className="absolute inset-0 rounded-full bg-background p-[3%]">
           <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted">
             {photo}
