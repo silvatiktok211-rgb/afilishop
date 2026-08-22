@@ -1790,6 +1790,100 @@ export type Database = {
         }
         Relationships: []
       }
+      profiles_chat: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          display_name: string | null
+          hide_last_seen: boolean
+          id: string
+          is_admin: boolean
+          last_seen_at: string | null
+          verification_type: string | null
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          display_name?: string | null
+          hide_last_seen?: boolean
+          id: string
+          is_admin?: boolean
+          last_seen_at?: string | null
+          verification_type?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          display_name?: string | null
+          hide_last_seen?: boolean
+          id?: string
+          is_admin?: boolean
+          last_seen_at?: string | null
+          verification_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_chat_id_fkey"
+            columns: ["id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles_public: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          city: string | null
+          display_name: string | null
+          followers_count: number
+          following_count: number
+          id: string
+          is_admin: boolean
+          is_seller: boolean | null
+          social_links: Json | null
+          state: string | null
+          verification_type: string | null
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          city?: string | null
+          display_name?: string | null
+          followers_count?: number
+          following_count?: number
+          id: string
+          is_admin?: boolean
+          is_seller?: boolean | null
+          social_links?: Json | null
+          state?: string | null
+          verification_type?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          city?: string | null
+          display_name?: string | null
+          followers_count?: number
+          following_count?: number
+          id?: string
+          is_admin?: boolean
+          is_seller?: boolean | null
+          social_links?: Json | null
+          state?: string | null
+          verification_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_public_id_fkey"
+            columns: ["id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       push_config: {
         Row: {
           cron_secret: string
@@ -2822,36 +2916,7 @@ export type Database = {
       }
     }
     Views: {
-      profiles_chat: {
-        Row: {
-          avatar_url: string | null
-          bio: string | null
-          display_name: string | null
-          hide_last_seen: boolean | null
-          id: string | null
-          is_admin: boolean | null
-          last_seen_at: string | null
-          verification_type: string | null
-        }
-        Relationships: []
-      }
-      profiles_public: {
-        Row: {
-          avatar_url: string | null
-          bio: string | null
-          city: string | null
-          display_name: string | null
-          followers_count: number | null
-          following_count: number | null
-          id: string | null
-          is_admin: boolean | null
-          is_seller: boolean | null
-          social_links: Json | null
-          state: string | null
-          verification_type: string | null
-        }
-        Relationships: []
-      }
+      [_ in never]: never
     }
     Functions: {
       accept_conversation: { Args: { conv_id: string }; Returns: undefined }
@@ -3072,6 +3137,10 @@ export type Database = {
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
       prune_vip_ai_search_history: {
         Args: { _max_rows?: number; _retention_days?: number; _user_id: string }
+        Returns: undefined
+      }
+      refresh_profile_follow_counts: {
+        Args: { target_id: string }
         Returns: undefined
       }
       reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
