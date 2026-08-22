@@ -84,7 +84,7 @@ function parseDirectInput(input: string) {
 
 function catalogImages(product: any): string[] {
   const pictures = Array.isArray(product?.pictures) ? product.pictures : [];
-  return Array.from(new Set(
+  return Array.from(new Set<string>(
     pictures
       .map((p: any) => String(p?.secure_url || p?.url || "").replace("http://", "https://"))
       .filter(Boolean),
@@ -265,7 +265,7 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
     .sort((a: any, b: any) => b.score - a.score)
     .slice(0, 10);
 
-  const resolved = await Promise.all(ranked.map(async ({ row }) => {
+  const resolved = await Promise.all(ranked.map(async ({ row }: { row: any }) => {
     const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
     if (!catalogId) return null;
     const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
