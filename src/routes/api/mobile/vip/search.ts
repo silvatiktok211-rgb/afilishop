@@ -2,10 +2,42 @@ import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
-const payloadSchema = z.object({
+const searchSchema = z.object({
+  action: z.literal("search").optional(),
   query: z.string().trim().min(2).max(2048),
   expand: z.boolean().optional().default(false),
 });
+
+const payloadSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("usage") }),
+  z.object({
+    action: z.literal("select"),
+    productId: z.string().trim().min(3).max(64),
+    permalink: z.string().trim().max(2048).optional(),
+    title: z.string().trim().max(500).optional(),
+    thumbnail: z.string().trim().max(2048).optional(),
+    price: z.number().nonnegative().optional(),
+  }),
+  z.object({
+    action: z.literal("detail"),
+    productId: z.string().trim().min(3).max(64),
+    pendingId: z.string().uuid().optional(),
+  }),
+  z.object({
+    action: z.literal("validate"),
+    pendingId: z.string().uuid(),
+    affiliateUrl: z.string().trim().min(8).max(2048),
+  }),
+  z.object({
+    action: z.literal("publish"),
+    pendingId: z.string().uuid(),
+    affiliateUrl: z.string().trim().min(8).max(2048),
+  }),
+  z.object({
+    action: z.literal("delete"),
+    slotNumber: z.number().int().min(1).max(100),
+  }),
+]);
 
 export const Route = createFileRoute("/api/mobile/vip/search")({
   server: {
@@ -37,23 +69,84 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
         } catch {
           return Response.json({ ok: false, error: "bad_json" }, { status: 400 });
         }
-        const parsed = payloadSchema.safeParse(raw);
-        if (!parsed.success) {
-          return Response.json({ ok: false, error: "invalid_query", message: "Informe uma busca válida." }, { status: 400 });
+
+        const legacySearch = searchSchema.safeParse(raw);
+        const actionPayload = payloadSchema.safeParse(raw);
+        if (!legacySearch.success && !actionPayload.success) {
+          return Response.json(
+            { ok: false, error: "invalid_request", message: "Solicitação inválida para a IA VIP." },
+            { status: 400 },
+          );
         }
 
         try {
-          const { assistantSearch } = await import("@/lib/srv/vip-engine.functions");
-          const result = await assistantSearch({ data: parsed.data });
+          const {
+            assistantGetUsage,
+            assistantSearch,
+            assistantSelectProduct,
+            assistantFetchProductDetail,
+            assistantValidateAffiliate,
+            assistantPublish,
+            deleteMLProduct,
+          } = await import("@/lib/srv/vip-engine.functions");
+
+          let result: unknown;
+          if (legacySearch.success) {
+            result = await assistantSearch({
+              data: { query: legacySearch.data.query, expand: legacySearch.data.expand },
+            });
+          } else {
+            const data = actionPayload.data;
+            switch (data.action) {
+              case "usage":
+                result = { ok: true, usage: await assistantGetUsage() };
+                break;
+              case "select":
+                result = await assistantSelectProduct({
+                  data: {
+                    productId: data.productId,
+                    permalink: data.permalink,
+                    title: data.title,
+                    thumbnail: data.thumbnail,
+                    price: data.price,
+                  },
+                });
+                break;
+              case "detail":
+                result = await assistantFetchProductDetail({
+                  data: { productId: data.productId, pendingId: data.pendingId },
+                });
+                break;
+              case "validate":
+                result = await assistantValidateAffiliate({
+                  data: { pendingId: data.pendingId, affiliateUrl: data.affiliateUrl },
+                });
+                break;
+              case "publish":
+                result = await assistantPublish({
+                  data: { pendingId: data.pendingId, affiliateUrl: data.affiliateUrl },
+                });
+                break;
+              case "delete":
+                result = await deleteMLProduct({ data: { slot_number: data.slotNumber } });
+                break;
+            }
+          }
+
           return Response.json(result, {
             headers: {
               "Cache-Control": "no-store",
               "X-Content-Type-Options": "nosniff",
             },
           });
-        } catch {
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
           return Response.json(
-            { ok: false, error: "vip_search_failed", message: "A busca VIP está temporariamente indisponível." },
+            {
+              ok: false,
+              error: "vip_action_failed",
+              message: message || "A IA VIP está temporariamente indisponível.",
+            },
             {
               status: 500,
               headers: {
