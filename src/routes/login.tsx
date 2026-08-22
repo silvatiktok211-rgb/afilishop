@@ -6,7 +6,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -94,16 +93,29 @@ function LoginPage() {
   };
 
   const oauth = async (provider: "google" | "facebook") => {
+    setError(null);
     setLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth(provider as any, {
-        redirect_uri: next ? `${window.location.origin}${next}` : window.location.origin,
+      const redirectTo = next
+        ? new URL(next, window.location.origin).toString()
+        : `${window.location.origin}/`;
+      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo,
+          ...(provider === "google"
+            ? { queryParams: { prompt: "select_account" } }
+            : {}),
+        },
       });
 
-      if (result.error) throw new Error(result.error.message || `Erro com ${provider}`);
-      if (result.redirected) return;
+      if (oauthError) throw oauthError;
+      if (!data.url) {
+        throw new Error("Não foi possível abrir a autenticação. Tente novamente.");
+      }
+      window.location.assign(data.url);
     } catch (err: any) {
-      setError(err.message);
+      setError(err?.message || `Erro ao entrar com ${provider}`);
       setLoading(false);
     }
   };
