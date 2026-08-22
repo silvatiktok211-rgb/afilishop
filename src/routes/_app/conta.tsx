@@ -7,17 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect, useRef } from "react";
 import {
-  LogOut,
   ShieldCheck,
   Edit3,
   Sparkles,
   Camera,
-  Trash2,
   Loader2,
   Crown,
   Heart,
   Share2,
-  Settings as SettingsIcon,
   Bell,
   Flame,
   ShoppingBag,
@@ -35,17 +32,6 @@ import { useVip } from "@/hooks/useVip";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { EngagementCard } from "@/components/engagement/EngagementCard";
 import { StreakBar } from "@/components/engagement/StreakBar";
@@ -67,7 +53,6 @@ function AccountPage() {
     isAdmin,
     isEditor,
     canManageProducts,
-    signOut,
     loading,
     refreshProfile,
   } = useAuth();
@@ -81,8 +66,6 @@ function AccountPage() {
   const [newBio, setNewBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteFeedback, setDeleteFeedback] = useState("");
   const [siteSettings, setSiteSettings] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("videos");
   const [myVideos, setMyVideos] = useState<any[]>([]);
@@ -215,31 +198,6 @@ function AccountPage() {
     }
   };
 
-  const handleDeleteAccount = async () => {
-    setIsDeleting(true);
-    try {
-      const { error: rpcError } = await supabase.rpc("delete_user_account");
-      if (rpcError) throw rpcError;
-
-      window.localStorage.clear();
-      window.sessionStorage.clear();
-
-      supabase.auth.signOut().finally(() => {
-        window.location.replace("/");
-      });
-
-      setTimeout(() => {
-        window.location.replace("/");
-      }, 500);
-
-      toast.success("Conta excluída definitivamente.");
-    } catch (error: any) {
-      console.error("Delete account error:", error);
-      toast.error("Erro ao excluir conta: " + error.message);
-      setIsDeleting(false);
-    }
-  };
-
   const handleShareProfile = async () => {
     const url =
       typeof window !== "undefined"
@@ -343,12 +301,6 @@ function AccountPage() {
         isVip ? setActiveTab("insights") : navigate({ to: "/planos" }),
     },
     { key: "favs", label: "Favoritos", icon: Heart, to: "/favoritos" },
-    {
-      key: "cfg",
-      label: "Configurações",
-      icon: SettingsIcon,
-      to: "/conta/configuracoes",
-    },
   ];
 
   const cardCls =
@@ -369,28 +321,6 @@ function AccountPage() {
 
   return (
     <div className="min-h-screen bg-white pb-28">
-      <div className="max-w-2xl mx-auto px-4 pt-4 flex items-center justify-between">
-        <span className="max-w-[60%] truncate text-sm font-black tracking-tight text-[#111827]">
-          @{username}
-        </span>
-        <div className="flex items-center gap-2">
-          <Link
-            to="/notificacoes"
-            className="h-9 w-9 rounded-full bg-white border border-[#EFEFF3] flex items-center justify-center text-[#111827]"
-            aria-label="Notificações"
-          >
-            <Bell className="h-4 w-4" />
-          </Link>
-          <Link
-            to="/conta/configuracoes"
-            className="h-9 w-9 rounded-full bg-white border border-[#EFEFF3] flex items-center justify-center text-[#111827]"
-            aria-label="Configurações"
-          >
-            <SettingsIcon className="h-4 w-4" />
-          </Link>
-        </div>
-      </div>
-
       <div className="max-w-2xl mx-auto px-4">
         <div className={`${hasRoyalFrame ? "pt-14" : "pt-6"} flex flex-col items-center text-center`}>
           <div className="relative overflow-visible">
@@ -943,70 +873,6 @@ function AccountPage() {
           )}
         </div>
 
-        <div className="mt-8 space-y-3">
-          <Button
-            variant="outline"
-            className="w-full rounded-full h-12 border-[#EFEFF3] text-[#111827] hover:bg-[#F5F5F5]"
-            onClick={() => {
-              toast.success("Saindo...");
-              signOut();
-            }}
-          >
-            <LogOut className="mr-2 h-4 w-4" /> Sair da conta
-          </Button>
-
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                variant="ghost"
-                className="w-full text-[#6B7280] text-xs hover:text-red-500"
-              >
-                <Trash2 className="mr-2 h-3 w-3" /> Excluir minha conta
-                permanentemente
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent className="rounded-3xl border-none shadow-2xl">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="text-2xl font-bold text-center text-[#111827]">
-                  Ah que pena, vai nos deixar? 😢
-                </AlertDialogTitle>
-                <AlertDialogDescription className="text-center pt-2">
-                  Trabalhamos muito para trazer a melhor experiência para você.
-                  <div className="mt-4 p-4 bg-[#F5F5F5] rounded-2xl text-left">
-                    <p className="font-semibold text-[#111827] mb-2 text-sm">
-                      O que podemos mudar para você ficar com a gente?
-                    </p>
-                    <Textarea
-                      placeholder="Sua opinião é muito importante..."
-                      className="bg-white border-none resize-none h-24 text-sm"
-                      value={deleteFeedback}
-                      onChange={(e) => setDeleteFeedback(e.target.value)}
-                    />
-                  </div>
-                  <p className="mt-4 text-xs font-medium text-red-500">
-                    Atenção: Esta ação é irreversível. Todos os seus dados e
-                    pontos serão perdidos.
-                  </p>
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter className="flex-col sm:flex-col gap-2 pt-4">
-                <AlertDialogAction
-                  onClick={handleDeleteAccount}
-                  className="w-full bg-red-500 hover:bg-red-600 rounded-full h-12"
-                  disabled={isDeleting}
-                >
-                  {isDeleting ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  ) : null}
-                  Confirmar exclusão definitiva
-                </AlertDialogAction>
-                <AlertDialogCancel className="w-full rounded-full h-12 border-none bg-[#F5F5F5] hover:bg-[#E5E7EB]">
-                  Ficar no Afilishop
-                </AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
       </div>
     </div>
   );
