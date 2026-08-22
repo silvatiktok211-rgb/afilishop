@@ -16,6 +16,7 @@ import {
   Film,
   Plus,
   Zap,
+  Settings,
 } from "lucide-react";
 import { lazy, Suspense, useState, useEffect, type FormEvent } from "react";
 import { Input } from "@/components/ui/input";
@@ -324,6 +325,16 @@ export function Layout() {
             <nav className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               <ThemeToggle />
               <NotificationBell />
+              {user && (
+                <Link
+                  to="/conta/configuracoes"
+                  className="inline-flex rounded-full p-2 text-foreground hover:bg-secondary"
+                  aria-label="Configurações e privacidade"
+                  activeProps={{ className: "bg-secondary text-primary" }}
+                >
+                  <Settings className="h-5 w-5" />
+                </Link>
+              )}
               <Link
                 to="/planos"
                 className="hidden rounded-full p-2 hover:bg-secondary text-yellow-500 md:inline-flex"
@@ -394,7 +405,7 @@ export function Layout() {
             user ? "/conta" : "/login",
             UserIcon,
             user ? "Conta" : "Entrar",
-            path === "/conta" || path === "/login",
+            path.startsWith("/conta") || path === "/login",
           )}
         </nav>
       )}
