@@ -34,6 +34,7 @@ function getResolvedTheme(): ResolvedTheme {
 export function ProfileAvatar({
   avatarUrl,
   displayName,
+  isAdmin,
   className,
   imageClassName,
   fallback,
@@ -42,7 +43,9 @@ export function ProfileAvatar({
 }: ProfileAvatarProps) {
   const normalizedName = (displayName || "").trim().toLowerCase();
   const initial = (displayName || "U").trim().slice(0, 1).toUpperCase() || "U";
-  const hasRoyalFrame = normalizedName === OFFICIAL_ACCOUNT_NAME;
+  const hasKwaiFrame = Boolean(isAdmin);
+  const hasRoyalFrame = !hasKwaiFrame && normalizedName === OFFICIAL_ACCOUNT_NAME;
+
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
   useEffect(() => {
@@ -108,7 +111,29 @@ export function ProfileAvatar({
     </span>
   );
 
+  if (hasKwaiFrame) {
+    return (
+      <div
+        className={cn("relative shrink-0 overflow-visible rounded-full", className)}
+        style={style}
+        data-kwai-frame="true"
+      >
+        <div className="kwai-frame-halo pointer-events-none absolute -inset-[6%] rounded-full" />
+        <div className="kwai-frame-ring absolute -inset-[5%] rounded-full" />
+        <div className="absolute inset-0 rounded-full bg-background p-[3%]">
+          <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-muted">
+            {photo}
+          </div>
+        </div>
+        <span className="absolute -bottom-[7%] left-1/2 z-20 -translate-x-1/2 rounded-full bg-primary px-[0.5em] py-[0.1em] text-[0.24em] font-black uppercase tracking-[0.14em] text-primary-foreground shadow-sm ring-1 ring-background">
+          Admin
+        </span>
+      </div>
+    );
+  }
+
   if (!hasRoyalFrame) {
+
     return (
       <div
         className={cn("relative shrink-0 overflow-visible rounded-full", className)}

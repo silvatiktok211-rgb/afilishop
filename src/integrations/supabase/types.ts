@@ -1103,6 +1103,7 @@ export type Database = {
       }
       notifications: {
         Row: {
+          actor_id: string | null
           body: string | null
           count: number
           created_at: string
@@ -1117,6 +1118,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          actor_id?: string | null
           body?: string | null
           count?: number
           created_at?: string
@@ -1131,6 +1133,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          actor_id?: string | null
           body?: string | null
           count?: number
           created_at?: string
@@ -1144,7 +1147,15 @@ export type Database = {
           type?: Database["public"]["Enums"]["notification_type"]
           user_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "notifications_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       plan_features: {
         Row: {
@@ -2755,6 +2766,24 @@ export type Database = {
         }
         Relationships: []
       }
+      vip_ml_proxy_requests: {
+        Row: {
+          created_at: string
+          request_id: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          request_id: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          request_id?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       vip_pending_publications: {
         Row: {
           created_at: string
@@ -3054,9 +3083,65 @@ export type Database = {
         }
         Returns: undefined
       }
+      upsert_social_notification: {
+        Args: {
+          _actor_id: string
+          _body: string
+          _group_key: string
+          _link: string
+          _plural_title: string
+          _singular_title: string
+          _type: Database["public"]["Enums"]["notification_type"]
+          _user_id: string
+        }
+        Returns: undefined
+      }
       vip_ai_daily_limit: { Args: { _user_id: string }; Returns: number }
       vip_ai_plan_daily_limit: { Args: { _user_id: string }; Returns: number }
+      vip_consume_my_ai_search: {
+        Args: never
+        Returns: {
+          allowed: boolean
+          limit: number
+          remaining: number
+          used: number
+        }[]
+      }
+      vip_delete_my_product: { Args: { _slot: number }; Returns: boolean }
       vip_extra_search_unit_price: { Args: never; Returns: number }
+      vip_get_my_ai_usage: {
+        Args: never
+        Returns: {
+          limit: number
+          remaining: number
+          used: number
+        }[]
+      }
+      vip_ml_proxy_request: { Args: { _path: string }; Returns: number }
+      vip_ml_proxy_response: {
+        Args: { _request_id: number }
+        Returns: {
+          content: string
+          content_type: string
+          error_msg: string
+          ready: boolean
+          status_code: number
+          timed_out: boolean
+        }[]
+      }
+      vip_publish_my_product: {
+        Args: {
+          _affiliate_url: string
+          _category_id: string
+          _pending_id: string
+          _snapshot: Json
+        }
+        Returns: {
+          home_product_id: string
+          ml_product_id: string
+          slot: number
+        }[]
+      }
     }
     Enums: {
       app_role: "admin" | "user" | "editor"
