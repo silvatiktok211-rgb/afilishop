@@ -1,8 +1,10 @@
 package com.afilishop.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Crown
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.Product
 import java.text.NumberFormat
@@ -49,6 +51,7 @@ fun ProductCard(
     favorite: Boolean = false,
     onFavorite: (() -> Unit)? = null,
     onBuy: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val formatter = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
     val tier = product.priorityTier ?: 0
@@ -58,14 +61,25 @@ fun ProductCard(
         tier == 1 -> "Destaque"
         else -> null
     }
-    val badgeIcon = if (tier >= 3) Icons.Default.Crown else Icons.Default.AutoAwesome
+    val ringColor = when {
+        tier >= 3 -> Color(0xFFFDE68A)
+        tier == 2 -> Color(0xFFFDBA74)
+        tier == 1 -> Color(0xFFBFDBFE)
+        else -> Color.Transparent
+    }
 
     Card(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.then(
+            if (tier > 0) Modifier.border(
+                width = if (tier >= 3) 2.dp else 1.dp,
+                color = ringColor.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(16.dp),
+            ) else Modifier,
+        ),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Box(
             modifier = Modifier
@@ -78,52 +92,65 @@ fun ProductCard(
                 contentDescription = product.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp),
+                    .padding(if (compact) 8.dp else 10.dp),
                 contentScale = ContentScale.Fit,
             )
 
-            if ((product.discountPercentage ?: 0.0) > 0) {
+            val discount = product.discountPercentage?.takeIf { it > 0 }
+            if (discount != null) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.error,
+                    color = Color(0xFFDC2626),
+                    shadowElevation = 1.dp,
                 ) {
                     Text(
-                        text = "-${product.discountPercentage!!.toInt()}%",
+                        text = "-${discount.toInt()}%",
                         color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (compact) 10.sp else 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
             }
 
             if (badgeLabel != null) {
+                val badgeColor = when {
+                    tier >= 3 -> Color(0xFFFBBF24)
+                    tier == 2 -> Color(0xFFF97316)
+                    else -> Color(0xFF3B82F6)
+                }
+                val badgeTextColor = if (tier >= 3) Color(0xFF332200) else Color.White
                 Surface(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp),
+                        .align(Alignment.TopStart)
+                        .padding(
+                            start = 8.dp,
+                            top = if (discount != null) 34.dp else 8.dp,
+                        ),
                     shape = CircleShape,
-                    color = if (tier >= 3) Color(0xFFFFC83D) else MaterialTheme.colorScheme.primary,
+                    color = badgeColor,
+                    shadowElevation = 1.dp,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = badgeIcon,
+                            imageVector = Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = if (tier >= 3) Color(0xFF332200) else Color.White,
+                            modifier = Modifier.size(10.dp),
+                            tint = badgeTextColor,
                         )
                         Text(
                             text = badgeLabel,
-                            color = if (tier >= 3) Color(0xFF332200) else Color.White,
-                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeTextColor,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(start = 4.dp),
+                            letterSpacing = 0.4.sp,
+                            modifier = Modifier.padding(start = 3.dp),
                         )
                     }
                 }
@@ -138,52 +165,65 @@ fun ProductCard(
                     color = Color.White.copy(alpha = 0.94f),
                     shadowElevation = 2.dp,
                 ) {
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+                    IconButton(
+                        onClick = onFavorite,
+                        modifier = Modifier.size(if (compact) 32.dp else 36.dp),
+                    ) {
                         Icon(
                             imageVector = if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (favorite) "Remover dos favoritos" else "Favoritar",
-                            tint = if (favorite) MaterialTheme.colorScheme.primary else Color(0xFF666666),
-                            modifier = Modifier.size(19.dp),
+                            tint = if (favorite) MaterialTheme.colorScheme.primary else Color(0xFF71717A),
+                            modifier = Modifier.size(if (compact) 17.dp else 19.dp),
                         )
                     }
                 }
             }
         }
 
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Column(
+            Modifier.padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = if (compact) 7.dp else 9.dp,
+            ),
+        ) {
             Text(
                 text = product.title,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = if (compact) 11.sp else 13.sp,
+                lineHeight = if (compact) 14.sp else 17.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(if (compact) 3.dp else 7.dp))
 
             product.oldPrice?.takeIf { it > 0 && it > (product.price ?: 0.0) }?.let {
                 Text(
                     text = formatter.format(it),
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    lineHeight = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textDecoration = TextDecoration.LineThrough,
+                    maxLines = 1,
                 )
             }
 
             Text(
                 text = product.price?.takeIf { it > 0 }?.let(formatter::format) ?: "Consultar preço",
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = if (compact) 14.sp else 16.sp,
+                lineHeight = if (compact) 17.sp else 20.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
 
-            if (product.freeShipping) {
+            if (product.freeShipping && !compact) {
                 Text(
                     text = "Frete grátis",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF138A4A),
+                    fontSize = 10.sp,
+                    color = Color(0xFF059669),
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -193,12 +233,17 @@ fun ProductCard(
                 onClick = onBuy ?: onClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = if (compact) 5.dp else 8.dp)
+                    .height(if (compact) 28.dp else 34.dp),
                 shape = CircleShape,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 7.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
-                Text("Comprar", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "Comprar",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 10.sp else 12.sp,
+                )
             }
         }
     }
