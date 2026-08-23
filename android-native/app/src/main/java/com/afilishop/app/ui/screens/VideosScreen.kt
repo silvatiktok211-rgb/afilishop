@@ -141,7 +141,7 @@ fun VideosScreen(
     }
 }
 
-@OptIn(UnstableApi::class)
+@UnstableApi
 @Composable
 private fun VideoFeedItem(
     video: SocialVideo,
