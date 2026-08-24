@@ -4,6 +4,8 @@ plugins {
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
+def targetAbi = project.findProperty("TARGET_ABI")?.toString()
+
 android {
     namespace "com.afilishop.app"
     compileSdk 36
@@ -14,6 +16,12 @@ android {
         targetSdk 36
         versionCode 1
         versionName "1.0.0"
+
+        if (targetAbi) {
+            ndk {
+                abiFilters targetAbi
+            }
+        }
 
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
         def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
