@@ -101,9 +101,14 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
+        val callbackUri = Uri.parse("$appUrl/mobile-oauth-callback.html").buildUpon()
+            .appendQueryParameter("oauth_state", state)
+            .build()
+            .toString()
+
         return Uri.parse("$appUrl/~oauth/initiate").buildUpon()
             .appendQueryParameter("provider", "google")
-            .appendQueryParameter("redirect_uri", "$appUrl/mobile-oauth-callback.html")
+            .appendQueryParameter("redirect_uri", callbackUri)
             .appendQueryParameter("state", state)
             .appendQueryParameter("prompt", "select_account")
             .build()
