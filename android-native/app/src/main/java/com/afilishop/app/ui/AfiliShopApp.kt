@@ -73,7 +73,7 @@ fun AfiliShopApp(
                 viewModel.restoreGoogleSession(
                     accessToken = accessToken,
                     refreshToken = refreshToken,
-                    returnedState = authParams["state"],
+                    returnedState = authParams["oauth_state"] ?: authParams["state"],
                     onSuccess = {
                         navController.navigate("profile") {
                             popUpTo("home")
