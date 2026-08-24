@@ -95,6 +95,42 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun googleOAuthUrl(): String? = repository.googleOAuthUrl()
+
+    fun restoreGoogleSession(
+        accessToken: String,
+        refreshToken: String?,
+        returnedState: String?,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, authMessage = null) }
+            val session = repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
+            if (session?.user != null) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        user = session.user,
+                        authMessage = "Login com Google realizado.",
+                    )
+                }
+                loadAccountData()
+                onSuccess()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authMessage = "Não foi possível validar o login com Google. Tente novamente.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportAuthError(message: String) {
+        _uiState.update { it.copy(isLoading = false, authMessage = message) }
+    }
+
     fun restoreSession() {
         viewModelScope.launch {
             val session = repository.restoreSession()
