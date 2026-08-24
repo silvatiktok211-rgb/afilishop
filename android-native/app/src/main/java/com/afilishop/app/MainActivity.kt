@@ -21,9 +21,11 @@ import com.afilishop.app.ui.theme.ThemePreferences
 class MainActivity : ComponentActivity() {
     private val repository by lazy { AfiliShopRepository(this) }
     private val themePreferences by lazy { ThemePreferences(this) }
+    private var incomingIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incomingIntent = intent
         setContent {
             var themeMode by remember { mutableStateOf(themePreferences.read()) }
 
@@ -42,7 +44,7 @@ class MainActivity : ComponentActivity() {
                     val viewModel: AfiliShopViewModel = viewModel(factory = factory)
                     AfiliShopApp(
                         viewModel = viewModel,
-                        initialIntent = intent,
+                        initialIntent = incomingIntent,
                         themeMode = themeMode,
                         onThemeModeChange = { nextMode ->
                             themePreferences.save(nextMode)
@@ -57,5 +59,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        incomingIntent = intent
     }
 }
