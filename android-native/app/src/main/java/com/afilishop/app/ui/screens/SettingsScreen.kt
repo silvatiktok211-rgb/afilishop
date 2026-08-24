@@ -33,6 +33,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import com.afilishop.app.data.AccountSettingsRepository
 import com.afilishop.app.data.AccountSettingsSnapshot
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
+import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +67,8 @@ fun SettingsScreen(
     onProfile: () -> Unit,
     onLives: () -> Unit,
     onSignedOut: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -75,6 +79,7 @@ fun SettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
 
@@ -102,6 +107,44 @@ fun SettingsScreen(
                 }) { Text("Sair") }
             },
             dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (showAppearanceDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppearanceDialog = false },
+            title = { Text("Aparência") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            ThemeMode.SYSTEM -> "Usar tema do aparelho"
+                            ThemeMode.LIGHT -> "Claro"
+                            ThemeMode.DARK -> "Escuro"
+                        }
+                        ListItem(
+                            headlineContent = { Text(label) },
+                            trailingContent = {
+                                RadioButton(
+                                    selected = themeMode == mode,
+                                    onClick = null,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onThemeModeChange(mode)
+                                    showAppearanceDialog = false
+                                },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppearanceDialog = false }) {
+                    Text("Fechar")
+                }
+            },
         )
     }
 
@@ -288,9 +331,12 @@ fun SettingsScreen(
                     SettingsNavigationRow(
                         Icons.Default.Palette,
                         "Aparência",
-                        "O app acompanha o tema claro ou escuro do aparelho",
-                        onClick = {},
-                        showChevron = false,
+                        when (themeMode) {
+                            ThemeMode.SYSTEM -> "Automático pelo aparelho"
+                            ThemeMode.LIGHT -> "Tema claro"
+                            ThemeMode.DARK -> "Tema escuro"
+                        },
+                        onClick = { showAppearanceDialog = true },
                     )
                 }
             }

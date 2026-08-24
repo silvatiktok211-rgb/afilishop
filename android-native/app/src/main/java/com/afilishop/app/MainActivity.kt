@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
@@ -15,14 +16,18 @@ import com.afilishop.app.ui.AfiliShopApp
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.screens.NativeSplashScreen
 import com.afilishop.app.ui.theme.AfiliShopTheme
+import com.afilishop.app.ui.theme.ThemePreferences
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy { AfiliShopRepository(this) }
+    private val themePreferences by lazy { ThemePreferences(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            AfiliShopTheme {
+            var themeMode by remember { mutableStateOf(themePreferences.read()) }
+
+            AfiliShopTheme(themeMode = themeMode) {
                 var showSplash by rememberSaveable { mutableStateOf(true) }
 
                 if (showSplash) {
@@ -35,7 +40,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val viewModel: AfiliShopViewModel = viewModel(factory = factory)
-                    AfiliShopApp(viewModel = viewModel, initialIntent = intent)
+                    AfiliShopApp(
+                        viewModel = viewModel,
+                        initialIntent = intent,
+                        themeMode = themeMode,
+                        onThemeModeChange = { nextMode ->
+                            themePreferences.save(nextMode)
+                            themeMode = nextMode
+                        },
+                    )
                 }
             }
         }
