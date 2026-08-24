@@ -39,9 +39,22 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFF4DED2)
 )
 
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 @Composable
-fun AfiliShopTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun AfiliShopTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit,
+) {
+    val dark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
     MaterialTheme(
         colorScheme = if (dark) DarkColors else LightColors,
         typography = Typography().run {

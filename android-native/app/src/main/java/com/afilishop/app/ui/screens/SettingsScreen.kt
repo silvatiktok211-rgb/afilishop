@@ -10,17 +10,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -33,6 +37,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,6 +59,7 @@ import com.afilishop.app.data.AccountSettingsRepository
 import com.afilishop.app.data.AccountSettingsSnapshot
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
+import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,7 +70,14 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onProfile: () -> Unit,
     onLives: () -> Unit,
+    onNotifications: () -> Unit = {},
+    onCommunity: () -> Unit = {},
+    onFavorites: () -> Unit = {},
+    onPoints: () -> Unit = {},
+    onAdmin: () -> Unit = {},
     onSignedOut: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -75,6 +88,7 @@ fun SettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
 
@@ -102,6 +116,44 @@ fun SettingsScreen(
                 }) { Text("Sair") }
             },
             dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (showAppearanceDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppearanceDialog = false },
+            title = { Text("Aparência") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            ThemeMode.SYSTEM -> "Usar tema do aparelho"
+                            ThemeMode.LIGHT -> "Claro"
+                            ThemeMode.DARK -> "Escuro"
+                        }
+                        ListItem(
+                            headlineContent = { Text(label) },
+                            trailingContent = {
+                                RadioButton(
+                                    selected = themeMode == mode,
+                                    onClick = null,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onThemeModeChange(mode)
+                                    showAppearanceDialog = false
+                                },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppearanceDialog = false }) {
+                    Text("Fechar")
+                }
+            },
         )
     }
 
@@ -288,9 +340,12 @@ fun SettingsScreen(
                     SettingsNavigationRow(
                         Icons.Default.Palette,
                         "Aparência",
-                        "O app acompanha o tema claro ou escuro do aparelho",
-                        onClick = {},
-                        showChevron = false,
+                        when (themeMode) {
+                            ThemeMode.SYSTEM -> "Automático pelo aparelho"
+                            ThemeMode.LIGHT -> "Tema claro"
+                            ThemeMode.DARK -> "Tema escuro"
+                        },
+                        onClick = { showAppearanceDialog = true },
                     )
                 }
             }
@@ -300,7 +355,44 @@ fun SettingsScreen(
             item { SectionTitle("Recursos") }
             item {
                 SettingsCard {
-                    SettingsNavigationRow(Icons.Default.LiveTv, "Lives", "Entrar, transmitir e enviar presentes", onLives)
+                    SettingsNavigationRow(
+                        Icons.Default.Notifications,
+                        "Notificações",
+                        "Avisos, curtidas, mensagens e novidades",
+                        onNotifications,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Forum,
+                        "Comunidade",
+                        "Conversas e solicitações de mensagem",
+                        onCommunity,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Favorite,
+                        "Favoritos",
+                        "Produtos que você salvou",
+                        onFavorites,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Stars,
+                        "Pontos",
+                        "Saldo, nível e histórico",
+                        onPoints,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.LiveTv,
+                        "Lives",
+                        "Entrar, transmitir e enviar presentes",
+                        onLives,
+                    )
+                    if (state.isAdmin) {
+                        SettingsNavigationRow(
+                            Icons.Default.AdminPanelSettings,
+                            "Administração",
+                            "Painel protegido da AfiliShop",
+                            onAdmin,
+                        )
+                    }
                 }
             }
 

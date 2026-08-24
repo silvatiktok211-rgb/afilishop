@@ -46,7 +46,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
         BottomDestination("videos", "Vídeos", Icons.Filled.PlayCircle),
         BottomDestination("upload", "Postar", Icons.Filled.Add, featured = true),
         BottomDestination("vip", "VIP", Icons.Filled.LocalOffer),
-        BottomDestination("account", "Perfil", Icons.Filled.AccountCircle),
+        BottomDestination("profile", "Perfil", Icons.Filled.AccountCircle),
     )
 
     NavigationBar(
@@ -103,6 +103,20 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (item.featured) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .size(width = 7.dp, height = 34.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF25F4EE)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(width = 7.dp, height = 34.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFFE2C55)),
+                            )
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.label,

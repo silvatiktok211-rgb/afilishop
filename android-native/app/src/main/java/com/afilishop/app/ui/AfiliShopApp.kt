@@ -1,6 +1,12 @@
 package com.afilishop.app.ui
 
 import android.content.Intent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -35,13 +41,21 @@ import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
+import com.afilishop.app.ui.theme.ThemeMode
+
+private val AppleEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
-fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
+fun AfiliShopApp(
+    viewModel: AfiliShopViewModel,
+    initialIntent: Intent? = null,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
-    val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
+    val bottomRoutes = setOf("home", "videos", "upload", "vip", "profile")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) || initialIntent?.data?.host == "reset-password"
     val recoveryParams: Map<String, String> = remember(rawDeepLink) {
@@ -87,6 +101,34 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
             navController = navController,
             startDestination = if (isRecoveryLink) "reset-password" else "home",
             modifier = Modifier.fillMaxSize(),
+            enterTransition = {
+                fadeIn(animationSpec = tween(220, easing = AppleEase)) +
+                    slideInHorizontally(
+                        animationSpec = tween(360, easing = AppleEase),
+                        initialOffsetX = { fullWidth -> fullWidth / 10 },
+                    )
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(150, easing = AppleEase)) +
+                    slideOutHorizontally(
+                        animationSpec = tween(220, easing = AppleEase),
+                        targetOffsetX = { fullWidth -> -fullWidth / 18 },
+                    )
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(200, easing = AppleEase)) +
+                    slideInHorizontally(
+                        animationSpec = tween(340, easing = AppleEase),
+                        initialOffsetX = { fullWidth -> -fullWidth / 10 },
+                    )
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(140, easing = AppleEase)) +
+                    slideOutHorizontally(
+                        animationSpec = tween(210, easing = AppleEase),
+                        targetOffsetX = { fullWidth -> fullWidth / 18 },
+                    )
+            },
         ) {
             composable("home") {
                 HomeScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
@@ -138,12 +180,19 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                     onBack = { navController.popBackStack() },
                     onProfile = { navController.navigate("profile") },
                     onLives = { navController.navigate("lives") },
+                    onNotifications = { navController.navigate("notifications") },
+                    onCommunity = { navController.navigate("community") },
+                    onFavorites = { navController.navigate("favorites") },
+                    onPoints = { navController.navigate("points") },
+                    onAdmin = { navController.navigate("admin") },
                     onSignedOut = {
                         navController.navigate("home") {
                             popUpTo("home") { inclusive = true }
                             launchSingleTop = true
                         }
                     },
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange,
                 )
             }
             composable("notifications") {
@@ -232,7 +281,7 @@ fun AfiliShopApp(viewModel: AfiliShopViewModel, initialIntent: Intent? = null) {
                 AuthScreen(viewModel, padding, onDone = { navController.popBackStack() })
             }
             composable("reset-password") {
-                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") })
+                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("profile") })
             }
             composable(
                 route = "product/{id}",
