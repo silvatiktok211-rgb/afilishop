@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <title>Entrando na AfiliShop</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0f0f0f; color: #fff; }
+    main { width: min(88vw, 360px); text-align: center; }
+    h1 { color: #ff6a00; }
+    a { display: inline-block; margin-top: 16px; padding: 14px 20px; border-radius: 999px; background: #ff6a00; color: #fff; font-weight: 700; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AfiliShop</h1>
+    <p id="status">Concluindo seu login com Google…</p>
+    <a id="open-app" hidden>Abrir o aplicativo</a>
+  </main>
+  <script>
+    (() => {
+      const appUrl = "afilishop://oauth-callback" + window.location.search + window.location.hash;
+      const button = document.getElementById("open-app");
+      button.href = appUrl;
+      window.location.replace(appUrl);
+      window.setTimeout(() => {
+        document.getElementById("status").textContent = "Login concluído. Toque abaixo para voltar ao aplicativo.";
+        button.hidden = false;
+      }, 1200);
+    })();
+  </script>
+</body>
+</html>

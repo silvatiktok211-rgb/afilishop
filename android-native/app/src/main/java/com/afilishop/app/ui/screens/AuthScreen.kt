@@ -1,5 +1,8 @@
 package com.afilishop.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,11 +68,13 @@ fun AuthScreen(
     onDone: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var oauthLaunchError by remember { mutableStateOf<String?>(null) }
 
     val title = when (mode) {
         AuthMode.SIGN_UP -> "Criar sua conta"
@@ -135,6 +142,46 @@ fun AuthScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+
+                        if (mode != AuthMode.RECOVER) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.clearMessage()
+                                    oauthLaunchError = null
+                                    val oauthUrl = viewModel.googleOAuthUrl()
+                                    if (oauthUrl.isNullOrBlank()) {
+                                        oauthLaunchError = "O login Google não está disponível agora."
+                                    } else {
+                                        val uri = Uri.parse(oauthUrl)
+                                        val opened = runCatching {
+                                            CustomTabsIntent.Builder()
+                                                .setShowTitle(true)
+                                                .build()
+                                                .launchUrl(context, uri)
+                                        }.isSuccess
+                                        if (!opened) {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                            }.onFailure {
+                                                oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.isLoading,
+                            ) {
+                                Text("Continuar com Google", fontWeight = FontWeight.Bold)
+                            }
+
+                            Text(
+                                "ou entre com e-mail",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
 
                         if (mode == AuthMode.SIGN_UP) {
                             OutlinedTextField(
@@ -221,7 +268,7 @@ fun AuthScreen(
                             }
                         }
 
-                        state.authMessage?.let {
+                        (state.authMessage ?: oauthLaunchError)?.let {
                             Text(
                                 it,
                                 color = MaterialTheme.colorScheme.primary,

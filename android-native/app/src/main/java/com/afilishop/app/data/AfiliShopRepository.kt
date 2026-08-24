@@ -1,6 +1,8 @@
 package com.afilishop.app.data
 
 import android.content.Context
+import android.net.Uri
+import android.util.Base64
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.ChatMessage
@@ -65,12 +67,19 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 class AfiliShopRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(context.applicationContext)
+    private val oauthPreferences = context.applicationContext.getSharedPreferences(
+        "afilishop_oauth",
+        Context.MODE_PRIVATE,
+    )
+    private val secureRandom = SecureRandom()
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
@@ -80,6 +89,49 @@ class AfiliShopRepository(context: Context) {
 
     var session: AuthSession? = null
         private set
+
+    fun googleOAuthUrl(): String? {
+        val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appUrl.isBlank()) return null
+
+        val randomBytes = ByteArray(32).also(secureRandom::nextBytes)
+        val state = Base64.encodeToString(
+            randomBytes,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
+
+        val callbackUri = Uri.parse("$appUrl/mobile-oauth-callback.html").buildUpon()
+            .appendQueryParameter("oauth_state", state)
+            .build()
+            .toString()
+
+        return Uri.parse("$appUrl/~oauth/initiate").buildUpon()
+            .appendQueryParameter("provider", "google")
+            .appendQueryParameter("redirect_uri", callbackUri)
+            .appendQueryParameter("state", state)
+            .appendQueryParameter("prompt", "select_account")
+            .build()
+            .toString()
+    }
+
+    suspend fun restoreGoogleSession(
+        accessToken: String,
+        refreshToken: String?,
+        returnedState: String?,
+    ): AuthSession? {
+        val expectedState = oauthPreferences.getString(PENDING_GOOGLE_STATE, null)
+        val stateMatches = !expectedState.isNullOrBlank() &&
+            !returnedState.isNullOrBlank() &&
+            MessageDigest.isEqual(
+                expectedState.toByteArray(Charsets.UTF_8),
+                returnedState.toByteArray(Charsets.UTF_8),
+            )
+        if (!stateMatches) return null
+
+        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+        return restoreExternalSession(accessToken, refreshToken)
+    }
 
     suspend fun restoreExternalSession(accessToken: String, refreshToken: String? = null): AuthSession? {
         if (!configured || accessToken.isBlank()) return null
@@ -492,7 +544,11 @@ class AfiliShopRepository(context: Context) {
 
     private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)
 
-    suspend fun signOut() { session = null; sessionStore.clear() }
+    suspend fun signOut() {
+        session = null
+        sessionStore.clear()
+        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+    }
 
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
@@ -502,6 +558,9 @@ class AfiliShopRepository(context: Context) {
         }
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
         return response.body()
+    }
+    private companion object {
+        const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }
 

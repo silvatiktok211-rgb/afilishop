@@ -1,6 +1,7 @@
 package com.afilishop.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,26 +58,51 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "profile")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
-    val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) || initialIntent?.data?.host == "reset-password"
-    val recoveryParams: Map<String, String> = remember(rawDeepLink) {
-        buildMap {
-            rawDeepLink.substringAfter('#', "").split('&').forEach { part ->
-                val pieces = part.split('=', limit = 2)
-                if (pieces.size == 2) put(pieces[0], pieces[1])
-            }
-        }
-    }
+    val deepLinkHost = initialIntent?.data?.host
+    val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
+        deepLinkHost == "reset-password"
+    val isGoogleOAuthCallback = deepLinkHost == "oauth-callback"
+    val authParams = remember(rawDeepLink) { parseAuthParameters(rawDeepLink) }
 
-    LaunchedEffect(initialIntent) {
-        val recoveryAccess = recoveryParams["access_token"]
-        val recoveryRefresh = recoveryParams["refresh_token"]
-        if (isRecoveryLink && !recoveryAccess.isNullOrBlank()) {
-            viewModel.restoreExternalSession(recoveryAccess, recoveryRefresh)
-        }
-        val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
-        val deepLink = initialIntent?.data?.toString()
-        if (!isRecoveryLink && (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank())) {
-            navController.navigate("explore")
+    LaunchedEffect(rawDeepLink) {
+        val accessToken = authParams["access_token"]
+        val refreshToken = authParams["refresh_token"]
+
+        when {
+            isGoogleOAuthCallback && !accessToken.isNullOrBlank() -> {
+                viewModel.restoreGoogleSession(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    returnedState = authParams["oauth_state"] ?: authParams["state"],
+                    onSuccess = {
+                        navController.navigate("profile") {
+                            popUpTo("home")
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            isGoogleOAuthCallback -> {
+                val detail = authParams["error_description"] ?: authParams["error"]
+                viewModel.reportAuthError(
+                    detail?.let { "O Google recusou o login: $it" }
+                        ?: "O Google não devolveu uma sessão válida.",
+                )
+                navController.navigate("login") { launchSingleTop = true }
+            }
+
+            isRecoveryLink && !accessToken.isNullOrBlank() -> {
+                viewModel.restoreExternalSession(accessToken, refreshToken)
+            }
+
+            else -> {
+                val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
+                val deepLink = initialIntent?.data?.toString()
+                if (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank()) {
+                    navController.navigate("explore")
+                }
+            }
         }
     }
 
@@ -292,4 +318,23 @@ fun AfiliShopApp(
             }
         }
     }
+}
+
+private fun parseAuthParameters(rawDeepLink: String): Map<String, String> {
+    if (rawDeepLink.isBlank()) return emptyMap()
+
+    val result = linkedMapOf<String, String>()
+    val uri = runCatching { Uri.parse(rawDeepLink) }.getOrNull()
+    uri?.queryParameterNames?.forEach { key ->
+        uri.getQueryParameter(key)?.let { value -> result[key] = value }
+    }
+    uri?.fragment
+        ?.split('&')
+        ?.forEach { part ->
+            val pieces = part.split('=', limit = 2)
+            if (pieces.size == 2 && pieces[0].isNotBlank()) {
+                result[Uri.decode(pieces[0])] = Uri.decode(pieces[1])
+            }
+        }
+    return result
 }

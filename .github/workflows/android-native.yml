@@ -85,16 +85,16 @@ jobs:
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Build optimized arm64 test APK
-        run: ./gradlew assembleDebug -PTARGET_ABI=arm64-v8a --stacktrace
+      - name: Build complete universal native APK
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Validate release build with R8
         run: ./gradlew assembleRelease --stacktrace
 
-      - name: Upload optimized test APK
+      - name: Upload complete universal native APK
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-test-arm64
+          name: afilishop-native-complete-universal
           path: android-native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
