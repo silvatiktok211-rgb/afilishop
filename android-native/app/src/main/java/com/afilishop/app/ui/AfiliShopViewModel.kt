@@ -127,8 +127,18 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun reportAuthError(message: String) {
-        _uiState.update { it.copy(isLoading = false, authMessage = message) }
+    fun reportGoogleAuthError(returnedState: String?, message: String) {
+        val callbackIsValid = repository.rejectGoogleOAuthCallback(returnedState)
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                authMessage = if (callbackIsValid) {
+                    message
+                } else {
+                    "O retorno do Google não pôde ser validado. Inicie o login novamente."
+                },
+            )
+        }
     }
 
     fun restoreSession() {

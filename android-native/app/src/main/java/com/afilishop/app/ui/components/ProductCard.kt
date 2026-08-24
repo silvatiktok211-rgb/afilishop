@@ -1,6 +1,10 @@
 package com.afilishop.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,9 +32,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -59,10 +66,33 @@ fun ProductCard(
         else -> null
     }
     val badgeIcon = if (tier >= 3) Icons.Default.Star else Icons.Default.AutoAwesome
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 560f),
+        label = "product-card-press",
+    )
+    val buyInteraction = remember { MutableInteractionSource() }
+    val buyPressed by buyInteraction.collectIsPressedAsState()
+    val buyScale by animateFloatAsState(
+        targetValue = if (buyPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 600f),
+        label = "product-buy-press",
+    )
+    val favoriteScale by animateFloatAsState(
+        targetValue = if (favorite) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+        label = "favorite-state",
+    )
 
     Card(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            scaleX = cardScale
+            scaleY = cardScale
+        },
+        interactionSource = cardInteraction,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -143,7 +173,12 @@ fun ProductCard(
                             imageVector = if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (favorite) "Remover dos favoritos" else "Favoritar",
                             tint = if (favorite) MaterialTheme.colorScheme.primary else Color(0xFF666666),
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier
+                                .size(19.dp)
+                                .graphicsLayer {
+                                    scaleX = favoriteScale
+                                    scaleY = favoriteScale
+                                },
                         )
                     }
                 }
@@ -193,7 +228,12 @@ fun ProductCard(
                 onClick = onBuy ?: onClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = 8.dp)
+                    .graphicsLayer {
+                        scaleX = buyScale
+                        scaleY = buyScale
+                    },
+                interactionSource = buyInteraction,
                 shape = CircleShape,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 7.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),

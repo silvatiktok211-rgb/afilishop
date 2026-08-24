@@ -45,6 +45,10 @@ class MainActivity : ComponentActivity() {
                     AfiliShopApp(
                         viewModel = viewModel,
                         initialIntent = incomingIntent,
+                        onIntentConsumed = {
+                            setIntent(Intent(this, MainActivity::class.java))
+                            incomingIntent = null
+                        },
                         themeMode = themeMode,
                         onThemeModeChange = { nextMode ->
                             themePreferences.save(nextMode)

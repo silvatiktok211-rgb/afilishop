@@ -3,7 +3,22 @@ package com.afilishop.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,14 +54,19 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,9 +76,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.R
 import com.afilishop.app.ui.AfiliShopViewModel
 
 enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
+
+private val AppleEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +98,24 @@ fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
+    var entered by remember { mutableStateOf(false) }
+
+    val googleInteraction = remember { MutableInteractionSource() }
+    val googlePressed by googleInteraction.collectIsPressedAsState()
+    val googleScale by animateFloatAsState(
+        targetValue = if (googlePressed && !state.isLoading) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        label = "google-press",
+    )
+    val primaryInteraction = remember { MutableInteractionSource() }
+    val primaryPressed by primaryInteraction.collectIsPressedAsState()
+    val primaryScale by animateFloatAsState(
+        targetValue = if (primaryPressed && !state.isLoading) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        label = "auth-primary-press",
+    )
+
+    LaunchedEffect(Unit) { entered = true }
 
     val title = when (mode) {
         AuthMode.SIGN_UP -> "Criar sua conta"
@@ -87,6 +128,9 @@ fun AuthScreen(
         AuthMode.LOGIN -> "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
     }
 
+    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
+    val authFeedback = state.authMessage ?: oauthLaunchError
+
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
         Box(
             modifier = Modifier
@@ -95,26 +139,50 @@ fun AuthScreen(
                 .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
+            AnimatedVisibility(
+                visible = entered,
+                enter = fadeIn(tween(420, easing = AppleEaseOut)) +
+                    slideInVertically(tween(650, easing = AppleEaseOut)) { it / 12 } +
+                    scaleIn(tween(650, easing = AppleEaseOut), initialScale = 0.97f),
+            ) {
+                Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                 Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    modifier = Modifier.size(112.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "A",
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Black,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                                CircleShape,
+                            ),
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "A",
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
                 Text(
                     "AfiliShop",
@@ -127,7 +195,14 @@ fun AuthScreen(
                 Spacer(Modifier.height(24.dp))
 
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ),
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -156,6 +231,8 @@ fun AuthScreen(
                                         val opened = runCatching {
                                             CustomTabsIntent.Builder()
                                                 .setShowTitle(true)
+                                                .setUrlBarHidingEnabled(true)
+                                                .setToolbarColor(oauthToolbarColor)
                                                 .build()
                                                 .launchUrl(context, uri)
                                         }.isSuccess
@@ -168,9 +245,22 @@ fun AuthScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = googleScale
+                                        scaleY = googleScale
+                                    },
                                 enabled = !state.isLoading,
+                                interactionSource = googleInteraction,
                             ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_google_g),
+                                    contentDescription = null,
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.size(10.dp))
                                 Text("Continuar com Google", fontWeight = FontWeight.Bold)
                             }
 
@@ -244,11 +334,17 @@ fun AuthScreen(
                                     AuthMode.LOGIN -> viewModel.signIn(email.trim(), password, onDone)
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = primaryScale
+                                    scaleY = primaryScale
+                                },
                             enabled = !state.isLoading &&
                                 email.contains("@") &&
                                 (mode == AuthMode.RECOVER || password.length >= 6) &&
                                 (mode != AuthMode.SIGN_UP || name.trim().length >= 2),
+                            interactionSource = primaryInteraction,
                         ) {
                             if (state.isLoading) {
                                 CircularProgressIndicator(
@@ -268,9 +364,13 @@ fun AuthScreen(
                             }
                         }
 
-                        (state.authMessage ?: oauthLaunchError)?.let {
+                        AnimatedVisibility(
+                            visible = !authFeedback.isNullOrBlank(),
+                            enter = fadeIn(tween(220, easing = AppleEaseOut)) + expandVertically(),
+                            exit = fadeOut(tween(160)) + shrinkVertically(),
+                        ) {
                             Text(
-                                it,
+                                authFeedback.orEmpty(),
                                 color = MaterialTheme.colorScheme.primary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
@@ -316,6 +416,7 @@ fun AuthScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
                 )
+                }
             }
         }
     }
