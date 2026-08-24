@@ -86,7 +86,60 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build complete universal native APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew clean assembleDebug --no-build-cache --rerun-tasks --stacktrace
+
+      - name: Verify real AfiliShop backend and complete feature set
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import zipfile
+
+          apks = sorted(pathlib.Path("app/build/outputs/apk/debug").glob("*.apk"))
+          if len(apks) != 1:
+              raise SystemExit(f"Expected one debug APK, found {len(apks)}")
+
+          with zipfile.ZipFile(apks[0]) as apk:
+              dex_payload = b"".join(
+                  apk.read(name)
+                  for name in apk.namelist()
+                  if name.startswith("classes") and name.endswith(".dex")
+              )
+
+          configured_values = {
+              "SUPABASE_URL": os.environ.get("SUPABASE_URL", ""),
+              "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY", ""),
+          }
+          missing_config = [
+              name for name, value in configured_values.items()
+              if not value or value.encode() not in dex_payload
+          ]
+          if missing_config:
+              raise SystemExit(
+                  "APK is missing embedded public backend configuration: "
+                  + ", ".join(missing_config)
+              )
+
+          required_classes = {
+              "home": b"Lcom/afilishop/app/ui/screens/HomeScreenKt;",
+              "videos": b"Lcom/afilishop/app/ui/screens/VideosScreenKt;",
+              "account": b"Lcom/afilishop/app/ui/screens/AccountScreenKt;",
+              "profile": b"Lcom/afilishop/app/ui/screens/ProfileScreenKt;",
+              "vip": b"Lcom/afilishop/app/ui/screens/VipScreenKt;",
+              "vip assistant": b"Lcom/afilishop/app/data/VipAssistantRepository;",
+          }
+          missing_features = [
+              name for name, marker in required_classes.items()
+              if marker not in dex_payload
+          ]
+          if missing_features:
+              raise SystemExit(
+                  "APK is missing required AfiliShop features: "
+                  + ", ".join(missing_features)
+              )
+
+          print("Verified: real AfiliShop backend and required native features are embedded.")
+          PY
 
       - name: Validate release build with R8
         run: ./gradlew assembleRelease --stacktrace
