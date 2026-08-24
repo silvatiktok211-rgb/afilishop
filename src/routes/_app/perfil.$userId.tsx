@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Grid3X3,
   Loader2,
@@ -8,6 +9,7 @@ import {
   Share2,
   ShoppingBag,
   UserRound,
+  Settings,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { FollowButton } from "@/components/social/FollowButton";
@@ -16,6 +18,7 @@ import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { appleSpring } from "@/components/motion/AppleMotion";
 
 export const Route = createFileRoute("/_app/perfil/$userId")({
   head: ({ params }) => {
@@ -200,20 +203,31 @@ function PublicProfile() {
   }
 
   return (
-    <div className="min-h-screen bg-white pb-24">
+    <div className="app-page-enter min-h-screen bg-white pb-24">
       <header className="sticky top-0 z-20 border-b border-[#EFEFF3] bg-white/95 backdrop-blur">
         <div className="relative mx-auto flex h-12 max-w-2xl items-center justify-center px-4">
           <p className="max-w-[70%] truncate text-sm font-black text-[#111827]">
             @{username}
           </p>
-          <button
-            type="button"
-            onClick={shareProfile}
-            className="absolute right-4 flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#F5F5F6]"
-            aria-label="Compartilhar perfil"
-          >
-            <Share2 className="h-5 w-5 text-[#111827]" />
-          </button>
+          <div className="absolute right-3 flex items-center gap-1">
+            {isOwnProfile && (
+              <Link
+                to="/conta/configuracoes"
+                className="apple-press flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#F5F5F6]"
+                aria-label="Configurações e privacidade"
+              >
+                <Settings className="h-5 w-5 text-[#111827]" />
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={shareProfile}
+              className="apple-press flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#F5F5F6]"
+              aria-label="Compartilhar perfil"
+            >
+              <Share2 className="h-5 w-5 text-[#111827]" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -277,7 +291,7 @@ function PublicProfile() {
             {isOwnProfile ? (
               <Link
                 to="/conta"
-                className="flex h-10 flex-1 items-center justify-center rounded-lg border border-[#D9D9DE] bg-white text-sm font-bold text-[#111827] active:bg-[#F5F5F6]"
+                className="apple-press flex h-10 flex-1 items-center justify-center rounded-lg border border-[#D9D9DE] bg-white text-sm font-bold text-[#111827] active:bg-[#F5F5F6]"
               >
                 Editar perfil
               </Link>
@@ -332,9 +346,13 @@ function PublicProfile() {
                 >
                   {tab.label} <span className="font-medium">{tab.count}</span>
                 </span>
-                <span
-                  className={`absolute bottom-0 h-[2px] bg-[#111827] transition-all ${active ? "w-14" : "w-0"}`}
-                />
+                {active && (
+                  <motion.span
+                    layoutId="public-profile-tab"
+                    className="absolute bottom-0 h-[2px] w-14 bg-[#111827]"
+                    transition={appleSpring}
+                  />
+                )}
               </button>
             );
           })}

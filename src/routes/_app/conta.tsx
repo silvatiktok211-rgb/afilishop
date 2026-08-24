@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect, useRef } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ShieldCheck,
   Edit3,
@@ -25,6 +26,7 @@ import {
   Star,
   Trophy,
   Video as VideoIcon,
+  Settings,
 } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { useSubscription } from "@/hooks/useSubscription";
@@ -39,6 +41,7 @@ import { PosicaoProduto } from "@/components/engagement/PosicaoProduto";
 import { BoostButton } from "@/components/BoostButton";
 import { VipCreatorInsights } from "@/components/profile/VipCreatorInsights";
 import { updateProfile } from "@/lib/srv/profile.functions";
+import { appleSpring } from "@/components/motion/AppleMotion";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -304,7 +307,7 @@ function AccountPage() {
   ];
 
   const cardCls =
-    "rounded-2xl bg-white border border-[#EFEFF3] shadow-[0_2px_12px_-8px_rgba(0,0,0,0.10)]";
+    "apple-card rounded-2xl bg-white border border-[#EFEFF3] shadow-[0_2px_12px_-8px_rgba(0,0,0,0.10)]";
 
   const tabs: { k: TabKey; label: string; icon: any }[] = [
     { k: "videos", label: "Vídeos", icon: Play },
@@ -320,9 +323,27 @@ function AccountPage() {
     (profile?.display_name || "").trim().toLowerCase() === "afilishopp";
 
   return (
-    <div className="min-h-screen bg-white pb-28">
+    <div className="app-page-enter min-h-screen bg-white pb-28">
+      <header className="sticky top-0 z-20 border-b border-[#EFEFF3] bg-white/90 backdrop-blur-xl">
+        <div className="relative mx-auto flex h-12 max-w-2xl items-center justify-center px-4">
+          <p className="max-w-[62%] truncate text-sm font-black text-[#111827]">@{username}</p>
+          <Link
+            to="/conta/configuracoes"
+            className="apple-press absolute right-3 flex h-9 w-9 items-center justify-center rounded-full text-[#111827] hover:bg-[#F5F5F6]"
+            aria-label="Configurações e privacidade"
+            title="Configurações e privacidade"
+          >
+            <Settings className="h-5 w-5" />
+          </Link>
+        </div>
+      </header>
       <div className="max-w-2xl mx-auto px-4">
-        <div className={`${hasRoyalFrame ? "pt-14" : "pt-6"} flex flex-col items-center text-center`}>
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={appleSpring}
+          className={`${hasRoyalFrame ? "pt-14" : "pt-6"} flex flex-col items-center text-center`}
+        >
           <div className="relative overflow-visible">
             <ProfileAvatar
               avatarUrl={avatarUrl || profile?.avatar_url}
@@ -388,34 +409,49 @@ function AccountPage() {
             {profile?.bio?.trim() ||
               "Adicione uma bio para contar quem você é."}
           </p>
-        </div>
+        </motion.div>
 
-        <div className="mt-5 flex items-center justify-center gap-8">
+        <motion.div
+          initial="hidden"
+          animate="show"
+          variants={{
+            hidden: {},
+            show: { transition: { staggerChildren: 0.06, delayChildren: 0.08 } },
+          }}
+          className="mt-5 flex items-center justify-center gap-8"
+        >
           {[
             { label: "Seguindo", value: fmt(following) },
             { label: "Seguidores", value: fmt(followers) },
             { label: "Curtidas", value: fmt(likes) },
           ].map((s) => (
-            <div key={s.label} className="text-center">
+            <motion.div
+              key={s.label}
+              variants={{
+                hidden: { opacity: 0, y: 8, scale: 0.92 },
+                show: { opacity: 1, y: 0, scale: 1, transition: appleSpring },
+              }}
+              className="text-center"
+            >
               <p className="text-base font-black text-[#111827] leading-none">
                 {s.value}
               </p>
               <p className="text-[11px] text-[#6B7280] mt-1">{s.label}</p>
-            </div>
+            </motion.div>
           ))}
-        </div>
+        </motion.div>
 
         {!isEditing ? (
           <div className="mt-5 flex items-center justify-center gap-2">
             <button
               onClick={() => setIsEditing(true)}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#111827] px-6 text-sm font-bold text-white transition hover:bg-black active:scale-[0.98]"
+              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#111827] px-6 text-sm font-bold text-white transition hover:bg-black active:scale-[0.98]"
             >
               <Edit3 className="h-4 w-4" /> Editar perfil
             </button>
             <button
               onClick={handleShareProfile}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#D9D9DE] bg-white px-5 text-sm font-semibold text-[#111827] transition hover:bg-[#F5F5F6] active:scale-[0.98]"
+              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#D9D9DE] bg-white px-5 text-sm font-semibold text-[#111827] transition hover:bg-[#F5F5F6] active:scale-[0.98]"
             >
               <Share2 className="h-4 w-4" /> Compartilhar
             </button>
@@ -509,11 +545,13 @@ function AccountPage() {
                   >
                     {t.label}
                   </span>
-                  <span
-                    className={`absolute -bottom-px h-[2px] rounded-full bg-[#111827] transition-all duration-300 ${
-                      active ? "w-12 opacity-100" : "w-0 opacity-0"
-                    }`}
-                  />
+                  {active && (
+                    <motion.span
+                      layoutId="own-profile-tab"
+                      className="absolute -bottom-px h-[2px] w-12 rounded-full bg-[#111827]"
+                      transition={appleSpring}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -521,6 +559,14 @@ function AccountPage() {
         </div>
 
         <div className="mt-3">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, x: 14, scale: 0.995 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -10, scale: 0.998 }}
+              transition={appleSpring}
+            >
           {activeTab === "videos" && (
             <div className="animate-fade-in">
               {myVideos.length === 0 ? (
@@ -871,6 +917,8 @@ function AccountPage() {
               )}
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
       </div>

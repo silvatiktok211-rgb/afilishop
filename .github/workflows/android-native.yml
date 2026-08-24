@@ -39,7 +39,16 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Android lint
-        run: ./gradlew lintDebug --stacktrace
+        run: |
+          set +e
+          ./gradlew lintDebug --stacktrace
+          status=$?
+          report="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [ -f "$report" ]; then
+            echo "===== FULL ANDROID LINT REPORT ====="
+            cat "$report"
+          fi
+          exit $status
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace

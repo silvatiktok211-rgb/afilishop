@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -60,6 +61,11 @@ import {
   saveThemePreference,
   type ThemePreference,
 } from "@/lib/theme";
+import {
+  appleSpring,
+  staggerContainer,
+  staggerItem,
+} from "@/components/motion/AppleMotion";
 
 export const Route = createFileRoute("/_app/conta/configuracoes")({
   component: () => (
@@ -98,7 +104,13 @@ const VIDEO_EXTENSIONS: Record<string, string> = {
 
 function SettingsCard({ title, description, children }: { title?: string; description?: string; children: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card">
+    <motion.section
+      layout
+      initial={{ opacity: 0, y: 8, scale: 0.992 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={appleSpring}
+      className="apple-card overflow-hidden rounded-2xl border border-border bg-card"
+    >
       {(title || description) && (
         <div className="border-b border-border px-4 py-3">
           {title && <h2 className="text-sm font-bold">{title}</h2>}
@@ -106,7 +118,7 @@ function SettingsCard({ title, description, children }: { title?: string; descri
         </div>
       )}
       {children}
-    </section>
+    </motion.section>
   );
 }
 
@@ -119,16 +131,25 @@ function ToggleRow({ icon: Icon, title, description, checked, disabled, onChecke
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-3 px-4 py-4">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted">
+    <motion.div
+      layout
+      whileTap={{ scale: 0.992 }}
+      transition={appleSpring}
+      className="flex items-center gap-3 px-4 py-4"
+    >
+      <motion.div
+        animate={{ scale: checked ? 1.06 : 1, rotate: checked ? 2 : 0 }}
+        transition={appleSpring}
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"
+      >
         <Icon className="h-5 w-5" />
-      </div>
+      </motion.div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{title}</p>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
       </div>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} aria-label={title} />
-    </div>
+    </motion.div>
   );
 }
 
@@ -437,8 +458,21 @@ function SettingsPage() {
   if (!user) return null;
 
   const renderMenu = () => (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3 rounded-2xl bg-foreground p-4 text-background">
+    <motion.div
+      variants={staggerContainer}
+      initial="hidden"
+      animate="show"
+      className="space-y-6"
+    >
+      <motion.button
+        type="button"
+        variants={staggerItem}
+        whileTap={{ scale: 0.98 }}
+        transition={appleSpring}
+        onClick={() => navigate({ to: "/conta" })}
+        className="apple-press flex w-full items-center gap-3 rounded-2xl bg-foreground p-4 text-left text-background"
+        aria-label="Abrir meu perfil"
+      >
         <Avatar className="h-14 w-14 border-2 border-background/20">
           <AvatarImage src={avatarUrl ?? undefined} />
           <AvatarFallback className="bg-primary text-primary-foreground">
@@ -448,9 +482,10 @@ function SettingsPage() {
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-bold">{profileForm.display_name || profile?.display_name || "Seu perfil"}</p>
           <p className="truncate text-xs text-background/65">{user.email}</p>
+          <p className="mt-1 text-[11px] font-semibold text-primary">Ver perfil social</p>
         </div>
-        {loadingSettings && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-      </div>
+        {loadingSettings ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <ChevronRight className="h-5 w-5 text-background/55" />}
+      </motion.button>
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -458,16 +493,18 @@ function SettingsPage() {
       </div>
 
       {filteredGroups.map((group) => (
-        <section key={group.title}>
+        <motion.section key={group.title} variants={staggerItem}>
           <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">{group.title}</h2>
           <div className="overflow-hidden rounded-2xl border border-border bg-card">
             {group.items.map((item, index) => (
-              <button
+              <motion.button
                 key={item.view}
                 type="button"
                 disabled={loadingSettings}
                 onClick={() => setView(item.view)}
-                className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-muted/70 active:bg-muted ${index > 0 ? "border-t border-border" : ""}`}
+                whileTap={{ scale: 0.985 }}
+                transition={appleSpring}
+                className={`apple-press flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-muted/70 active:bg-muted ${index > 0 ? "border-t border-border" : ""}`}
               >
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><item.icon className="h-5 w-5" /></div>
                 <div className="min-w-0 flex-1">
@@ -475,10 +512,10 @@ function SettingsPage() {
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.description}</p>
                 </div>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </button>
+              </motion.button>
             ))}
           </div>
-        </section>
+        </motion.section>
       ))}
 
       {!search.trim() && (
@@ -486,7 +523,7 @@ function SettingsPage() {
           <LogOut className="mr-2 h-4 w-4" /> Sair da conta
         </Button>
       )}
-    </div>
+    </motion.div>
   );
 
   const renderProfile = () => (
@@ -632,13 +669,30 @@ function SettingsPage() {
 
   return (
     <div className="min-h-[calc(100dvh-7rem)] bg-background pb-24 text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
+      <motion.header
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={appleSpring}
+        className="ios-glass sticky top-0 z-20 border-b"
+      >
         <div className="mx-auto flex h-14 max-w-xl items-center gap-2 px-3">
           <Button type="button" variant="ghost" size="icon" onClick={() => view === "menu" ? navigate({ to: "/conta" }) : setView("menu")} className="shrink-0 rounded-full" aria-label="Voltar"><ArrowLeft className="h-5 w-5" /></Button>
           <h1 className="min-w-0 flex-1 truncate text-base font-bold">{view === "menu" ? "Configurações e privacidade" : VIEW_TITLES[view]}</h1>
         </div>
-      </header>
-      <main className="mx-auto max-w-xl px-4 py-5">{renderCurrentView()}</main>
+      </motion.header>
+      <main className="mx-auto max-w-xl px-4 py-5">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={view}
+            initial={{ opacity: 0, x: view === "menu" ? -12 : 16, scale: 0.995 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -10, scale: 0.998 }}
+            transition={appleSpring}
+          >
+            {renderCurrentView()}
+          </motion.div>
+        </AnimatePresence>
+      </main>
     </div>
   );
 }
