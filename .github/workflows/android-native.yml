@@ -25,6 +25,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure public app backend
+        run: |
+          set -euo pipefail
+
+          read_env_value() {
+            sed -n "s/^$1=//p" ../.env | head -n 1 | tr -d '\r'
+          }
+
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          if [ -z "$supabase_url" ]; then
+            supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+          fi
+
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          if [ -z "$supabase_key" ]; then
+            supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          fi
+          if [ -z "$supabase_key" ]; then
+            supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+          fi
+
+          if [ -z "$supabase_url" ] || [ -z "$supabase_key" ]; then
+            echo "Supabase public configuration is missing."
+            exit 1
+          fi
+
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
