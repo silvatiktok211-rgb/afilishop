@@ -55,7 +55,7 @@ fun AfiliShopApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
-    val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
+    val bottomRoutes = setOf("home", "videos", "upload", "vip", "profile")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) || initialIntent?.data?.host == "reset-password"
     val recoveryParams: Map<String, String> = remember(rawDeepLink) {
@@ -180,6 +180,11 @@ fun AfiliShopApp(
                     onBack = { navController.popBackStack() },
                     onProfile = { navController.navigate("profile") },
                     onLives = { navController.navigate("lives") },
+                    onNotifications = { navController.navigate("notifications") },
+                    onCommunity = { navController.navigate("community") },
+                    onFavorites = { navController.navigate("favorites") },
+                    onPoints = { navController.navigate("points") },
+                    onAdmin = { navController.navigate("admin") },
                     onSignedOut = {
                         navController.navigate("home") {
                             popUpTo("home") { inclusive = true }
@@ -276,7 +281,7 @@ fun AfiliShopApp(
                 AuthScreen(viewModel, padding, onDone = { navController.popBackStack() })
             }
             composable("reset-password") {
-                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") })
+                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("profile") })
             }
             composable(
                 route = "product/{id}",

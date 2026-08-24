@@ -10,17 +10,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -66,6 +70,11 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onProfile: () -> Unit,
     onLives: () -> Unit,
+    onNotifications: () -> Unit = {},
+    onCommunity: () -> Unit = {},
+    onFavorites: () -> Unit = {},
+    onPoints: () -> Unit = {},
+    onAdmin: () -> Unit = {},
     onSignedOut: () -> Unit,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
@@ -346,7 +355,44 @@ fun SettingsScreen(
             item { SectionTitle("Recursos") }
             item {
                 SettingsCard {
-                    SettingsNavigationRow(Icons.Default.LiveTv, "Lives", "Entrar, transmitir e enviar presentes", onLives)
+                    SettingsNavigationRow(
+                        Icons.Default.Notifications,
+                        "Notificações",
+                        "Avisos, curtidas, mensagens e novidades",
+                        onNotifications,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Forum,
+                        "Comunidade",
+                        "Conversas e solicitações de mensagem",
+                        onCommunity,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Favorite,
+                        "Favoritos",
+                        "Produtos que você salvou",
+                        onFavorites,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Stars,
+                        "Pontos",
+                        "Saldo, nível e histórico",
+                        onPoints,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.LiveTv,
+                        "Lives",
+                        "Entrar, transmitir e enviar presentes",
+                        onLives,
+                    )
+                    if (state.isAdmin) {
+                        SettingsNavigationRow(
+                            Icons.Default.AdminPanelSettings,
+                            "Administração",
+                            "Painel protegido da AfiliShop",
+                            onAdmin,
+                        )
+                    }
                 }
             }
 

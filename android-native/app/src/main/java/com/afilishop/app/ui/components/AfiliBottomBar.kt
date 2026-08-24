@@ -46,7 +46,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
         BottomDestination("videos", "Vídeos", Icons.Filled.PlayCircle),
         BottomDestination("upload", "Postar", Icons.Filled.Add, featured = true),
         BottomDestination("vip", "VIP", Icons.Filled.LocalOffer),
-        BottomDestination("account", "Perfil", Icons.Filled.AccountCircle),
+        BottomDestination("profile", "Perfil", Icons.Filled.AccountCircle),
     )
 
     NavigationBar(
