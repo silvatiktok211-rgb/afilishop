@@ -1,6 +1,17 @@
 # AfiliShop Android nativo
 
-Esta pasta contém uma implementação Android independente do AfiliShop em **Kotlin + Jetpack Compose + Material 3**. A pasta `android/` original foi preservada como o projeto TWA existente; ela não é usada pelo novo aplicativo.
+Esta pasta é a **única implementação Android oficial** da AfiliShop: Kotlin + Jetpack Compose + Material 3. Ela é nativa, sem WebView ou TWA. O site/PWA continua na raiz do repositório; o antigo projeto `android/` foi removido para impedir novos APKs incorretos.
+
+## Distribuição canônica
+
+- **Site/PWA:** código web na raiz do repositório.
+- **Android:** somente `android-native/`, compilado como APK universal completo.
+- **APK nativo completo verificado:** [baixar pelo Google Drive](https://drive.google.com/uc?id=1YjGE07fXMaY3ZKVXk_qWJf58F1t9Fw8q&export=download).
+- **Tamanho:** `284999512` bytes.
+- **SHA-256:** `d1107e95b4753ceae913a35e85d473b328bf59688d084401cb1761303b90310b`.
+- **Pacote:** `com.afilishop.app.debug` (`1.0.0-debug`).
+
+O APK acima é a referência de recuperação funcional. Builds reduzidos por ABI e o antigo TWA não são distribuições oficiais. A limpeza de projetos Android não executa migrations, não apaga tabelas e não altera produtos, usuários, vídeos ou demais dados do Supabase.
 
 ## Arquitetura
 
