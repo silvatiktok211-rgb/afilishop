@@ -60,6 +60,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="afilishop" android:host="reset-password" />
             </intent-filter>
+
+            <!-- Retorno do Google OAuth gerenciado pelo Lovable Cloud. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="afilishop" android:host="oauth-callback" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
