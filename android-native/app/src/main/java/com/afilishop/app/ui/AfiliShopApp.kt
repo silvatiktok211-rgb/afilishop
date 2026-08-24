@@ -1,7 +1,6 @@
 package com.afilishop.app.ui
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.afilishop.app.auth.OAuthDeepLink
 import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AdminScreen
@@ -50,6 +50,7 @@ private val AppleEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 fun AfiliShopApp(
     viewModel: AfiliShopViewModel,
     initialIntent: Intent? = null,
+    onIntentConsumed: () -> Unit = {},
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
@@ -59,12 +60,15 @@ fun AfiliShopApp(
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "profile")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
+    val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
-    val isGoogleOAuthCallback = deepLinkHost == "oauth-callback"
-    val authParams = remember(rawDeepLink) { parseAuthParameters(rawDeepLink) }
+    val isGoogleOAuthCallback = remember(rawDeepLink) {
+        OAuthDeepLink.isGoogleCallback(rawDeepLink)
+    }
+    val authParams = remember(rawDeepLink) { OAuthDeepLink.parameters(rawDeepLink) }
 
-    LaunchedEffect(rawDeepLink) {
+    LaunchedEffect(initialIntent, rawDeepLink) {
         val accessToken = authParams["access_token"]
         val refreshToken = authParams["refresh_token"]
 
@@ -85,8 +89,9 @@ fun AfiliShopApp(
 
             isGoogleOAuthCallback -> {
                 val detail = authParams["error_description"] ?: authParams["error"]
-                viewModel.reportAuthError(
-                    detail?.let { "O Google recusou o login: $it" }
+                viewModel.reportGoogleAuthError(
+                    returnedState = authParams["oauth_state"] ?: authParams["state"],
+                    message = detail?.let { "O Google recusou o login: $it" }
                         ?: "O Google não devolveu uma sessão válida.",
                 )
                 navController.navigate("login") { launchSingleTop = true }
@@ -97,13 +102,14 @@ fun AfiliShopApp(
             }
 
             else -> {
-                val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
                 val deepLink = initialIntent?.data?.toString()
                 if (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank()) {
                     navController.navigate("explore")
                 }
             }
         }
+
+        if (initialIntent != null && !isRecoveryLink) onIntentConsumed()
     }
 
     Scaffold(
@@ -320,21 +326,3 @@ fun AfiliShopApp(
     }
 }
 
-private fun parseAuthParameters(rawDeepLink: String): Map<String, String> {
-    if (rawDeepLink.isBlank()) return emptyMap()
-
-    val result = linkedMapOf<String, String>()
-    val uri = runCatching { Uri.parse(rawDeepLink) }.getOrNull()
-    uri?.queryParameterNames?.forEach { key ->
-        uri.getQueryParameter(key)?.let { value -> result[key] = value }
-    }
-    uri?.fragment
-        ?.split('&')
-        ?.forEach { part ->
-            val pieces = part.split('=', limit = 2)
-            if (pieces.size == 2 && pieces[0].isNotBlank()) {
-                result[Uri.decode(pieces[0])] = Uri.decode(pieces[1])
-            }
-        }
-    return result
-}

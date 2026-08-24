@@ -120,6 +120,14 @@ class AfiliShopRepository(context: Context) {
         refreshToken: String?,
         returnedState: String?,
     ): AuthSession? {
+        if (!consumePendingGoogleState(returnedState)) return null
+        return restoreExternalSession(accessToken, refreshToken)
+    }
+
+    fun rejectGoogleOAuthCallback(returnedState: String?): Boolean =
+        consumePendingGoogleState(returnedState)
+
+    private fun consumePendingGoogleState(returnedState: String?): Boolean {
         val expectedState = oauthPreferences.getString(PENDING_GOOGLE_STATE, null)
         val stateMatches = !expectedState.isNullOrBlank() &&
             !returnedState.isNullOrBlank() &&
@@ -127,10 +135,10 @@ class AfiliShopRepository(context: Context) {
                 expectedState.toByteArray(Charsets.UTF_8),
                 returnedState.toByteArray(Charsets.UTF_8),
             )
-        if (!stateMatches) return null
+        if (!stateMatches) return false
 
-        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
-        return restoreExternalSession(accessToken, refreshToken)
+        // commit() closes the replay window before any returned token is accepted.
+        return oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).commit()
     }
 
     suspend fun restoreExternalSession(accessToken: String, refreshToken: String? = null): AuthSession? {

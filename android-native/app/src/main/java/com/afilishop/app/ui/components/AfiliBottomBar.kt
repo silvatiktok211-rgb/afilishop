@@ -56,12 +56,20 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
         items.forEach { item ->
             val selected = selectedRoute == item.route
             val scale by animateFloatAsState(
-                targetValue = if (selected) 1.1f else 1f,
+                targetValue = if (selected) 1.06f else 1f,
                 animationSpec = spring(
-                    stiffness = Spring.StiffnessMedium,
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = 520f,
+                    dampingRatio = 0.82f,
                 ),
                 label = "bottom-${item.route}",
+            )
+            val lift by animateFloatAsState(
+                targetValue = if (selected) -4f else 0f,
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMedium,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                ),
+                label = "bottom-lift-${item.route}",
             )
             val colors = if (videoMode) {
                 NavigationBarItemDefaults.colors(
@@ -89,6 +97,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
+                                translationY = lift
                             }
                             .then(
                                 if (item.featured) {

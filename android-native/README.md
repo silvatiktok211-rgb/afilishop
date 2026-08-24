@@ -35,6 +35,12 @@ FIREBASE_SENDER_ID=000000000000
 
 A chave `SUPABASE_ANON_KEY` e os parâmetros públicos do Firebase são destinados ao cliente, mas chaves de serviço, credenciais administrativas e segredos do Mercado Livre nunca devem ser colocados no APK. As funções privilegiadas continuam no backend web/Supabase. O Firebase precisa estar configurado com esses campos para FCM; sem eles, o app permanece compilável e o restante da aplicação funciona normalmente.
 
+## Login Google e motion nativo
+
+O login Google usa o provedor gerenciado do Lovable Cloud, já habilitado para o site, dentro de uma Custom Tab segura. O retorno aceita primeiro o App Link HTTPS verificado `https://afilishop.lovable.app/mobile-oauth-callback.html` e mantém `afilishop://oauth-callback` como fallback. Cada tentativa usa um `state` criptograficamente aleatório, validado em tempo constante e consumido uma única vez antes de restaurar a sessão Supabase.
+
+A interface Compose usa transições curtas com easing de desaceleração, springs amortecidas, resposta tátil por escala e o reveal de 30 dp com glow da marca. O motion é aplicado à navegação global, autenticação, splash, barra inferior e cards de produto, respeitando a escala de animação configurada no Android.
+
 ## Compilação
 
 A partir desta pasta:
