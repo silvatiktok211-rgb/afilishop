@@ -172,7 +172,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadHome(): HomePayload {
-        if (!configured) return DemoData.home
+        if (!configured) return HomePayload()
         return runCatching {
             val products = getTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
@@ -182,12 +182,12 @@ class AfiliShopRepository(context: Context) {
             val categories = getTable<Category>("categories", mapOf("select" to "id,name,slug,icon", "order" to "name.asc"))
             val banners = getTable<Banner>("banners", mapOf("select" to "id,type,media_url,title,subtitle,link_url", "is_active" to "eq.true", "order" to "sort_order.asc"))
             HomePayload(products, categories, banners)
-        }.getOrElse { DemoData.home }
+        }.getOrElse { HomePayload() }
     }
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
-        if (!configured) return DemoData.home.products.filter { it.categoryId == categoryId }
+        if (!configured) return emptyList()
         return runCatching {
             getTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
@@ -200,7 +200,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun searchProducts(query: String): List<Product> {
         if (query.isBlank()) return loadHome().products
-        if (!configured) return DemoData.home.products.filter { it.title.contains(query, ignoreCase = true) }
+        if (!configured) return emptyList()
         return runCatching {
             getTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
@@ -212,7 +212,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun getProduct(id: String): Product? {
-        if (!configured) return DemoData.home.products.firstOrNull { it.id == id }
+        if (!configured) return null
         return runCatching {
             getTable<Product>("products", mapOf(
                 "select" to "id,title,description,price,currency,image_url,images,affiliate_url,original_affiliate_url,old_price,discount_percentage,free_shipping,category_id",
@@ -223,7 +223,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return DemoData.videos
+        if (!configured) return emptyList()
         return runCatching {
             getTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,caption,product_id,user_id,likes_count,comments_count,created_at",
@@ -231,7 +231,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to "40"
             ))
-        }.getOrElse { DemoData.videos }
+        }.getOrElse { emptyList() }
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
@@ -570,32 +570,4 @@ class AfiliShopRepository(context: Context) {
     private companion object {
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
-}
-
-private object DemoData {
-    private val imageA = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=900&q=80"
-    private val imageB = "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=900&q=80"
-    private val imageC = "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=900&q=80"
-    private val imageD = "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=900&q=80"
-
-    val home = HomePayload(
-        products = listOf(
-            Product("demo-watch", "Relógio inteligente com monitoramento", 189.90, imageUrl = imageA, oldPrice = 249.90, discountPercentage = 24.0, freeShipping = true, affiliateUrl = "https://mercadolivre.com.br/"),
-            Product("demo-shoe", "Tênis casual urbano edição especial", 219.90, imageUrl = imageB, oldPrice = 299.90, discountPercentage = 27.0, freeShipping = true, affiliateUrl = "https://mercadolivre.com.br/"),
-            Product("demo-coffee", "Cafeteira compacta para espresso", 329.00, imageUrl = imageC, freeShipping = true, affiliateUrl = "https://mercadolivre.com.br/"),
-            Product("demo-headphone", "Fone Bluetooth com cancelamento de ruído", 159.90, imageUrl = imageD, oldPrice = 199.90, discountPercentage = 20.0, affiliateUrl = "https://mercadolivre.com.br/")
-        ),
-        categories = listOf(
-            Category("1", "Eletrônicos", "eletronicos", "devices"),
-            Category("2", "Casa", "casa", "home"),
-            Category("3", "Moda", "moda", "checkroom"),
-            Category("4", "Beleza", "beleza", "face"),
-            Category("5", "Ofertas", "ofertas", "local_offer")
-        )
-    )
-
-    val videos = listOf(
-        SocialVideo("demo-video-1", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4", caption = "Achados que valem a pena hoje", likesCount = 128, commentsCount = 14),
-        SocialVideo("demo-video-2", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4", caption = "Oferta selecionada pelos nossos criadores", likesCount = 92, commentsCount = 8)
-    )
 }
