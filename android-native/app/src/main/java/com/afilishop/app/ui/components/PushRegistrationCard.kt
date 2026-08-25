@@ -13,18 +13,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.afilishop.app.ui.AfiliShopViewModel
-import com.google.firebase.messaging.FirebaseMessaging
+import com.afilishop.app.notifications.PushTokenStore
 
 @Composable
-fun PushRegistrationCard(viewModel: AfiliShopViewModel) {
+fun PushRegistrationCard() {
+    val context = LocalContext.current
     fun registerToken() {
-        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            if (task.isSuccessful) viewModel.registerPushToken(task.result)
-        }
+        syncNativePushToken(context)
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        PushTokenStore.markPermissionRequested(context)
         if (granted || Build.VERSION.SDK_INT < 33) registerToken()
     }
     Card(modifier = Modifier.fillMaxWidth()) {

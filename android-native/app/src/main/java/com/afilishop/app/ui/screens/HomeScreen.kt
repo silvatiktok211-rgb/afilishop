@@ -88,6 +88,11 @@ private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
 fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct: (String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val premiumProducts = state.home.premiumProducts.ifEmpty {
+        state.home.products.filter { (it.priorityTier ?: 0) > 0 }
+    }
+    val premiumIds = premiumProducts.mapTo(mutableSetOf()) { it.id }
+    val catalogProducts = state.home.products.filterNot { it.id in premiumIds }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -163,6 +168,45 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
                 }
             }
 
+            if (premiumProducts.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(top = 4.dp)) {
+                        Text(
+                            "Vitrine Premium",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "Produtos ativos publicados pelos afiliados Premium",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                items(premiumProducts, key = { "premium-${it.id}" }) { product ->
+                    ProductCard(
+                        product = product,
+                        onClick = { onProduct(product.id) },
+                        favorite = product.id in state.favoriteIds,
+                        onFavorite = if (state.user != null) {
+                            { viewModel.toggleFavorite(product.id) }
+                        } else null,
+                        onBuy = {
+                            val href = product.originalAffiliateUrl ?: product.affiliateUrl
+                            if (href.isNullOrBlank()) {
+                                onProduct(product.id)
+                            } else {
+                                viewModel.recordProductClick(product.id)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href)))
+                                }.onFailure { onProduct(product.id) }
+                            }
+                        },
+                    )
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier
@@ -181,7 +225,7 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
                 }
             }
 
-            items(state.home.products, key = { it.id }) { product ->
+            items(catalogProducts, key = { "catalog-${it.id}" }) { product ->
                 ProductCard(
                     product = product,
                     onClick = { onProduct(product.id) },

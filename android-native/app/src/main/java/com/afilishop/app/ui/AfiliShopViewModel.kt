@@ -15,6 +15,7 @@ import com.afilishop.app.model.ProfileUpdatePayload
 import com.afilishop.app.model.SocialVideoInsert
 import com.afilishop.app.model.Store
 import com.afilishop.app.model.SubscriptionPlan
+import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.model.AdminActionRequest
 import com.afilishop.app.model.AdminResponse
@@ -33,7 +34,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 data class AfiliShopUiState(
     val isLoading: Boolean = true,
@@ -54,6 +58,7 @@ data class AfiliShopUiState(
     val productOffers: List<ProductOffer> = emptyList(),
     val priceHistory: List<PricePoint> = emptyList(),
     val plans: List<SubscriptionPlan> = emptyList(),
+    val planFeatures: List<PlanFeature> = emptyList(),
     val productComments: List<ProductComment> = emptyList(),
     val videoComments: List<VideoComment> = emptyList(),
     val error: String? = null,
@@ -154,8 +159,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refresh() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
-            val home = repository.loadHome()
-            val videos = repository.loadVideos()
+            val (home, videos) = coroutineScope {
+                val homeRequest = async { repository.loadHome() }
+                val videosRequest = async { repository.loadVideos() }
+                homeRequest.await() to videosRequest.await()
+            }
             _uiState.update { it.copy(isLoading = false, home = home, videos = videos) }
         }
     }
@@ -316,23 +324,63 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            val notifications = repository.loadNotifications(userId)
-            val notificationPreferences = repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
-            val conversations = repository.listConversations(userId)
-            val subscription = repository.loadSubscription(userId)
-            val isAdmin = repository.isAdmin(userId)
-            val profile = repository.loadProfile(userId)
-            val favoriteIds = repository.loadFavoriteIds(userId)
-            val points = repository.loadPoints(userId)
-            val pointTransactions = repository.loadPointTransactions(userId)
+            val account = coroutineScope {
+                val notifications = async { repository.loadNotifications(userId) }
+                val notificationPreferences = async {
+                    repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
+                }
+                val conversations = async { repository.listConversations(userId) }
+                val subscription = async { repository.loadSubscription(userId) }
+                val isAdmin = async { repository.isAdmin(userId) }
+                val profile = async { repository.loadProfile(userId) }
+                val favoriteIds = async { repository.loadFavoriteIds(userId) }
+                val points = async { repository.loadPoints(userId) }
+                val pointTransactions = async { repository.loadPointTransactions(userId) }
+                AccountSnapshot(
+                    notifications.await(),
+                    notificationPreferences.await(),
+                    conversations.await(),
+                    subscription.await(),
+                    isAdmin.await(),
+                    profile.await(),
+                    favoriteIds.await(),
+                    points.await(),
+                    pointTransactions.await(),
+                )
+            }
+            val notifications = account.notifications
+            val notificationPreferences = account.notificationPreferences
+            val conversations = account.conversations
+            val subscription = account.subscription
+            val isAdmin = account.isAdmin
+            val profile = account.profile
+            val favoriteIds = account.favoriteIds
+            val points = account.points
+            val pointTransactions = account.pointTransactions
             _uiState.update { it.copy(notifications = notifications, notificationPreferences = notificationPreferences, conversations = conversations, subscription = subscription, isAdmin = isAdmin, profile = profile, favoriteIds = favoriteIds, points = points, pointTransactions = pointTransactions) }
         }
     }
 
-    fun updateNotificationPreferences(pushEnabled: Boolean, emailEnabled: Boolean) {
+    fun refreshNotifications() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            if (repository.updateNotificationPreferences(userId, pushEnabled, emailEnabled)) _uiState.update { it.copy(notificationPreferences = NotificationPreferences(pushEnabled, emailEnabled)) }
+            _uiState.update { it.copy(notifications = repository.loadNotifications(userId)) }
+        }
+    }
+
+    fun updateNotificationPreferences(allowPromo: Boolean, allowPriceAlerts: Boolean) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            if (repository.updateNotificationPreferences(userId, allowPromo, allowPriceAlerts)) {
+                _uiState.update {
+                    it.copy(
+                        notificationPreferences = NotificationPreferences(
+                            allowPromo = allowPromo,
+                            allowPriceAlerts = allowPriceAlerts,
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -342,8 +390,44 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun markNotificationRead(id: String) {
+        val userId = _uiState.value.user?.id ?: return
+        val notification = _uiState.value.notifications.firstOrNull { it.id == id } ?: return
         viewModelScope.launch {
-            if (repository.markNotificationRead(id)) _uiState.update { state -> state.copy(notifications = state.notifications.map { if (it.id == id) it.copy(isRead = true) else it }) }
+            if (repository.markNotificationRead(userId, notification)) {
+                val now = Instant.now().toString()
+                _uiState.update { state ->
+                    state.copy(
+                        notifications = state.notifications.map {
+                            if (it.id == id) it.copy(readAt = now) else it
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val userId = _uiState.value.user?.id ?: return
+        val notifications = _uiState.value.notifications
+        viewModelScope.launch {
+            if (repository.markAllNotificationsRead(userId, notifications)) {
+                val now = Instant.now().toString()
+                _uiState.update { state ->
+                    state.copy(notifications = state.notifications.map { it.copy(readAt = it.readAt ?: now) })
+                }
+            }
+        }
+    }
+
+    fun deleteNotification(id: String) {
+        val userId = _uiState.value.user?.id ?: return
+        val notification = _uiState.value.notifications.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            if (repository.deleteNotification(userId, notification)) {
+                _uiState.update { state ->
+                    state.copy(notifications = state.notifications.filterNot { it.id == id })
+                }
+            }
         }
     }
 
@@ -387,7 +471,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadPlans() {
-        viewModelScope.launch { _uiState.update { it.copy(plans = repository.loadPlans()) } }
+        viewModelScope.launch {
+            val (plans, features) = coroutineScope {
+                val plansRequest = async { repository.loadPlans() }
+                val featuresRequest = async { repository.loadPlanFeatures() }
+                plansRequest.await() to featuresRequest.await()
+            }
+            _uiState.update { it.copy(plans = plans, planFeatures = features) }
+        }
     }
 
     fun activatePlayBilling(sku: String, purchaseToken: String, acknowledge: () -> Unit) {
@@ -427,4 +518,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun clearMessage() { _uiState.update { it.copy(authMessage = null, error = null) } }
+
+    override fun onCleared() {
+        repository.close()
+        super.onCleared()
+    }
 }
+
+private data class AccountSnapshot(
+    val notifications: List<NotificationItem>,
+    val notificationPreferences: NotificationPreferences,
+    val conversations: List<Conversation>,
+    val subscription: UserSubscription?,
+    val isAdmin: Boolean,
+    val profile: Profile?,
+    val favoriteIds: Set<String>,
+    val points: PointBalance?,
+    val pointTransactions: List<PointTransaction>,
+)

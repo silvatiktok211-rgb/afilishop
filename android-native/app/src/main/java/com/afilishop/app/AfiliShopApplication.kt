@@ -1,20 +1,48 @@
 package com.afilishop.app
 
 import android.app.Application
+import android.content.Context
+import android.util.Log
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.video.VideoFrameDecoder
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
 
-class AfiliShopApplication : Application() {
+class AfiliShopApplication : Application(), SingletonImageLoader.Factory {
+    override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
+        .components { add(VideoFrameDecoder.Factory()) }
+        .build()
+
     override fun onCreate() {
         super.onCreate()
-        if (BuildConfig.FIREBASE_PROJECT_ID.isBlank() || BuildConfig.FIREBASE_APP_ID.isBlank() || BuildConfig.FIREBASE_API_KEY.isBlank()) return
-        if (FirebaseApp.getApps(this).isEmpty()) {
-            FirebaseApp.initializeApp(this, FirebaseOptions.Builder()
-                .setApiKey(BuildConfig.FIREBASE_API_KEY)
-                .setApplicationId(BuildConfig.FIREBASE_APP_ID)
-                .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
-                .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID)
-                .build())
+        if (BuildConfig.FIREBASE_PROJECT_ID.isBlank() ||
+            BuildConfig.FIREBASE_APP_ID.isBlank() ||
+            BuildConfig.FIREBASE_API_KEY.isBlank()
+        ) {
+            Log.e(TAG, "Firebase client configuration is missing; native push is disabled")
+            return
         }
+        runCatching {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(
+                    this,
+                    FirebaseOptions.Builder()
+                        .setApiKey(BuildConfig.FIREBASE_API_KEY)
+                        .setApplicationId(BuildConfig.FIREBASE_APP_ID)
+                        .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
+                        .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID)
+                        .build(),
+                )
+            }
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+        }.onFailure { error ->
+            Log.e(TAG, "Firebase initialization failed", error)
+        }
+    }
+
+    private companion object {
+        const val TAG = "AfiliShopPush"
     }
 }

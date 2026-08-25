@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -22,6 +23,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
 import com.afilishop.app.ui.components.AfiliBottomBar
+import com.afilishop.app.ui.components.AfiliFloatingActions
+import com.afilishop.app.ui.components.NativePushRegistrar
+import com.afilishop.app.notifications.AfiliShopMessagingService
+import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
@@ -38,6 +43,7 @@ import com.afilishop.app.ui.screens.ProfileScreen
 import com.afilishop.app.ui.screens.ResetPasswordScreen
 import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
+import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
@@ -55,18 +61,26 @@ fun AfiliShopApp(
     onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
-    val bottomRoutes = setOf("home", "videos", "upload", "vip", "profile")
+    val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
+    val notificationRoute = remember(initialIntent) {
+        notificationDestination(
+            initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK),
+        )
+    }
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
     val isGoogleOAuthCallback = remember(rawDeepLink) {
         OAuthDeepLink.isGoogleCallback(rawDeepLink)
     }
     val authParams = remember(rawDeepLink) { OAuthDeepLink.parameters(rawDeepLink) }
+
+    NativePushRegistrar(state.user?.id)
 
     LaunchedEffect(initialIntent, rawDeepLink) {
         val accessToken = authParams["access_token"]
@@ -101,6 +115,10 @@ fun AfiliShopApp(
                 viewModel.restoreExternalSession(accessToken, refreshToken)
             }
 
+            notificationRoute != null -> {
+                navController.navigate(notificationRoute) { launchSingleTop = true }
+            }
+
             else -> {
                 val deepLink = initialIntent?.data?.toString()
                 if (!sharedText.isNullOrBlank() || !deepLink.isNullOrBlank()) {
@@ -125,6 +143,18 @@ fun AfiliShopApp(
                             restoreState = true
                         }
                     },
+                )
+            }
+        },
+        floatingActionButton = {
+            if (currentRoute in bottomRoutes && state.user != null) {
+                AfiliFloatingActions(
+                    showAdmin = state.isAdmin,
+                    onAdmin = { navController.navigate("admin") },
+                    onPostVideo = { navController.navigate("upload") },
+                    onLive = { navController.navigate("lives") },
+                    onCommunity = { navController.navigate("community") },
+                    onSupport = { navController.navigate("settings") },
                 )
             }
         },
@@ -217,6 +247,7 @@ fun AfiliShopApp(
                     onFavorites = { navController.navigate("favorites") },
                     onPoints = { navController.navigate("points") },
                     onAdmin = { navController.navigate("admin") },
+                    onTerms = { navController.navigate("terms") },
                     onSignedOut = {
                         navController.navigate("home") {
                             popUpTo("home") { inclusive = true }
@@ -227,6 +258,9 @@ fun AfiliShopApp(
                     onThemeModeChange = onThemeModeChange,
                 )
             }
+            composable("terms") {
+                TermsScreen(padding = padding, onBack = { navController.popBackStack() })
+            }
             composable("notifications") {
                 NotificationsScreen(
                     viewModel = viewModel,
@@ -234,6 +268,7 @@ fun AfiliShopApp(
                     onBack = { navController.popBackStack() },
                     onProduct = { productId -> navController.navigate("product/$productId") },
                     onConversation = { conversationId -> navController.navigate("conversation/$conversationId") },
+                    onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
                 )
             }
             composable("favorites") {
@@ -325,4 +360,3 @@ fun AfiliShopApp(
         }
     }
 }
-

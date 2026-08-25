@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
@@ -75,6 +76,7 @@ fun SettingsScreen(
     onFavorites: () -> Unit = {},
     onPoints: () -> Unit = {},
     onAdmin: () -> Unit = {},
+    onTerms: () -> Unit = {},
     onSignedOut: () -> Unit,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
@@ -350,7 +352,19 @@ fun SettingsScreen(
                 }
             }
 
-            item { PushRegistrationCard(viewModel) }
+            item { PushRegistrationCard() }
+
+            item { SectionTitle("Legal") }
+            item {
+                SettingsCard {
+                    SettingsNavigationRow(
+                        Icons.Default.Gavel,
+                        "Termos de Uso e Privacidade",
+                        "Regras da plataforma, afiliados e tratamento de dados",
+                        onTerms,
+                    )
+                }
+            }
 
             item { SectionTitle("Recursos") }
             item {

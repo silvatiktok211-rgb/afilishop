@@ -2,6 +2,14 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
@@ -35,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +61,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.afilishop.app.data.VipAiActionResponse
 import com.afilishop.app.data.VipAiProduct
 import com.afilishop.app.data.VipAiSearchResponse
+import com.afilishop.app.data.VipAiUsage
 import com.afilishop.app.data.VipAssistantRepository
 import java.text.NumberFormat
 import java.util.Locale
@@ -69,22 +82,136 @@ fun VipAssistantScreen(
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     var query by remember { mutableStateOf("") }
     var response by remember { mutableStateOf<VipAiSearchResponse?>(null) }
+    var usage by remember { mutableStateOf<VipAiUsage?>(null) }
+    var selectedProduct by remember { mutableStateOf<VipAiProduct?>(null) }
+    var productDetail by remember { mutableStateOf<VipAiActionResponse?>(null) }
+    var pendingId by remember { mutableStateOf<String?>(null) }
+    var affiliateUrl by remember { mutableStateOf("") }
+    var affiliateValidated by remember { mutableStateOf(false) }
+    var publishedSlot by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var flowMessage by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(repository) {
-        onDispose { repository.close() }
+    LaunchedEffect(Unit) {
+        repository.usage().onSuccess { usage = it.usage }
     }
+    DisposableEffect(repository) { onDispose { repository.close() } }
 
     fun runSearch(expand: Boolean = false) {
         val term = query.trim()
         if (term.length < 2 || loading) return
         loading = true
         error = null
+        flowMessage = null
         scope.launch {
             repository.search(term, expand)
-                .onSuccess { response = it }
+                .onSuccess {
+                    response = it
+                    usage = it.usage ?: usage
+                    if (!expand) {
+                        selectedProduct = null
+                        productDetail = null
+                        pendingId = null
+                        affiliateUrl = ""
+                        affiliateValidated = false
+                        publishedSlot = null
+                    }
+                }
                 .onFailure { error = it.message ?: "Não foi possível pesquisar agora." }
+            loading = false
+        }
+    }
+
+    fun selectProduct(product: VipAiProduct) {
+        if (loading) return
+        loading = true
+        error = null
+        flowMessage = "Conferindo fotos, descrição e preço…"
+        scope.launch {
+            repository.select(product)
+                .onSuccess { selection ->
+                    val nextPendingId = selection.pendingId
+                    if (nextPendingId.isNullOrBlank()) {
+                        error = "A seleção não retornou um identificador válido."
+                    } else {
+                        pendingId = nextPendingId
+                        selectedProduct = product
+                        repository.detail(product.id, nextPendingId)
+                            .onSuccess { detail ->
+                                productDetail = detail
+                                usage = detail.usage ?: usage
+                                flowMessage = "Produto confirmado. Cole o link de afiliado deste mesmo produto."
+                            }
+                            .onFailure {
+                                error = it.message ?: "Não consegui carregar os detalhes do produto."
+                                flowMessage = null
+                            }
+                    }
+                }
+                .onFailure {
+                    error = it.message ?: "Não consegui selecionar o produto."
+                    flowMessage = null
+                }
+            loading = false
+        }
+    }
+
+    fun validateAffiliate() {
+        val id = pendingId ?: return
+        if (affiliateUrl.isBlank() || loading) return
+        loading = true
+        error = null
+        scope.launch {
+            repository.validate(id, affiliateUrl)
+                .onSuccess {
+                    affiliateValidated = it.verified == true || it.affiliateVerified == true || it.ok
+                    usage = it.usage ?: usage
+                    flowMessage = "Link validado. Produto pronto para publicar."
+                }
+                .onFailure {
+                    affiliateValidated = false
+                    error = it.message ?: "Não consegui validar o link de afiliado."
+                }
+            loading = false
+        }
+    }
+
+    fun publishProduct() {
+        val id = pendingId ?: return
+        if (!affiliateValidated || loading) return
+        loading = true
+        error = null
+        flowMessage = "Publicando na sua vitrine…"
+        scope.launch {
+            repository.publish(id, affiliateUrl)
+                .onSuccess {
+                    publishedSlot = it.slot
+                    usage = it.usage ?: usage
+                    flowMessage = "Produto publicado com sucesso${it.slot?.let { slot -> " no slot $slot" }.orEmpty()}."
+                }
+                .onFailure {
+                    flowMessage = null
+                    error = it.message ?: "Não foi possível publicar o produto."
+                }
+            loading = false
+        }
+    }
+
+    fun deleteLastPublication() {
+        val slot = publishedSlot ?: return
+        if (loading) return
+        loading = true
+        error = null
+        scope.launch {
+            repository.delete(slot)
+                .onSuccess {
+                    publishedSlot = null
+                    affiliateValidated = false
+                    flowMessage = "Publicação removida da sua vitrine."
+                    usage = it.usage ?: usage
+                }
+                .onFailure { error = it.message ?: "Não foi possível excluir a publicação." }
             loading = false
         }
     }
@@ -100,9 +227,7 @@ fun VipAssistantScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Voltar")
-                    }
+                    IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") }
                 },
             )
         },
@@ -129,7 +254,6 @@ fun VipAssistantScreen(
                     }
                 }
             }
-
             item {
                 OutlinedTextField(
                     value = query,
@@ -141,7 +265,6 @@ fun VipAssistantScreen(
                     maxLines = 4,
                 )
             }
-
             item {
                 Button(
                     onClick = { runSearch(false) },
@@ -161,33 +284,58 @@ fun VipAssistantScreen(
                 }
             }
 
-            error?.let { message ->
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            message,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-            }
-
-            response?.usage?.let { usage ->
+            usage?.let { currentUsage ->
                 item {
                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Buscas hoje: ${usage.used}/${usage.limit}")
+                            Text("Buscas hoje: ${currentUsage.used}/${currentUsage.limit}")
                             Text(
-                                "${usage.remaining} restantes",
+                                "${currentUsage.remaining} restantes",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                     }
+                }
+            }
+
+            item {
+                AnimatedVisibility(
+                    visible = !flowMessage.isNullOrBlank() || !error.isNullOrBlank(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = error ?: flowMessage.orEmpty(),
+                            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                }
+            }
+
+            selectedProduct?.let { product ->
+                item {
+                    SelectedVipProduct(
+                        product = product,
+                        detail = productDetail,
+                        currency = currency,
+                        affiliateUrl = affiliateUrl,
+                        onAffiliateUrlChange = {
+                            affiliateUrl = it.take(600)
+                            affiliateValidated = false
+                        },
+                        affiliateValidated = affiliateValidated,
+                        publishedSlot = publishedSlot,
+                        loading = loading,
+                        onValidate = ::validateAffiliate,
+                        onPublish = ::publishProduct,
+                        onDelete = ::deleteLastPublication,
+                    )
                 }
             }
 
@@ -201,9 +349,7 @@ fun VipAssistantScreen(
                                     onClick = { runSearch(true) },
                                     enabled = !loading,
                                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                                ) {
-                                    Text("Ampliar busca")
-                                }
+                                ) { Text("Ampliar busca") }
                             }
                         }
                     }
@@ -218,19 +364,82 @@ fun VipAssistantScreen(
                     }
                 }
             }
-
             items(results, key = { it.id }) { product ->
                 VipResultCard(
                     product = product,
                     currency = currency,
+                    selected = selectedProduct?.id == product.id,
                     onOpen = {
                         product.permalink?.takeIf { it.isNotBlank() }?.let { url ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         }
                     },
+                    onSelect = { selectProduct(product) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedVipProduct(
+    product: VipAiProduct,
+    detail: VipAiActionResponse?,
+    currency: NumberFormat,
+    affiliateUrl: String,
+    onAffiliateUrlChange: (String) -> Unit,
+    affiliateValidated: Boolean,
+    publishedSlot: Int?,
+    loading: Boolean,
+    onValidate: () -> Unit,
+    onPublish: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
+        ),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Produto selecionado", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            }
+            Text(detail?.title ?: product.title, fontWeight = FontWeight.SemiBold)
+            Text(
+                if ((detail?.price ?: product.price) > 0) currency.format(detail?.price ?: product.price)
+                else "Preço a confirmar",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            detail?.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedTextField(
+                value = affiliateUrl,
+                onValueChange = onAffiliateUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Link de afiliado deste produto") },
+                singleLine = true,
+            )
+            OutlinedButton(
+                onClick = onValidate,
+                enabled = affiliateUrl.startsWith("http") && !loading && publishedSlot == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (affiliateValidated) "Link validado" else "Validar") }
+            Button(
+                onClick = onPublish,
+                enabled = affiliateValidated && !loading && publishedSlot == null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Publicar") }
+            publishedSlot?.let { slot ->
+                Text("✅ Publicado no slot $slot", color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = onDelete, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Delete, null)
+                    Text("Excluir publicação", modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
     }
@@ -240,9 +449,17 @@ fun VipAssistantScreen(
 private fun VipResultCard(
     product: VipAiProduct,
     currency: NumberFormat,
+    selected: Boolean,
     onOpen: () -> Unit,
+    onSelect: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        ),
+    ) {
         Column(Modifier.padding(14.dp)) {
             product.thumbnail?.takeIf { it.isNotBlank() }?.let { image ->
                 AsyncImage(
@@ -252,7 +469,6 @@ private fun VipResultCard(
                     contentScale = ContentScale.Fit,
                 )
             }
-
             Text(
                 product.title,
                 fontWeight = FontWeight.Bold,
@@ -260,7 +476,6 @@ private fun VipResultCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp),
             )
-
             product.originalPrice?.takeIf { it > product.price && product.price > 0 }?.let {
                 Text(
                     currency.format(it),
@@ -270,14 +485,12 @@ private fun VipResultCard(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-
             Text(
                 if (product.price > 0) currency.format(product.price) else "Preço a confirmar",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.ExtraBold,
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -292,7 +505,6 @@ private fun VipResultCard(
                     Text("★ ${String.format(Locale("pt", "BR"), "%.1f", rating)}")
                 }
             }
-
             product.seller?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     "Vendedor: $it",
@@ -301,14 +513,17 @@ private fun VipResultCard(
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-
-            Button(
-                onClick = onOpen,
-                enabled = !product.permalink.isNullOrBlank(),
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Default.OpenInNew, null)
-                Text("Ver anúncio", modifier = Modifier.padding(start = 6.dp))
+                OutlinedButton(onClick = onOpen, enabled = !product.permalink.isNullOrBlank(), modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.OpenInNew, null)
+                    Text("Ver anúncio", modifier = Modifier.padding(start = 5.dp))
+                }
+                Button(onClick = onSelect, modifier = Modifier.weight(1f)) {
+                    Text(if (selected) "Selecionado" else "Selecionar produto")
+                }
             }
         }
     }

@@ -1,0 +1,173 @@
+/*
+ * Copyright 2019 Google Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ */
+
+import groovy.xml.MarkupBuilder
+
+plugins {
+    id 'com.android.application'
+}
+
+def twaKeystorePath = project.findProperty('TWA_KEYSTORE_PATH') ?: System.getenv('TWA_KEYSTORE_PATH')
+def twaKeystorePassword = project.findProperty('TWA_KEYSTORE_PASSWORD') ?: System.getenv('TWA_KEYSTORE_PASSWORD')
+def twaKeyAlias = project.findProperty('TWA_KEY_ALIAS') ?: System.getenv('TWA_KEY_ALIAS') ?: 'android'
+def twaKeyPassword = project.findProperty('TWA_KEY_PASSWORD') ?: System.getenv('TWA_KEY_PASSWORD')
+def hasReleaseSigning = twaKeystorePath && twaKeystorePassword && twaKeyAlias && twaKeyPassword
+
+def firebaseApiKey = project.findProperty('FIREBASE_API_KEY') ?: System.getenv('FIREBASE_API_KEY') ?: ''
+def firebaseAppId = project.findProperty('FIREBASE_APP_ID') ?: System.getenv('FIREBASE_APP_ID') ?: ''
+def firebaseProjectId = project.findProperty('FIREBASE_PROJECT_ID') ?: System.getenv('FIREBASE_PROJECT_ID') ?: ''
+def firebaseSenderId = project.findProperty('FIREBASE_SENDER_ID') ?: System.getenv('FIREBASE_SENDER_ID') ?: ''
+
+def quoteBuildConfig = { value ->
+    '"' + value.toString().replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
+def twaManifest = [
+    applicationId: 'app.lovable.afilishop.twa',
+    hostName: 'afilishop.lovable.app',
+    launchUrl: '/?source=android',
+    name: 'AfiliShop',
+    launcherName: 'AfiliShop',
+    themeColor: '#F37335',
+    themeColorDark: '#000000',
+    navigationColor: '#000000',
+    navigationColorDark: '#000000',
+    navigationDividerColor: '#000000',
+    navigationDividerColorDark: '#000000',
+    backgroundColor: '#FCFBF8',
+    // Push delegado ao navegador fica desligado: o APK usa FirebaseMessagingService nativo.
+    enableNotifications: false,
+    shortcuts: [[name:'Buscar produtos', short_name:'Buscar', url:'https://afilishop.lovable.app/busca', icon:'shortcut_0'],[name:'Favoritos', short_name:'Favoritos', url:'https://afilishop.lovable.app/favoritos', icon:'shortcut_1']],
+    splashScreenFadeOutDuration: 300,
+    generatorApp: 'bubblewrap-cli',
+    // Se TWA não estiver disponível, usa WebView sem barra de endereço.
+    fallbackType: 'webview',
+    enableSiteSettingsShortcut: 'true',
+    orientation: 'portrait-primary',
+]
+
+android {
+    compileSdkVersion 36
+    namespace "app.lovable.afilishop.twa"
+
+    defaultConfig {
+        applicationId "app.lovable.afilishop.twa"
+        minSdkVersion 23
+        targetSdkVersion 36
+        versionCode 3
+        versionName "1.2.0"
+
+        buildConfigField "String", "FIREBASE_API_KEY", quoteBuildConfig(firebaseApiKey)
+        buildConfigField "String", "FIREBASE_APP_ID", quoteBuildConfig(firebaseAppId)
+        buildConfigField "String", "FIREBASE_PROJECT_ID", quoteBuildConfig(firebaseProjectId)
+        buildConfigField "String", "FIREBASE_SENDER_ID", quoteBuildConfig(firebaseSenderId)
+
+        resValue "string", "appName", twaManifest.name
+        resValue "string", "launcherName", twaManifest.launcherName
+        def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl
+        resValue "string", "launchUrl", launchUrl
+        resValue "string", "webManifestUrl", 'https://afilishop.lovable.app/manifest.json'
+        resValue "string", "fullScopeUrl", 'https://afilishop.lovable.app/'
+        resValue "string", "shareTarget", '{\\"action\\":\\"https://afilishop.lovable.app/busca\\",\\"method\\":\\"GET\\",\\"params\\":{\\"title\\":\\"q\\",\\"text\\":\\"q\\",\\"url\\":\\"url\\"}}'
+        resValue "string", "hostName", twaManifest.hostName
+        resValue "color", "colorPrimary", twaManifest.themeColor
+        resValue "color", "colorPrimaryDark", twaManifest.themeColorDark
+        resValue "color", "navigationColor", twaManifest.navigationColor
+        resValue "color", "navigationColorDark", twaManifest.navigationColorDark
+        resValue "color", "navigationDividerColor", twaManifest.navigationDividerColor
+        resValue "color", "navigationDividerColorDark", twaManifest.navigationDividerColorDark
+        resValue "color", "backgroundColor", twaManifest.backgroundColor
+        resValue "string", "providerAuthority", twaManifest.applicationId + '.fileprovider'
+        resValue "bool", "enableNotification", twaManifest.enableNotifications.toString()
+
+        twaManifest.shortcuts.eachWithIndex { shortcut, index ->
+            resValue "string", "shortcut_name_$index", "$shortcut.name"
+            resValue "string", "shortcut_short_name_$index", "$shortcut.short_name"
+        }
+
+        resValue "integer", "splashScreenFadeOutDuration", twaManifest.splashScreenFadeOutDuration.toString()
+        resValue "string", "generatorApp", twaManifest.generatorApp
+        resValue "string", "fallbackType", twaManifest.fallbackType
+        resValue "bool", "enableSiteSettingsShortcut", twaManifest.enableSiteSettingsShortcut
+        resValue "string", "orientation", twaManifest.orientation
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(twaKeystorePath)
+                storePassword twaKeystorePassword
+                keyAlias twaKeyAlias
+                keyPassword twaKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lintOptions {
+        checkReleaseBuilds false
+    }
+}
+
+task generateShorcutsFile {
+    assert twaManifest.shortcuts.size() < 5, "You can have at most 4 shortcuts."
+    twaManifest.shortcuts.eachWithIndex { s, i ->
+        assert s.name != null, 'Missing `name` in shortcut #' + i
+        assert s.short_name != null, 'Missing `short_name` in shortcut #' + i
+        assert s.url != null, 'Missing `icon` in shortcut #' + i
+        assert s.icon != null, 'Missing `url` in shortcut #' + i
+    }
+
+    def shortcutsFile = new File("$projectDir/src/main/res/xml", "shortcuts.xml")
+    def xmlWriter = new StringWriter()
+    def xmlMarkup = new MarkupBuilder(new IndentPrinter(xmlWriter, "    ", true))
+
+    xmlMarkup
+        .'shortcuts'('xmlns:android': 'http://schemas.android.com/apk/res/android') {
+            twaManifest.shortcuts.eachWithIndex { s, i ->
+                'shortcut'(
+                        'android:shortcutId': 'shortcut' + i,
+                        'android:enabled': 'true',
+                        'android:icon': '@drawable/' + s.icon,
+                        'android:shortcutShortLabel': '@string/shortcut_short_name_' + i,
+                        'android:shortcutLongLabel': '@string/shortcut_name_' + i) {
+                    'intent'(
+                            'android:action': 'android.intent.action.MAIN',
+                            'android:targetPackage': twaManifest.applicationId,
+                            'android:targetClass': twaManifest.applicationId + '.LauncherActivity',
+                            'android:data': s.url)
+                    'categories'('android:name': 'android.intent.category.LAUNCHER')
+                }
+            }
+        }
+    shortcutsFile.text = xmlWriter.toString() + '\n'
+}
+
+preBuild.dependsOn(generateShorcutsFile)
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation 'com.google.androidbrowserhelper:billing:1.2.0'
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
+}
