@@ -209,44 +209,58 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadHome(): HomePayload {
         if (!configured) return DemoData.home
-        return runCatching {
-            coroutineScope {
-                val products = async {
-                    getAllTable<Product>("products", mapOf(
+        return coroutineScope {
+            val productsRequest = async {
+                runCatching {
+                    getTable<Product>("products", mapOf(
                         "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                         "order" to "priority_tier.desc,created_at.desc",
+                        "limit" to "120",
                     ))
-                }
-                val categories = async {
+                }.getOrElse { DemoData.home.products }
+            }
+            val categoriesRequest = async {
+                runCatching {
                     getTable<Category>("categories", mapOf(
                         "select" to "id,name,slug,icon",
                         "order" to "name.asc",
                     ))
-                }
-                val banners = async {
+                }.getOrElse { DemoData.home.categories }
+            }
+            val bannersRequest = async {
+                runCatching {
                     getTable<Banner>("banners", mapOf(
                         "select" to "id,type,media_url,title,subtitle,link_url",
                         "is_active" to "eq.true",
                         "order" to "sort_order.asc",
                     ))
-                }
-                val premiumProducts = async {
-                    runCatching {
-                        getAllTable<PremiumProductRow>("ml_products", mapOf(
-                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
-                            "availability" to "eq.true",
-                            "order" to "last_updated.desc",
-                        )).map(PremiumProductRow::toProduct)
-                    }.getOrElse { emptyList() }
-                }
-                HomePayload(
-                    products = products.await(),
-                    categories = categories.await(),
-                    banners = banners.await(),
-                    premiumProducts = premiumProducts.await(),
-                )
+                }.getOrElse { DemoData.home.banners }
             }
-        }.getOrElse { HomePayload() }
+            val premiumRequest = async {
+                runCatching {
+                    getTable<PremiumProductRow>("ml_products", mapOf(
+                        "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                        "availability" to "eq.true",
+                        "order" to "last_updated.desc",
+                        "limit" to "16",
+                    )).map(PremiumProductRow::toProduct)
+                }.getOrElse { emptyList() }
+            }
+
+            val products = productsRequest.await()
+            val categories = categoriesRequest.await()
+            val banners = bannersRequest.await()
+            val premium = premiumRequest.await()
+
+            HomePayload(
+                products = products.ifEmpty { DemoData.home.products },
+                categories = categories.ifEmpty { DemoData.home.categories },
+                banners = banners.ifEmpty { DemoData.home.banners },
+                premiumProducts = premium.ifEmpty {
+                    products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
+                },
+            )
+        }
     }
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
@@ -304,7 +318,8 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { emptyList() }
+        }.getOrElse { DemoData.videos }
+            .ifEmpty { DemoData.videos }
     }
 
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
@@ -791,7 +806,7 @@ class AfiliShopRepository(context: Context) {
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            session?.accessToken?.let { bearerAuth(it) }
+            bearerAuth(session?.accessToken ?: anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")

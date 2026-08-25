@@ -3,56 +3,102 @@ package com.afilishop.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
+import com.afilishop.app.model.Product
+import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
+import kotlinx.coroutines.delay
+import java.text.NumberFormat
+import java.util.Locale
+
+private const val BRAND_LOGO_PATH =
+    "/__l5e/assets-v1/b06324b1-2b94-482a-a63a-6c1ece841fae/afilishop-light.png"
 
 private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "automotivo" to "/categories/automotivo.webp",
@@ -85,36 +131,122 @@ private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct: (String) -> Unit) {
+fun HomeScreen(
+    viewModel: AfiliShopViewModel,
+    padding: PaddingValues,
+    onProduct: (String) -> Unit,
+    onExplore: () -> Unit,
+    onVideos: () -> Unit,
+    onVip: () -> Unit,
+    onAccount: () -> Unit,
+    onNotifications: () -> Unit,
+    onCommunity: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var searchText by rememberSaveable { mutableStateOf("") }
     val premiumProducts = state.home.premiumProducts.ifEmpty {
         state.home.products.filter { (it.priorityTier ?: 0) > 0 }
     }
     val premiumIds = premiumProducts.mapTo(mutableSetOf()) { it.id }
     val catalogProducts = state.home.products.filterNot { it.id in premiumIds }
+    val hasContent = state.home.products.isNotEmpty() ||
+        premiumProducts.isNotEmpty() ||
+        state.home.categories.isNotEmpty() ||
+        state.home.banners.isNotEmpty()
+
+    val buyProduct: (Product) -> Unit = { product ->
+        val href = product.affiliateUrl ?: product.originalAffiliateUrl
+        if (href.isNullOrBlank()) {
+            onProduct(product.id)
+        } else {
+            viewModel.recordProductClick(product.id)
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href)))
+            }.onFailure { onProduct(product.id) }
+        }
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("AfiliShop", fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            "Vitrine dos Afiliados Premium",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Default.Refresh, "Atualizar")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                shadowElevation = 2.dp,
+            ) {
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(
+                                    model = siteUrl(BRAND_LOGO_PATH),
+                                    contentDescription = "Logo AfiliShop",
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop,
+                                )
+                                Text(
+                                    "AFILISHOP",
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                        },
+                        actions = {
+                            if (state.isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp)
+                                        .size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                            IconButton(onClick = onNotifications) {
+                                Icon(Icons.Default.NotificationsNone, "Notificações")
+                            }
+                            IconButton(onClick = onVip) {
+                                Icon(
+                                    Icons.Default.WorkspacePremium,
+                                    "Planos VIP",
+                                    tint = Color(0xFFE8A800),
+                                )
+                            }
+                            IconButton(onClick = onAccount) {
+                                Icon(Icons.Default.AccountCircle, if (state.user == null) "Entrar" else "Conta")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                        ),
+                    )
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        placeholder = { Text("Buscar produtos, categorias ou usuários...") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
+                            }) {
+                                Icon(Icons.Default.Search, "Buscar")
+                            }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
+                            },
+                        ),
+                    )
+                }
+            }
         },
     ) { inner ->
         LazyVerticalGrid(
@@ -123,129 +255,152 @@ fun HomeScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onProduct:
                 .fillMaxSize()
                 .padding(horizontal = 10.dp),
             contentPadding = PaddingValues(
-                top = inner.calculateTopPadding() + 6.dp,
-                bottom = 24.dp,
+                top = inner.calculateTopPadding() + 10.dp,
+                bottom = 28.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.home.banners.isNotEmpty()) {
+            if (state.isLoading && !hasContent) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    BannerCarouselPreview(
-                        imageUrl = state.home.banners.first().mediaUrl,
-                        title = state.home.banners.first().title ?: "Achados em destaque",
-                        subtitle = state.home.banners.first().subtitle,
-                    )
+                    LoadingHome()
                 }
             } else {
-                item(span = { GridItemSpan(maxLineSpan) }) { WelcomeHero() }
-            }
-
-            if (state.home.categories.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Text("Categorias", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            item {
-                                CategoryTile(
-                                    name = "Todas",
-                                    imageUrl = null,
-                                    fallback = "A",
-                                    onClick = viewModel::clearCategoryFilter,
-                                )
-                            }
-                            items(state.home.categories.take(12), key = { it.id }) { category ->
-                                CategoryTile(
-                                    name = category.name,
-                                    imageUrl = categoryArtworkUrl(category),
-                                    fallback = category.icon ?: category.name.take(1),
-                                    onClick = { viewModel.filterCategory(category.id) },
-                                )
-                            }
-                        }
+                    if (state.home.banners.isNotEmpty()) {
+                        BannerCarousel(
+                            banners = state.home.banners,
+                            onProduct = onProduct,
+                        )
+                    } else {
+                        WelcomeHero()
                     }
                 }
-            }
 
-            if (premiumProducts.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.padding(top = 4.dp)) {
-                        Text(
-                            "Vitrine Premium",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "Produtos ativos publicados pelos afiliados Premium",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (state.home.categories.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        CategoriesRail(
+                            categories = state.home.categories,
+                            onCategory = viewModel::filterCategory,
+                            onAll = {
+                                viewModel.clearCategoryFilter()
+                                onExplore()
+                            },
                         )
                     }
                 }
 
-                items(premiumProducts, key = { "premium-${it.id}" }) { product ->
-                    ProductCard(
-                        product = product,
-                        onClick = { onProduct(product.id) },
-                        favorite = product.id in state.favoriteIds,
-                        onFavorite = if (state.user != null) {
-                            { viewModel.toggleFavorite(product.id) }
-                        } else null,
-                        onBuy = {
-                            val href = product.originalAffiliateUrl ?: product.affiliateUrl
-                            if (href.isNullOrBlank()) {
-                                onProduct(product.id)
-                            } else {
-                                viewModel.recordProductClick(product.id)
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href)))
-                                }.onFailure { onProduct(product.id) }
-                            }
-                        },
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ShortcutGrid(
+                        onExplore = onExplore,
+                        onCommunity = onCommunity,
+                        onVip = onVip,
                     )
                 }
-            }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Ofertas para você", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Produtos publicados pelos criadores da AfiliShop",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (premiumProducts.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ProductRail(
+                            title = "Produtos Premium",
+                            subtitle = "Produtos publicados por afiliados VIP",
+                            products = premiumProducts.take(16),
+                            favoriteIds = state.favoriteIds,
+                            canFavorite = state.user != null,
+                            onProduct = onProduct,
+                            onFavorite = viewModel::toggleFavorite,
+                            onBuy = buyProduct,
+                            onSeeAll = onVip,
+                        )
+                    }
+                }
+
+                if (state.videos.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        PremiumVideosRail(
+                            videos = state.videos.take(10),
+                            onSeeAll = onVideos,
+                        )
+                    }
+                }
+
+                if (state.user == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LoggedOutWelcome(onAccount)
+                    }
+                }
+
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    SectionTitle(
+                        title = "Para você",
+                        subtitle = "Ofertas e achados publicados na AfiliShop",
+                    )
+                }
+
+                if (catalogProducts.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyHome(onRetry = viewModel::refresh)
+                    }
+                } else {
+                    items(catalogProducts, key = { "catalog-" + it.id }) { product ->
+                        ProductCard(
+                            product = product,
+                            onClick = { onProduct(product.id) },
+                            favorite = product.id in state.favoriteIds,
+                            onFavorite = if (state.user != null) {
+                                { viewModel.toggleFavorite(product.id) }
+                            } else null,
+                            onBuy = { buyProduct(product) },
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            items(catalogProducts, key = { "catalog-${it.id}" }) { product ->
-                ProductCard(
-                    product = product,
-                    onClick = { onProduct(product.id) },
-                    favorite = product.id in state.favoriteIds,
-                    onFavorite = if (state.user != null) {
-                        { viewModel.toggleFavorite(product.id) }
-                    } else null,
-                    onBuy = {
-                        val href = product.originalAffiliateUrl ?: product.affiliateUrl
-                        if (href.isNullOrBlank()) {
-                            onProduct(product.id)
-                        } else {
-                            viewModel.recordProductClick(product.id)
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href)))
-                            }.onFailure {
-                                onProduct(product.id)
-                            }
-                        }
-                    },
+@Composable
+private fun CategoriesRail(
+    categories: List<Category>,
+    onCategory: (String) -> Unit,
+    onAll: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                "Categorias",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Ver todas",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clickable(onClick = onAll),
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 2.dp),
+        ) {
+            items(categories.take(12), key = { it.id }) { category ->
+                CategoryTile(
+                    name = category.name,
+                    imageUrl = categoryArtworkUrl(category),
+                    fallback = category.icon ?: category.name.take(1),
+                    onClick = { onCategory(category.id) },
+                )
+            }
+            item {
+                CategoryTile(
+                    name = "Ver mais",
+                    imageUrl = null,
+                    fallback = "•••",
+                    onClick = onAll,
                 )
             }
         }
@@ -261,19 +416,21 @@ private fun CategoryTile(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.size(width = 78.dp, height = 104.dp),
+        modifier = Modifier.width(68.dp),
     ) {
-        Card(
+        Surface(
             onClick = onClick,
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier.size(58.dp),
             shape = CircleShape,
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            color = Color.White,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+            ),
+            shadowElevation = 1.dp,
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp),
+                modifier = Modifier.padding(4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (!imageUrl.isNullOrBlank()) {
@@ -283,30 +440,25 @@ private fun CategoryTile(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                     )
+                } else if (name == "Ver mais") {
+                    Icon(
+                        Icons.Default.MoreHoriz,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (name == "Todas") {
-                            Icon(Icons.Default.LocalOffer, null, tint = MaterialTheme.colorScheme.primary)
-                        } else {
-                            Text(
-                                fallback.take(2),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                    }
+                    Text(
+                        fallback.take(2),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Black,
+                    )
                 }
             }
         }
         Text(
             text = name,
             style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -315,20 +467,523 @@ private fun CategoryTile(
     }
 }
 
-private fun categoryArtworkUrl(category: Category): String? {
-    val configured = category.slug?.let { CATEGORY_ARTWORK_BY_SLUG[it] }
-    val raw = configured ?: category.icon ?: return null
-    return when {
-        raw.startsWith("http://") || raw.startsWith("https://") -> raw
-        raw.startsWith("/") -> BuildConfig.API_BASE_URL.trimEnd('/') + raw
-        else -> null
+@Composable
+private fun ShortcutGrid(
+    onExplore: () -> Unit,
+    onCommunity: () -> Unit,
+    onVip: () -> Unit,
+) {
+    val shortcuts = listOf(
+        Shortcut("Mais vendidos", "pelos Premium", Icons.Default.LocalFireDepartment, Color(0xFFFF6A00), onExplore),
+        Shortcut("Destaques da", "comunidade", Icons.Default.Star, Color(0xFFE8A800), onCommunity),
+        Shortcut("Frete grátis", "em selecionados", Icons.Default.LocalShipping, Color(0xFF14A06F), onExplore),
+        Shortcut("Afiliados", "Verificados", Icons.Default.Shield, Color(0xFF7257D5), onVip),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shortcuts.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEach { shortcut ->
+                    Card(
+                        onClick = shortcut.onClick,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                color = shortcut.tint.copy(alpha = 0.13f),
+                                shape = RoundedCornerShape(13.dp),
+                            ) {
+                                Icon(
+                                    shortcut.icon,
+                                    null,
+                                    tint = shortcut.tint,
+                                    modifier = Modifier.padding(9.dp),
+                                )
+                            }
+                            Column(Modifier.padding(start = 8.dp)) {
+                                Text(
+                                    shortcut.title,
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    shortcut.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductRail(
+    title: String,
+    subtitle: String,
+    products: List<Product>,
+    favoriteIds: Set<String>,
+    canFavorite: Boolean,
+    onProduct: (String) -> Unit,
+    onFavorite: (String) -> Unit,
+    onBuy: (Product) -> Unit,
+    onSeeAll: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.WorkspacePremium,
+                        null,
+                        tint = Color(0xFFE8A800),
+                        modifier = Modifier.size(21.dp),
+                    )
+                    Text(
+                        title,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "Ver todos",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clickable(onClick = onSeeAll),
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 2.dp),
+        ) {
+            items(products, key = { "premium-" + it.id }) { product ->
+                ProductCard(
+                    product = product,
+                    modifier = Modifier.width(168.dp),
+                    onClick = { onProduct(product.id) },
+                    favorite = product.id in favoriteIds,
+                    onFavorite = if (canFavorite) ({ onFavorite(product.id) }) else null,
+                    onBuy = { onBuy(product) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PremiumVideosRail(
+    videos: List<SocialVideo>,
+    onSeeAll: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        "Vídeos dos Premium",
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                Text(
+                    "Os melhores achados dos afiliados VIP",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "Ver todos",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clickable(onClick = onSeeAll),
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 2.dp),
+        ) {
+            items(videos, key = { it.id }) { video ->
+                Card(
+                    onClick = onSeeAll,
+                    modifier = Modifier
+                        .width(130.dp)
+                        .aspectRatio(9f / 14f),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF151515)),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        val preview = video.thumbnailUrl ?: video.productImage
+                        if (!preview.isNullOrBlank()) {
+                            AsyncImage(
+                                model = preview,
+                                contentDescription = video.caption ?: "Vídeo AfiliShop",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.82f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        Surface(
+                            modifier = Modifier.align(Alignment.Center),
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.45f),
+                        ) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                null,
+                                tint = Color.White,
+                                modifier = Modifier.padding(9.dp),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(9.dp),
+                        ) {
+                            Text(
+                                video.profile?.displayName ?: "Criador AfiliShop",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                            Text(
+                                formatCount(video.viewsCount) + " visualizações",
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannerCarousel(
+    banners: List<Banner>,
+    onProduct: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(banners.size) {
+        if (banners.size < 2) return@LaunchedEffect
+        while (true) {
+            delay(5_000)
+            val next = (listState.firstVisibleItemIndex + 1) % banners.size
+            listState.animateScrollToItem(next)
+        }
+    }
+
+    Column {
+        BoxWithConstraints {
+            val cardWidth = maxWidth
+            LazyRow(
+                state = listState,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(banners, key = { _, item -> item.id }) { _, banner ->
+                    Card(
+                        onClick = {
+                            val link = banner.linkUrl.orEmpty()
+                            if (link.contains("/produto/")) {
+                                onProduct(link.substringAfterLast("/"))
+                            } else if (link.isNotBlank()) {
+                                val absolute = if (link.startsWith("/")) siteUrl(link) else link
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(absolute)))
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .height(176.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            val media = banner.mediaUrl
+                            if (!media.isNullOrBlank()) {
+                                if (banner.isVideo()) {
+                                    BannerVideo(media)
+                                } else {
+                                    AsyncImage(
+                                        model = media,
+                                        contentDescription = banner.title ?: "Banner AfiliShop",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.68f),
+                                            ),
+                                        ),
+                                    ),
+                            )
+                            if (!banner.title.isNullOrBlank() || !banner.subtitle.isNullOrBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(15.dp),
+                                ) {
+                                    if (!banner.title.isNullOrBlank()) {
+                                        Text(
+                                            banner.title,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Black,
+                                            style = MaterialTheme.typography.titleLarge,
+                                        )
+                                    }
+                                    if (!banner.subtitle.isNullOrBlank()) {
+                                        Text(
+                                            banner.subtitle,
+                                            color = Color.White.copy(alpha = 0.9f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 7.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                banners.indices.forEach { index ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .width(if (index == listState.firstVisibleItemIndex) 22.dp else 6.dp)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index == listState.firstVisibleItemIndex) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannerVideo(url: String) {
+    val context = LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(url))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    AndroidView(
+        factory = {
+            PlayerView(it).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.player = player
+            }
+        },
+        update = { it.player = player },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun LoggedOutWelcome(onAccount: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151515)),
+    ) {
+        Box {
+            Column(Modifier.padding(20.dp)) {
+                Text(
+                    "Bem-vindo à AfiliShop!",
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    "Crie sua conta para salvar favoritos, publicar vídeos e ganhar pontos.",
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 5.dp),
+                )
+                Button(
+                    onClick = onAccount,
+                    shape = CircleShape,
+                    modifier = Modifier.padding(top = 13.dp),
+                ) {
+                    Text("Entrar ou criar conta", fontWeight = FontWeight.Bold)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, subtitle: String) {
+    Column {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Black,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LoadingHome() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 80.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator()
+        Text(
+            "Carregando a AfiliShop completa…",
+            modifier = Modifier.padding(top = 14.dp),
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            "Produtos, banners, categorias e vídeos",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun EmptyHome(onRetry: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Default.Refresh, null)
+            Text(
+                "O conteúdo da AfiliShop não carregou.",
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                "Verifique sua conexão e tente novamente.",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            Button(
+                onClick = onRetry,
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
+                Text("Tentar novamente")
+            }
+        }
     }
 }
 
 @Composable
 private fun WelcomeHero() {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
     ) {
@@ -337,42 +992,54 @@ private fun WelcomeHero() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Descubra os melhores achados", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    "Descubra os melhores achados",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                )
                 Spacer(Modifier.height(6.dp))
-                Text("Ofertas, cupons e produtos publicados por criadores verificados.")
+                Text("Ofertas, cupons e produtos de criadores verificados.")
             }
-            Icon(Icons.Default.LocalOffer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(
+                Icons.Default.Badge,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
 
-@Composable
-private fun BannerCarouselPreview(imageUrl: String?, title: String, subtitle: String?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(22.dp),
-    ) {
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Column(Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
-            }
-        }
+private data class Shortcut(
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val tint: Color,
+    val onClick: () -> Unit,
+)
+
+private fun categoryArtworkUrl(category: Category): String? {
+    val configured = category.slug?.let { CATEGORY_ARTWORK_BY_SLUG[it] }
+    val raw = configured ?: category.icon ?: return null
+    return when {
+        raw.startsWith("http://") || raw.startsWith("https://") -> raw
+        raw.startsWith("/") -> siteUrl(raw)
+        else -> null
     }
 }
+
+private fun Banner.isVideo(): Boolean {
+    val value = mediaUrl.orEmpty().lowercase(Locale.ROOT)
+    return type.equals("video", ignoreCase = true) ||
+        value.endsWith(".mp4") ||
+        value.endsWith(".webm") ||
+        value.endsWith(".m3u8")
+}
+
+private fun formatCount(value: Int): String = when {
+    value >= 1_000_000 -> String.format(Locale("pt", "BR"), "%.1fM", value / 1_000_000.0)
+    value >= 1_000 -> String.format(Locale("pt", "BR"), "%.1fK", value / 1_000.0)
+    else -> value.toString()
+}
+
+private fun siteUrl(path: String): String =
+    BuildConfig.API_BASE_URL.trimEnd('/') + path

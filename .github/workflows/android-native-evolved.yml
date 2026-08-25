@@ -1,4 +1,4 @@
-name: Android Apple Motion and Site Sync
+name: Android Native Full AfiliShop
 
 on:
   workflow_dispatch:
@@ -69,6 +69,55 @@ jobs:
             echo "API_BASE_URL=https://afilishop.lovable.app"
           } >> "$GITHUB_ENV"
 
+      - name: Verify real public AfiliShop content
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          base = os.environ["SUPABASE_URL"].rstrip("/")
+          key = os.environ["SUPABASE_ANON_KEY"]
+
+          def rows(table, select, **filters):
+              query = {"select": select, "limit": "5", **filters}
+              url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "apikey": key,
+                      "Authorization": f"Bearer {key}",
+                      "Accept": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+              if not isinstance(payload, list) or not payload:
+                  raise SystemExit(f"{table} did not return visible AfiliShop content")
+              return payload
+
+          products = rows("products", "id,title,image_url,price")
+          categories = rows("categories", "id,name,slug,icon")
+          banners = rows("banners", "id,media_url,title,type", is_active="eq.true")
+          videos = rows("social_videos", "id,video_url,thumbnail_url", is_active="eq.true")
+
+          if not any(item.get("title") and item.get("image_url") for item in products):
+              raise SystemExit("products are missing titles or images")
+          if not any(item.get("media_url") for item in banners):
+              raise SystemExit("active banners are missing media")
+          if not any(item.get("video_url") for item in videos):
+              raise SystemExit("active videos are missing media")
+
+          print(
+              "Live AfiliShop content verified:",
+              len(products), "products;",
+              len(categories), "categories;",
+              len(banners), "banners;",
+              len(videos), "videos",
+          )
+          PY
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
@@ -125,6 +174,10 @@ jobs:
               "Google OAuth": b"Lcom/afilishop/app/auth/OAuthDeepLink;",
               "site sync": b"Lcom/afilishop/app/ui/components/SiteSyncEffectKt;",
               "animated icons": b"Lcom/afilishop/app/ui/components/AfiliBottomBarKt;",
+              "site product layout": "Produtos Premium".encode(),
+              "site video layout": "Vídeos dos Premium".encode(),
+              "site discovery grid": "Para você".encode(),
+              "site search": "Buscar produtos, categorias ou usuários".encode(),
           }
           missing = [name for name, marker in markers.items() if marker not in dex_payload]
           if missing:
@@ -146,7 +199,7 @@ jobs:
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-apple-motion-site-sync-preview
+          name: afilishop-native-full-site-layout
           path: android-native/source/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7

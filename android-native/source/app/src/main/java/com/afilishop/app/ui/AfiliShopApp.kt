@@ -195,7 +195,21 @@ fun AfiliShopApp(
             },
         ) {
             composable("home") {
-                HomeScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
+                HomeScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onProduct = { navController.navigate("product/$it") },
+                    onExplore = { navController.navigate("explore") },
+                    onVideos = { navController.navigate("videos") },
+                    onVip = { navController.navigate("vip") },
+                    onAccount = {
+                        navController.navigate(if (state.user == null) "login" else "account")
+                    },
+                    onNotifications = {
+                        navController.navigate(if (state.user == null) "login" else "notifications")
+                    },
+                    onCommunity = { navController.navigate("community") },
+                )
             }
             composable("explore") {
                 ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
