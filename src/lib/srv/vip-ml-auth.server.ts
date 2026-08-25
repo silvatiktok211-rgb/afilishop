@@ -203,48 +203,103 @@ async function findCatalogForItem(db: SupabaseLike, itemId: string, queryHint: s
   const domainFilter = domain ? `&domain_id=${encodeURIComponent(domain)}` : "";
   const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(queryHint)}&limit=20${domainFilter}`);
   const rows = Array.isArray(search?.results) ? search.results : [];
+
+  let fallback: VipResolvedProduct | null = null;
+  let fallbackScore = 0;
+
   for (const row of rows.slice(0, 10)) {
     const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
     if (!catalogId) continue;
     const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
-    const exact = offerList(offers).find((o: any) => normalizeMLB(o?.item_id || o?.id) === itemId);
-    if (!exact) continue;
+    const list = offerList(offers);
+    const exact = list.find((o: any) => normalizeMLB(o?.item_id || o?.id) === itemId);
     const product = row?.pictures ? row : await proxyJson(db, `/products/${catalogId}`);
-    if (product) return productFromCatalogOffer(product, exact, sourceUrl);
+    if (!product) continue;
+
+    if (exact) return productFromCatalogOffer(product, exact, sourceUrl);
+
+    // O ML bloqueia /items/{id} para apps parceiros, então quando o anúncio
+    // exato não aparece no catálogo usamos a melhor correspondência de título
+    // do próprio link (slug) para não deixar o usuário sem resultado.
+    const score = relevance(String(product?.name || row?.name || ""), queryHint);
+    if (score > fallbackScore && score >= 0.7) {
+      const offer = chooseOffer(offers);
+      const candidate = offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
+      if (candidate) { fallback = candidate; fallbackScore = score; }
+    }
   }
-  return null;
+
+  return fallback;
 }
 
 export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: string): Promise<VipResolvedProduct[]> {
-  const parsed = parseDirectInput(input);
+  const raw = input.trim();
+  const url = extractMercadoLivreUrl(raw);
+  let canonical = url;
+
+  // Links curtos de compartilhamento (/sec/, meli.la) e links que caem na
+  // parede de verificação só revelam o produto após seguir os redirecionamentos.
+  if (url) {
+    try {
+      const resolved = await resolveShareUrl(url);
+      if (resolved) canonical = resolved;
+    } catch {}
+  }
+
+  const primary = parseDirectInput(canonical || raw);
+  const secondary = url && canonical !== url ? parseDirectInput(url) : null;
+  const parsed = {
+    itemId: primary.itemId || secondary?.itemId || (url ? "" : normalizeMLB(raw)),
+    catalogId: primary.catalogId || secondary?.catalogId || "",
+    userProductId: primary.userProductId || secondary?.userProductId || (url ? "" : normalizeMLBU(raw)),
+    queryHint: primary.queryHint || secondary?.queryHint || "",
+  };
+  const sourceUrl = canonical || raw;
 
   // Links /p/ trazem catálogo + item. O catálogo fornece fotos/descrição e
   // /products/{catalog}/items escolhe exatamente a oferta indicada por wid/item_id.
   if (parsed.catalogId) {
-    const product = await resolveCatalogWithPreferredItem(db, parsed.catalogId, parsed.itemId, input);
+    const product = await resolveCatalogWithPreferredItem(db, parsed.catalogId, parsed.itemId, sourceUrl);
     if (product) return [product];
   }
 
   if (parsed.userProductId) {
     const detail = await proxyJson(db, `/user-products/${parsed.userProductId}`);
     const sellerId = String(detail?.seller_id || detail?.user_id || "").replace(/\D/g, "");
+    const hint = String(detail?.name || detail?.family_name || parsed.queryHint || "");
     if (sellerId) {
       const search = await proxyJson(db, `/users/${sellerId}/items/search?user_product_id=${encodeURIComponent(parsed.userProductId)}&limit=20`);
       const ids = Array.isArray(search?.results) ? search.results.map((x: any) => normalizeMLB(typeof x === "string" ? x : x?.id || x?.item_id)).filter(Boolean) : [];
       for (const itemId of ids.slice(0, 5)) {
-        const found = await findCatalogForItem(db, itemId, String(detail?.name || detail?.family_name || parsed.queryHint), input);
+        const found = await findCatalogForItem(db, itemId, hint, sourceUrl);
         if (found) return [found];
       }
+    }
+    if (hint) {
+      const byName = await searchMercadoLivreByNameAuthenticated(db, hint);
+      if (byName.length) return byName.slice(0, 1);
     }
   }
 
   if (parsed.itemId) {
-    const found = await findCatalogForItem(db, parsed.itemId, parsed.queryHint, input);
+    const found = await findCatalogForItem(db, parsed.itemId, parsed.queryHint, sourceUrl);
     if (found) return [found];
   }
 
+  // Último recurso: o slug do link costuma conter o título do anúncio.
+  if (parsed.queryHint && parsed.queryHint.split(" ").length >= 2) {
+    const byHint = await searchMercadoLivreByNameAuthenticated(db, parsed.queryHint);
+    if (byHint.length) return byHint.slice(0, 3);
+  }
+
+  try {
+    const publicResult = await resolveDirectInput(sourceUrl);
+    if (publicResult.length) return publicResult;
+  } catch {}
+
   return [];
 }
+
 
 function normalizeText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
