@@ -13,6 +13,10 @@ Este diretório representa **somente o aplicativo nativo completo enviado pelo p
 
 O APK não é armazenado diretamente no Git porque excede o limite de tamanho do GitHub. O workflow baixa a cópia canônica, exige o tamanho e o SHA-256 acima e só então publica o artefato para download.
 
+## Código editável vinculado a esta referência
+
+O projeto em `source/` é a única base editável permitida. Ele conserva a estrutura funcional identificada neste APK e todo novo build é publicado como prévia separada até ser testado no aparelho.
+
 ## Regra para alterações futuras
 
 1. Nunca iniciar outro projeto Android vazio.
