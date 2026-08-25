@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
 
           read_env_value() {
-            sed -n "s/^$1=//p" ../../../.env | head -n 1 | tr -d '\r'
+            sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r'
           }
 
           supabase_url="$(read_env_value SUPABASE_URL)"
