@@ -74,7 +74,7 @@ dependencies {
     implementation "androidx.datastore:datastore-preferences:1.1.2"
     implementation "androidx.work:work-runtime-ktx:2.10.1"
     implementation "com.google.firebase:firebase-messaging:24.1.2"
-    implementation "com.android.billingclient:billing-ktx:7.1.1"
+    implementation "com.android.billingclient:billing-ktx:9.1.0"
     implementation "androidx.media3:media3-exoplayer:1.6.1"
     implementation "androidx.media3:media3-ui:1.6.1"
     implementation "io.agora.rtc:full-sdk:4.5.0"
