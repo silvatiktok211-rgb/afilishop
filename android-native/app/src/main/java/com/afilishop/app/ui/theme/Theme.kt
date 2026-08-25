@@ -11,21 +11,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private val Orange = Color(0xFFFF6A00)
-private val OrangeDark = Color(0xFFE55D00)
-private val Cream = Color(0xFFFCFBF8)
-private val Ink = Color(0xFF1B1B1B)
+object AfiliColors {
+    val Orange = Color(0xFFFF6A00)
+    val OrangePressed = Color(0xFFE85F00)
+    val OrangeSoft = Color(0xFFFFE9DE)
+    val Page = Color(0xFFFFFDF9)
+    val Ink = Color(0xFF202126)
+    val Muted = Color(0xFF6B6D76)
+    val Border = Color(0xFFECE8E3)
+    val Card = Color.White
+}
 
 private val LightColors = lightColorScheme(
-    primary = Orange,
+    primary = AfiliColors.Orange,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFFFE4D3),
     onPrimaryContainer = Color(0xFF5B2200),
     secondary = Color(0xFF765848),
-    background = Cream,
-    surface = Color.White,
-    onBackground = Ink,
-    onSurface = Ink
+    background = AfiliColors.Page,
+    surface = AfiliColors.Card,
+    onBackground = AfiliColors.Ink,
+    onSurface = AfiliColors.Ink,
+    outline = AfiliColors.Border,
+    onSurfaceVariant = AfiliColors.Muted,
 )
 
 private val DarkColors = darkColorScheme(

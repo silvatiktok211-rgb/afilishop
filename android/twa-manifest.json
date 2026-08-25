@@ -1,0 +1,77 @@
+{
+  "packageId": "app.lovable.afilishop.twa",
+  "host": "afilishop.lovable.app",
+  "name": "AfiliShop",
+  "launcherName": "AfiliShop",
+  "display": "standalone",
+  "themeColor": "#F37335",
+  "themeColorDark": "#000000",
+  "navigationColor": "#000000",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#FCFBF8",
+  "enableNotifications": false,
+  "startUrl": "/?source=android",
+  "iconUrl": "https://afilishop.lovable.app/icons/icon-512x512.png",
+  "maskableIconUrl": "https://afilishop.lovable.app/icons/icon-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "../.android-secrets/afilishop-release.keystore",
+    "alias": "android"
+  },
+  "appVersionName": "1.2.0",
+  "appVersionCode": 3,
+  "shortcuts": [
+    {
+      "name": "Buscar produtos",
+      "shortName": "Buscar",
+      "url": "https://afilishop.lovable.app/busca",
+      "chosenIconUrl": "https://afilishop.lovable.app/icons/shortcut-1.png"
+    },
+    {
+      "name": "Favoritos",
+      "shortName": "Favoritos",
+      "url": "https://afilishop.lovable.app/favoritos",
+      "chosenIconUrl": "https://afilishop.lovable.app/icons/shortcut-1.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://afilishop.lovable.app/manifest.json",
+  "fallbackType": "webview",
+  "features": {
+    "playBilling": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://afilishop.lovable.app/",
+  "minSdkVersion": 23,
+  "shareTarget": {
+    "action": "https://afilishop.lovable.app/busca",
+    "method": "GET",
+    "params": {
+      "title": "q",
+      "text": "q",
+      "url": "url"
+    }
+  },
+  "orientation": "portrait-primary",
+  "fingerprints": [
+    "70:2C:2B:51:B9:48:05:23:1F:31:BF:27:A2:09:18:32:2A:A6:92:BD:B7:2C:AD:8D:0D:F4:AB:37:95:36:40:20"
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [
+    "standalone"
+  ],
+  "appVersion": "1.2.0"
+}

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.data.PlayBillingManager
+import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.data.VipStatusRepository
 import com.afilishop.app.data.VipStatusSnapshot
 import com.afilishop.app.model.SubscriptionPlan
@@ -51,7 +52,6 @@ import java.util.Locale
 import kotlin.math.max
 import kotlinx.coroutines.launch
 
-private const val FALLBACK_SKU = "professional_monthly"
 private const val EXTRA_SEARCH_PRICE_BRL = 3.0
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,7 +87,10 @@ fun VipScreen(
     }
     LaunchedEffect(manager, state.plans) {
         manager.querySubscriptions(
-            state.plans.filter { it.priceBrl > 0 }.map { it.code }.ifEmpty { listOf(FALLBACK_SKU) },
+            state.plans
+                .filter { it.priceBrl > 0 }
+                .mapNotNull { PlayBillingSkus.forPlanCode(it.code) }
+                .ifEmpty { PlayBillingSkus.all },
         ) { details -> availableSkus = details.map { it.productId }.toSet() }
     }
     DisposableEffect(manager, statusRepository) {
@@ -103,6 +106,15 @@ fun VipScreen(
     val normalRemaining = max(baseLimit - vipStatus.usedToday, 0)
     val totalRemaining = normalRemaining + vipStatus.extraCredits
     val currencyFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val benefits = state.planFeatures.map { it.name }.ifEmpty {
+        listOf(
+            "Busca inteligente no Mercado Livre",
+            "Cada slot do plano vale 1 busca de IA por dia",
+            "Filtro de relevância para evitar acessórios fora do pedido",
+            "Produtos, vídeos e métricas para afiliados",
+            "Créditos extras só são consumidos após o limite diário",
+        )
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -250,15 +262,7 @@ fun VipScreen(
             }
 
             item { Text("Benefícios incluídos", style = MaterialTheme.typography.titleLarge) }
-            items(
-                listOf(
-                    "Busca inteligente no Mercado Livre",
-                    "Cada slot do plano vale 1 busca de IA por dia",
-                    "Filtro de relevância para evitar acessórios fora do pedido",
-                    "Produtos, vídeos e métricas para afiliados",
-                    "Créditos extras só são consumidos após o limite diário",
-                ),
-            ) { benefit -> RowBenefit(benefit) }
+            items(benefits) { benefit -> RowBenefit(benefit) }
 
             if (plans.isEmpty()) {
                 item { Text("Nenhum plano ativo foi retornado pelo backend.") }
@@ -271,7 +275,7 @@ fun VipScreen(
                     loggedIn = state.user != null,
                     isCurrent = isCurrent,
                     activity = activity,
-                    available = availableSkus.contains(plan.code),
+                    available = PlayBillingSkus.forPlanCode(plan.code) in availableSkus,
                     manager = manager,
                     onLogin = onLogin,
                     billingMessage = state.billingMessage,
@@ -327,7 +331,10 @@ private fun PlanCard(
 
                 else -> Button(
                     onClick = {
-                        if (activity != null && available) manager.launchSubscription(activity, plan.code)
+                        val sku = PlayBillingSkus.forPlanCode(plan.code)
+                        if (activity != null && available && sku != null) {
+                            manager.launchSubscription(activity, sku)
+                        }
                     },
                     enabled = available,
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),

@@ -16,6 +16,9 @@ import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.model.NotificationPreferences
 import com.afilishop.app.model.NotificationPreferencesPayload
 import com.afilishop.app.model.NotificationReadUpdate
+import com.afilishop.app.model.NotificationUserState
+import com.afilishop.app.model.NotificationUserStatePayload
+import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.AdminActionRequest
 import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUserUpdateRequest
@@ -47,10 +50,12 @@ import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
+import com.afilishop.app.model.PremiumProductRow
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -67,15 +72,19 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
 
 class AfiliShopRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
-    private val sessionStore = SessionStore(context.applicationContext)
-    private val oauthPreferences = context.applicationContext.getSharedPreferences(
+    private val sessionStore = SessionStore(appContext)
+    private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
         Context.MODE_PRIVATE,
     )
@@ -172,66 +181,116 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadHome(): HomePayload {
-        if (!configured) return HomePayload()
+        if (!configured) return DemoData.home
         return runCatching {
-            val products = getTable<Product>("products", mapOf(
-                "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
-                "order" to "priority_tier.desc,created_at.desc",
-                "limit" to "120"
-            ))
-            val categories = getTable<Category>("categories", mapOf("select" to "id,name,slug,icon", "order" to "name.asc"))
-            val banners = getTable<Banner>("banners", mapOf("select" to "id,type,media_url,title,subtitle,link_url", "is_active" to "eq.true", "order" to "sort_order.asc"))
-            HomePayload(products, categories, banners)
+            coroutineScope {
+                val products = async {
+                    getAllTable<Product>("products", mapOf(
+                        "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
+                        "order" to "priority_tier.desc,created_at.desc",
+                    ))
+                }
+                val categories = async {
+                    getTable<Category>("categories", mapOf(
+                        "select" to "id,name,slug,icon",
+                        "order" to "name.asc",
+                    ))
+                }
+                val banners = async {
+                    getTable<Banner>("banners", mapOf(
+                        "select" to "id,type,media_url,title,subtitle,link_url",
+                        "is_active" to "eq.true",
+                        "order" to "sort_order.asc",
+                    ))
+                }
+                val premiumProducts = async {
+                    runCatching {
+                        getAllTable<PremiumProductRow>("ml_products", mapOf(
+                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                            "availability" to "eq.true",
+                            "order" to "last_updated.desc",
+                        )).map(PremiumProductRow::toProduct)
+                    }.getOrElse { emptyList() }
+                }
+                HomePayload(
+                    products = products.await(),
+                    categories = categories.await(),
+                    banners = banners.await(),
+                    premiumProducts = premiumProducts.await(),
+                )
+            }
         }.getOrElse { HomePayload() }
     }
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
-        if (!configured) return emptyList()
+        if (!configured) return DemoData.home.products
         return runCatching {
-            getTable<Product>("products", mapOf(
+            getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                 "category_id" to "eq.$categoryId",
                 "order" to "priority_tier.desc,created_at.desc",
-                "limit" to "120"
             ))
         }.getOrElse { emptyList() }
     }
 
     suspend fun searchProducts(query: String): List<Product> {
         if (query.isBlank()) return loadHome().products
-        if (!configured) return emptyList()
+        if (!configured) {
+            return DemoData.home.products.filter {
+                it.title.contains(query.trim(), ignoreCase = true)
+            }
+        }
         return runCatching {
-            getTable<Product>("products", mapOf(
+            getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
                 "title" to "ilike.*${query.trim()}*",
                 "order" to "created_at.desc",
-                "limit" to "60"
-            ))
+            ), pageSize = 100)
         }.getOrElse { emptyList() }
     }
 
     suspend fun getProduct(id: String): Product? {
-        if (!configured) return null
+        if (!configured) return DemoData.home.products.firstOrNull { it.id == id }
         return runCatching {
-            getTable<Product>("products", mapOf(
+            val regular = getTable<Product>("products", mapOf(
                 "select" to "id,title,description,price,currency,image_url,images,affiliate_url,original_affiliate_url,old_price,discount_percentage,free_shipping,category_id",
                 "id" to "eq.$id",
                 "limit" to "1"
             )).firstOrNull()
+            regular ?: getTable<PremiumProductRow>("ml_products", mapOf(
+                "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                "id" to "eq.$id",
+                "availability" to "eq.true",
+                "limit" to "1",
+            )).firstOrNull()?.toProduct()
         }.getOrNull()
     }
 
     suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return emptyList()
+        if (!configured) return DemoData.videos
         return runCatching {
-            getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,caption,product_id,user_id,likes_count,comments_count,created_at",
-                "is_published" to "eq.true",
+            val videos = getTable<SocialVideo>("social_videos", mapOf(
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "is_active" to "eq.true",
                 "order" to "created_at.desc",
                 "limit" to "40"
             ))
+            attachVideoProfiles(videos)
         }.getOrElse { emptyList() }
+    }
+
+    private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
+        val userIds = videos.mapNotNull { it.userId }.distinct()
+        if (userIds.isEmpty()) return videos
+        val profiles = runCatching {
+            getTable<Profile>("profiles_public", mapOf(
+                "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                "id" to "in.(${userIds.joinToString(",")})",
+            ))
+        }.getOrElse { emptyList() }
+        val byId = profiles.associateBy { it.id }
+        return videos.map { video -> video.copy(profile = video.userId?.let(byId::get)) }
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
@@ -315,7 +374,18 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadPlans(): List<SubscriptionPlan> {
         if (!configured) return emptyList()
-        return runCatching { getTable<SubscriptionPlan>("subscription_plans", mapOf("select" to "id,code,name,price_brl,slots,tier,duration_days,is_active", "is_active" to "eq.true", "order" to "sort_order.asc")) }.getOrElse { emptyList() }
+        return runCatching { getTable<SubscriptionPlan>("subscription_plans", mapOf("select" to "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits", "is_active" to "eq.true", "order" to "sort_order.asc")) }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadPlanFeatures(): List<PlanFeature> {
+        if (!configured) return emptyList()
+        return runCatching {
+            getTable<PlanFeature>("plan_features", mapOf(
+                "select" to "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
+                "is_active" to "eq.true",
+                "order" to "sort_order.asc",
+            ))
+        }.getOrElse { emptyList() }
     }
 
     suspend fun listProductComments(productId: String): List<ProductComment> {
@@ -407,13 +477,43 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
-            getTable<NotificationItem>("notifications", mapOf("select" to "id,title,body,type,link,is_read,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "60"))
+            val notifications = getTable<NotificationItem>("notifications", mapOf(
+                "select" to "id,user_id,title,body,type,link,product_id,read_at,created_at,is_system_protected,actor_id,count",
+                "or" to "(user_id.eq.$userId,user_id.is.null)",
+                "order" to "created_at.desc",
+                "limit" to "80",
+            ))
+            val broadcastIds = notifications
+                .filter { it.isBroadcast }
+                .map { it.id }
+            val states = if (broadcastIds.isEmpty()) {
+                emptyList()
+            } else {
+                getTable<NotificationUserState>("notification_user_states", mapOf(
+                    "select" to "notification_id,read_at,dismissed_at",
+                    "user_id" to "eq.$userId",
+                    "notification_id" to "in.(${broadcastIds.joinToString(",")})",
+                ))
+            }.associateBy(NotificationUserState::notificationId)
+
+            notifications.mapNotNull { notification ->
+                if (!notification.isBroadcast) return@mapNotNull notification
+                val state = states[notification.id]
+                if (!state?.dismissedAt.isNullOrBlank()) return@mapNotNull null
+                notification.copy(readAt = state?.readAt ?: notification.readAt)
+            }
         }.getOrElse { emptyList() }
     }
 
     suspend fun loadNotificationPreferences(userId: String): NotificationPreferences? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<NotificationPreferences>("notification_preferences", mapOf("select" to "push_enabled,email_enabled", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return runCatching {
+            getTable<NotificationPreferences>("notification_preferences", mapOf(
+                "select" to "allow_promo,allow_price_alerts",
+                "user_id" to "eq.$userId",
+                "limit" to "1",
+            )).firstOrNull()
+        }.getOrNull()
     }
 
     suspend fun registerPushToken(userId: String, token: String): Boolean {
@@ -421,22 +521,91 @@ class AfiliShopRepository(context: Context) {
         return postTable("user_push_tokens", PushTokenPayload(userId, token, "android"), onConflict = "token")
     }
 
-    suspend fun updateNotificationPreferences(userId: String, pushEnabled: Boolean, emailEnabled: Boolean): Boolean {
+    suspend fun updateNotificationPreferences(userId: String, allowPromo: Boolean, allowPriceAlerts: Boolean): Boolean {
         if (!configured || userId.isBlank()) return false
-        return upsertTable("notification_preferences", NotificationPreferencesPayload(userId, pushEnabled, emailEnabled), onConflict = "user_id")
+        return upsertTable(
+            "notification_preferences",
+            NotificationPreferencesPayload(userId, allowPromo, allowPriceAlerts),
+            onConflict = "user_id",
+        )
     }
 
-    suspend fun markNotificationRead(id: String): Boolean {
-        if (!configured || id.isBlank()) return false
-        val response = client.post("$supabaseUrl/rest/v1/notifications") {
-            header("apikey", anonKey)
-            session?.accessToken?.let { bearerAuth(it) }
-            header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
-            url.parameters.append("id", "eq.$id")
-            setBody(Json.encodeToString(NotificationReadUpdate()))
+    suspend fun markNotificationRead(userId: String, notification: NotificationItem): Boolean {
+        if (!configured || userId.isBlank() || notification.id.isBlank()) return false
+        val now = Instant.now().toString()
+        return if (notification.isBroadcast) {
+            upsertTable(
+                "notification_user_states",
+                NotificationUserStatePayload(notification.id, userId, readAt = now),
+                onConflict = "notification_id,user_id",
+            )
+        } else {
+            patchTable(
+                "notifications",
+                NotificationReadUpdate(now),
+                mapOf("id" to "eq.${notification.id}", "user_id" to "eq.$userId"),
+            )
         }
-        return response.status.value in 200..299
+    }
+
+    suspend fun markAllNotificationsRead(userId: String, notifications: List<NotificationItem>): Boolean {
+        if (!configured || userId.isBlank()) return false
+        val now = Instant.now().toString()
+        val personalIds = notifications
+            .filter { !it.isBroadcast && !it.isRead }
+            .map { it.id }
+        val broadcastIds = notifications
+            .filter { it.isBroadcast && !it.isRead }
+            .map { it.id }
+        val personalOk = personalIds.isEmpty() || patchTable(
+            "notifications",
+            NotificationReadUpdate(now),
+            mapOf(
+                "id" to "in.(${personalIds.joinToString(",")})",
+                "user_id" to "eq.$userId",
+            ),
+        )
+        val broadcastOk = broadcastIds.isEmpty() || upsertTable(
+            "notification_user_states",
+            broadcastIds.map { NotificationUserStatePayload(it, userId, readAt = now) },
+            onConflict = "notification_id,user_id",
+        )
+        return personalOk && broadcastOk
+    }
+
+    suspend fun deleteNotification(userId: String, notification: NotificationItem): Boolean {
+        if (!configured || userId.isBlank() || notification.id.isBlank() || notification.isSystemProtected) {
+            return false
+        }
+        if (!notification.isBroadcast) {
+            return deleteTable(
+                "notifications",
+                mapOf(
+                    "user_id" to "eq.$userId",
+                    "id" to "eq.${notification.id}",
+                    "is_system_protected" to "eq.false",
+                ),
+            )
+        }
+        val now = Instant.now().toString()
+        return upsertTable(
+            "notification_user_states",
+            NotificationUserStatePayload(
+                notificationId = notification.id,
+                userId = userId,
+                readAt = notification.readAt ?: now,
+                dismissedAt = now,
+            ),
+            onConflict = "notification_id,user_id",
+        )
+    }
+
+    suspend fun deletePushToken(userId: String, token: String): Boolean {
+        if (!configured || userId.isBlank() || token.isBlank()) return false
+        return deleteTable(
+            "user_push_tokens",
+            mapOf("user_id" to "eq.$userId", "token" to "eq.$token"),
+        )
     }
 
     suspend fun uploadObject(bucket: String, path: String, bytes: ByteArray, contentType: String): String? {
@@ -479,7 +648,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun listLiveGifts(): List<LiveGift> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
+        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active,benefits", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
     }
 
     private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {
@@ -513,7 +682,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadSubscription(userId: String): UserSubscription? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,plan_id,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
     private suspend fun deleteTable(table: String, params: Map<String, String>): Boolean {
@@ -553,9 +722,43 @@ class AfiliShopRepository(context: Context) {
     private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)
 
     suspend fun signOut() {
+        val userId = session?.user?.id
+        val pushToken = PushTokenStore.current(appContext) ?: PushTokenStore.pending(appContext)
+        if (!userId.isNullOrBlank() && !pushToken.isNullOrBlank()) {
+            runCatching { deletePushToken(userId, pushToken) }
+        }
         session = null
         sessionStore.clear()
+        PushTokenStore.clear(appContext)
         oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+    }
+
+    fun close() {
+        client.close()
+    }
+
+    private suspend inline fun <reified T> getAllTable(
+        table: String,
+        baseParams: Map<String, String>,
+        pageSize: Int = 200,
+    ): List<T> {
+        val safePageSize = pageSize.coerceIn(1, 1_000)
+        val params = baseParams - "limit" - "offset"
+        val items = mutableListOf<T>()
+        var offset = 0
+        while (true) {
+            val page = getTable<T>(
+                table,
+                params + mapOf(
+                    "limit" to safePageSize.toString(),
+                    "offset" to offset.toString(),
+                ),
+            )
+            items += page
+            if (page.size < safePageSize) break
+            offset += page.size
+        }
+        return items
     }
 
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {

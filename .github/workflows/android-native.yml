@@ -25,6 +25,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify canonical Android project layout
+        run: |
+          set -euo pipefail
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/TermsScreen.kt
+          test -f ../android/app/build.gradle
+
       - name: Configure public app backend
         run: |
           set -euo pipefail
@@ -125,8 +132,14 @@ jobs:
               "videos": b"Lcom/afilishop/app/ui/screens/VideosScreenKt;",
               "account": b"Lcom/afilishop/app/ui/screens/AccountScreenKt;",
               "profile": b"Lcom/afilishop/app/ui/screens/ProfileScreenKt;",
+              "terms": b"Lcom/afilishop/app/ui/screens/TermsScreenKt;",
               "vip": b"Lcom/afilishop/app/ui/screens/VipScreenKt;",
               "vip assistant": b"Lcom/afilishop/app/data/VipAssistantRepository;",
+              "premium catalog": b"Lcom/afilishop/app/model/PremiumProductRow;",
+              "per-user notifications": b"Lcom/afilishop/app/model/NotificationUserState;",
+              "Play Billing SKUs": b"Lcom/afilishop/app/data/PlayBillingSkus;",
+              "reliable push": b"Lcom/afilishop/app/notifications/PushTokenSyncWorker;",
+              "Google OAuth callback": b"Lcom/afilishop/app/auth/OAuthDeepLink;",
           }
           missing_features = [
               name for name, marker in required_classes.items()

@@ -9,6 +9,21 @@ import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryProductDetailsParams
+import java.util.Locale
+
+/** SKUs reais publicados no Google Play para cada código de plano da AfiliShop. */
+object PlayBillingSkus {
+    private val byPlanCode = mapOf(
+        "empreendedor" to "empreendedor_monthly",
+        "professional" to "profissional_monthly",
+        "profissional" to "profissional_monthly",
+        "dominante" to "dominante_monthly",
+    )
+
+    val all: List<String> = byPlanCode.values.distinct()
+
+    fun forPlanCode(code: String): String? = byPlanCode[code.lowercase(Locale.ROOT)]
+}
 
 class PlayBillingManager(
     context: Context,
