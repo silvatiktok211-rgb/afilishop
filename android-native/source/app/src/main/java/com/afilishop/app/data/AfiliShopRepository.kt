@@ -675,7 +675,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun listLiveGifts(): List<LiveGift> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active,benefits", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
+        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
     }
 
     private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {

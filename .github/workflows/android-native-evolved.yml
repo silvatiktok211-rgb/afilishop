@@ -31,7 +31,13 @@ jobs:
           set -euo pipefail
 
           read_env_value() {
-            sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r'
+            local value
+            value="$(sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"
+            value="${value%\"}"
+            value="${value#\'}"
+            value="${value%\'}"
+            printf '%s' "$value"
           }
 
           supabase_url="$(read_env_value SUPABASE_URL)"
@@ -49,6 +55,11 @@ jobs:
 
           if [ -z "$supabase_url" ] || [ -z "$supabase_key" ]; then
             echo "Configuração pública do Supabase do site ausente."
+            exit 1
+          fi
+
+          if [[ "$supabase_url" != https://* ]]; then
+            echo "SUPABASE_URL inválida após ler a configuração do site."
             exit 1
           fi
 
@@ -98,6 +109,10 @@ jobs:
 
           for name in ("SUPABASE_URL", "SUPABASE_ANON_KEY"):
               value = os.environ.get(name, "")
+              if any(quote in value for quote in ("\"", "'")):
+                  raise SystemExit(f"{name} still contains dotenv quotes")
+              if name == "SUPABASE_URL" and not value.startswith("https://"):
+                  raise SystemExit("SUPABASE_URL is not a usable HTTPS URL")
               if not value or value.encode() not in dex_payload:
                   raise SystemExit(f"APK is missing the site's {name}")
 
@@ -114,6 +129,16 @@ jobs:
           missing = [name for name, marker in markers.items() if marker not in dex_payload]
           if missing:
               raise SystemExit("Missing native features: " + ", ".join(missing))
+
+          live_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/LiveScreen.kt").read_text()
+          for marker in ("RequestMultiplePermissions", "Manifest.permission.CAMERA", "Manifest.permission.RECORD_AUDIO"):
+              if marker not in live_source:
+                  raise SystemExit(f"Live runtime permission flow is missing {marker}")
+
+          repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
+          live_gift_queries = [line for line in repository_source.splitlines() if "getTable<LiveGift>" in line]
+          if len(live_gift_queries) != 1 or "benefits" in live_gift_queries[0]:
+              raise SystemExit("live_gifts query still selects the nonexistent benefits column")
 
           print(f"Verified complete AfiliShop preview: {apks[0]} ({apks[0].stat().st_size} bytes)")
           PY

@@ -1,5 +1,9 @@
 package com.afilishop.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,7 +34,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.AgoraLiveView
@@ -39,8 +45,31 @@ import com.afilishop.app.ui.components.AgoraLiveView
 @Composable
 fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var selectedLiveId by remember { mutableStateOf<String?>(null) }
+    var pendingLiveTitle by remember { mutableStateOf<String?>(null) }
+    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    val livePermissions = remember {
+        arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val requestedTitle = pendingLiveTitle
+        pendingLiveTitle = null
+        val allGranted = livePermissions.all { permission ->
+            grants[permission] == true ||
+                ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        }
+        if (allGranted && requestedTitle != null) {
+            viewModel.startLive(requestedTitle)
+            title = ""
+            permissionMessage = null
+        } else {
+            permissionMessage = "Permita câmera e microfone para iniciar a transmissão."
+        }
+    }
     LaunchedEffect(Unit) { viewModel.loadLives() }
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Lives") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }) }) { inner ->
         LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
@@ -49,7 +78,26 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Começar uma live", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Título") }, singleLine = true)
-                        Button(onClick = { viewModel.startLive(title); title = "" }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar live") }
+                        Button(
+                            onClick = {
+                                val requestedTitle = title.trim()
+                                val allGranted = livePermissions.all { permission ->
+                                    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+                                }
+                                if (allGranted) {
+                                    viewModel.startLive(requestedTitle)
+                                    title = ""
+                                    permissionMessage = null
+                                } else {
+                                    pendingLiveTitle = requestedTitle
+                                    permissionLauncher.launch(livePermissions)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Iniciar live") }
+                        permissionMessage?.let { message ->
+                            Text(message, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
