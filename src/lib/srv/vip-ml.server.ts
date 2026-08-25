@@ -227,6 +227,76 @@ function idsFromUrlAndHtml(value: string, html = "") {
   return { itemId, catalogId, userProductId };
 }
 
+/**
+ * Links do Mercado Livre frequentemente passam por uma parede de verificação
+ * (`/gz/account-verification?go=<url real>`). Quando isso acontece a URL real
+ * do produto fica no parâmetro `go` e precisa ser recuperada, caso contrário o
+ * link de compartilhamento perde completamente o ID do anúncio.
+ */
+export function unwrapVerificationUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (!/account-verification|\/gz\/|\/login|noindex/i.test(url.pathname)) return value;
+    const go = url.searchParams.get("go") || url.searchParams.get("go_to") || url.searchParams.get("redirect");
+    if (!go) return value;
+    const target = new URL(go, value).toString();
+    return isSafeMercadoLivreUrl(target) ? target : value;
+  } catch {
+    return value;
+  }
+}
+
+function isVerificationUrl(value: string): boolean {
+  try {
+    return /account-verification|\/gz\//i.test(new URL(value).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Segue os redirecionamentos de um link curto/compartilhado (`/sec/`, `meli.la`)
+ * até a URL canônica do produto, sem depender de HTML (que o ML bloqueia).
+ */
+export async function resolveShareUrl(input: string): Promise<string> {
+  let current = input.trim();
+  if (!isSafeMercadoLivreUrl(current)) return "";
+  let best = current;
+
+  for (let hop = 0; hop < 6; hop++) {
+    let response: Response;
+    try {
+      response = await fetch(current, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          accept: "text/html,application/xhtml+xml",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      break;
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) break;
+      let next: string;
+      try { next = new URL(location, current).toString(); } catch { break; }
+      const unwrapped = unwrapVerificationUrl(next);
+      if (!isSafeMercadoLivreUrl(unwrapped)) break;
+      current = unwrapped;
+      if (!isVerificationUrl(current)) best = current;
+      if (unwrapped !== next) break; // já recuperamos a URL real do produto
+      continue;
+    }
+    break;
+  }
+
+  return isVerificationUrl(best) ? unwrapVerificationUrl(best) : best;
+}
+
 async function resolveLink(input: string): Promise<LinkResolution | null> {
   let current = input.trim();
   if (!isSafeMercadoLivreUrl(current)) return null;
@@ -243,7 +313,7 @@ async function resolveLink(input: string): Promise<LinkResolution | null> {
         redirect: "manual",
         headers: {
           accept: "text/html,application/xhtml+xml",
-          "user-agent": "Mozilla/5.0 AfiliShop/2.0",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         },
         signal: AbortSignal.timeout(10_000),
       });
@@ -251,8 +321,8 @@ async function resolveLink(input: string): Promise<LinkResolution | null> {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         if (!location) break;
-        const next = new URL(location, current).toString();
-        if (!isSafeMercadoLivreUrl(next)) return null;
+        const next = unwrapVerificationUrl(new URL(location, current).toString());
+        if (!isSafeMercadoLivreUrl(next) || isVerificationUrl(next)) break;
         current = next;
         continue;
       }
@@ -260,7 +330,7 @@ async function resolveLink(input: string): Promise<LinkResolution | null> {
       const type = response.headers.get("content-type") || "";
       if (response.ok && /text\/html|application\/xhtml/i.test(type)) {
         html = await response.text();
-        current = response.url || current;
+        if (response.url && !isVerificationUrl(response.url)) current = response.url;
       }
       break;
     } catch {
@@ -273,6 +343,7 @@ async function resolveLink(input: string): Promise<LinkResolution | null> {
   const ids = idsFromUrlAndHtml(current, html);
   return { finalUrl: current, html, ...ids, seed: pageSeed(html, current) };
 }
+
 
 function priceFromPayload(payload: any): { price: number; originalPrice: number | null; currency: string } {
   if (!payload || typeof payload !== "object") return { price: 0, originalPrice: null, currency: "BRL" };
