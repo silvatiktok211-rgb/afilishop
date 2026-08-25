@@ -1,0 +1,16 @@
+# Local Android SDK path
+local.properties
+
+# Gradle
+.gradle/
+build/
+app/build/
+
+# Local signing material
+*.jks
+*.keystore
+.android-secrets/
+
+# IDE
+.idea/
+*.iml

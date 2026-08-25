@@ -1,0 +1,127 @@
+name: Android Apple Motion and Site Sync
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/android-native-evolved.yml"
+  pull_request:
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/android-native-evolved.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-native/source
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure same public backend as the site
+        run: |
+          set -euo pipefail
+
+          read_env_value() {
+            sed -n "s/^$1=//p" ../../../.env | head -n 1 | tr -d '\r'
+          }
+
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          if [ -z "$supabase_url" ]; then
+            supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+          fi
+
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          if [ -z "$supabase_key" ]; then
+            supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          fi
+          if [ -z "$supabase_key" ]; then
+            supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+          fi
+
+          if [ -z "$supabase_url" ] || [ -z "$supabase_key" ]; then
+            echo "Configuração pública do Supabase do site ausente."
+            exit 1
+          fi
+
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android-native/source/**/*.gradle*
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle executable
+        run: chmod +x ./gradlew
+
+      - name: Lint and unit tests
+        run: ./gradlew lintDebug testDebugUnitTest --stacktrace
+
+      - name: Build native preview
+        run: ./gradlew clean assembleDebug --no-build-cache --rerun-tasks --stacktrace
+
+      - name: Verify complete app, Google login, motion and sync
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import zipfile
+
+          apks = sorted(pathlib.Path("app/build/outputs/apk/debug").glob("*.apk"))
+          if len(apks) != 1:
+              raise SystemExit(f"Expected one debug APK, found {len(apks)}")
+
+          with zipfile.ZipFile(apks[0]) as apk:
+              dex_payload = b"".join(
+                  apk.read(name)
+                  for name in apk.namelist()
+                  if name.startswith("classes") and name.endswith(".dex")
+              )
+
+          for name in ("SUPABASE_URL", "SUPABASE_ANON_KEY"):
+              value = os.environ.get(name, "")
+              if not value or value.encode() not in dex_payload:
+                  raise SystemExit(f"APK is missing the site's {name}")
+
+          markers = {
+              "home": b"Lcom/afilishop/app/ui/screens/HomeScreenKt;",
+              "videos": b"Lcom/afilishop/app/ui/screens/VideosScreenKt;",
+              "profile": b"Lcom/afilishop/app/ui/screens/ProfileScreenKt;",
+              "vip": b"Lcom/afilishop/app/ui/screens/VipScreenKt;",
+              "community": b"Lcom/afilishop/app/ui/screens/CommunityScreenKt;",
+              "Google OAuth": b"Lcom/afilishop/app/auth/OAuthDeepLink;",
+              "site sync": b"Lcom/afilishop/app/ui/components/SiteSyncEffectKt;",
+              "animated icons": b"Lcom/afilishop/app/ui/components/AfiliBottomBarKt;",
+          }
+          missing = [name for name, marker in markers.items() if marker not in dex_payload]
+          if missing:
+              raise SystemExit("Missing native features: " + ", ".join(missing))
+
+          print(f"Verified complete AfiliShop preview: {apks[0]} ({apks[0].stat().st_size} bytes)")
+          PY
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: afilishop-apple-motion-site-sync-preview
+          path: android-native/source/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
