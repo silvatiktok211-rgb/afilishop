@@ -196,10 +196,11 @@ jobs:
           print(f"Verified complete AfiliShop preview: {apks[0]} ({apks[0].stat().st_size} bytes)")
           PY
 
-      - name: Upload test APK
+      - name: Upload test APK when artifact storage is available
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: afilishop-native-full-site-layout
           path: android-native/source/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
