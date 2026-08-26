@@ -48,7 +48,15 @@ const TIER_RING: Record<number, string> = {
   3: "ring-2 ring-yellow-300/70",
 };
 
+// Imagens do Mercado Livre em 2X pesam ~4x mais do que o card precisa.
+// Servimos a variante padrão nos cards da vitrine.
+function thumbUrl(url: string) {
+  if (!url.includes("mlstatic.com")) return url;
+  return url.replace("D_NQ_NP_2X_", "D_NQ_NP_");
+}
+
 function formatCompact(value: number) {
+
   return new Intl.NumberFormat("pt-BR", {
     notation: value >= 1000 ? "compact" : "standard",
     maximumFractionDigits: 1,
