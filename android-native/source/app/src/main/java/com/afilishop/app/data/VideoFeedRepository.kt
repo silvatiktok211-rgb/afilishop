@@ -8,6 +8,7 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -36,6 +37,7 @@ class VideoFeedRepository {
         return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/social_videos") {
                 header("apikey", anonKey)
+                bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
                     "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
@@ -58,7 +60,8 @@ class VideoFeedRepository {
         val profiles = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
-                url.parameters.append("select", "id,display_name,avatar_url,bio,followers_count,following_count")
+                bearerAuth(anonKey)
+                url.parameters.append("select", "id,username,display_name,avatar_url,bio,followers_count,following_count")
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()

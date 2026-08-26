@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -61,10 +62,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +79,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.ui.AfiliShopViewModel
 
@@ -99,6 +104,10 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
     var entered by remember { mutableStateOf(false) }
+    val presentation = state.home.presentation
+    val brandName = presentation.brandName.ifBlank { "AfiliShop" }
+    val brandLogo = presentation.logoUrl?.let(::resolvedAuthAsset)
+    val loginBackground = presentation.loginBackgroundUrl?.let(::resolvedAuthAsset)
 
     val googleInteraction = remember { MutableInteractionSource() }
     val googlePressed by googleInteraction.collectIsPressedAsState()
@@ -120,12 +129,13 @@ fun AuthScreen(
     val title = when (mode) {
         AuthMode.SIGN_UP -> "Criar sua conta"
         AuthMode.RECOVER -> "Recuperar senha"
-        AuthMode.LOGIN -> "Bem-vindo de volta"
+        AuthMode.LOGIN -> presentation.loginTitle ?: "Bem-vindo de volta"
     }
     val subtitle = when (mode) {
         AuthMode.SIGN_UP -> "Crie seu perfil e faça parte da comunidade AfiliShop."
         AuthMode.RECOVER -> "Informe seu e-mail para receber um link seguro de redefinição."
-        AuthMode.LOGIN -> "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
+        AuthMode.LOGIN -> presentation.loginSubtitle
+            ?: "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
     }
 
     val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
@@ -139,6 +149,27 @@ fun AuthScreen(
                 .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.TopCenter,
         ) {
+            if (!loginBackground.isNullOrBlank()) {
+                AsyncImage(
+                    model = loginBackground,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.52f),
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
+                                    MaterialTheme.colorScheme.background,
+                                ),
+                            ),
+                        ),
+                )
+            }
             AnimatedVisibility(
                 visible = entered,
                 enter = fadeIn(tween(420, easing = AppleEaseOut)) +
@@ -170,22 +201,33 @@ fun AuthScreen(
                                 CircleShape,
                             ),
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "A",
-                            color = Color.White,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Black,
+                    if (!brandLogo.isNullOrBlank()) {
+                        AsyncImage(
+                            model = brandLogo,
+                            contentDescription = "Logo $brandName",
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape),
+                            contentScale = ContentScale.Crop,
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "A",
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
                     }
                 }
                 Text(
-                    "AfiliShop",
+                    brandName,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Black,
                     color = MaterialTheme.colorScheme.primary,
@@ -204,7 +246,9 @@ fun AuthScreen(
                             ),
                         ),
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 ) {
                     Column(
@@ -420,4 +464,10 @@ fun AuthScreen(
             }
         }
     }
+}
+
+private fun resolvedAuthAsset(value: String): String = when {
+    value.startsWith("http://") || value.startsWith("https://") -> value
+    value.startsWith("/") -> BuildConfig.API_BASE_URL.trimEnd('/') + value
+    else -> value
 }

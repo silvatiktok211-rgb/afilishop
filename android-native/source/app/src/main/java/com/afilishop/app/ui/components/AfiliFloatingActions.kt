@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -46,12 +47,14 @@ private data class FloatingDestination(
 
 @Composable
 fun AfiliFloatingActions(
+    showMenu: Boolean,
     showAdmin: Boolean,
     onAdmin: () -> Unit,
     onPostVideo: () -> Unit,
     onLive: () -> Unit,
     onCommunity: () -> Unit,
     onSupport: () -> Unit,
+    onWhatsApp: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val rotation by animateFloatAsState(
@@ -74,7 +77,7 @@ fun AfiliFloatingActions(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AnimatedVisibility(
-            visible = open,
+            visible = showMenu && open,
             enter = fadeIn() + slideInHorizontally { it / 2 },
             exit = fadeOut() + slideOutHorizontally { it / 2 },
         ) {
@@ -101,20 +104,23 @@ fun AfiliFloatingActions(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!open) {
+            if (!open && onWhatsApp != null) {
                 SmallFloatingActionButton(
-                    onClick = onSupport,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    onClick = onWhatsApp,
+                    containerColor = Color(0xFF25D366),
+                    contentColor = Color.White,
                 ) {
-                    Icon(Icons.Default.ChatBubble, "Falar com o suporte")
+                    Icon(Icons.Default.ChatBubble, "Falar no WhatsApp")
                 }
             }
-            FloatingActionButton(onClick = { open = !open }) {
-                Icon(
-                    imageVector = if (open) Icons.Default.Close else Icons.Default.Add,
-                    contentDescription = if (open) "Fechar atalhos" else "Abrir atalhos",
-                    modifier = Modifier.graphicsLayer { rotationZ = rotation },
-                )
+            if (showMenu) {
+                FloatingActionButton(onClick = { open = !open }) {
+                    Icon(
+                        imageVector = if (open) Icons.Default.Close else Icons.Default.Add,
+                        contentDescription = if (open) "Fechar atalhos" else "Abrir atalhos",
+                        modifier = Modifier.graphicsLayer { rotationZ = rotation },
+                    )
+                }
             }
         }
     }

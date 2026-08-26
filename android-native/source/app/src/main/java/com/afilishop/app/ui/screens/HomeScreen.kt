@@ -2,6 +2,9 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalShipping
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -53,6 +58,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +106,8 @@ import java.util.Locale
 
 private const val BRAND_LOGO_PATH =
     "/__l5e/assets-v1/b06324b1-2b94-482a-a63a-6c1ece841fae/afilishop-light.png"
+
+private val AppleRevealEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "automotivo" to "/categories/automotivo.webp",
@@ -141,10 +150,23 @@ fun HomeScreen(
     onAccount: () -> Unit,
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
+    onSettings: () -> Unit,
+    onToggleTheme: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var searchText by rememberSaveable { mutableStateOf("") }
+    var entered by remember { mutableStateOf(false) }
+    val reveal by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(700, easing = AppleRevealEase),
+        label = "home-apple-reveal",
+    )
+    LaunchedEffect(Unit) { entered = true }
+    val presentation = state.home.presentation
+    val logoUrl = presentation.logoUrl
+        ?.let(::resolvedSiteUrl)
+        ?: siteUrl(BRAND_LOGO_PATH)
     val searching = searchText.isNotBlank()
     val premiumProducts = if (searching) {
         emptyList()
@@ -184,15 +206,20 @@ fun HomeScreen(
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 AsyncImage(
-                                    model = siteUrl(BRAND_LOGO_PATH),
+                                    model = logoUrl,
                                     contentDescription = "Logo AfiliShop",
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .clip(CircleShape),
+                                        .clip(CircleShape)
+                                        .graphicsLayer {
+                                            scaleX = 0.92f + (reveal * 0.08f)
+                                            scaleY = 0.92f + (reveal * 0.08f)
+                                            shadowElevation = reveal * 12f
+                                        },
                                     contentScale = ContentScale.Crop,
                                 )
                                 Text(
-                                    "AFILISHOP",
+                                    presentation.brandName.uppercase(Locale("pt", "BR")),
                                     modifier = Modifier.padding(start = 8.dp),
                                     fontWeight = FontWeight.Black,
                                     style = MaterialTheme.typography.titleMedium,
@@ -208,15 +235,14 @@ fun HomeScreen(
                                     strokeWidth = 2.dp,
                                 )
                             }
+                            IconButton(onClick = onToggleTheme) {
+                                Icon(Icons.Default.DarkMode, "Alternar tema")
+                            }
                             IconButton(onClick = onNotifications) {
                                 Icon(Icons.Default.NotificationsNone, "Notificações")
                             }
-                            IconButton(onClick = onVip) {
-                                Icon(
-                                    Icons.Default.WorkspacePremium,
-                                    "Planos VIP",
-                                    tint = Color(0xFFE8A800),
-                                )
+                            IconButton(onClick = onSettings) {
+                                Icon(Icons.Default.Settings, "Configurações")
                             }
                             IconButton(onClick = onAccount) {
                                 Icon(Icons.Default.AccountCircle, if (state.user == null) "Entrar" else "Conta")
@@ -249,6 +275,12 @@ fun HomeScreen(
                                 if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
                             },
                         ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        ),
                     )
                 }
             }
@@ -258,7 +290,11 @@ fun HomeScreen(
             columns = GridCells.Adaptive(156.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 10.dp)
+                .graphicsLayer {
+                    alpha = reveal
+                    translationY = (30.dp.toPx()) * (1f - reveal)
+                },
             contentPadding = PaddingValues(
                 top = inner.calculateTopPadding() + 10.dp,
                 bottom = 28.dp,
@@ -278,7 +314,22 @@ fun HomeScreen(
                             onProduct = onProduct,
                         )
                     } else {
-                        WelcomeHero()
+                        WelcomeHero(
+                            title = presentation.welcomeTitle,
+                            subtitle = presentation.welcomeSubtitle,
+                        )
+                    }
+                }
+
+                if (
+                    presentation.systemAlertEnabled &&
+                    !presentation.systemAlertMessage.isNullOrBlank()
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SystemAlertCard(
+                            title = presentation.systemAlertTitle,
+                            message = presentation.systemAlertMessage.orEmpty(),
+                        )
                     }
                 }
 
@@ -308,13 +359,14 @@ fun HomeScreen(
                         ProductRail(
                             title = "Produtos Premium",
                             subtitle = "Produtos publicados por afiliados VIP",
-                            products = premiumProducts.take(16),
+                            products = premiumProducts,
                             favoriteIds = state.favoriteIds,
                             canFavorite = state.user != null,
                             onProduct = onProduct,
                             onFavorite = viewModel::toggleFavorite,
                             onBuy = buyProduct,
                             onSeeAll = onVip,
+                            showCreators = true,
                         )
                     }
                 }
@@ -392,7 +444,7 @@ private fun CategoriesRail(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 10.dp, bottom = 2.dp),
         ) {
-            items(categories.take(12), key = { it.id }) { category ->
+            items(categories, key = { it.id }) { category ->
                 CategoryTile(
                     name = category.name,
                     imageUrl = categoryArtworkUrl(category),
@@ -548,6 +600,7 @@ private fun ProductRail(
     onFavorite: (String) -> Unit,
     onBuy: (Product) -> Unit,
     onSeeAll: () -> Unit,
+    showCreators: Boolean = false,
 ) {
     Column {
         Row(
@@ -595,6 +648,7 @@ private fun ProductRail(
                     favorite = product.id in favoriteIds,
                     onFavorite = if (canFavorite) ({ onFavorite(product.id) }) else null,
                     onBuy = { onBuy(product) },
+                    showCreator = showCreators,
                 )
             }
         }
@@ -984,7 +1038,7 @@ private fun EmptyHome(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeHero() {
+private fun WelcomeHero(title: String?, subtitle: String?) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -998,18 +1052,54 @@ private fun WelcomeHero() {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Descubra os melhores achados",
+                    title ?: "Descubra os melhores achados",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("Ofertas, cupons e produtos de criadores verificados.")
+                Text(subtitle ?: "Ofertas, cupons e produtos de criadores verificados.")
             }
             Icon(
                 Icons.Default.Badge,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+}
+
+@Composable
+private fun SystemAlertCard(title: String?, message: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.NotificationsNone,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(Modifier.padding(start = 12.dp)) {
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        title,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1048,3 +1138,9 @@ private fun formatCount(value: Int): String = when {
 
 private fun siteUrl(path: String): String =
     BuildConfig.API_BASE_URL.trimEnd('/') + path
+
+private fun resolvedSiteUrl(value: String): String = when {
+    value.startsWith("http://") || value.startsWith("https://") -> value
+    value.startsWith("/") -> siteUrl(value)
+    else -> value
+}

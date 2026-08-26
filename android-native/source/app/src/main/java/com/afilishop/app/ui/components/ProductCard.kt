@@ -20,7 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -56,16 +58,17 @@ fun ProductCard(
     favorite: Boolean = false,
     onFavorite: (() -> Unit)? = null,
     onBuy: (() -> Unit)? = null,
+    showCreator: Boolean = false,
 ) {
     val formatter = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
     val tier = product.priorityTier ?: 0
     val badgeLabel = when {
-        tier >= 3 -> "VIP"
+        tier >= 3 -> "Premium"
         tier == 2 -> "PRO"
         tier == 1 -> "Destaque"
         else -> null
     }
-    val badgeIcon = if (tier >= 3) Icons.Default.Star else Icons.Default.AutoAwesome
+    val badgeIcon = if (tier >= 3) Icons.Default.WorkspacePremium else Icons.Default.AutoAwesome
     val cardInteraction = remember { MutableInteractionSource() }
     val cardPressed by cardInteraction.collectIsPressedAsState()
     val cardScale by animateFloatAsState(
@@ -108,7 +111,11 @@ fun ProductCard(
                 contentDescription = product.title,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp),
+                    .padding(10.dp)
+                    .graphicsLayer {
+                        scaleX = if (cardPressed) 1.035f else 1f
+                        scaleY = if (cardPressed) 1.035f else 1f
+                    },
                 contentScale = ContentScale.Fit,
             )
 
@@ -186,6 +193,41 @@ fun ProductCard(
         }
 
         Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            if (showCreator && product.sellerProfile != null) {
+                val creator = product.sellerProfile
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        model = creator.avatarUrl,
+                        contentDescription = creator.displayName ?: "Criador Premium",
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Text(
+                        text = creator.displayName ?: creator.username ?: "Criador Premium",
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.Default.Verified,
+                        contentDescription = "Criador verificado",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
             Text(
                 text = product.title,
                 style = MaterialTheme.typography.bodySmall,

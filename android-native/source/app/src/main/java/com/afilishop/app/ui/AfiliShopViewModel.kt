@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.time.Instant
@@ -124,6 +125,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
                 loadAccountData()
+                delay(480)
                 onSuccess()
             } else {
                 _uiState.update {
@@ -261,6 +263,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             repository.signIn(email, password).onSuccess { session ->
                 _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
                 loadAccountData()
+                delay(420)
                 onSuccess()
             }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
         }
@@ -272,6 +275,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             repository.signUp(email, password, name).onSuccess { session ->
                 _uiState.update { it.copy(isLoading = false, user = session?.user, authMessage = "Conta criada. Verifique seu e-mail se solicitado.") }
                 loadAccountData()
+                delay(420)
                 onSuccess()
             }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
         }

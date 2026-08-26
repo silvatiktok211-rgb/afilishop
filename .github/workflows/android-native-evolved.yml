@@ -101,6 +101,10 @@ jobs:
           categories = rows("categories", "id,name,slug,icon")
           banners = rows("banners", "id,media_url,title,type", is_active="eq.true")
           videos = rows("social_videos", "id,video_url,thumbnail_url", is_active="eq.true")
+          premium = rows("ml_products", "id,title,thumbnail,user_id", availability="eq.true")
+          site_settings = rows("site_settings", "key,value")
+          content_settings = rows("content_settings", "key,value")
+          boosts = rows("product_boosts", "*")
 
           if not any(item.get("title") and item.get("image_url") for item in products):
               raise SystemExit("products are missing titles or images")
@@ -115,6 +119,10 @@ jobs:
               len(categories), "categories;",
               len(banners), "banners;",
               len(videos), "videos",
+              len(premium), "premium products;",
+              len(site_settings), "site settings;",
+              len(content_settings), "content settings;",
+              len(boosts), "product boosts",
           )
           PY
 
@@ -150,11 +158,22 @@ jobs:
               raise SystemExit(f"Expected one debug APK, found {len(apks)}")
 
           with zipfile.ZipFile(apks[0]) as apk:
+              apk_names = set(apk.namelist())
               dex_payload = b"".join(
                   apk.read(name)
                   for name in apk.namelist()
                   if name.startswith("classes") and name.endswith(".dex")
               )
+
+          expected_fonts = {
+              "res/font/inter_variable.ttf",
+              "res/font/poppins_black.ttf",
+              "res/font/poppins_regular.ttf",
+              "res/font/poppins_semibold.ttf",
+          }
+          missing_fonts = expected_fonts - apk_names
+          if missing_fonts:
+              raise SystemExit("APK is missing AfiliShop fonts: " + ", ".join(sorted(missing_fonts)))
 
           for name in ("SUPABASE_URL", "SUPABASE_ANON_KEY"):
               value = os.environ.get(name, "")
@@ -178,6 +197,11 @@ jobs:
               "site video layout": "Vídeos dos Premium".encode(),
               "site discovery grid": "Para você".encode(),
               "site search": "Buscar produtos, categorias ou usuários".encode(),
+              "site settings": b"site_settings",
+              "content settings": b"content_settings",
+              "product boosts": b"product_boosts",
+              "direct Google return": b"afilishop://oauth-callback",
+              "WhatsApp sync": b"https://wa.me/",
           }
           missing = [name for name, marker in markers.items() if marker not in dex_payload]
           if missing:
@@ -189,6 +213,16 @@ jobs:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
+          if "mobile-oauth-callback.html" in repository_source:
+              raise SystemExit("Google OAuth still depends on the intermediary web callback")
+          for table in ("site_settings", "content_settings", "product_boosts", "profiles_public"):
+              if table not in repository_source:
+                  raise SystemExit(f"Home synchronization is missing {table}")
+
+          for source_name in ("ProductSearchRepository.kt", "VideoFeedRepository.kt"):
+              source = pathlib.Path("app/src/main/java/com/afilishop/app/data", source_name).read_text()
+              if "bearerAuth(anonKey)" not in source:
+                  raise SystemExit(f"{source_name} is missing the public Authorization header")
           live_gift_queries = [line for line in repository_source.splitlines() if "getTable<LiveGift>" in line]
           if len(live_gift_queries) != 1 or "benefits" in live_gift_queries[0]:
               raise SystemExit("live_gifts query still selects the nonexistent benefits column")
@@ -200,7 +234,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-full-site-layout
+          name: afilishop-native-full-sync-brand
           path: android-native/source/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 1
