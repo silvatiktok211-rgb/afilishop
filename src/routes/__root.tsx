@@ -79,7 +79,12 @@ export const Route = createRootRoute({
 
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      // Abre as conexões críticas (backend e CDN de imagens) antes do primeiro fetch.
+      { rel: "preconnect", href: "https://mdfmqslxlpwjczleyfjn.supabase.co", crossOrigin: "anonymous" },
+      { rel: "preconnect", href: "https://http2.mlstatic.com", crossOrigin: "anonymous" },
+      { rel: "dns-prefetch", href: "https://http2.mlstatic.com" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap" },
+
     ],
     scripts: [
       {
