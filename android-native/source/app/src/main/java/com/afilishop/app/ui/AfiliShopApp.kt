@@ -1,6 +1,7 @@
 package com.afilishop.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -62,6 +64,7 @@ fun AfiliShopApp(
     onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
@@ -80,6 +83,13 @@ fun AfiliShopApp(
         OAuthDeepLink.isGoogleCallback(rawDeepLink)
     }
     val authParams = remember(rawDeepLink) { OAuthDeepLink.parameters(rawDeepLink) }
+    val presentation = state.home.presentation
+    val whatsAppUrl = remember(presentation.whatsappNumber, presentation.whatsappMessage) {
+        val digits = presentation.whatsappNumber.orEmpty().filter(Char::isDigit)
+        digits.takeIf(String::isNotBlank)?.let {
+            "https://wa.me/$it?text=${Uri.encode(presentation.whatsappMessage)}"
+        }
+    }
 
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
@@ -149,14 +159,28 @@ fun AfiliShopApp(
             }
         },
         floatingActionButton = {
-            if (currentRoute in bottomRoutes && state.user != null) {
+            if (
+                currentRoute in bottomRoutes &&
+                (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
+            ) {
                 AfiliFloatingActions(
+                    showMenu = state.user != null,
                     showAdmin = state.isAdmin,
                     onAdmin = { navController.navigate("admin") },
                     onPostVideo = { navController.navigate("upload") },
                     onLive = { navController.navigate("lives") },
                     onCommunity = { navController.navigate("community") },
                     onSupport = { navController.navigate("settings") },
+                    onWhatsApp = whatsAppUrl
+                        ?.takeIf { presentation.whatsappEnabled }
+                        ?.let { url ->
+                            {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                                Unit
+                            }
+                        },
                 )
             }
         },
@@ -209,6 +233,12 @@ fun AfiliShopApp(
                         navController.navigate(if (state.user == null) "login" else "notifications")
                     },
                     onCommunity = { navController.navigate("community") },
+                    onSettings = { navController.navigate("settings") },
+                    onToggleTheme = {
+                        onThemeModeChange(
+                            if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
+                        )
+                    },
                 )
             }
             composable("explore") {

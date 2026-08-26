@@ -50,8 +50,10 @@ import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
+import com.afilishop.app.model.ProductBoost
 import com.afilishop.app.model.PremiumProductRow
 import com.afilishop.app.model.Profile
+import com.afilishop.app.model.SitePresentation
 import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
@@ -72,6 +74,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.security.MessageDigest
@@ -89,9 +97,14 @@ class AfiliShopRepository(context: Context) {
         Context.MODE_PRIVATE,
     )
     private val secureRandom = SecureRandom()
+    private val wireJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+    }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
+            json(wireJson)
         }
         expectSuccess = false
     }
@@ -110,7 +123,7 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        val callbackUri = Uri.parse("$appUrl/mobile-oauth-callback.html").buildUpon()
+        val callbackUri = Uri.parse("afilishop://oauth-callback").buildUpon()
             .appendQueryParameter("oauth_state", state)
             .build()
             .toString()
@@ -212,53 +225,85 @@ class AfiliShopRepository(context: Context) {
         return coroutineScope {
             val productsRequest = async {
                 runCatching {
-                    getTable<Product>("products", mapOf(
-                        "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
+                    getAllTable<Product>("products", mapOf(
+                        "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
                         "order" to "priority_tier.desc,created_at.desc",
-                        "limit" to "120",
-                    ))
+                    ), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
             val categoriesRequest = async {
                 runCatching {
-                    getTable<Category>("categories", mapOf(
+                    getAllTable<Category>("categories", mapOf(
                         "select" to "id,name,slug,icon",
                         "order" to "name.asc",
-                    ))
+                    ), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
             val bannersRequest = async {
                 runCatching {
-                    getTable<Banner>("banners", mapOf(
+                    getAllTable<Banner>("banners", mapOf(
                         "select" to "id,type,media_url,title,subtitle,link_url",
                         "is_active" to "eq.true",
                         "order" to "sort_order.asc",
-                    ))
+                    ), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
             val premiumRequest = async {
                 runCatching {
-                    getTable<PremiumProductRow>("ml_products", mapOf(
+                    val rows = getAllTable<PremiumProductRow>("ml_products", mapOf(
                         "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
                         "availability" to "eq.true",
                         "order" to "last_updated.desc",
-                        "limit" to "16",
-                    )).map(PremiumProductRow::toProduct)
+                    ), pageSize = 1_000)
+                    val creatorIds = rows.mapNotNull { it.userId }.distinct()
+                    val creators = if (creatorIds.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        getAllTable<Profile>("profiles_public", mapOf(
+                            "select" to "id,username,display_name,avatar_url,bio,followers_count,following_count",
+                            "id" to "in.(${creatorIds.joinToString(",")})",
+                        ), pageSize = 1_000).associateBy { it.id }
+                    }
+                    rows.map { row ->
+                        row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
+                    }
+                }.getOrElse { emptyList() }
+            }
+            val siteSettingsRequest = async {
+                runCatching {
+                    getAllTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                }.getOrElse { emptyList() }
+            }
+            val contentSettingsRequest = async {
+                runCatching {
+                    getAllTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                }.getOrElse { emptyList() }
+            }
+            val boostsRequest = async {
+                runCatching {
+                    getAllTable<JsonObject>("product_boosts", mapOf("select" to "*"), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
 
-            val products = productsRequest.await()
-            val categories = categoriesRequest.await()
-            val banners = bannersRequest.await()
+            val boosts = parseProductBoosts(boostsRequest.await()).associateBy(ProductBoost::productId)
+            val products = productsRequest.await().sortedWith(
+                compareByDescending<Product> { boosts[it.id]?.weight ?: 0 }
+                    .thenByDescending { it.priorityTier ?: 0 }
+                    .thenByDescending { it.createdAt.orEmpty() },
+            )
             val premium = premiumRequest.await()
 
             HomePayload(
                 products = products,
-                categories = categories,
-                banners = banners,
+                categories = categoriesRequest.await(),
+                banners = bannersRequest.await(),
                 premiumProducts = premium.ifEmpty {
                     products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
                 },
+                presentation = parsePresentation(
+                    siteSettingsRequest.await(),
+                    contentSettingsRequest.await(),
+                ),
             )
         }
     }
@@ -761,6 +806,108 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)
+
+    private fun parsePresentation(
+        siteRows: List<JsonObject>,
+        contentRows: List<JsonObject>,
+    ): SitePresentation {
+        fun settings(rows: List<JsonObject>): Map<String, JsonElement> = rows.mapNotNull { row ->
+            val key = row["key"]?.asString() ?: return@mapNotNull null
+            row["value"]?.let { key to it }
+        }.toMap()
+
+        val site = settings(siteRows)
+        val content = settings(contentRows)
+        val branding = content["home_branding"]
+        val logo = site["site_logo"]
+        val appIcon = site["app_icon_url"]
+        val login = site["login_config"]
+        val whatsapp = site["whatsapp_config"]
+        val alert = content["system_alert"]
+        val welcome = content["welcome_message"]
+        val whatsappNumber = whatsapp.stringFrom(
+            "number", "phone", "phone_number", "whatsapp_number",
+        )
+
+        return SitePresentation(
+            brandName = branding.stringFrom("brand_name", "name", "title")
+                ?: "AfiliShop",
+            logoUrl = logo.stringFrom("logo_url", "url", "src", "image_url")
+                ?: branding.stringFrom("logo_url", "logo", "url"),
+            appIconUrl = appIcon.stringFrom("app_icon_url", "icon_url", "url", "src"),
+            loginBackgroundUrl = login.stringFrom(
+                "background_url", "background_image", "image_url", "background", "url",
+            ),
+            loginTitle = login.stringFrom("title", "heading", "welcome_title"),
+            loginSubtitle = login.stringFrom("subtitle", "description", "message"),
+            whatsappEnabled = whatsapp.booleanFrom("enabled", "is_enabled", "active")
+                ?: !whatsappNumber.isNullOrBlank(),
+            whatsappNumber = whatsappNumber,
+            whatsappMessage = whatsapp.stringFrom("message", "default_message", "text")
+                ?: "Olá! Vim pelo aplicativo AfiliShop.",
+            systemAlertEnabled = alert.booleanFrom("enabled", "is_enabled", "active", "visible")
+                ?: !alert.stringFrom("message", "text", "description").isNullOrBlank(),
+            systemAlertTitle = alert.stringFrom("title", "heading"),
+            systemAlertMessage = alert.stringFrom("message", "text", "description", "content"),
+            welcomeTitle = welcome.stringFrom("title", "heading", "message"),
+            welcomeSubtitle = welcome.stringFrom("subtitle", "description", "text"),
+        )
+    }
+
+    private fun parseProductBoosts(rows: List<JsonObject>): List<ProductBoost> {
+        val now = Instant.now()
+        return rows.mapNotNull { row ->
+            if (row.booleanFrom("is_active", "active", "enabled") == false) return@mapNotNull null
+
+            val startsAt = row.stringFrom("starts_at", "start_at")
+                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            val endsAt = row.stringFrom("ends_at", "end_at", "expires_at")
+                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            if (startsAt != null && startsAt.isAfter(now)) return@mapNotNull null
+            if (endsAt != null && !endsAt.isAfter(now)) return@mapNotNull null
+
+            val productId = row.stringFrom("product_id", "productId", "id")
+                ?: return@mapNotNull null
+            val weight = row.intFrom(
+                "weight", "boost_weight", "score", "priority", "priority_weight",
+            ) ?: 0
+            ProductBoost(productId, weight)
+        }
+    }
+
+    private fun JsonElement?.stringFrom(vararg keys: String): String? {
+        val value = this ?: return null
+        if (value is JsonPrimitive) return value.contentOrNull?.takeIf(String::isNotBlank)
+        val objectValue = value as? JsonObject ?: return null
+        return keys.firstNotNullOfOrNull { key ->
+            objectValue[key]?.asString()?.takeIf(String::isNotBlank)
+        }
+    }
+
+    private fun JsonElement?.booleanFrom(vararg keys: String): Boolean? {
+        val value = this ?: return null
+        if (value is JsonPrimitive) {
+            return value.booleanOrNull ?: value.contentOrNull?.let {
+                when (it.lowercase()) {
+                    "1", "yes", "sim", "on" -> true
+                    "0", "no", "não", "nao", "off" -> false
+                    else -> null
+                }
+            }
+        }
+        val objectValue = value as? JsonObject ?: return null
+        return keys.firstNotNullOfOrNull { key -> objectValue[key]?.booleanFrom() }
+    }
+
+    private fun JsonElement?.intFrom(vararg keys: String): Int? {
+        val value = this ?: return null
+        if (value is JsonPrimitive) return value.intOrNull ?: value.contentOrNull?.toIntOrNull()
+        val objectValue = value as? JsonObject ?: return null
+        return keys.firstNotNullOfOrNull { key -> objectValue[key]?.intFrom() }
+    }
+
+    private fun JsonElement.asString(): String? =
+        (this as? JsonPrimitive)?.contentOrNull
 
     suspend fun signOut() {
         val userId = session?.user?.id

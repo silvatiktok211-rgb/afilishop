@@ -8,8 +8,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.afilishop.app.R
 
 object AfiliColors {
     val Orange = Color(0xFFFF6A00)
@@ -20,7 +23,19 @@ object AfiliColors {
     val Muted = Color(0xFF6B6D76)
     val Border = Color(0xFFECE8E3)
     val Card = Color.White
+    val DarkPage = Color(0xFF100F0E)
+    val DarkCard = Color(0xFF1C1A18)
 }
+
+private val Poppins = FontFamily(
+    Font(R.font.poppins_regular, FontWeight.Normal),
+    Font(R.font.poppins_semibold, FontWeight.SemiBold),
+    Font(R.font.poppins_black, FontWeight.Black),
+)
+
+private val Inter = FontFamily(
+    Font(R.font.inter_variable, FontWeight.Normal),
+)
 
 private val LightColors = lightColorScheme(
     primary = AfiliColors.Orange,
@@ -37,14 +52,17 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFA26E),
-    onPrimary = Color(0xFF4A1700),
-    primaryContainer = Color(0xFF7E3000),
-    onPrimaryContainer = Color(0xFFFFDBCA),
-    background = Color(0xFF17110E),
-    surface = Color(0xFF241A16),
-    onBackground = Color(0xFFF4DED2),
-    onSurface = Color(0xFFF4DED2)
+    primary = AfiliColors.Orange,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF532400),
+    onPrimaryContainer = Color(0xFFFFDDC9),
+    secondary = Color(0xFFFFB27D),
+    background = AfiliColors.DarkPage,
+    surface = AfiliColors.DarkCard,
+    onBackground = Color(0xFFF8EEE8),
+    onSurface = Color(0xFFF8EEE8),
+    outline = Color(0xFF48423E),
+    onSurfaceVariant = Color(0xFFC8BDB6),
 )
 
 enum class ThemeMode {
@@ -67,9 +85,21 @@ fun AfiliShopTheme(
         colorScheme = if (dark) DarkColors else LightColors,
         typography = Typography().run {
             copy(
-                headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
-                titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold),
-                titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                displayLarge = displayLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                displayMedium = displayMedium.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                displaySmall = displaySmall.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                headlineLarge = headlineLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                headlineMedium = headlineMedium.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                headlineSmall = headlineSmall.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                titleLarge = titleLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Black),
+                titleMedium = titleMedium.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
+                titleSmall = titleSmall.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
+                bodyLarge = bodyLarge.copy(fontFamily = Inter),
+                bodyMedium = bodyMedium.copy(fontFamily = Inter),
+                bodySmall = bodySmall.copy(fontFamily = Inter),
+                labelLarge = labelLarge.copy(fontFamily = Inter, fontWeight = FontWeight.SemiBold),
+                labelMedium = labelMedium.copy(fontFamily = Inter, fontWeight = FontWeight.SemiBold),
+                labelSmall = labelSmall.copy(fontFamily = Inter),
             )
         },
         shapes = Shapes(

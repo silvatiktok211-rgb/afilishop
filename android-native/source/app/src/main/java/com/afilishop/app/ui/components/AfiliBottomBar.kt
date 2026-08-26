@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +42,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.afilishop.app.ui.theme.AfiliColors
 
 private data class BottomDestination(
     val route: String,
@@ -62,7 +62,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     )
 
     Surface(
-        color = Color.White.copy(alpha = 0.98f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         tonalElevation = 0.dp,
         shadowElevation = 14.dp,
     ) {
@@ -134,7 +134,11 @@ private fun BottomItem(
         label = "bottom-rotation-${item.route}",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) AfiliColors.Orange else AfiliColors.Muted,
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
         label = "bottom-color-${item.route}",
     )
@@ -163,9 +167,9 @@ private fun BottomItem(
                         shadowElevation = 6f + (selectedProgress * 8f)
                     },
                 shape = CircleShape,
-                color = AfiliColors.Orange,
+                color = MaterialTheme.colorScheme.primary,
                 shadowElevation = 9.dp,
-                border = BorderStroke(4.dp, Color.White),
+                border = BorderStroke(4.dp, MaterialTheme.colorScheme.surface),
             ) {
                 Icon(
                     imageVector = item.icon,
@@ -192,7 +196,7 @@ private fun BottomItem(
                     modifier = Modifier
                         .size(width = 44.dp, height = 31.dp)
                         .clip(CircleShape)
-                        .background(AfiliColors.OrangeSoft.copy(alpha = selectedProgress))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = selectedProgress))
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -229,7 +233,7 @@ private fun BottomItem(
                         height = 3.dp,
                     )
                     .clip(CircleShape)
-                    .background(AfiliColors.Orange)
+                    .background(MaterialTheme.colorScheme.primary)
                     .graphicsLayer { alpha = selectedProgress },
             )
         }

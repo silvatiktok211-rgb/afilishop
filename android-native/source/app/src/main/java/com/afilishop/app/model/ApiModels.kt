@@ -2,6 +2,7 @@ package com.afilishop.app.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class Product(
@@ -18,8 +19,10 @@ data class Product(
     @SerialName("original_affiliate_url") val originalAffiliateUrl: String? = null,
     val description: String? = null,
     @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("user_id") val userId: String? = null,
     @SerialName("priority_tier") val priorityTier: Int? = 0,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    @Transient val sellerProfile: Profile? = null,
 )
 
 @Serializable
@@ -43,6 +46,7 @@ data class Banner(
 @Serializable
 data class Profile(
     val id: String,
+    val username: String? = null,
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val bio: String? = null,
@@ -99,6 +103,31 @@ data class HomePayload(
     val categories: List<Category> = emptyList(),
     val banners: List<Banner> = emptyList(),
     val premiumProducts: List<Product> = emptyList(),
+    val presentation: SitePresentation = SitePresentation(),
+)
+
+/** Conteúdo visual publicado no painel do site e consumido pelo app nativo. */
+@Serializable
+data class SitePresentation(
+    val brandName: String = "AfiliShop",
+    val logoUrl: String? = null,
+    val appIconUrl: String? = null,
+    val loginBackgroundUrl: String? = null,
+    val loginTitle: String? = null,
+    val loginSubtitle: String? = null,
+    val whatsappEnabled: Boolean = false,
+    val whatsappNumber: String? = null,
+    val whatsappMessage: String = "Olá! Vim pelo aplicativo AfiliShop.",
+    val systemAlertEnabled: Boolean = false,
+    val systemAlertTitle: String? = null,
+    val systemAlertMessage: String? = null,
+    val welcomeTitle: String? = null,
+    val welcomeSubtitle: String? = null,
+)
+
+data class ProductBoost(
+    val productId: String,
+    val weight: Int = 0,
 )
 
 /** Linha da vitrine Premium (`ml_products`) convertida para o modelo comum da loja. */
@@ -128,6 +157,7 @@ data class PremiumProductRow(
         discountPercentage = discountPercentage,
         affiliateUrl = affiliateLink,
         originalAffiliateUrl = originalAffiliateUrl,
+        userId = userId,
         priorityTier = 3,
     )
 }
