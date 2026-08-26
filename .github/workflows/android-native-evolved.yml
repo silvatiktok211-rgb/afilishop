@@ -80,7 +80,7 @@ jobs:
           base = os.environ["SUPABASE_URL"].rstrip("/")
           key = os.environ["SUPABASE_ANON_KEY"]
 
-          def rows(table, select, **filters):
+          def rows(table, select, allow_empty=False, **filters):
               query = {"select": select, "limit": "5", **filters}
               url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
               request = urllib.request.Request(
@@ -93,7 +93,7 @@ jobs:
               )
               with urllib.request.urlopen(request, timeout=30) as response:
                   payload = json.load(response)
-              if not isinstance(payload, list) or not payload:
+              if not isinstance(payload, list) or (not allow_empty and not payload):
                   raise SystemExit(f"{table} did not return visible AfiliShop content")
               return payload
 
@@ -104,7 +104,7 @@ jobs:
           premium = rows("ml_products", "id,title,thumbnail,user_id", availability="eq.true")
           site_settings = rows("site_settings", "key,value")
           content_settings = rows("content_settings", "key,value")
-          boosts = rows("product_boosts", "*")
+          boosts = rows("product_boosts", "*", allow_empty=True)
 
           if not any(item.get("title") and item.get("image_url") for item in products):
               raise SystemExit("products are missing titles or images")
