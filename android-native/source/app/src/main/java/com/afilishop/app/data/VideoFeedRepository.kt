@@ -6,6 +6,7 @@ import com.afilishop.app.model.SocialVideo
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.bearerAuth
@@ -19,6 +20,11 @@ class VideoFeedRepository {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(Android) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15_000
+            connectTimeoutMillis = 10_000
+            socketTimeoutMillis = 15_000
+        }
         install(ContentNegotiation) {
             json(
                 Json {
@@ -61,7 +67,7 @@ class VideoFeedRepository {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
                 bearerAuth(anonKey)
-                url.parameters.append("select", "id,username,display_name,avatar_url,bio,followers_count,following_count")
+                url.parameters.append("select", "id,display_name,avatar_url,bio,followers_count,following_count")
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()

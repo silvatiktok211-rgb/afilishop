@@ -69,11 +69,13 @@ jobs:
             echo "API_BASE_URL=https://afilishop.lovable.app"
           } >> "$GITHUB_ENV"
 
-      - name: Verify real public AfiliShop content
+      - name: Verify and bundle the complete live AfiliShop catalog
         run: |
           python3 - <<'PY'
+          import datetime
           import json
           import os
+          import pathlib
           import urllib.parse
           import urllib.request
 
@@ -81,27 +83,76 @@ jobs:
           key = os.environ["SUPABASE_ANON_KEY"]
 
           def rows(table, select, allow_empty=False, **filters):
-              query = {"select": select, "limit": "5", **filters}
-              url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
-              request = urllib.request.Request(
-                  url,
-                  headers={
-                      "apikey": key,
-                      "Authorization": f"Bearer {key}",
-                      "Accept": "application/json",
-                  },
-              )
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  payload = json.load(response)
-              if not isinstance(payload, list) or (not allow_empty and not payload):
+              result = []
+              offset = 0
+              while True:
+                  query = {
+                      "select": select,
+                      "limit": "1000",
+                      "offset": str(offset),
+                      **filters,
+                  }
+                  url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
+                  request = urllib.request.Request(
+                      url,
+                      headers={
+                          "apikey": key,
+                          "Authorization": f"Bearer {key}",
+                          "Accept": "application/json",
+                      },
+                  )
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      page = json.load(response)
+                  if not isinstance(page, list):
+                      raise SystemExit(f"{table} did not return a JSON array")
+                  result.extend(page)
+                  if len(page) < 1000:
+                      break
+                  offset += len(page)
+              if not allow_empty and not result:
                   raise SystemExit(f"{table} did not return visible AfiliShop content")
-              return payload
+              return result
 
-          products = rows("products", "id,title,image_url,price")
+          products = rows(
+              "products",
+              "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+              order="priority_tier.desc,created_at.desc",
+          )
           categories = rows("categories", "id,name,slug,icon")
-          banners = rows("banners", "id,media_url,title,type", is_active="eq.true")
-          videos = rows("social_videos", "id,video_url,thumbnail_url", is_active="eq.true")
-          premium = rows("ml_products", "id,title,thumbnail,user_id", availability="eq.true")
+          banners = rows(
+              "banners",
+              "id,type,media_url,title,subtitle,link_url",
+              is_active="eq.true",
+              order="sort_order.asc",
+          )
+          videos = rows(
+              "social_videos",
+              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+              is_active="eq.true",
+              order="created_at.desc",
+          )
+          premium = rows(
+              "ml_products",
+              "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+              availability="eq.true",
+              order="last_updated.desc",
+          )
+          profiles = rows(
+              "profiles_public",
+              "id,display_name,avatar_url,bio,followers_count,following_count",
+          )
+          plans = rows(
+              "subscription_plans",
+              "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
+              is_active="eq.true",
+              order="sort_order.asc",
+          )
+          plan_features = rows(
+              "plan_features",
+              "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
+              is_active="eq.true",
+              order="sort_order.asc",
+          )
           site_settings = rows("site_settings", "key,value")
           content_settings = rows("content_settings", "key,value")
           boosts = rows("product_boosts", "*", allow_empty=True)
@@ -113,6 +164,26 @@ jobs:
           if not any(item.get("video_url") for item in videos):
               raise SystemExit("active videos are missing media")
 
+          snapshot = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "products": products,
+              "categories": categories,
+              "banners": banners,
+              "premiumProducts": premium,
+              "profiles": profiles,
+              "videos": videos,
+              "plans": plans,
+              "planFeatures": plan_features,
+              "siteSettings": site_settings,
+              "contentSettings": content_settings,
+          }
+          snapshot_path = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
+          snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+          snapshot_path.write_text(
+              json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
+              encoding="utf-8",
+          )
+
           print(
               "Live AfiliShop content verified:",
               len(products), "products;",
@@ -122,7 +193,10 @@ jobs:
               len(premium), "premium products;",
               len(site_settings), "site settings;",
               len(content_settings), "content settings;",
-              len(boosts), "product boosts",
+              len(boosts), "product boosts;",
+              len(plans), "VIP plans;",
+              len(plan_features), "VIP benefits;",
+              snapshot_path.stat().st_size, "snapshot bytes",
           )
           PY
 
@@ -143,37 +217,90 @@ jobs:
       - name: Lint and unit tests
         run: ./gradlew lintDebug testDebugUnitTest --stacktrace
 
-      - name: Build native preview
-        run: ./gradlew clean assembleDebug --no-build-cache --rerun-tasks --stacktrace
+      - name: Build optimized installable Release and Android App Bundle
+        run: ./gradlew clean assembleRelease bundleRelease --no-build-cache --rerun-tasks --stacktrace
 
       - name: Verify complete app, Google login, motion and sync
         run: |
           python3 - <<'PY'
+          import json
           import os
           import pathlib
           import zipfile
 
-          apks = sorted(pathlib.Path("app/build/outputs/apk/debug").glob("*.apk"))
+          apks = sorted(pathlib.Path("app/build/outputs/apk/release").glob("*.apk"))
           if len(apks) != 1:
-              raise SystemExit(f"Expected one debug APK, found {len(apks)}")
+              raise SystemExit(f"Expected one optimized Release APK, found {len(apks)}")
+
+          bundles = sorted(pathlib.Path("app/build/outputs/bundle/release").glob("*.aab"))
+          if len(bundles) != 1 or bundles[0].stat().st_size == 0:
+              raise SystemExit("Expected one non-empty Android App Bundle")
 
           with zipfile.ZipFile(apks[0]) as apk:
               apk_names = set(apk.namelist())
+              snapshot_name = "assets/afilishop_bootstrap.json"
+              if snapshot_name not in apk_names:
+                  raise SystemExit("APK is missing the complete AfiliShop content snapshot")
+              snapshot = json.loads(apk.read(snapshot_name))
               dex_payload = b"".join(
                   apk.read(name)
                   for name in apk.namelist()
                   if name.startswith("classes") and name.endswith(".dex")
               )
 
-          expected_fonts = {
-              "res/font/inter_variable.ttf",
-              "res/font/poppins_black.ttf",
-              "res/font/poppins_regular.ttf",
-              "res/font/poppins_semibold.ttf",
+          packaged_abis = {
+              name.split("/")[1]
+              for name in apk_names
+              if name.startswith("lib/") and name.count("/") >= 2
           }
-          missing_fonts = expected_fonts - apk_names
-          if missing_fonts:
-              raise SystemExit("APK is missing AfiliShop fonts: " + ", ".join(sorted(missing_fonts)))
+          if packaged_abis != {"arm64-v8a", "armeabi-v7a"}:
+              raise SystemExit(f"Unexpected APK architectures: {sorted(packaged_abis)}")
+
+          expected_font_sources = {
+              "inter_variable.ttf",
+              "poppins_black.ttf",
+              "poppins_regular.ttf",
+              "poppins_semibold.ttf",
+          }
+          font_source_dir = pathlib.Path("app/src/main/res/font")
+          missing_font_sources = {
+              name for name in expected_font_sources
+              if not (font_source_dir / name).is_file()
+              or (font_source_dir / name).stat().st_size == 0
+          }
+          if missing_font_sources:
+              raise SystemExit(
+                  "AfiliShop source fonts are missing: "
+                  + ", ".join(sorted(missing_font_sources))
+              )
+
+          # AAPT2 shortens resource paths in optimized Release APKs, so validate
+          # the packaged font payload by type/count instead of its pre-optimization name.
+          packaged_fonts = {
+              name for name in apk_names
+              if name.startswith("res/") and name.lower().endswith((".ttf", ".otf"))
+          }
+          if len(packaged_fonts) < len(expected_font_sources):
+              raise SystemExit(
+                  f"Optimized APK packages only {len(packaged_fonts)} font files; "
+                  f"expected at least {len(expected_font_sources)}"
+              )
+
+          minimum_content = {
+              "products": 300,
+              "categories": 20,
+              "banners": 1,
+              "premiumProducts": 10,
+              "videos": 1,
+              "plans": 1,
+              "planFeatures": 1,
+          }
+          for section, minimum in minimum_content.items():
+              actual = len(snapshot.get(section, []))
+              if actual < minimum:
+                  raise SystemExit(
+                      f"APK snapshot has only {actual} {section}; expected at least {minimum}"
+                  )
 
           for name in ("SUPABASE_URL", "SUPABASE_ANON_KEY"):
               value = os.environ.get(name, "")
@@ -184,15 +311,19 @@ jobs:
               if not value or value.encode() not in dex_payload:
                   raise SystemExit(f"APK is missing the site's {name}")
 
+          required_sources = (
+              "HomeScreen.kt",
+              "VideosScreen.kt",
+              "ProfileScreen.kt",
+              "VipScreen.kt",
+              "CommunityScreen.kt",
+          )
+          screens_dir = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens")
+          missing_sources = [name for name in required_sources if not (screens_dir / name).is_file()]
+          if missing_sources:
+              raise SystemExit("Missing native screens: " + ", ".join(missing_sources))
+
           markers = {
-              "home": b"Lcom/afilishop/app/ui/screens/HomeScreenKt;",
-              "videos": b"Lcom/afilishop/app/ui/screens/VideosScreenKt;",
-              "profile": b"Lcom/afilishop/app/ui/screens/ProfileScreenKt;",
-              "vip": b"Lcom/afilishop/app/ui/screens/VipScreenKt;",
-              "community": b"Lcom/afilishop/app/ui/screens/CommunityScreenKt;",
-              "Google OAuth": b"Lcom/afilishop/app/auth/OAuthDeepLink;",
-              "site sync": b"Lcom/afilishop/app/ui/components/SiteSyncEffectKt;",
-              "animated icons": b"Lcom/afilishop/app/ui/components/AfiliBottomBarKt;",
               "site product layout": "Produtos Premium".encode(),
               "site video layout": "Vídeos dos Premium".encode(),
               "site discovery grid": "Para você".encode(),
@@ -200,7 +331,8 @@ jobs:
               "site settings": b"site_settings",
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
-              "direct Google return": b"afilishop://oauth-callback",
+              "allowed Google return": b"mobile-oauth-callback.html",
+              "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
           }
           missing = [name for name, marker in markers.items() if marker not in dex_payload]
@@ -213,8 +345,10 @@ jobs:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
-          if "mobile-oauth-callback.html" in repository_source:
-              raise SystemExit("Google OAuth still depends on the intermediary web callback")
+          if 'Uri.parse("$appUrl/mobile-oauth-callback.html")' not in repository_source:
+              raise SystemExit("Google OAuth does not use the Lovable-allowed HTTPS callback")
+          if 'Uri.parse("afilishop://oauth-callback")' in repository_source:
+              raise SystemExit("Google OAuth still sends a forbidden custom redirect URI")
           for table in ("site_settings", "content_settings", "product_boosts", "profiles_public"):
               if table not in repository_source:
                   raise SystemExit(f"Home synchronization is missing {table}")
@@ -223,11 +357,39 @@ jobs:
               source = pathlib.Path("app/src/main/java/com/afilishop/app/data", source_name).read_text()
               if "bearerAuth(anonKey)" not in source:
                   raise SystemExit(f"{source_name} is missing the public Authorization header")
+              if "id,username" in source:
+                  raise SystemExit(f"{source_name} still selects the nonexistent username column")
+          if "id,username" in repository_source:
+              raise SystemExit("Home sync still selects the nonexistent username column")
+
+          gradle_source = pathlib.Path("app/build.gradle").read_text()
+          for marker in (
+              'applicationIdSuffix ".debug"',
+              "signingConfig signingConfigs.debug",
+              "minifyEnabled true",
+              "shrinkResources true",
+              'abiFilters "arm64-v8a", "armeabi-v7a"',
+              "io.agora.rtc:full-rtc-basic:4.5.0",
+              'id "org.jetbrains.kotlin.plugin.serialization"',
+          ):
+              if marker not in gradle_source:
+                  raise SystemExit(f"Optimized Release configuration is missing {marker}")
+          if "io.agora.rtc:full-sdk" in gradle_source:
+              raise SystemExit("Unused Agora extension bundle is still packaged")
+
+          callback_source = pathlib.Path("../../public/mobile-oauth-callback.html").read_text()
+          for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug"):
+              if marker not in callback_source:
+                  raise SystemExit(f"Mobile OAuth bridge is missing {marker}")
           live_gift_queries = [line for line in repository_source.splitlines() if "getTable<LiveGift>" in line]
           if len(live_gift_queries) != 1 or "benefits" in live_gift_queries[0]:
               raise SystemExit("live_gifts query still selects the nonexistent benefits column")
 
-          print(f"Verified complete AfiliShop preview: {apks[0]} ({apks[0].stat().st_size} bytes)")
+          print(
+              f"Verified complete optimized AfiliShop Release: {apks[0]} "
+              f"({apks[0].stat().st_size} bytes); AAB: {bundles[0]} "
+              f"({bundles[0].stat().st_size} bytes)"
+          )
           PY
 
       - name: Publish installable APK as a private prerelease asset
@@ -235,22 +397,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.0.apk"
-          tag="android-native-v1.3.0"
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.1.apk"
+          tag="android-native-v1.3.1"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.0" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.1" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.0" \
-              --title "AfiliShop Android v1.3.0" \
-              --notes "APK nativo completo, sincronizado com o site e com retorno direto do Google OAuth." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.1" \
+              --title "AfiliShop Android v1.3.1" \
+              --notes "APK nativo com catálogo real completo embarcado, sincronização contínua e retorno Google OAuth pelo callback HTTPS permitido." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.0.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.1.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -267,6 +429,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: afilishop-native-full-sync-brand
-          path: android-native/source/app/build/outputs/apk/debug/*.apk
+          path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1

@@ -91,6 +91,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
     init {
+        val startupHome = repository.startupHome()
+        val startupVideos = repository.startupVideos()
+        val hasStartupContent = startupHome.products.isNotEmpty() ||
+            startupHome.premiumProducts.isNotEmpty() ||
+            startupHome.categories.isNotEmpty() ||
+            startupHome.banners.isNotEmpty() ||
+            startupVideos.isNotEmpty()
+        if (hasStartupContent) {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                home = startupHome,
+                videos = startupVideos,
+            )
+        }
         restoreSession()
         refresh()
     }

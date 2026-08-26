@@ -61,6 +61,7 @@ import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
@@ -82,9 +83,26 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+
+@Serializable
+internal data class BundledContentSnapshot(
+    val generatedAt: String? = null,
+    val products: List<Product> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val banners: List<Banner> = emptyList(),
+    val premiumProducts: List<PremiumProductRow> = emptyList(),
+    val profiles: List<Profile> = emptyList(),
+    val videos: List<SocialVideo> = emptyList(),
+    val plans: List<SubscriptionPlan> = emptyList(),
+    val planFeatures: List<PlanFeature> = emptyList(),
+    val siteSettings: List<JsonObject> = emptyList(),
+    val contentSettings: List<JsonObject> = emptyList(),
+)
 
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -103,14 +121,31 @@ class AfiliShopRepository(context: Context) {
         explicitNulls = false
     }
     private val client = HttpClient(Android) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15_000
+            connectTimeoutMillis = 10_000
+            socketTimeoutMillis = 15_000
+        }
         install(ContentNegotiation) {
             json(wireJson)
         }
         expectSuccess = false
     }
+    private val bundledContent: BundledContentSnapshot by lazy {
+        runCatching {
+            appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
+                wireJson.decodeFromString<BundledContentSnapshot>(reader.readText())
+            }
+        }.getOrDefault(BundledContentSnapshot())
+    }
 
     var session: AuthSession? = null
         private set
+
+    /** Conteúdo real do site empacotado no build para a primeira tela não esperar rede. */
+    fun startupHome(): HomePayload = bundledHome()
+
+    fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
     fun googleOAuthUrl(): String? {
         val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
@@ -123,7 +158,7 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        val callbackUri = Uri.parse("afilishop://oauth-callback").buildUpon()
+        val callbackUri = Uri.parse("$appUrl/mobile-oauth-callback.html").buildUpon()
             .appendQueryParameter("oauth_state", state)
             .build()
             .toString()
@@ -221,7 +256,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadHome(): HomePayload {
-        if (!configured) return DemoData.home
+        if (!configured) return bundledHome()
         return coroutineScope {
             val productsRequest = async {
                 runCatching {
@@ -229,7 +264,7 @@ class AfiliShopRepository(context: Context) {
                         "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
                         "order" to "priority_tier.desc,created_at.desc",
                     ), pageSize = 1_000)
-                }.getOrElse { emptyList() }
+                }.getOrElse { emptyList() }.ifEmpty { bundledContent.products }
             }
             val categoriesRequest = async {
                 runCatching {
@@ -237,7 +272,7 @@ class AfiliShopRepository(context: Context) {
                         "select" to "id,name,slug,icon",
                         "order" to "name.asc",
                     ), pageSize = 1_000)
-                }.getOrElse { emptyList() }
+                }.getOrElse { emptyList() }.ifEmpty { bundledContent.categories }
             }
             val bannersRequest = async {
                 runCatching {
@@ -246,7 +281,7 @@ class AfiliShopRepository(context: Context) {
                         "is_active" to "eq.true",
                         "order" to "sort_order.asc",
                     ), pageSize = 1_000)
-                }.getOrElse { emptyList() }
+                }.getOrElse { emptyList() }.ifEmpty { bundledContent.banners }
             }
             val premiumRequest = async {
                 runCatching {
@@ -254,30 +289,34 @@ class AfiliShopRepository(context: Context) {
                         "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
                         "availability" to "eq.true",
                         "order" to "last_updated.desc",
-                    ), pageSize = 1_000)
+                    ), pageSize = 1_000).ifEmpty { bundledContent.premiumProducts }
                     val creatorIds = rows.mapNotNull { it.userId }.distinct()
                     val creators = if (creatorIds.isEmpty()) {
                         emptyMap()
                     } else {
-                        getAllTable<Profile>("profiles_public", mapOf(
-                            "select" to "id,username,display_name,avatar_url,bio,followers_count,following_count",
-                            "id" to "in.(${creatorIds.joinToString(",")})",
-                        ), pageSize = 1_000).associateBy { it.id }
+                        runCatching {
+                            getAllTable<Profile>("profiles_public", mapOf(
+                                "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                                "id" to "in.(${creatorIds.joinToString(",")})",
+                            ), pageSize = 1_000)
+                        }.getOrElse { emptyList() }
+                            .ifEmpty { bundledContent.profiles }
+                            .associateBy { it.id }
                     }
                     rows.map { row ->
                         row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
                     }
-                }.getOrElse { emptyList() }
+                }.getOrElse { bundledPremiumProducts() }
             }
             val siteSettingsRequest = async {
                 runCatching {
                     getAllTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
-                }.getOrElse { emptyList() }
+                }.getOrElse { emptyList() }.ifEmpty { bundledContent.siteSettings }
             }
             val contentSettingsRequest = async {
                 runCatching {
                     getAllTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
-                }.getOrElse { emptyList() }
+                }.getOrElse { emptyList() }.ifEmpty { bundledContent.contentSettings }
             }
             val boostsRequest = async {
                 runCatching {
@@ -310,7 +349,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
-        if (!configured) return DemoData.home.products
+        if (!configured) return bundledContent.products.filter { it.categoryId == categoryId }
         return runCatching {
             getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
@@ -318,12 +357,13 @@ class AfiliShopRepository(context: Context) {
                 "order" to "priority_tier.desc,created_at.desc",
             ))
         }.getOrElse { emptyList() }
+            .ifEmpty { bundledContent.products.filter { it.categoryId == categoryId } }
     }
 
     suspend fun searchProducts(query: String): List<Product> {
         if (query.isBlank()) return loadHome().products
         if (!configured) {
-            return DemoData.home.products.filter {
+            return bundledContent.products.filter {
                 it.title.contains(query.trim(), ignoreCase = true)
             }
         }
@@ -334,10 +374,15 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
             ), pageSize = 100)
         }.getOrElse { emptyList() }
+            .ifEmpty {
+                bundledContent.products.filter {
+                    it.title.contains(query.trim(), ignoreCase = true)
+                }
+            }
     }
 
     suspend fun getProduct(id: String): Product? {
-        if (!configured) return DemoData.home.products.firstOrNull { it.id == id }
+        if (!configured) return bundledProduct(id)
         return runCatching {
             val regular = getTable<Product>("products", mapOf(
                 "select" to "id,title,description,price,currency,image_url,images,affiliate_url,original_affiliate_url,old_price,discount_percentage,free_shipping,category_id",
@@ -350,11 +395,11 @@ class AfiliShopRepository(context: Context) {
                 "availability" to "eq.true",
                 "limit" to "1",
             )).firstOrNull()?.toProduct()
-        }.getOrNull()
+        }.getOrNull() ?: bundledProduct(id)
     }
 
     suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return DemoData.videos
+        if (!configured) return bundledContent.videos
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
@@ -363,7 +408,7 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { emptyList() }
+        }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
     }
 
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
@@ -459,19 +504,21 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadPlans(): List<SubscriptionPlan> {
-        if (!configured) return emptyList()
-        return runCatching { getTable<SubscriptionPlan>("subscription_plans", mapOf("select" to "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits", "is_active" to "eq.true", "order" to "sort_order.asc")) }.getOrElse { emptyList() }
+        if (!configured) return bundledContent.plans
+        return runCatching { getTable<SubscriptionPlan>("subscription_plans", mapOf("select" to "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits", "is_active" to "eq.true", "order" to "sort_order.asc")) }
+            .getOrElse { emptyList() }
+            .ifEmpty { bundledContent.plans }
     }
 
     suspend fun loadPlanFeatures(): List<PlanFeature> {
-        if (!configured) return emptyList()
+        if (!configured) return bundledContent.planFeatures
         return runCatching {
             getTable<PlanFeature>("plan_features", mapOf(
                 "select" to "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
                 "is_active" to "eq.true",
                 "order" to "sort_order.asc",
             ))
-        }.getOrElse { emptyList() }
+        }.getOrElse { emptyList() }.ifEmpty { bundledContent.planFeatures }
     }
 
     suspend fun listProductComments(productId: String): List<ProductComment> {
@@ -875,6 +922,28 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
+    private fun bundledPremiumProducts(): List<Product> {
+        val creators = bundledContent.profiles.associateBy { it.id }
+        return bundledContent.premiumProducts.map { row ->
+            row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
+        }
+    }
+
+    private fun bundledHome(): HomePayload = HomePayload(
+        products = bundledContent.products,
+        categories = bundledContent.categories,
+        banners = bundledContent.banners,
+        premiumProducts = bundledPremiumProducts(),
+        presentation = parsePresentation(
+            bundledContent.siteSettings,
+            bundledContent.contentSettings,
+        ),
+    )
+
+    private fun bundledProduct(id: String): Product? =
+        bundledContent.products.firstOrNull { it.id == id }
+            ?: bundledPremiumProducts().firstOrNull { it.id == id }
+
     private fun JsonElement?.stringFrom(vararg keys: String): String? {
         val value = this ?: return null
         if (value is JsonPrimitive) return value.contentOrNull?.takeIf(String::isNotBlank)
@@ -959,6 +1028,7 @@ class AfiliShopRepository(context: Context) {
         return response.body()
     }
     private companion object {
+        const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }

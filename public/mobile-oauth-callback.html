@@ -18,17 +18,34 @@
   <main>
     <h1>AfiliShop</h1>
     <p id="status">Concluindo seu login com Google…</p>
-    <a id="open-app" hidden>Abrir o aplicativo</a>
+    <a id="open-app">Voltar para o aplicativo</a>
   </main>
   <script>
     (() => {
-      const appUrl = "afilishop://oauth-callback" + window.location.search + window.location.hash;
+      const parameters = new URLSearchParams(window.location.search);
+      new URLSearchParams(window.location.hash.replace(/^#/, "")).forEach((value, key) => {
+        parameters.set(key, value);
+      });
+
+      // Coloca todos os dados no query string: o fragmento seria reservado pela
+      // sintaxe intent:// do Android e poderia perder a sessão no retorno.
+      const query = parameters.toString();
+      const appUrl = "afilishop://oauth-callback" + (query ? "?" + query : "");
+      const intentUrl = "intent://oauth-callback" + (query ? "?" + query : "") +
+        "#Intent;scheme=afilishop;package=com.afilishop.app.debug;end";
       const button = document.getElementById("open-app");
       button.href = appUrl;
-      window.location.replace(appUrl);
+
+      // O pacote explícito evita que o Chrome engula silenciosamente o retorno.
+      // O botão continua com o deep link genérico como alternativa manual.
+      if (/Android/i.test(navigator.userAgent)) {
+        window.location.replace(intentUrl);
+      } else {
+        window.location.replace(appUrl);
+      }
       window.setTimeout(() => {
-        document.getElementById("status").textContent = "Login concluído. Toque abaixo para voltar ao aplicativo.";
-        button.hidden = false;
+        document.getElementById("status").textContent =
+          "Login concluído. Se o app não abriu sozinho, toque no botão.";
       }, 1200);
     })();
   </script>

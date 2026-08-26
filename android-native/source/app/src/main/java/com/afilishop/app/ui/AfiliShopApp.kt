@@ -233,7 +233,6 @@ fun AfiliShopApp(
                         navController.navigate(if (state.user == null) "login" else "notifications")
                     },
                     onCommunity = { navController.navigate("community") },
-                    onSettings = { navController.navigate("settings") },
                     onToggleTheme = {
                         onThemeModeChange(
                             if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
