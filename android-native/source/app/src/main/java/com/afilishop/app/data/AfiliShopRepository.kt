@@ -217,7 +217,7 @@ class AfiliShopRepository(context: Context) {
                         "order" to "priority_tier.desc,created_at.desc",
                         "limit" to "120",
                     ))
-                }.getOrElse { DemoData.home.products }
+                }.getOrElse { emptyList() }
             }
             val categoriesRequest = async {
                 runCatching {
@@ -225,7 +225,7 @@ class AfiliShopRepository(context: Context) {
                         "select" to "id,name,slug,icon",
                         "order" to "name.asc",
                     ))
-                }.getOrElse { DemoData.home.categories }
+                }.getOrElse { emptyList() }
             }
             val bannersRequest = async {
                 runCatching {
@@ -234,7 +234,7 @@ class AfiliShopRepository(context: Context) {
                         "is_active" to "eq.true",
                         "order" to "sort_order.asc",
                     ))
-                }.getOrElse { DemoData.home.banners }
+                }.getOrElse { emptyList() }
             }
             val premiumRequest = async {
                 runCatching {
@@ -253,9 +253,9 @@ class AfiliShopRepository(context: Context) {
             val premium = premiumRequest.await()
 
             HomePayload(
-                products = products.ifEmpty { DemoData.home.products },
-                categories = categories.ifEmpty { DemoData.home.categories },
-                banners = banners.ifEmpty { DemoData.home.banners },
+                products = products,
+                categories = categories,
+                banners = banners,
                 premiumProducts = premium.ifEmpty {
                     products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
                 },
@@ -318,8 +318,7 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { DemoData.videos }
-            .ifEmpty { DemoData.videos }
+        }.getOrElse { emptyList() }
     }
 
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {

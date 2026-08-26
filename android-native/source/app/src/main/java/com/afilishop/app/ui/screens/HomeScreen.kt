@@ -145,8 +145,13 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var searchText by rememberSaveable { mutableStateOf("") }
-    val premiumProducts = state.home.premiumProducts.ifEmpty {
-        state.home.products.filter { (it.priorityTier ?: 0) > 0 }
+    val searching = searchText.isNotBlank()
+    val premiumProducts = if (searching) {
+        emptyList()
+    } else {
+        state.home.premiumProducts.ifEmpty {
+            state.home.products.filter { (it.priorityTier ?: 0) > 0 }
+        }
     }
     val premiumIds = premiumProducts.mapTo(mutableSetOf()) { it.id }
     val catalogProducts = state.home.products.filterNot { it.id in premiumIds }
