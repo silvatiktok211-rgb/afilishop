@@ -59,10 +59,17 @@ export const getRouter = () => {
     routeTree,
     context: {},
     scrollRestoration: true,
+    // Pré-carrega a rota assim que o usuário demonstra intenção (hover/touch).
     defaultPreload: "intent",
-    defaultPreloadStaleTime: 0,
+    defaultPreloadDelay: 30,
+    // Reaproveita dados já carregados por 60s: navegação volta instantânea
+    // em vez de refazer todas as queries a cada clique.
+    defaultStaleTime: 60_000,
+    defaultPreloadStaleTime: 60_000,
+    defaultGcTime: 5 * 60_000,
     defaultErrorComponent: DefaultErrorComponent,
   });
 
   return router;
 };
+
