@@ -382,8 +382,18 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
     unique.push(product);
     if (unique.length >= 3) break;
   }
+
+  if (!unique.length) {
+    try {
+      const fallback = await searchMercadoLivreByName(query);
+      return fallback.slice(0, 3);
+    } catch {
+      return [];
+    }
+  }
   return unique;
 }
+
 
 export async function categoryPathAuthenticated(db: SupabaseLike, categoryId: string | null): Promise<string[]> {
   if (!categoryId) return [];
