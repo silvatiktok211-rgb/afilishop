@@ -256,15 +256,35 @@ jobs:
           if packaged_abis != {"arm64-v8a", "armeabi-v7a"}:
               raise SystemExit(f"Unexpected APK architectures: {sorted(packaged_abis)}")
 
-          expected_fonts = {
-              "res/font/inter_variable.ttf",
-              "res/font/poppins_black.ttf",
-              "res/font/poppins_regular.ttf",
-              "res/font/poppins_semibold.ttf",
+          expected_font_sources = {
+              "inter_variable.ttf",
+              "poppins_black.ttf",
+              "poppins_regular.ttf",
+              "poppins_semibold.ttf",
           }
-          missing_fonts = expected_fonts - apk_names
-          if missing_fonts:
-              raise SystemExit("APK is missing AfiliShop fonts: " + ", ".join(sorted(missing_fonts)))
+          font_source_dir = pathlib.Path("app/src/main/res/font")
+          missing_font_sources = {
+              name for name in expected_font_sources
+              if not (font_source_dir / name).is_file()
+              or (font_source_dir / name).stat().st_size == 0
+          }
+          if missing_font_sources:
+              raise SystemExit(
+                  "AfiliShop source fonts are missing: "
+                  + ", ".join(sorted(missing_font_sources))
+              )
+
+          # AAPT2 shortens resource paths in optimized Release APKs, so validate
+          # the packaged font payload by type/count instead of its pre-optimization name.
+          packaged_fonts = {
+              name for name in apk_names
+              if name.startswith("res/") and name.lower().endswith((".ttf", ".otf"))
+          }
+          if len(packaged_fonts) < len(expected_font_sources):
+              raise SystemExit(
+                  f"Optimized APK packages only {len(packaged_fonts)} font files; "
+                  f"expected at least {len(expected_font_sources)}"
+              )
 
           minimum_content = {
               "products": 300,
