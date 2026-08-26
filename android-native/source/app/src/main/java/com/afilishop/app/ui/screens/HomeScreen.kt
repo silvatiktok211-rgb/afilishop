@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Groups
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -150,7 +148,6 @@ fun HomeScreen(
     onAccount: () -> Unit,
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
-    onSettings: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -240,12 +237,6 @@ fun HomeScreen(
                             }
                             IconButton(onClick = onNotifications) {
                                 Icon(Icons.Default.NotificationsNone, "Notificações")
-                            }
-                            IconButton(onClick = onSettings) {
-                                Icon(Icons.Default.Settings, "Configurações")
-                            }
-                            IconButton(onClick = onAccount) {
-                                Icon(Icons.Default.AccountCircle, if (state.user == null) "Entrar" else "Conta")
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
