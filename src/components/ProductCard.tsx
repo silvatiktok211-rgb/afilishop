@@ -131,12 +131,14 @@ export const ProductCard = memo(function ProductCard({
         >
           {product.image_url ? (
             <img
-              src={product.image_url}
+              src={thumbUrl(product.image_url)}
               alt={product.title}
               loading="lazy"
               decoding="async"
+              sizes="(max-width: 640px) 45vw, 200px"
               className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-[1.04]"
             />
+
           ) : (
             <span className="flex h-full w-full items-center justify-center text-muted-foreground">
               <ImageIcon className="h-10 w-10" />
