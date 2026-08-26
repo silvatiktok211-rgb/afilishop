@@ -19,11 +19,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          asset_id="$(gh api repos/${GITHUB_REPOSITORY}/releases/tags/android-native-v1.3.1 +            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.1.apk") | .id')"
+          asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/android-native-v1.3.1" --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.1.apk") | .id')"
           test -n "$asset_id"
 
           headers="$(mktemp)"
-          curl --silent --show-error --dump-header "$headers" --output /dev/null +            -H "Authorization: Bearer $GH_TOKEN" +            -H "Accept: application/octet-stream" +            -H "X-GitHub-Api-Version: 2022-11-28" +            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$asset_id"
+          curl --silent --show-error --dump-header "$headers" --output /dev/null -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -H "X-GitHub-Api-Version: 2022-11-28" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/$asset_id"
           signed_url="$(sed -n 's/^location: //Ip' "$headers" | tr -d '\r' | tail -n 1)"
           test -n "$signed_url"
 
