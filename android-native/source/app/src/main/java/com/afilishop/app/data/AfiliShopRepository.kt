@@ -61,6 +61,7 @@ import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
@@ -120,6 +121,11 @@ class AfiliShopRepository(context: Context) {
         explicitNulls = false
     }
     private val client = HttpClient(Android) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15_000
+            connectTimeoutMillis = 10_000
+            socketTimeoutMillis = 15_000
+        }
         install(ContentNegotiation) {
             json(wireJson)
         }
@@ -135,6 +141,11 @@ class AfiliShopRepository(context: Context) {
 
     var session: AuthSession? = null
         private set
+
+    /** Conteúdo real do site empacotado no build para a primeira tela não esperar rede. */
+    fun startupHome(): HomePayload = bundledHome()
+
+    fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
     fun googleOAuthUrl(): String? {
         val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')

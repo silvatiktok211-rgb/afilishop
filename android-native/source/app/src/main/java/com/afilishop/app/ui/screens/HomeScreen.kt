@@ -165,15 +165,21 @@ fun HomeScreen(
         ?.let(::resolvedSiteUrl)
         ?: siteUrl(BRAND_LOGO_PATH)
     val searching = searchText.isNotBlank()
-    val premiumProducts = if (searching) {
-        emptyList()
-    } else {
-        state.home.premiumProducts.ifEmpty {
-            state.home.products.filter { (it.priorityTier ?: 0) > 0 }
+    val premiumProducts = remember(searching, state.home.premiumProducts, state.home.products) {
+        if (searching) {
+            emptyList()
+        } else {
+            state.home.premiumProducts.ifEmpty {
+                state.home.products.filter { (it.priorityTier ?: 0) > 0 }
+            }
         }
     }
-    val premiumIds = premiumProducts.mapTo(mutableSetOf()) { it.id }
-    val catalogProducts = state.home.products.filterNot { it.id in premiumIds }
+    val premiumIds = remember(premiumProducts) {
+        premiumProducts.mapTo(mutableSetOf()) { it.id }
+    }
+    val catalogProducts = remember(state.home.products, premiumIds) {
+        state.home.products.filterNot { it.id in premiumIds }
+    }
     val hasContent = state.home.products.isNotEmpty() ||
         premiumProducts.isNotEmpty() ||
         state.home.categories.isNotEmpty() ||

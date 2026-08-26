@@ -217,8 +217,8 @@ jobs:
       - name: Lint and unit tests
         run: ./gradlew lintDebug testDebugUnitTest --stacktrace
 
-      - name: Build native preview
-        run: ./gradlew clean assembleDebug --no-build-cache --rerun-tasks --stacktrace
+      - name: Build optimized installable Release and Android App Bundle
+        run: ./gradlew clean assembleRelease bundleRelease --no-build-cache --rerun-tasks --stacktrace
 
       - name: Verify complete app, Google login, motion and sync
         run: |
@@ -228,9 +228,13 @@ jobs:
           import pathlib
           import zipfile
 
-          apks = sorted(pathlib.Path("app/build/outputs/apk/debug").glob("*.apk"))
+          apks = sorted(pathlib.Path("app/build/outputs/apk/release").glob("*.apk"))
           if len(apks) != 1:
-              raise SystemExit(f"Expected one debug APK, found {len(apks)}")
+              raise SystemExit(f"Expected one optimized Release APK, found {len(apks)}")
+
+          bundles = sorted(pathlib.Path("app/build/outputs/bundle/release").glob("*.aab"))
+          if len(bundles) != 1 or bundles[0].stat().st_size == 0:
+              raise SystemExit("Expected one non-empty Android App Bundle")
 
           with zipfile.ZipFile(apks[0]) as apk:
               apk_names = set(apk.namelist())
@@ -243,6 +247,14 @@ jobs:
                   for name in apk.namelist()
                   if name.startswith("classes") and name.endswith(".dex")
               )
+
+          packaged_abis = {
+              name.split("/")[1]
+              for name in apk_names
+              if name.startswith("lib/") and name.count("/") >= 2
+          }
+          if packaged_abis != {"arm64-v8a", "armeabi-v7a"}:
+              raise SystemExit(f"Unexpected APK architectures: {sorted(packaged_abis)}")
 
           expected_fonts = {
               "res/font/inter_variable.ttf",
@@ -279,15 +291,19 @@ jobs:
               if not value or value.encode() not in dex_payload:
                   raise SystemExit(f"APK is missing the site's {name}")
 
+          required_sources = (
+              "HomeScreen.kt",
+              "VideosScreen.kt",
+              "ProfileScreen.kt",
+              "VipScreen.kt",
+              "CommunityScreen.kt",
+          )
+          screens_dir = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens")
+          missing_sources = [name for name in required_sources if not (screens_dir / name).is_file()]
+          if missing_sources:
+              raise SystemExit("Missing native screens: " + ", ".join(missing_sources))
+
           markers = {
-              "home": b"Lcom/afilishop/app/ui/screens/HomeScreenKt;",
-              "videos": b"Lcom/afilishop/app/ui/screens/VideosScreenKt;",
-              "profile": b"Lcom/afilishop/app/ui/screens/ProfileScreenKt;",
-              "vip": b"Lcom/afilishop/app/ui/screens/VipScreenKt;",
-              "community": b"Lcom/afilishop/app/ui/screens/CommunityScreenKt;",
-              "Google OAuth": b"Lcom/afilishop/app/auth/OAuthDeepLink;",
-              "site sync": b"Lcom/afilishop/app/ui/components/SiteSyncEffectKt;",
-              "animated icons": b"Lcom/afilishop/app/ui/components/AfiliBottomBarKt;",
               "site product layout": "Produtos Premium".encode(),
               "site video layout": "Vídeos dos Premium".encode(),
               "site discovery grid": "Para você".encode(),
@@ -326,6 +342,20 @@ jobs:
           if "id,username" in repository_source:
               raise SystemExit("Home sync still selects the nonexistent username column")
 
+          gradle_source = pathlib.Path("app/build.gradle").read_text()
+          for marker in (
+              'applicationIdSuffix ".debug"',
+              "signingConfig signingConfigs.debug",
+              "minifyEnabled true",
+              "shrinkResources true",
+              'abiFilters "arm64-v8a", "armeabi-v7a"',
+              "io.agora.rtc:full-rtc-basic:4.5.0",
+          ):
+              if marker not in gradle_source:
+                  raise SystemExit(f"Optimized Release configuration is missing {marker}")
+          if "io.agora.rtc:full-sdk" in gradle_source:
+              raise SystemExit("Unused Agora extension bundle is still packaged")
+
           callback_source = pathlib.Path("../../public/mobile-oauth-callback.html").read_text()
           for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug"):
               if marker not in callback_source:
@@ -334,7 +364,11 @@ jobs:
           if len(live_gift_queries) != 1 or "benefits" in live_gift_queries[0]:
               raise SystemExit("live_gifts query still selects the nonexistent benefits column")
 
-          print(f"Verified complete AfiliShop preview: {apks[0]} ({apks[0].stat().st_size} bytes)")
+          print(
+              f"Verified complete optimized AfiliShop Release: {apks[0]} "
+              f"({apks[0].stat().st_size} bytes); AAB: {bundles[0]} "
+              f"({bundles[0].stat().st_size} bytes)"
+          )
           PY
 
       - name: Publish installable APK as a private prerelease asset
@@ -342,7 +376,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           asset="AfiliShop-Completo-Sincronizado-v1.3.1.apk"
           tag="android-native-v1.3.1"
           cp "$apk" "$asset"
@@ -374,6 +408,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: afilishop-native-full-sync-brand
-          path: android-native/source/app/build/outputs/apk/debug/*.apk
+          path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
