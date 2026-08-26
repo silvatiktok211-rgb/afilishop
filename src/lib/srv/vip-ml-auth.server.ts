@@ -4,7 +4,9 @@ import {
   normalizeMLB,
   normalizeMLBU,
   resolveDirectInput,
+  resolveShareUrl,
   searchMercadoLivreByName,
+
   type VipResolvedProduct,
 } from "@/lib/srv/vip-ml.server";
 
@@ -315,18 +317,51 @@ function relevance(title: string, query: string): number {
   return hits / wanted.length;
 }
 
+/**
+ * Títulos exatos do Mercado Livre são longos e o catálogo costuma não casar
+ * com a frase inteira. Geramos variações progressivamente mais curtas até
+ * obter resultados.
+ */
+function queryVariants(query: string): string[] {
+  const clean = query.replace(/\s+/g, " ").trim();
+  const tokens = clean.split(" ");
+  const variants = [clean];
+  for (const size of [10, 7, 5, 3]) {
+    if (tokens.length > size) variants.push(tokens.slice(0, size).join(" "));
+  }
+  return Array.from(new Set(variants.filter((v) => v.length >= 3)));
+}
+
 export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, query: string): Promise<VipResolvedProduct[]> {
   const domain = await discoverDomain(db, query);
   const domainFilter = domain ? `&domain_id=${encodeURIComponent(domain)}` : "";
-  const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=40${domainFilter}`);
-  const rows = Array.isArray(search?.results) ? search.results : [];
 
-  const ranked = rows
+  let rows: any[] = [];
+  for (const variant of queryVariants(query)) {
+    const search = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(variant)}&limit=40${domainFilter}`);
+    rows = Array.isArray(search?.results) ? search.results : [];
+    if (rows.length) break;
+    if (domainFilter) {
+      const plain = await proxyJson(db, `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(variant)}&limit=40`);
+      rows = Array.isArray(plain?.results) ? plain.results : [];
+      if (rows.length) break;
+    }
+  }
+
+  let ranked = rows
     .filter((row: any) => !domain || !row?.domain_id || String(row.domain_id) === domain)
     .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
-    .filter((x: any) => x.score >= (domain ? 0.2 : 0.5))
+    .filter((x: any) => x.score >= (domain ? 0.2 : 0.4))
     .sort((a: any, b: any) => b.score - a.score)
     .slice(0, 10);
+
+  if (!ranked.length && rows.length) {
+    ranked = rows
+      .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
+      .sort((a: any, b: any) => b.score - a.score)
+      .slice(0, 6);
+  }
+
 
   const resolved = await Promise.all(ranked.map(async ({ row }: { row: any }) => {
     const catalogId = normalizeMLB(row?.catalog_product_id || row?.id);
@@ -347,8 +382,18 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
     unique.push(product);
     if (unique.length >= 3) break;
   }
+
+  if (!unique.length) {
+    try {
+      const fallback = await searchMercadoLivreByName(query);
+      return fallback.slice(0, 3);
+    } catch {
+      return [];
+    }
+  }
   return unique;
 }
+
 
 export async function categoryPathAuthenticated(db: SupabaseLike, categoryId: string | null): Promise<string[]> {
   if (!categoryId) return [];
