@@ -78,7 +78,15 @@
                 <data android:scheme="afilishop" android:host="reset-password" />
             </intent-filter>
 
-            <!-- Retorno do Google OAuth gerenciado pelo Lovable Cloud. -->
+            <!-- Retorno direto do Supabase PKCE, sem página intermediária do Lovable. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="afilishop" android:host="auth-callback" />
+            </intent-filter>
+
+            <!-- Compatibilidade com APKs que iniciaram o callback antigo. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
