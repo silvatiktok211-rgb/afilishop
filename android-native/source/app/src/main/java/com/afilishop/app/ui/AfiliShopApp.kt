@@ -106,8 +106,23 @@ fun AfiliShopApp(
     LaunchedEffect(initialIntent, rawDeepLink) {
         val accessToken = authParams["access_token"]
         val refreshToken = authParams["refresh_token"]
+        val authCode = authParams["code"]
 
         when {
+            isGoogleOAuthCallback && !authCode.isNullOrBlank() -> {
+                viewModel.exchangeGoogleCode(
+                    authCode = authCode,
+                    onSuccess = {
+                        val destination = pendingPrivateRoute ?: "account"
+                        pendingPrivateRoute = null
+                        navController.navigate(destination) {
+                            popUpTo("login") { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
             isGoogleOAuthCallback && !accessToken.isNullOrBlank() -> {
                 viewModel.restoreGoogleSession(
                     accessToken = accessToken,
