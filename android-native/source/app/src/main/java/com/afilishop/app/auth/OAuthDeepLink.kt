@@ -5,7 +5,7 @@ import java.net.URLDecoder
 
 internal object OAuthDeepLink {
     private const val APP_SCHEME = "afilishop"
-    private const val APP_CALLBACK_HOST = "oauth-callback"
+    private val APP_CALLBACK_HOSTS = setOf("auth-callback", "oauth-callback")
     private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
     private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
 
@@ -13,7 +13,7 @@ internal object OAuthDeepLink {
         val uri = rawDeepLink.toUriOrNull() ?: return false
         val customSchemeCallback =
             uri.scheme.equals(APP_SCHEME, ignoreCase = true) &&
-                uri.host.equals(APP_CALLBACK_HOST, ignoreCase = true)
+                APP_CALLBACK_HOSTS.any { uri.host.equals(it, ignoreCase = true) }
         val verifiedHttpsCallback =
             uri.scheme.equals("https", ignoreCase = true) &&
                 uri.host.equals(HTTPS_CALLBACK_HOST, ignoreCase = true) &&
