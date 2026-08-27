@@ -74,6 +74,10 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
     val loginRequiredBottomRoutes = setOf("upload", "vip")
+    val hasVipFeatureAccess = state.isAdmin || (
+        state.subscription?.status == "active" &&
+            (state.subscription?.tier ?: 0) > 0
+    )
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
@@ -284,11 +288,7 @@ fun AfiliShopApp(
                 }
             }
             composable("vip-assistant") {
-                val hasVipAccess = state.isAdmin || (
-                    state.subscription?.status == "active" &&
-                        (state.subscription?.tier ?: 0) > 0
-                )
-                if (!hasVipAccess) {
+                if (!hasVipFeatureAccess) {
                     LaunchedEffect("vip-assistant-access") {
                         if (state.user == null) pendingPrivateRoute = "vip-assistant"
                         navController.navigate(if (state.user == null) "login" else "vip") {
@@ -438,6 +438,13 @@ fun AfiliShopApp(
                     LaunchedEffect("upload-login-required") {
                         pendingPrivateRoute = "upload"
                         navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else if (!hasVipFeatureAccess) {
+                    LaunchedEffect("upload-vip-required") {
+                        navController.navigate("vip") {
+                            popUpTo("upload") { inclusive = true }
+                            launchSingleTop = true
+                        }
                     }
                 } else {
                     UploadScreen(

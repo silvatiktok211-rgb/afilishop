@@ -407,6 +407,7 @@ jobs:
               'loginRequiredBottomRoutes = setOf("upload", "vip")',
               'LaunchedEffect("settings-login-required")',
               'LaunchedEffect("upload-login-required")',
+              'LaunchedEffect("upload-vip-required")',
               'LaunchedEffect("vip-login-required")',
           ):
               if marker not in app_source:
