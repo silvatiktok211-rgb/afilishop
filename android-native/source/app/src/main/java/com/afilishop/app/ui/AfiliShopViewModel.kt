@@ -124,6 +124,35 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun googleOAuthUrl(): String? = repository.googleOAuthUrl()
 
+    fun exchangeGoogleCode(
+        authCode: String,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, authMessage = null) }
+            val session = repository.exchangeGoogleCode(authCode)
+            if (session?.user != null) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        user = session.user,
+                        authMessage = "Login com Google realizado.",
+                    )
+                }
+                loadAccountData()
+                delay(480)
+                onSuccess()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authMessage = "O Supabase não concluiu o login Google. Verifique o provedor e tente novamente.",
+                    )
+                }
+            }
+        }
+    }
+
     fun restoreGoogleSession(
         accessToken: String,
         refreshToken: String?,
