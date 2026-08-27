@@ -120,7 +120,10 @@ export function Layout() {
 
     // Dá tempo para o SDK terminar de restaurar a sessão antes de tratar o
     // retorno como cancelado. Uma nova sessão cancela este temporizador.
-    const timeout = window.setTimeout(() => returnToAndroid(), 1800);
+    // Em aparelhos mais lentos o SDK pode terminar o estado inicial antes de
+    // persistir a sessão recém-criada. Mantenha a ponte viva por alguns
+    // segundos para não transformar uma entrada válida em falso cancelamento.
+    const timeout = window.setTimeout(() => returnToAndroid(), 8000);
     return () => window.clearTimeout(timeout);
   }, [
     authLoading,

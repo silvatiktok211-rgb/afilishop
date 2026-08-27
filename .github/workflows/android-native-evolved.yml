@@ -434,6 +434,8 @@ jobs:
           manifest_source = pathlib.Path("app/src/main/AndroidManifest.xml").read_text()
           if "androidx.core.content.FileProvider" not in manifest_source:
               raise SystemExit("Camera capture FileProvider is missing")
+          if 'android:path="/mobile-oauth-callback.html"' not in manifest_source:
+              raise SystemExit("Google OAuth App Link is not scoped to the final callback page")
 
           vip_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt").read_text()
           for marker in ("hasPaidVipAccess", "adminAccessOnly", "feature.minTier <= plan.tier"):
