@@ -13,7 +13,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +69,7 @@ fun AfiliShopApp(
     val navController = rememberNavController()
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
@@ -106,8 +110,10 @@ fun AfiliShopApp(
                     refreshToken = refreshToken,
                     returnedState = authParams["oauth_state"] ?: authParams["state"],
                     onSuccess = {
-                        navController.navigate("profile") {
-                            popUpTo("home")
+                        val destination = pendingPrivateRoute ?: "account"
+                        pendingPrivateRoute = null
+                        navController.navigate(destination) {
+                            popUpTo("login") { inclusive = true }
                             launchSingleTop = true
                         }
                     },
@@ -152,7 +158,10 @@ fun AfiliShopApp(
                     onNavigate = { route ->
                         val destination = if (
                             state.user == null && route in loginRequiredBottomRoutes
-                        ) "login" else route
+                        ) {
+                            pendingPrivateRoute = route
+                            "login"
+                        } else route
                         navController.navigate(destination) {
                             popUpTo("home") { saveState = true }
                             launchSingleTop = true
@@ -230,12 +239,15 @@ fun AfiliShopApp(
                     onExplore = { navController.navigate("explore") },
                     onVideos = { navController.navigate("videos") },
                     onVip = {
+                        if (state.user == null) pendingPrivateRoute = "vip"
                         navController.navigate(if (state.user == null) "login" else "vip")
                     },
                     onAccount = {
+                        if (state.user == null) pendingPrivateRoute = "account"
                         navController.navigate(if (state.user == null) "login" else "account")
                     },
                     onNotifications = {
+                        if (state.user == null) pendingPrivateRoute = "notifications"
                         navController.navigate(if (state.user == null) "login" else "notifications")
                     },
                     onCommunity = { navController.navigate("community") },
@@ -260,6 +272,7 @@ fun AfiliShopApp(
             composable("vip") {
                 if (state.user == null) {
                     LaunchedEffect("vip-login-required") {
+                        pendingPrivateRoute = "vip"
                         navController.navigate("login") { launchSingleTop = true }
                     }
                 } else {
@@ -277,6 +290,7 @@ fun AfiliShopApp(
                 )
                 if (!hasVipAccess) {
                     LaunchedEffect("vip-assistant-access") {
+                        if (state.user == null) pendingPrivateRoute = "vip-assistant"
                         navController.navigate(if (state.user == null) "login" else "vip") {
                             launchSingleTop = true
                         }
@@ -292,7 +306,10 @@ fun AfiliShopApp(
                 AccountScreen(
                     viewModel = viewModel,
                     padding = padding,
-                    onLogin = { navController.navigate("login") },
+                    onLogin = {
+                        pendingPrivateRoute = "account"
+                        navController.navigate("login")
+                    },
                     onProfile = { navController.navigate("profile") },
                     onNotifications = { navController.navigate("notifications") },
                     onCommunity = { navController.navigate("community") },
@@ -306,6 +323,7 @@ fun AfiliShopApp(
             composable("settings") {
                 if (state.user == null) {
                     LaunchedEffect("settings-login-required") {
+                        pendingPrivateRoute = "settings"
                         navController.navigate("login") { launchSingleTop = true }
                     }
                 } else {
@@ -418,6 +436,7 @@ fun AfiliShopApp(
             composable("upload") {
                 if (state.user == null) {
                     LaunchedEffect("upload-login-required") {
+                        pendingPrivateRoute = "upload"
                         navController.navigate("login") { launchSingleTop = true }
                     }
                 } else {
@@ -435,16 +454,22 @@ fun AfiliShopApp(
                 }
             }
             composable("login") {
-                if (state.user != null) {
-                    LaunchedEffect("already-authenticated") {
-                        navController.navigate("account") {
-                            popUpTo("login") { inclusive = true }
-                            launchSingleTop = true
+                AuthScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onDone = {
+                        val destination = pendingPrivateRoute
+                        pendingPrivateRoute = null
+                        if (destination == null) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(destination) {
+                                popUpTo("login") { inclusive = true }
+                                launchSingleTop = true
+                            }
                         }
-                    }
-                } else {
-                    AuthScreen(viewModel, padding, onDone = { navController.popBackStack() })
-                }
+                    },
+                )
             }
             composable("reset-password") {
                 ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("profile") })
