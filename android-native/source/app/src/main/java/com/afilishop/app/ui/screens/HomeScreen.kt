@@ -254,14 +254,30 @@ fun HomeScreen(
                         onValueChange = { searchText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                        placeholder = { Text("Buscar produtos, categorias ou usuários...") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                            .height(48.dp),
+                        placeholder = {
+                            Text(
+                                "Buscar produtos...",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                         trailingIcon = {
                             IconButton(onClick = {
                                 if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
                             }) {
-                                Icon(Icons.Default.Search, "Buscar")
+                                Icon(
+                                    Icons.Default.Search,
+                                    "Buscar",
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         },
                         singleLine = true,

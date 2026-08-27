@@ -45,6 +45,7 @@ import com.afilishop.app.data.PlayBillingManager
 import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.data.VipStatusRepository
 import com.afilishop.app.data.VipStatusSnapshot
+import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
@@ -59,7 +60,6 @@ private const val EXTRA_SEARCH_PRICE_BRL = 3.0
 fun VipScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
-    onLogin: () -> Unit,
     onAssistant: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -100,21 +100,28 @@ fun VipScreen(
         }
     }
 
-    val plans = state.plans
+    val plans = state.plans.sortedBy { it.tier }
     val subscription = state.subscription
-    val baseLimit = subscription?.slotsTotal ?: plans.firstOrNull { it.tier == (subscription?.tier ?: 0) }?.slots ?: 0
+    val currentTier = subscription?.tier ?: 0
+    val hasPaidVipAccess = (
+        subscription?.status == "active" && currentTier > 0
+    )
+    val hasVipAccess = state.isAdmin || hasPaidVipAccess
+    val adminAccessOnly = state.isAdmin && !hasPaidVipAccess
+    val currentPlan = plans.firstOrNull { it.id == subscription?.planId }
+        ?: plans.firstOrNull { it.tier == currentTier }
+    val paidPlans = plans.filter { it.code != "free" && it.priceBrl > 0 }
+    val visiblePlans = if (adminAccessOnly) {
+        emptyList()
+    } else if (hasPaidVipAccess) {
+        paidPlans.filter { it.tier > currentTier }
+    } else {
+        paidPlans
+    }
+    val baseLimit = subscription?.slotsTotal ?: currentPlan?.slots ?: 0
     val normalRemaining = max(baseLimit - vipStatus.usedToday, 0)
     val totalRemaining = normalRemaining + vipStatus.extraCredits
     val currencyFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
-    val benefits = state.planFeatures.map { it.name }.ifEmpty {
-        listOf(
-            "Busca inteligente no Mercado Livre",
-            "Cada slot do plano vale 1 busca de IA por dia",
-            "Filtro de relevância para evitar acessórios fora do pedido",
-            "Produtos, vídeos e métricas para afiliados",
-            "Créditos extras só são consumidos após o limite diário",
-        )
-    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -125,7 +132,54 @@ fun VipScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(vertical = 16.dp),
         ) {
-            item {
+            if (hasVipAccess) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(20.dp)) {
+                            Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (adminAccessOnly) "Acesso VIP administrativo"
+                                else currentPlan?.name ?: "Acesso VIP",
+                                style = MaterialTheme.typography.headlineSmall,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            Text(
+                                if (adminAccessOnly) {
+                                    "Recursos VIP liberados para administração."
+                                } else {
+                                    "Plano ativo • $baseLimit produtos e $baseLimit buscas de IA por dia"
+                                },
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                            if (!adminAccessOnly) {
+                                subscription?.expiresAt?.let { expiresAt ->
+                                    Text(
+                                        "Validade: $expiresAt",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = onAssistant,
+                                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, null)
+                                Text(
+                                    "Usar IA VIP",
+                                    modifier = Modifier.padding(start = 7.dp),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     modifier = Modifier.fillMaxWidth(),
@@ -133,30 +187,21 @@ fun VipScreen(
                     Column(Modifier.padding(20.dp)) {
                         Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            "AfiliShop VIP",
+                            "Mais produtos, mais IA, mais alcance",
                             style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                         Text(
-                            "IA especializada em produtos do Mercado Livre, ranking de ofertas e ferramentas para afiliados.",
+                            "Escolha um plano para liberar a IA especializada da AfiliShop e publicar mais produtos.",
                             modifier = Modifier.padding(top = 6.dp),
                         )
-                        Button(
-                            onClick = if (state.user != null) onAssistant else onLogin,
-                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, null)
-                            Text(
-                                if (state.user != null) "Usar IA VIP" else "Entrar para usar a IA",
-                                modifier = Modifier.padding(start = 7.dp),
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
                     }
+                }
                 }
             }
 
-            if (state.user != null) {
+            if (hasPaidVipAccess) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -261,25 +306,61 @@ fun VipScreen(
                 }
             }
 
-            item { Text("Benefícios incluídos", style = MaterialTheme.typography.titleLarge) }
-            items(benefits) { benefit -> RowBenefit(benefit) }
+            if (!adminAccessOnly) {
+                item {
+                    Text(
+                        if (hasPaidVipAccess) "Planos disponíveis para upgrade" else "Escolha seu plano",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
 
-            if (plans.isEmpty()) {
-                item { Text("Nenhum plano ativo foi retornado pelo backend.") }
+                if (paidPlans.isEmpty()) {
+                    item { Text("Nenhum plano ativo foi retornado pelo backend.") }
+                } else if (visiblePlans.isEmpty()) {
+                    item { Text("Você já está no plano mais alto disponível.") }
+                }
+                items(visiblePlans, key = { it.id }) { plan ->
+                    val includedBenefits = state.planFeatures
+                        .filter { it.isActive && it.minTier <= plan.tier }
+                        // Mostra primeiro o que diferencia este nível. Assim os
+                        // seis itens visíveis não escondem IA PRO/Dominante,
+                        // boosts e limites atrás dos benefícios herdados.
+                        .sortedWith(
+                            compareByDescending<PlanFeature> { it.minTier == plan.tier }
+                                .thenBy { it.sortOrder }
+                                .thenBy { it.minTier }
+                                .thenBy { it.key },
+                        )
+                        .map { feature ->
+                            val period = when (feature.limitPeriod) {
+                                "day" -> "/dia"
+                                "week" -> "/semana"
+                                "month" -> "/mês"
+                                else -> ""
+                            }
+                            feature.limitValue?.let { "${feature.name} • $it$period" }
+                                ?: feature.name
+                        }
+                        .ifEmpty { plan.benefits }
+                    PlanCard(
+                        plan = plan,
+                        includedBenefits = includedBenefits,
+                        isUpgrade = hasPaidVipAccess,
+                        activity = activity,
+                        available = PlayBillingSkus.forPlanCode(plan.code) in availableSkus,
+                        manager = manager,
+                    )
+                }
             }
-            items(plans, key = { it.id }) { plan ->
-                val currentTier = subscription?.tier ?: 0
-                val isCurrent = state.user != null && plan.tier == currentTier
-                PlanCard(
-                    plan = plan,
-                    loggedIn = state.user != null,
-                    isCurrent = isCurrent,
-                    activity = activity,
-                    available = PlayBillingSkus.forPlanCode(plan.code) in availableSkus,
-                    manager = manager,
-                    onLogin = onLogin,
-                    billingMessage = state.billingMessage,
-                )
+            state.billingMessage?.let { message ->
+                item {
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -288,13 +369,11 @@ fun VipScreen(
 @Composable
 private fun PlanCard(
     plan: SubscriptionPlan,
-    loggedIn: Boolean,
-    isCurrent: Boolean,
+    includedBenefits: List<String>,
+    isUpgrade: Boolean,
     activity: Activity?,
     available: Boolean,
     manager: PlayBillingManager,
-    onLogin: () -> Unit,
-    billingMessage: String?,
 ) {
     val formatter = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -310,26 +389,11 @@ private fun PlanCard(
                 "${plan.slots} produtos ativos • ${plan.slots} buscas de IA por dia${plan.durationDays?.let { " • $it dias" } ?: ""}",
                 style = MaterialTheme.typography.labelMedium,
             )
+            includedBenefits.take(6).forEach { benefit ->
+                RowBenefit(benefit)
+            }
 
-            when {
-                isCurrent -> Button(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                ) { Text("Plano atual") }
-
-                plan.priceBrl <= 0 -> Button(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                ) { Text("Plano gratuito") }
-
-                !loggedIn -> Button(
-                    onClick = onLogin,
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                ) { Text("Entrar para assinar") }
-
-                else -> Button(
+            Button(
                     onClick = {
                         val sku = PlayBillingSkus.forPlanCode(plan.code)
                         if (activity != null && available && sku != null) {
@@ -338,16 +402,13 @@ private fun PlanCard(
                     },
                     enabled = available,
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                ) { Text(if (available) "Assinar com Google Play" else "SKU indisponível") }
-            }
-
-            billingMessage?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
+                ) {
+                    Text(
+                        if (!available) "SKU indisponível"
+                        else if (isUpgrade) "Fazer upgrade com Google Play"
+                        else "Assinar com Google Play",
+                    )
+                }
         }
     }
 }
@@ -355,7 +416,7 @@ private fun PlanCard(
 @Composable
 private fun RowBenefit(text: String) {
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(top = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)

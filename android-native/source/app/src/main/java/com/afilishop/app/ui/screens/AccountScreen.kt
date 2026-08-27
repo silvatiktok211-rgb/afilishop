@@ -215,35 +215,39 @@ fun AccountScreen(
                 }
             }
 
-            Text(
-                "Sua AfiliShop",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-            )
+            // Dados pessoais, configurações e atalhos privados só existem na
+            // árvore visual depois que a sessão foi validada.
+            if (state.user != null) {
+                Text(
+                    "Sua AfiliShop",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                Column {
-                    AccountMenuItem("Favoritos", Icons.Default.FavoriteBorder, onFavorites)
-                    AccountMenuItem("Pontos e ranking", Icons.Default.StarOutline, onPoints)
-                    AccountMenuItem("Notificações", Icons.Default.NotificationsNone, onNotifications)
-                    AccountMenuItem("Comunidade e mensagens", Icons.Default.ChatBubbleOutline, onCommunity)
-                    AccountMenuItem("Lives", Icons.Default.LiveTv, onLives)
-                    AccountMenuItem(
-                        title = "Configurações e privacidade",
-                        icon = Icons.Default.Settings,
-                        onClick = onSettings,
-                        subtitle = "Conta, privacidade, notificações e segurança",
-                    )
-                    if (state.isAdmin) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Column {
+                        AccountMenuItem("Favoritos", Icons.Default.FavoriteBorder, onFavorites)
+                        AccountMenuItem("Pontos e ranking", Icons.Default.StarOutline, onPoints)
+                        AccountMenuItem("Notificações", Icons.Default.NotificationsNone, onNotifications)
+                        AccountMenuItem("Comunidade e mensagens", Icons.Default.ChatBubbleOutline, onCommunity)
+                        AccountMenuItem("Lives", Icons.Default.LiveTv, onLives)
                         AccountMenuItem(
-                            "Painel administrativo",
-                            Icons.Default.AdminPanelSettings,
-                            onAdmin,
+                            title = "Configurações e privacidade",
+                            icon = Icons.Default.Settings,
+                            onClick = onSettings,
+                            subtitle = "Conta, privacidade, notificações e segurança",
                         )
+                        if (state.isAdmin) {
+                            AccountMenuItem(
+                                "Painel administrativo",
+                                Icons.Default.AdminPanelSettings,
+                                onAdmin,
+                            )
+                        }
                     }
                 }
             }

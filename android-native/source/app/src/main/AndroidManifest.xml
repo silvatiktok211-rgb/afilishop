@@ -30,6 +30,16 @@
             </intent-filter>
         </service>
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -46,11 +56,17 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- Não capture a raiz inteira da AfiliShop: o Google precisa voltar
+                 ao site primeiro para o SDK restaurar a sessão. Somente a página
+                 final da ponte OAuth pode abrir diretamente este aplicativo. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="afilishop.lovable.app" />
+                <data
+                    android:scheme="https"
+                    android:host="afilishop.lovable.app"
+                    android:path="/mobile-oauth-callback.html" />
             </intent-filter>
 
             <!-- Compatibilidade com links de recuperação já emitidos. O app

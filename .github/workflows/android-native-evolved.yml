@@ -6,10 +6,16 @@ on:
     branches: [main]
     paths:
       - "android-native/source/**"
+      - "public/mobile-oauth-start.html"
+      - "public/mobile-oauth-callback.html"
+      - "src/components/Layout.tsx"
       - ".github/workflows/android-native-evolved.yml"
   pull_request:
     paths:
       - "android-native/source/**"
+      - "public/mobile-oauth-start.html"
+      - "public/mobile-oauth-callback.html"
+      - "src/components/Layout.tsx"
       - ".github/workflows/android-native-evolved.yml"
 
 permissions:
@@ -327,10 +333,11 @@ jobs:
               "site product layout": "Produtos Premium".encode(),
               "site video layout": "Vídeos dos Premium".encode(),
               "site discovery grid": "Para você".encode(),
-              "site search": "Buscar produtos, categorias ou usuários".encode(),
+              "compact product search": "Buscar produtos...".encode(),
               "site settings": b"site_settings",
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
+              "managed Google start bridge": b"mobile-oauth-start.html",
               "allowed Google return": b"mobile-oauth-callback.html",
               "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
@@ -345,10 +352,13 @@ jobs:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
-          if 'Uri.parse("$appUrl/mobile-oauth-callback.html")' not in repository_source:
-              raise SystemExit("Google OAuth does not use the Lovable-allowed HTTPS callback")
-          if 'Uri.parse("afilishop://oauth-callback")' in repository_source:
-              raise SystemExit("Google OAuth still sends a forbidden custom redirect URI")
+          if 'Uri.parse("$appUrl/mobile-oauth-start.html")' not in repository_source:
+              raise SystemExit("Google OAuth does not use the managed same-origin start bridge")
+          if 'appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)' not in repository_source:
+              raise SystemExit("Google OAuth does not return to the installed application package")
+          if 'Uri.parse("afilishop://oauth-callback")' in repository_source or \
+             'Uri.parse("$appUrl/mobile-oauth-callback.html")' in repository_source:
+              raise SystemExit("Google OAuth still sends a fragile callback as the provider redirect URI")
           for table in ("site_settings", "content_settings", "product_boosts", "profiles_public"):
               if table not in repository_source:
                   raise SystemExit(f"Home synchronization is missing {table}")
@@ -377,10 +387,66 @@ jobs:
           if "io.agora.rtc:full-sdk" in gradle_source:
               raise SystemExit("Unused Agora extension bundle is still packaged")
 
+          start_source = pathlib.Path("../../public/mobile-oauth-start.html").read_text()
+          for marker in ("afilishop_mobile_oauth_v1", "/~oauth/initiate", 'window.location.origin + "/"'):
+              if marker not in start_source:
+                  raise SystemExit(f"Mobile OAuth start bridge is missing {marker}")
+
           callback_source = pathlib.Path("../../public/mobile-oauth-callback.html").read_text()
-          for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug"):
+          for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug", "access_token"):
               if marker not in callback_source:
                   raise SystemExit(f"Mobile OAuth bridge is missing {marker}")
+
+          layout_source = pathlib.Path("../../src/components/Layout.tsx").read_text()
+          for marker in ("readMobileOAuthRequest", "session?.access_token", "/mobile-oauth-callback.html"):
+              if marker not in layout_source:
+                  raise SystemExit(f"Signed-in web session return is missing {marker}")
+
+          app_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt").read_text()
+          for marker in (
+              'loginRequiredBottomRoutes = setOf("upload", "vip")',
+              'LaunchedEffect("settings-login-required")',
+              'LaunchedEffect("upload-login-required")',
+              'LaunchedEffect("upload-vip-required")',
+              'LaunchedEffect("vip-login-required")',
+          ):
+              if marker not in app_source:
+                  raise SystemExit(f"Private Android navigation is missing {marker}")
+
+          account_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt").read_text()
+          if "if (state.user != null)" not in account_source or "Configurações e privacidade" not in account_source:
+              raise SystemExit("Account settings are not protected by a validated session")
+
+          home_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt").read_text()
+          for marker in ("Buscar produtos...", ".height(48.dp)"):
+              if marker not in home_source:
+                  raise SystemExit(f"Compact product search is missing {marker}")
+
+          upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
+          for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
+              if marker not in upload_source:
+                  raise SystemExit(f"Post media flow is missing {marker}")
+          if "readBytes()" in upload_source:
+              raise SystemExit("Post flow still reads a complete video into memory")
+          for marker in ("OutgoingContent.ReadChannelContent", "toByteReadChannel", "openInputStream(contentUri)"):
+              if marker not in repository_source:
+                  raise SystemExit(f"Streaming media upload is missing {marker}")
+
+          manifest_source = pathlib.Path("app/src/main/AndroidManifest.xml").read_text()
+          if "androidx.core.content.FileProvider" not in manifest_source:
+              raise SystemExit("Camera capture FileProvider is missing")
+          if 'android:path="/mobile-oauth-callback.html"' not in manifest_source:
+              raise SystemExit("Google OAuth App Link is not scoped to the final callback page")
+
+          vip_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt").read_text()
+          for marker in (
+              "hasPaidVipAccess",
+              "adminAccessOnly",
+              "it.minTier <= plan.tier",
+              "compareByDescending<PlanFeature>",
+          ):
+              if marker not in vip_source:
+                  raise SystemExit(f"VIP entitlement flow is missing {marker}")
           live_gift_queries = [line for line in repository_source.splitlines() if "getTable<LiveGift>" in line]
           if len(live_gift_queries) != 1 or "benefits" in live_gift_queries[0]:
               raise SystemExit("live_gifts query still selects the nonexistent benefits column")
@@ -398,21 +464,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.1.apk"
-          tag="android-native-v1.3.1"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.2.apk"
+          tag="android-native-v1.3.2"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.1" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.2" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.1" \
-              --title "AfiliShop Android v1.3.1" \
-              --notes "APK nativo com catálogo real completo embarcado, sincronização contínua e retorno Google OAuth pelo callback HTTPS permitido." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.2" \
+              --title "AfiliShop Android v1.3.2" \
+              --notes "APK nativo com login Google retornando ao app, configurações e VIP protegidos por sessão, busca compacta e postagem por galeria/câmera com upload contínuo." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.1.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.2.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -428,7 +494,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-full-sync-brand
+          name: afilishop-native-v1.3.2
           path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
