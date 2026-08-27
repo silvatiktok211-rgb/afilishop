@@ -151,6 +151,12 @@ data class UserRole(
 data class RefreshTokenRequest(@SerialName("refresh_token") val refreshToken: String)
 
 @Serializable
+data class AuthCodeExchangeRequest(
+    @SerialName("auth_code") val authCode: String,
+    @SerialName("code_verifier") val codeVerifier: String,
+)
+
+@Serializable
 data class AuthUserUpdateRequest(
     val data: Map<String, String> = emptyMap(),
     val password: String? = null
