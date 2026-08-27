@@ -1,6 +1,7 @@
 package com.afilishop.app.data
 
 import android.content.Context
+import android.net.Uri
 import com.afilishop.app.auth.OAuthDeepLink
 import android.util.Base64
 import com.afilishop.app.BuildConfig
