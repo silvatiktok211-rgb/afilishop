@@ -69,6 +69,7 @@ fun AfiliShopApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
+    val loginRequiredBottomRoutes = setOf("upload", "vip")
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
@@ -149,7 +150,10 @@ fun AfiliShopApp(
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
-                        navController.navigate(route) {
+                        val destination = if (
+                            state.user == null && route in loginRequiredBottomRoutes
+                        ) "login" else route
+                        navController.navigate(destination) {
                             popUpTo("home") { saveState = true }
                             launchSingleTop = true
                             restoreState = true
@@ -225,7 +229,9 @@ fun AfiliShopApp(
                     onProduct = { navController.navigate("product/$it") },
                     onExplore = { navController.navigate("explore") },
                     onVideos = { navController.navigate("videos") },
-                    onVip = { navController.navigate("vip") },
+                    onVip = {
+                        navController.navigate(if (state.user == null) "login" else "vip")
+                    },
                     onAccount = {
                         navController.navigate(if (state.user == null) "login" else "account")
                     },
@@ -252,18 +258,35 @@ fun AfiliShopApp(
                 )
             }
             composable("vip") {
-                VipScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onLogin = { navController.navigate("login") },
-                    onAssistant = { navController.navigate("vip-assistant") },
-                )
+                if (state.user == null) {
+                    LaunchedEffect("vip-login-required") {
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    VipScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onAssistant = { navController.navigate("vip-assistant") },
+                    )
+                }
             }
             composable("vip-assistant") {
-                VipAssistantScreen(
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
+                val hasVipAccess = state.isAdmin || (
+                    state.subscription?.status == "active" &&
+                        (state.subscription?.tier ?: 0) > 0
                 )
+                if (!hasVipAccess) {
+                    LaunchedEffect("vip-assistant-access") {
+                        navController.navigate(if (state.user == null) "login" else "vip") {
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    VipAssistantScreen(
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
             composable("account") {
                 AccountScreen(
@@ -281,27 +304,33 @@ fun AfiliShopApp(
                 )
             }
             composable("settings") {
-                SettingsScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onProfile = { navController.navigate("profile") },
-                    onLives = { navController.navigate("lives") },
-                    onNotifications = { navController.navigate("notifications") },
-                    onCommunity = { navController.navigate("community") },
-                    onFavorites = { navController.navigate("favorites") },
-                    onPoints = { navController.navigate("points") },
-                    onAdmin = { navController.navigate("admin") },
-                    onTerms = { navController.navigate("terms") },
-                    onSignedOut = {
-                        navController.navigate("home") {
-                            popUpTo("home") { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    themeMode = themeMode,
-                    onThemeModeChange = onThemeModeChange,
-                )
+                if (state.user == null) {
+                    LaunchedEffect("settings-login-required") {
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    SettingsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProfile = { navController.navigate("profile") },
+                        onLives = { navController.navigate("lives") },
+                        onNotifications = { navController.navigate("notifications") },
+                        onCommunity = { navController.navigate("community") },
+                        onFavorites = { navController.navigate("favorites") },
+                        onPoints = { navController.navigate("points") },
+                        onAdmin = { navController.navigate("admin") },
+                        onTerms = { navController.navigate("terms") },
+                        onSignedOut = {
+                            navController.navigate("home") {
+                                popUpTo("home") { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        themeMode = themeMode,
+                        onThemeModeChange = onThemeModeChange,
+                    )
+                }
             }
             composable("terms") {
                 TermsScreen(padding = padding, onBack = { navController.popBackStack() })
@@ -387,10 +416,35 @@ fun AfiliShopApp(
                 )
             }
             composable("upload") {
-                UploadScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                if (state.user == null) {
+                    LaunchedEffect("upload-login-required") {
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    UploadScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onPublished = {
+                            navController.navigate("videos") {
+                                popUpTo("upload") { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
             }
             composable("login") {
-                AuthScreen(viewModel, padding, onDone = { navController.popBackStack() })
+                if (state.user != null) {
+                    LaunchedEffect("already-authenticated") {
+                        navController.navigate("account") {
+                            popUpTo("login") { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    AuthScreen(viewModel, padding, onDone = { navController.popBackStack() })
+                }
             }
             composable("reset-password") {
                 ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("profile") })

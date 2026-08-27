@@ -62,6 +62,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
@@ -70,9 +71,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.streams.asInput
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -158,16 +161,13 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        val callbackUri = Uri.parse("$appUrl/mobile-oauth-callback.html").buildUpon()
+        // Lovable Managed Google Auth only guarantees redirects back to the
+        // exact HTTPS app origin. A same-origin start bridge remembers this
+        // native request, starts the managed flow with that allowed origin,
+        // and the signed-in web app returns the Supabase session to Android.
+        return Uri.parse("$appUrl/mobile-oauth-start.html").buildUpon()
             .appendQueryParameter("oauth_state", state)
-            .build()
-            .toString()
-
-        return Uri.parse("$appUrl/~oauth/initiate").buildUpon()
-            .appendQueryParameter("provider", "google")
-            .appendQueryParameter("redirect_uri", callbackUri)
-            .appendQueryParameter("state", state)
-            .appendQueryParameter("prompt", "select_account")
+            .appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)
             .build()
             .toString()
     }
@@ -741,14 +741,24 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun uploadObject(bucket: String, path: String, bytes: ByteArray, contentType: String): String? {
-        if (!configured || bucket.isBlank() || path.isBlank() || bytes.isEmpty()) return null
+    suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
+        if (!configured || bucket.isBlank() || path.isBlank()) return null
         val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
             header("apikey", anonKey)
             session?.accessToken?.let { bearerAuth(it) }
             header("Content-Type", contentType)
             header("x-upsert", "false")
-            setBody(bytes)
+            timeout {
+                requestTimeoutMillis = 5 * 60_000
+                socketTimeoutMillis = 5 * 60_000
+            }
+            setBody(
+                InputProvider {
+                    val stream = appContext.contentResolver.openInputStream(contentUri)
+                        ?: error("Não foi possível abrir a mídia selecionada.")
+                    stream.asInput().buffered()
+                },
+            )
         }
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
     }

@@ -38,9 +38,39 @@ const PushPermissionPrompt = lazy(() =>
   })),
 );
 
+const MOBILE_OAUTH_STORAGE_KEY = "afilishop_mobile_oauth_v1";
+const MOBILE_OAUTH_MAX_AGE_MS = 10 * 60 * 1000;
+const MOBILE_APP_PACKAGES = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
+
+type MobileOAuthRequest = {
+  state: string;
+  appPackage: string;
+  createdAt: number;
+};
+
+function readMobileOAuthRequest(): MobileOAuthRequest | null {
+  try {
+    const raw = window.localStorage.getItem(MOBILE_OAUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<MobileOAuthRequest>;
+    const valid =
+      typeof value.state === "string" &&
+      /^[A-Za-z0-9_-]{32,128}$/.test(value.state) &&
+      typeof value.appPackage === "string" &&
+      MOBILE_APP_PACKAGES.has(value.appPackage) &&
+      typeof value.createdAt === "number" &&
+      Date.now() - value.createdAt <= MOBILE_OAUTH_MAX_AGE_MS;
+    if (valid) return value as MobileOAuthRequest;
+  } catch {
+    // A solicitação será descartada abaixo.
+  }
+  window.localStorage.removeItem(MOBILE_OAUTH_STORAGE_KEY);
+  return null;
+}
+
 export function Layout() {
   const navigate = useNavigate();
-  const { user, canManageProducts, signOut } = useAuth();
+  const { user, session, loading: authLoading, canManageProducts, signOut } = useAuth();
   const [q, setQ] = useState("");
   const [loadPushPrompt, setLoadPushPrompt] = useState(false);
   const [extraSearchOpen, setExtraSearchOpen] = useState(false);
@@ -50,6 +80,55 @@ export function Layout() {
   const logo = settings.site_logo;
   const whatsapp = settings.whatsapp_config as
     { number?: string; enabled?: boolean } | undefined;
+
+  // Conclui somente logins que foram iniciados pelo APK. O Google gerenciado
+  // retorna ao domínio HTTPS exato da AfiliShop; depois que o site restaura a
+  // sessão Supabase, esta ponte a entrega ao pacote Android solicitante.
+  useEffect(() => {
+    const mobileRequest = readMobileOAuthRequest();
+    if (!mobileRequest || authLoading) return;
+
+    const returnToAndroid = (error?: string) => {
+      const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
+      callback.searchParams.set("oauth_state", mobileRequest.state);
+      callback.searchParams.set("app_package", mobileRequest.appPackage);
+
+      if (session?.access_token) {
+        const tokens = new URLSearchParams();
+        tokens.set("access_token", session.access_token);
+        if (session.refresh_token) tokens.set("refresh_token", session.refresh_token);
+        tokens.set("token_type", session.token_type || "bearer");
+        if (session.expires_in) tokens.set("expires_in", String(session.expires_in));
+        callback.hash = tokens.toString();
+      } else {
+        callback.searchParams.set("error", error || "google_login_not_completed");
+        callback.searchParams.set(
+          "error_description",
+          new URLSearchParams(window.location.search).get("error_description") ||
+            "O login com Google não foi concluído.",
+        );
+      }
+
+      window.localStorage.removeItem(MOBILE_OAUTH_STORAGE_KEY);
+      window.location.replace(callback.toString());
+    };
+
+    if (session?.access_token) {
+      returnToAndroid();
+      return;
+    }
+
+    // Dá tempo para o SDK terminar de restaurar a sessão antes de tratar o
+    // retorno como cancelado. Uma nova sessão cancela este temporizador.
+    const timeout = window.setTimeout(() => returnToAndroid(), 1800);
+    return () => window.clearTimeout(timeout);
+  }, [
+    authLoading,
+    session?.access_token,
+    session?.refresh_token,
+    session?.token_type,
+    session?.expires_in,
+  ]);
 
   useEffect(() => {
     const channel = supabase

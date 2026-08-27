@@ -27,12 +27,18 @@
         parameters.set(key, value);
       });
 
-      // Coloca todos os dados no query string: o fragmento seria reservado pela
-      // sintaxe intent:// do Android e poderia perder a sessão no retorno.
+      const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
+      const requestedPackage = parameters.get("app_package") || "";
+      const appPackage = allowedPackages.has(requestedPackage)
+        ? requestedPackage
+        : "com.afilishop.app.debug";
+
+      // Coloca todos os dados no query string: o fragmento é reservado pela
+      // sintaxe intent:// e poderia perder a sessão no retorno ao Android.
       const query = parameters.toString();
       const appUrl = "afilishop://oauth-callback" + (query ? "?" + query : "");
       const intentUrl = "intent://oauth-callback" + (query ? "?" + query : "") +
-        "#Intent;scheme=afilishop;package=com.afilishop.app.debug;end";
+        "#Intent;scheme=afilishop;package=" + appPackage + ";end";
       const button = document.getElementById("open-app");
       button.href = appUrl;
 
@@ -44,8 +50,10 @@
         window.location.replace(appUrl);
       }
       window.setTimeout(() => {
-        document.getElementById("status").textContent =
-          "Login concluído. Se o app não abriu sozinho, toque no botão.";
+        const hasSession = parameters.has("access_token");
+        document.getElementById("status").textContent = hasSession
+          ? "Login concluído. Se o app não abriu sozinho, toque no botão."
+          : "O login não foi concluído. Volte ao aplicativo para tentar novamente.";
       }, 1200);
     })();
   </script>

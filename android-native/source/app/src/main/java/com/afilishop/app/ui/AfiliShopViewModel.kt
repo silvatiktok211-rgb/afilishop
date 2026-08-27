@@ -1,5 +1,6 @@
 package com.afilishop.app.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
@@ -77,6 +78,8 @@ data class AfiliShopUiState(
     val liveMessage: String? = null,
     val subscription: UserSubscription? = null,
     val uploadUrl: String? = null,
+    val uploadedVideoUrl: String? = null,
+    val uploadedImageUrl: String? = null,
     val isUploading: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
@@ -569,26 +572,69 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun publishVideo(description: String, product: Product? = null) {
         val userId = _uiState.value.user?.id ?: return
-        val videoUrl = _uiState.value.uploadUrl ?: return
+        val videoUrl = _uiState.value.uploadedVideoUrl ?: return
+        val thumbnailUrl = _uiState.value.uploadedImageUrl
         viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, null))
-            _uiState.update { it.copy(publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.") }
+            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
+            _uiState.update {
+                it.copy(
+                    publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
+                    uploadedVideoUrl = if (ok.getOrDefault(false)) null else it.uploadedVideoUrl,
+                    uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
+                    uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
+                )
+            }
             if (ok.getOrDefault(false)) refresh()
         }
     }
 
-    fun uploadMedia(bucket: String, path: String, bytes: ByteArray, contentType: String) {
+    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null) }
-            val url = repository.uploadObject(bucket, path, bytes, contentType)
-            _uiState.update { it.copy(isUploading = false, uploadUrl = url) }
+            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            val url = runCatching { repository.uploadObject(bucket, path, uri, contentType) }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    isUploading = false,
+                    uploadUrl = url,
+                    uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
+                    uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
+                    publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
+                )
+            }
         }
     }
 
     fun signOut() {
         viewModelScope.launch {
             repository.signOut()
-            _uiState.update { it.copy(user = null, profile = null, publicProfileId = null, isFollowingPublicProfile = false, favoriteIds = emptySet(), points = null, pointTransactions = emptyList(), authMessage = null, accountMessage = null, publishMessage = null, billingMessage = null, liveMessage = null, activeLive = null, adminData = null, isAdmin = false, notifications = emptyList(), conversations = emptyList(), messages = emptyList(), subscription = null) }
+            _uiState.update {
+                it.copy(
+                    user = null,
+                    profile = null,
+                    publicProfileId = null,
+                    isFollowingPublicProfile = false,
+                    favoriteIds = emptySet(),
+                    points = null,
+                    pointTransactions = emptyList(),
+                    authMessage = null,
+                    accountMessage = null,
+                    publishMessage = null,
+                    billingMessage = null,
+                    liveMessage = null,
+                    activeLive = null,
+                    adminData = null,
+                    isAdmin = false,
+                    notifications = emptyList(),
+                    conversations = emptyList(),
+                    messages = emptyList(),
+                    subscription = null,
+                    plans = emptyList(),
+                    planFeatures = emptyList(),
+                    uploadedVideoUrl = null,
+                    uploadedImageUrl = null,
+                    uploadUrl = null,
+                )
+            }
         }
     }
 
