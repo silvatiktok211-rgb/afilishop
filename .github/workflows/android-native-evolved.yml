@@ -75,6 +75,53 @@ jobs:
             echo "API_BASE_URL=https://afilishop.lovable.app"
           } >> "$GITHUB_ENV"
 
+      - name: Verify direct Supabase Google OAuth is configured
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          verifier = "afilishop-ci-pkce-verifier-0123456789abcdef0123456789"
+          challenge = base64.urlsafe_b64encode(
+              hashlib.sha256(verifier.encode("ascii")).digest()
+          ).decode("ascii").rstrip("=")
+          query = urllib.parse.urlencode({
+              "provider": "google",
+              "redirect_to": "afilishop://auth-callback",
+              "code_challenge": challenge,
+              "code_challenge_method": "s256",
+              "prompt": "select_account",
+          })
+          url = f"{os.environ['SUPABASE_URL'].rstrip('/')}/auth/v1/authorize?{query}"
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+                  return None
+
+          request = urllib.request.Request(
+              url,
+              headers={"User-Agent": "AfiliShop-Android-CI/1.3.3"},
+          )
+          try:
+              response = urllib.request.build_opener(NoRedirect).open(request, timeout=30)
+          except urllib.error.HTTPError as error:
+              response = error
+
+          location = response.headers.get("Location", "")
+          destination = urllib.parse.urlparse(location)
+          if response.status not in (301, 302, 303, 307, 308) or destination.hostname != "accounts.google.com":
+              body = response.read(512).decode("utf-8", "replace")
+              raise SystemExit(
+                  "Google OAuth direto ainda não está configurado no Supabase. "
+                  f"HTTP {response.status}: {body}"
+              )
+          print("Supabase Google OAuth opens accounts.google.com directly.")
+          PY
+
       - name: Verify and bundle the complete live AfiliShop catalog
         run: |
           python3 - <<'PY'
@@ -337,8 +384,9 @@ jobs:
               "site settings": b"site_settings",
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
-              "managed Google start bridge": b"mobile-oauth-start.html",
-              "allowed Google return": b"mobile-oauth-callback.html",
+              "direct Supabase Google OAuth": b"/auth/v1/authorize",
+              "PKCE code exchange": b"grant_type=pkce",
+              "native Google return": b"afilishop://auth-callback",
               "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
           }
@@ -352,13 +400,17 @@ jobs:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
-          if 'Uri.parse("$appUrl/mobile-oauth-start.html")' not in repository_source:
-              raise SystemExit("Google OAuth does not use the managed same-origin start bridge")
-          if 'appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)' not in repository_source:
-              raise SystemExit("Google OAuth does not return to the installed application package")
-          if 'Uri.parse("afilishop://oauth-callback")' in repository_source or \
-             'Uri.parse("$appUrl/mobile-oauth-callback.html")' in repository_source:
-              raise SystemExit("Google OAuth still sends a fragile callback as the provider redirect URI")
+          for marker in (
+              'Uri.parse("$supabaseUrl/auth/v1/authorize")',
+              'appendQueryParameter("redirect_to", NATIVE_GOOGLE_CALLBACK)',
+              'appendQueryParameter("code_challenge", challenge)',
+              'appendQueryParameter("code_challenge_method", "s256")',
+              'AuthCodeExchangeRequest(authCode, verifier)',
+          ):
+              if marker not in repository_source:
+                  raise SystemExit(f"Direct Supabase Google OAuth is missing {marker}")
+          if "mobile-oauth-start.html" in repository_source:
+              raise SystemExit("Android Google login still depends on the Lovable start page")
           for table in ("site_settings", "content_settings", "product_boosts", "profiles_public"):
               if table not in repository_source:
                   raise SystemExit(f"Home synchronization is missing {table}")
@@ -387,22 +439,9 @@ jobs:
           if "io.agora.rtc:full-sdk" in gradle_source:
               raise SystemExit("Unused Agora extension bundle is still packaged")
 
-          start_source = pathlib.Path("../../public/mobile-oauth-start.html").read_text()
-          for marker in ("afilishop_mobile_oauth_v1", "/~oauth/initiate", 'window.location.origin + "/"'):
-              if marker not in start_source:
-                  raise SystemExit(f"Mobile OAuth start bridge is missing {marker}")
-
-          callback_source = pathlib.Path("../../public/mobile-oauth-callback.html").read_text()
-          for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug", "access_token"):
-              if marker not in callback_source:
-                  raise SystemExit(f"Mobile OAuth bridge is missing {marker}")
-
-          layout_source = pathlib.Path("../../src/components/Layout.tsx").read_text()
-          for marker in ("readMobileOAuthRequest", "session?.access_token", "/mobile-oauth-callback.html"):
-              if marker not in layout_source:
-                  raise SystemExit(f"Signed-in web session return is missing {marker}")
-
           app_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt").read_text()
+          if 'authParams["code"]' not in app_source or "viewModel.exchangeGoogleCode" not in app_source:
+              raise SystemExit("Android does not exchange the Supabase PKCE callback code")
           for marker in (
               'loginRequiredBottomRoutes = setOf("upload", "vip")',
               'LaunchedEffect("settings-login-required")',
@@ -435,8 +474,8 @@ jobs:
           manifest_source = pathlib.Path("app/src/main/AndroidManifest.xml").read_text()
           if "androidx.core.content.FileProvider" not in manifest_source:
               raise SystemExit("Camera capture FileProvider is missing")
-          if 'android:path="/mobile-oauth-callback.html"' not in manifest_source:
-              raise SystemExit("Google OAuth App Link is not scoped to the final callback page")
+          if 'android:scheme="afilishop" android:host="auth-callback"' not in manifest_source:
+              raise SystemExit("Direct Supabase Google callback is missing from AndroidManifest")
 
           vip_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt").read_text()
           for marker in (
@@ -464,21 +503,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.2.apk"
-          tag="android-native-v1.3.2"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.3.apk"
+          tag="android-native-v1.3.3"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.2" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.3" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.2" \
-              --title "AfiliShop Android v1.3.2" \
-              --notes "APK nativo com login Google retornando ao app, configurações e VIP protegidos por sessão, busca compacta e postagem por galeria/câmera com upload contínuo." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.3" \
+              --title "AfiliShop Android v1.3.3" \
+              --notes "APK nativo com Google OAuth direto no Supabase usando PKCE, sem página do Lovable; mantém conteúdo completo, configurações/VIP protegidos e postagem por galeria/câmera." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.2.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.3.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -494,7 +533,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.3.2
+          name: afilishop-native-v1.3.3
           path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
