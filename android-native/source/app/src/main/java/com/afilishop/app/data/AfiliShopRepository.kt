@@ -71,11 +71,13 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.utils.io.streams.asInput
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -86,7 +88,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.io.buffered
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
@@ -744,20 +745,30 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
+        }.getOrNull()
         val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
             header("apikey", anonKey)
             session?.accessToken?.let { bearerAuth(it) }
-            header("Content-Type", contentType)
             header("x-upsert", "false")
             timeout {
                 requestTimeoutMillis = 5 * 60_000
                 socketTimeoutMillis = 5 * 60_000
             }
             setBody(
-                InputProvider {
-                    val stream = appContext.contentResolver.openInputStream(contentUri)
-                        ?: error("Não foi possível abrir a mídia selecionada.")
-                    stream.asInput().buffered()
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = resolvedContentType
+                    override val contentLength: Long? = objectLength
+
+                    override fun readFrom(): ByteReadChannel {
+                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                            ?: error("Não foi possível abrir a mídia selecionada.")
+                        return stream.toByteReadChannel()
+                    }
                 },
             )
         }

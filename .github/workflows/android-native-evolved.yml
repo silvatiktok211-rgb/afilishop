@@ -427,7 +427,7 @@ jobs:
                   raise SystemExit(f"Post media flow is missing {marker}")
           if "readBytes()" in upload_source:
               raise SystemExit("Post flow still reads a complete video into memory")
-          for marker in ("InputProvider", "openInputStream(contentUri)"):
+          for marker in ("OutgoingContent.ReadChannelContent", "toByteReadChannel", "openInputStream(contentUri)"):
               if marker not in repository_source:
                   raise SystemExit(f"Streaming media upload is missing {marker}")
 
