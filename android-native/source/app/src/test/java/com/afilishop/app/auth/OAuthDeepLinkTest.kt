@@ -16,6 +16,21 @@ class OAuthDeepLinkTest {
     }
 
     @Test
+    fun recognizesNativeSupabasePkceCallback() {
+        assertTrue(
+            OAuthDeepLink.isGoogleCallback(
+                "afilishop://auth-callback?code=authorization-code",
+            ),
+        )
+        assertEquals(
+            "authorization-code",
+            OAuthDeepLink.parameters(
+                "afilishop://auth-callback?code=authorization-code",
+            )["code"],
+        )
+    }
+
+    @Test
     fun recognizesVerifiedHttpsAppLink() {
         assertTrue(
             OAuthDeepLink.isGoogleCallback(
