@@ -1,7 +1,7 @@
 package com.afilishop.app.data
 
 import android.content.Context
-import android.net.Uri
+import com.afilishop.app.auth.OAuthDeepLink
 import android.util.Base64
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.AuthSession
@@ -163,15 +163,17 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        // Lovable Managed Google Auth only guarantees redirects back to the
-        // exact HTTPS app origin. A same-origin start bridge remembers this
-        // native request, starts the managed flow with that allowed origin,
-        // and the signed-in web app returns the Supabase session to Android.
-        return Uri.parse("$appUrl/mobile-oauth-start.html").buildUpon()
-            .appendQueryParameter("oauth_state", state)
-            .appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)
-            .build()
-            .toString()
+        // Usa o mesmo Google OAuth gerenciado pela Lovable que o site. O broker
+        // redireciona imediatamente ao Google e retorna a sessão para a página
+        // HTTPS já publicada, que abre este pacote Android.
+        return OAuthDeepLink.managedGoogleUrl(
+            appBaseUrl = appUrl,
+            state = state,
+            appPackage = BuildConfig.APPLICATION_ID,
+        ) ?: run {
+            oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).commit()
+            null
+        }
     }
 
     suspend fun restoreGoogleSession(
@@ -607,6 +609,25 @@ class AfiliShopRepository(context: Context) {
     suspend fun isAdmin(userId: String): Boolean {
         if (!configured || userId.isBlank()) return false
         return runCatching { getTable<UserRole>("user_roles", mapOf("select" to "user_id,role", "user_id" to "eq.$userId", "role" to "eq.admin", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
+    }
+
+    /**
+     * Mesma autoridade usada pelo site para VIP: inclui plano ativo, expiração
+     * e os papéis admin/editor. O Android não inventa regras locais.
+     */
+    suspend fun loadEffectiveTier(userId: String): Int {
+        val token = session?.accessToken
+        if (!configured || userId.isBlank() || token.isNullOrBlank()) return 0
+        return runCatching {
+            val response = client.post("$supabaseUrl/rest/v1/rpc/effective_tier") {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(mapOf("_user_id" to userId))
+            }
+            if (response.status.value !in 200..299) error("Não foi possível validar o acesso VIP.")
+            response.body<Int>().coerceAtLeast(0)
+        }.getOrDefault(0)
     }
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
