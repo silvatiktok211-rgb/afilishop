@@ -21,6 +21,7 @@ import com.afilishop.app.model.NotificationUserStatePayload
 import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.AdminActionRequest
 import com.afilishop.app.model.AdminResponse
+import com.afilishop.app.model.AuthCodeExchangeRequest
 import com.afilishop.app.model.AuthUserUpdateRequest
 import com.afilishop.app.model.FavoriteRow
 import com.afilishop.app.model.FollowPayload
@@ -153,25 +154,64 @@ class AfiliShopRepository(context: Context) {
     fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
     fun googleOAuthUrl(): String? {
-        val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (appUrl.isBlank()) return null
+        if (!configured) return null
 
-        val randomBytes = ByteArray(32).also(secureRandom::nextBytes)
-        val state = Base64.encodeToString(
-            randomBytes,
+        val verifier = Base64.encodeToString(
+            ByteArray(32).also(secureRandom::nextBytes),
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
         )
-        if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
+        val challenge = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        val persisted = oauthPreferences.edit()
+            .putString(PENDING_GOOGLE_VERIFIER, verifier)
+            .putLong(PENDING_GOOGLE_STARTED_AT, System.currentTimeMillis())
+            .commit()
+        if (!persisted) return null
 
-        // Lovable Managed Google Auth only guarantees redirects back to the
-        // exact HTTPS app origin. A same-origin start bridge remembers this
-        // native request, starts the managed flow with that allowed origin,
-        // and the signed-in web app returns the Supabase session to Android.
-        return Uri.parse("$appUrl/mobile-oauth-start.html").buildUpon()
-            .appendQueryParameter("oauth_state", state)
-            .appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)
+        // O Android fala diretamente com o mesmo Supabase do site. O navegador
+        // abre somente o consentimento do Google e retorna o authorization code
+        // ao aplicativo; nenhuma página do Lovable participa deste fluxo.
+        return Uri.parse("$supabaseUrl/auth/v1/authorize").buildUpon()
+            .appendQueryParameter("provider", "google")
+            .appendQueryParameter("redirect_to", NATIVE_GOOGLE_CALLBACK)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "s256")
+            .appendQueryParameter("prompt", "select_account")
             .build()
             .toString()
+    }
+
+    suspend fun exchangeGoogleCode(authCode: String): AuthSession? {
+        if (!configured || authCode.isBlank()) return null
+        val verifier = pendingGoogleVerifier() ?: return null
+
+        return try {
+            val response = client.post("$supabaseUrl/auth/v1/token?grant_type=pkce") {
+                header("apikey", anonKey)
+                header("Content-Type", "application/json")
+                setBody(AuthCodeExchangeRequest(authCode, verifier))
+            }
+            if (response.status.value !in 200..299) return null
+            response.body<AuthSession>().let { restored ->
+                val validated = if (restored.user != null) {
+                    restored
+                } else {
+                    val userResponse = client.get("$supabaseUrl/auth/v1/user") {
+                        header("apikey", anonKey)
+                        bearerAuth(restored.accessToken)
+                    }
+                    if (userResponse.status.value !in 200..299) return null
+                    restored.copy(user = userResponse.body<AuthUser>())
+                }
+                session = validated
+                sessionStore.write(validated)
+                validated
+            }
+        } finally {
+            clearPendingGooglePkce()
+        }
     }
 
     suspend fun restoreGoogleSession(
@@ -184,7 +224,12 @@ class AfiliShopRepository(context: Context) {
     }
 
     fun rejectGoogleOAuthCallback(returnedState: String?): Boolean =
-        consumePendingGoogleState(returnedState)
+        if (pendingGoogleVerifier() != null) {
+            clearPendingGooglePkce()
+            true
+        } else {
+            consumePendingGoogleState(returnedState)
+        }
 
     private fun consumePendingGoogleState(returnedState: String?): Boolean {
         val expectedState = oauthPreferences.getString(PENDING_GOOGLE_STATE, null)
@@ -198,6 +243,25 @@ class AfiliShopRepository(context: Context) {
 
         // commit() closes the replay window before any returned token is accepted.
         return oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).commit()
+    }
+
+    private fun pendingGoogleVerifier(): String? {
+        val verifier = oauthPreferences.getString(PENDING_GOOGLE_VERIFIER, null)
+        val startedAt = oauthPreferences.getLong(PENDING_GOOGLE_STARTED_AT, 0L)
+        val isFresh = startedAt > 0L &&
+            System.currentTimeMillis() - startedAt in 0..GOOGLE_PKCE_MAX_AGE_MS
+        if (verifier.isNullOrBlank() || !isFresh) {
+            clearPendingGooglePkce()
+            return null
+        }
+        return verifier
+    }
+
+    private fun clearPendingGooglePkce() {
+        oauthPreferences.edit()
+            .remove(PENDING_GOOGLE_VERIFIER)
+            .remove(PENDING_GOOGLE_STARTED_AT)
+            .apply()
     }
 
     suspend fun restoreExternalSession(accessToken: String, refreshToken: String? = null): AuthSession? {
@@ -1009,7 +1073,11 @@ class AfiliShopRepository(context: Context) {
         session = null
         sessionStore.clear()
         PushTokenStore.clear(appContext)
-        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+        oauthPreferences.edit()
+            .remove(PENDING_GOOGLE_STATE)
+            .remove(PENDING_GOOGLE_VERIFIER)
+            .remove(PENDING_GOOGLE_STARTED_AT)
+            .apply()
     }
 
     fun close() {
@@ -1052,5 +1120,9 @@ class AfiliShopRepository(context: Context) {
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
+        const val PENDING_GOOGLE_VERIFIER = "pending_google_pkce_verifier"
+        const val PENDING_GOOGLE_STARTED_AT = "pending_google_pkce_started_at"
+        const val GOOGLE_PKCE_MAX_AGE_MS = 10 * 60 * 1000L
+        const val NATIVE_GOOGLE_CALLBACK = "afilishop://auth-callback"
     }
 }
