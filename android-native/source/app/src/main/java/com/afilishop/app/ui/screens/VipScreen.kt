@@ -45,6 +45,7 @@ import com.afilishop.app.data.PlayBillingManager
 import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.data.VipStatusRepository
 import com.afilishop.app.data.VipStatusSnapshot
+import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
@@ -322,7 +323,15 @@ fun VipScreen(
                 items(visiblePlans, key = { it.id }) { plan ->
                     val includedBenefits = state.planFeatures
                         .filter { it.isActive && it.minTier <= plan.tier }
-                        .sortedWith(compareBy({ it.sortOrder }, { it.minTier }, { it.key }))
+                        // Mostra primeiro o que diferencia este nível. Assim os
+                        // seis itens visíveis não escondem IA PRO/Dominante,
+                        // boosts e limites atrás dos benefícios herdados.
+                        .sortedWith(
+                            compareByDescending<PlanFeature> { it.minTier == plan.tier }
+                                .thenBy { it.sortOrder }
+                                .thenBy { it.minTier }
+                                .thenBy { it.key },
+                        )
                         .map { feature ->
                             val period = when (feature.limitPeriod) {
                                 "day" -> "/dia"

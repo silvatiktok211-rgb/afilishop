@@ -438,7 +438,12 @@ jobs:
               raise SystemExit("Google OAuth App Link is not scoped to the final callback page")
 
           vip_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt").read_text()
-          for marker in ("hasPaidVipAccess", "adminAccessOnly", "it.minTier <= plan.tier"):
+          for marker in (
+              "hasPaidVipAccess",
+              "adminAccessOnly",
+              "it.minTier <= plan.tier",
+              "compareByDescending<PlanFeature>",
+          ):
               if marker not in vip_source:
                   raise SystemExit(f"VIP entitlement flow is missing {marker}")
           live_gift_queries = [line for line in repository_source.splitlines() if "getTable<LiveGift>" in line]
