@@ -83,6 +83,7 @@ data class AfiliShopUiState(
     val isUploading: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
+    val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null
@@ -410,6 +411,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val conversations = async { repository.listConversations(userId) }
                 val subscription = async { repository.loadSubscription(userId) }
                 val isAdmin = async { repository.isAdmin(userId) }
+                val effectiveTier = async { repository.loadEffectiveTier(userId) }
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
                 val points = async { repository.loadPoints(userId) }
@@ -420,6 +422,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     conversations.await(),
                     subscription.await(),
                     isAdmin.await(),
+                    effectiveTier.await(),
                     profile.await(),
                     favoriteIds.await(),
                     points.await(),
@@ -431,11 +434,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val conversations = account.conversations
             val subscription = account.subscription
             val isAdmin = account.isAdmin
+            val effectiveTier = account.effectiveTier
             val profile = account.profile
             val favoriteIds = account.favoriteIds
             val points = account.points
             val pointTransactions = account.pointTransactions
-            _uiState.update { it.copy(notifications = notifications, notificationPreferences = notificationPreferences, conversations = conversations, subscription = subscription, isAdmin = isAdmin, profile = profile, favoriteIds = favoriteIds, points = points, pointTransactions = pointTransactions) }
+            _uiState.update {
+                it.copy(
+                    notifications = notifications,
+                    notificationPreferences = notificationPreferences,
+                    conversations = conversations,
+                    subscription = subscription,
+                    isAdmin = isAdmin,
+                    effectiveTier = effectiveTier,
+                    profile = profile,
+                    favoriteIds = favoriteIds,
+                    points = points,
+                    pointTransactions = pointTransactions,
+                )
+            }
         }
     }
 
@@ -624,6 +641,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     activeLive = null,
                     adminData = null,
                     isAdmin = false,
+                    effectiveTier = 0,
                     notifications = emptyList(),
                     conversations = emptyList(),
                     messages = emptyList(),
@@ -652,6 +670,7 @@ private data class AccountSnapshot(
     val conversations: List<Conversation>,
     val subscription: UserSubscription?,
     val isAdmin: Boolean,
+    val effectiveTier: Int,
     val profile: Profile?,
     val favoriteIds: Set<String>,
     val points: PointBalance?,
