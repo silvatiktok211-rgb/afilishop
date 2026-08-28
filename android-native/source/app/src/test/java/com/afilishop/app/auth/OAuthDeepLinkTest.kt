@@ -27,7 +27,8 @@ class OAuthDeepLinkTest {
         assertEquals("select_account", brokerParameters["prompt"])
 
         val callback = brokerParameters["redirect_uri"].orEmpty()
-        assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
+        assertTrue(callback.startsWith("afilishop://oauth-callback?"))
+        assertFalse(callback.contains("afilishop.lovable.app"))
         val callbackParameters = OAuthDeepLink.parameters(callback)
         assertEquals(state, callbackParameters["oauth_state"])
         assertEquals("com.afilishop.app", callbackParameters["app_package"])
