@@ -43,11 +43,13 @@
       const intentUrl = "intent://oauth-callback" + (query ? "?" + query : "") +
         "#Intent;scheme=afilishop;package=" + appPackage + ";end";
       const button = document.getElementById("open-app");
-      button.href = appUrl;
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      // O clique manual também usa o pacote explícito. Assim, se duas versões
+      // estiverem instaladas, a sessão não cai no AfiliShop antigo.
+      button.href = isAndroid ? intentUrl : appUrl;
 
       // O pacote explícito evita que o Chrome engula silenciosamente o retorno.
-      // O botão continua com o deep link genérico como alternativa manual.
-      if (/Android/i.test(navigator.userAgent)) {
+      if (isAndroid) {
         window.location.replace(intentUrl);
       } else {
         window.location.replace(appUrl);

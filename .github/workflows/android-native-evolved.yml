@@ -9,6 +9,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "src/routes/login.tsx"
       - ".github/workflows/android-native-evolved.yml"
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "src/routes/login.tsx"
       - ".github/workflows/android-native-evolved.yml"
 
 permissions:
@@ -234,7 +236,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.3"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.4"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -396,7 +398,7 @@ jobs:
               "site settings": b"site_settings",
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
-              "Lovable managed Google broker": b"/~oauth/initiate",
+              "Lovable site session handoff": b"?mobile_oauth=google",
               "allowed Google return": b"mobile-oauth-callback.html",
               "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
@@ -416,9 +418,11 @@ jobs:
               raise SystemExit("Android does not start the Lovable-managed Google flow")
           if "mobile-oauth-start.html" in repository_source:
               raise SystemExit("Android still opens the missing intermediate OAuth page")
-          for marker in ("/~oauth/initiate", "/mobile-oauth-callback.html", "redirect_uri", "prompt=select_account"):
+          if "/~oauth/initiate" in oauth_source:
+              raise SystemExit("Android bypasses the site session and still opens the Lovable broker directly")
+          for marker in ("/login", "?mobile_oauth=google", "oauth_state", "app_package"):
               if marker not in oauth_source:
-                  raise SystemExit(f"Lovable-managed Google flow is missing {marker}")
+                  raise SystemExit(f"Lovable site-session handoff is missing {marker}")
           if 'appPackage = BuildConfig.APPLICATION_ID' not in repository_source:
               raise SystemExit("Google OAuth does not return to the installed application package")
           if "/rest/v1/rpc/effective_tier" not in repository_source:
@@ -459,9 +463,32 @@ jobs:
               "com.afilishop.app.debug",
               "oauth_state",
               "access_token",
+              "button.href = isAndroid ? intentUrl : appUrl",
           ):
               if marker not in callback_source:
                   raise SystemExit(f"Mobile OAuth callback is missing {marker}")
+
+          login_source = pathlib.Path("../../src/routes/login.tsx").read_text()
+          for marker in (
+              'mobile_oauth?: "google"',
+              "afilishop_mobile_oauth_v1",
+              'lovable.auth.signInWithOAuth("google"',
+              "supabase.auth.getSession()",
+              'new URL("/mobile-oauth-callback.html"',
+              'redirectTo.searchParams.set("mobile_oauth", "complete")',
+          ):
+              if marker not in login_source:
+                  raise SystemExit(f"Site login is missing the Android session handoff: {marker}")
+
+          layout_source = pathlib.Path("../../src/components/Layout.tsx").read_text()
+          for marker in (
+              "readMobileOAuthRequest",
+              "session?.access_token",
+              'tokens.set("refresh_token"',
+              "window.setTimeout(() => returnToAndroid(), 20000)",
+          ):
+              if marker not in layout_source:
+                  raise SystemExit(f"Site layout is missing the completed Supabase handoff: {marker}")
 
           app_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt").read_text()
           for marker in (
@@ -528,21 +555,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.3.apk"
-          tag="android-native-v1.3.3"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.4.apk"
+          tag="android-native-v1.3.4"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.3" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.4" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.3" \
-              --title "AfiliShop Android v1.3.3" \
-              --notes "APK nativo com o mesmo Google OAuth gerenciado pela Lovable, retorno direto ao app sem página 404, VIP validado por effective_tier, configurações e planos protegidos por sessão, busca compacta e postagem por galeria/câmera." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.4" \
+              --title "AfiliShop Android v1.3.4" \
+              --notes "APK nativo com o login real do site: a Lovable autentica, o mesmo Supabase restaura a sessão e o callback retorna ao pacote Android correto. VIP, configurações, planos, busca e postagem permanecem protegidos." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.3.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.4.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -558,7 +585,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.3.3
+          name: afilishop-native-v1.3.4
           path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1

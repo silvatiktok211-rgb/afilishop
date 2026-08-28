@@ -8,7 +8,7 @@ import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
-    fun buildsLovableManagedGoogleFlowWithoutIntermediatePage() {
+    fun buildsLovableSiteSessionHandoffWithoutMissingPage() {
         val state = "AfiliShopState_0123456789abcdef0123456789"
         val url = OAuthDeepLink.managedGoogleUrl(
             appBaseUrl = "https://afilishop.lovable.app",
@@ -17,19 +17,14 @@ class OAuthDeepLinkTest {
         )
 
         assertNotNull(url)
-        assertTrue(url!!.startsWith("https://afilishop.lovable.app/~oauth/initiate?"))
+        assertTrue(url!!.startsWith("https://afilishop.lovable.app/login?"))
         assertFalse(url.contains("mobile-oauth-start.html"))
+        assertFalse(url.contains("/~oauth/initiate"))
 
-        val brokerParameters = OAuthDeepLink.parameters(url)
-        assertEquals("google", brokerParameters["provider"])
-        assertEquals(state, brokerParameters["state"])
-        assertEquals("select_account", brokerParameters["prompt"])
-
-        val callback = brokerParameters["redirect_uri"].orEmpty()
-        assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
-        val callbackParameters = OAuthDeepLink.parameters(callback)
-        assertEquals(state, callbackParameters["oauth_state"])
-        assertEquals("com.afilishop.app", callbackParameters["app_package"])
+        val loginParameters = OAuthDeepLink.parameters(url)
+        assertEquals("google", loginParameters["mobile_oauth"])
+        assertEquals(state, loginParameters["oauth_state"])
+        assertEquals("com.afilishop.app", loginParameters["app_package"])
     }
 
     @Test
