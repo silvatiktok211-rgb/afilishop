@@ -34,9 +34,9 @@
         return;
       }
 
-      // Retorno nativo suportado pelo broker da Lovable. O Android recebe
-      // os tokens diretamente, sem abrir a Home, o painel ou uma página-ponte.
-      const callback = new URL("afilishop://oauth-callback");
+      // O broker gerenciado aceita o retorno HTTPS do domínio publicado.
+      // O Android Auth Tab captura o deep link emitido pela página final.
+      const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
       callback.searchParams.set("oauth_state", state);
       callback.searchParams.set("app_package", appPackage);
 
@@ -46,8 +46,8 @@
       oauth.searchParams.set("state", state);
       oauth.searchParams.set("prompt", "select_account");
 
-      // Nunca abre /login, / ou o painel: daqui o navegador vai ao broker,
-      // ao Google e retorna diretamente ao intent-filter do AfiliShop.
+      // Nunca abre /login, / ou o painel: daqui o navegador vai somente ao
+      // broker gerenciado, ao Google e à ponte neutra de retorno.
       window.location.replace(oauth.toString());
     })();
   </script>
