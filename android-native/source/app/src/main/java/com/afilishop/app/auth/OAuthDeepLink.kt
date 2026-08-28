@@ -10,16 +10,15 @@ internal object OAuthDeepLink {
     private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
     private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
     private const val MANAGED_OAUTH_PATH = "/~oauth/initiate"
-    private const val NATIVE_CALLBACK = "afilishop://oauth-callback"
     private val allowedPackages = setOf("com.afilishop.app", "com.afilishop.app.debug")
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /**
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
-     * O broker faz o salto imediato para o Google e devolve os tokens ao
-     * esquema do próprio Android. Assim o Custom Tab fecha no retorno, sem
-     * depender de página do site, App Link ou JavaScript para reabrir o app.
+     * O broker exige retorno HTTPS no domínio publicado. A página final
+     * transforma esse retorno em afilishop:// e o Android Auth Tab captura a
+     * URL como resultado, sem carregar a Home ou o painel do site.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
@@ -37,7 +36,8 @@ internal object OAuthDeepLink {
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
         val callback = buildString {
-            append(NATIVE_CALLBACK)
+            append(origin)
+            append(HTTPS_CALLBACK_PATH)
             append("?oauth_state=")
             append(encode(state))
             append("&app_package=")
