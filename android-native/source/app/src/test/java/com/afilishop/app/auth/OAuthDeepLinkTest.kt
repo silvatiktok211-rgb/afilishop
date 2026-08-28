@@ -2,10 +2,57 @@ package com.afilishop.app.auth
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OAuthDeepLinkTest {
+    @Test
+    fun buildsLovableManagedGoogleFlowWithoutIntermediatePage() {
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        val url = OAuthDeepLink.managedGoogleUrl(
+            appBaseUrl = "https://afilishop.lovable.app",
+            state = state,
+            appPackage = "com.afilishop.app",
+        )
+
+        assertNotNull(url)
+        assertTrue(url!!.startsWith("https://afilishop.lovable.app/~oauth/initiate?"))
+        assertFalse(url.contains("mobile-oauth-start.html"))
+
+        val brokerParameters = OAuthDeepLink.parameters(url)
+        assertEquals("google", brokerParameters["provider"])
+        assertEquals(state, brokerParameters["state"])
+        assertEquals("select_account", brokerParameters["prompt"])
+
+        val callback = brokerParameters["redirect_uri"].orEmpty()
+        assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
+        val callbackParameters = OAuthDeepLink.parameters(callback)
+        assertEquals(state, callbackParameters["oauth_state"])
+        assertEquals("com.afilishop.app", callbackParameters["app_package"])
+    }
+
+    @Test
+    fun refusesUntrustedManagedOAuthInputs() {
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        assertEquals(
+            null,
+            OAuthDeepLink.managedGoogleUrl(
+                "https://example.com",
+                state,
+                "com.afilishop.app",
+            ),
+        )
+        assertEquals(
+            null,
+            OAuthDeepLink.managedGoogleUrl(
+                "https://afilishop.lovable.app",
+                "short",
+                "com.fake.app",
+            ),
+        )
+    }
+
     @Test
     fun recognizesCustomSchemeFallback() {
         assertTrue(

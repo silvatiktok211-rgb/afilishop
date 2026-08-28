@@ -26,12 +26,15 @@
       new URLSearchParams(window.location.hash.replace(/^#/, "")).forEach((value, key) => {
         parameters.set(key, value);
       });
+      if (!parameters.has("oauth_state") && parameters.has("state")) {
+        parameters.set("oauth_state", parameters.get("state"));
+      }
 
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
       const requestedPackage = parameters.get("app_package") || "";
       const appPackage = allowedPackages.has(requestedPackage)
         ? requestedPackage
-        : "com.afilishop.app.debug";
+        : "com.afilishop.app";
 
       // Coloca todos os dados no query string: o fragmento é reservado pela
       // sintaxe intent:// e poderia perder a sessão no retorno ao Android.

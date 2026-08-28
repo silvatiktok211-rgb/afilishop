@@ -74,10 +74,8 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
     val loginRequiredBottomRoutes = setOf("upload", "vip")
-    val hasVipFeatureAccess = state.isAdmin || (
-        state.subscription?.status == "active" &&
-            (state.subscription?.tier ?: 0) > 0
-    )
+    // A mesma função effective_tier do site decide VIP, expiração e papéis.
+    val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)

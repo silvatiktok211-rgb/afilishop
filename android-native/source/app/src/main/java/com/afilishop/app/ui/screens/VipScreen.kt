@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
 import com.afilishop.app.data.PlayBillingManager
 import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.data.VipStatusRepository
@@ -103,15 +104,22 @@ fun VipScreen(
     val plans = state.plans.sortedBy { it.tier }
     val subscription = state.subscription
     val currentTier = subscription?.tier ?: 0
-    val hasPaidVipAccess = (
-        subscription?.status == "active" && currentTier > 0
-    )
-    val hasVipAccess = state.isAdmin || hasPaidVipAccess
-    val adminAccessOnly = state.isAdmin && !hasPaidVipAccess
+    val expiresAt = subscription?.expiresAt
+    val subscriptionNotExpired = expiresAt.isNullOrBlank() ||
+        runCatching {
+            Instant.parse(expiresAt).isAfter(Instant.now())
+        }.getOrDefault(false)
+    val hasPaidVipAccess =
+        subscription?.status == "active" &&
+            currentTier > 0 &&
+            subscriptionNotExpired &&
+            state.effectiveTier >= 1
+    val hasVipAccess = state.effectiveTier >= 1
+    val roleAccessOnly = hasVipAccess && !hasPaidVipAccess
     val currentPlan = plans.firstOrNull { it.id == subscription?.planId }
         ?: plans.firstOrNull { it.tier == currentTier }
     val paidPlans = plans.filter { it.code != "free" && it.priceBrl > 0 }
-    val visiblePlans = if (adminAccessOnly) {
+    val visiblePlans = if (roleAccessOnly) {
         emptyList()
     } else if (hasPaidVipAccess) {
         paidPlans.filter { it.tier > currentTier }
@@ -141,20 +149,20 @@ fun VipScreen(
                         Column(Modifier.padding(20.dp)) {
                             Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                if (adminAccessOnly) "Acesso VIP administrativo"
+                                if (roleAccessOnly) "Acesso VIP liberado para a equipe"
                                 else currentPlan?.name ?: "Acesso VIP",
                                 style = MaterialTheme.typography.headlineSmall,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                             Text(
-                                if (adminAccessOnly) {
+                                if (roleAccessOnly) {
                                     "Recursos VIP liberados para administração."
                                 } else {
                                     "Plano ativo • $baseLimit produtos e $baseLimit buscas de IA por dia"
                                 },
                                 modifier = Modifier.padding(top = 6.dp),
                             )
-                            if (!adminAccessOnly) {
+                            if (!roleAccessOnly) {
                                 subscription?.expiresAt?.let { expiresAt ->
                                     Text(
                                         "Validade: $expiresAt",
@@ -306,7 +314,7 @@ fun VipScreen(
                 }
             }
 
-            if (!adminAccessOnly) {
+            if (!roleAccessOnly) {
                 item {
                     Text(
                         if (hasPaidVipAccess) "Planos disponíveis para upgrade" else "Escolha seu plano",

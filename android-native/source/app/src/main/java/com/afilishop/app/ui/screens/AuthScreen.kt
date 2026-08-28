@@ -273,7 +273,7 @@ fun AuthScreen(
                                         val uri = Uri.parse(oauthUrl)
                                         val opened = runCatching {
                                             CustomTabsIntent.Builder()
-                                                .setShowTitle(true)
+                                                .setShowTitle(false)
                                                 .setUrlBarHidingEnabled(true)
                                                 .setToolbarColor(oauthToolbarColor)
                                                 .build()

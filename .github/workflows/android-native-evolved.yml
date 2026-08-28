@@ -206,6 +206,65 @@ jobs:
           )
           PY
 
+      - name: Verify Lovable-managed Google login reaches Google
+        run: |
+          python3 - <<'PY'
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          state = "AfiliShopCiState_0123456789abcdef0123456789"
+          callback = "https://afilishop.lovable.app/mobile-oauth-callback.html?" + urllib.parse.urlencode({
+              "oauth_state": state,
+              "app_package": "com.afilishop.app",
+          })
+          start = "https://afilishop.lovable.app/~oauth/initiate?" + urllib.parse.urlencode({
+              "provider": "google",
+              "redirect_uri": callback,
+              "state": state,
+              "prompt": "select_account",
+          })
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect)
+
+          def redirect(url):
+              request = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.3"},
+              )
+              try:
+                  response = opener.open(request, timeout=30)
+              except urllib.error.HTTPError as error:
+                  response = error
+              if response.status not in (301, 302, 303, 307, 308):
+                  body = response.read(512).decode("utf-8", "replace")
+                  raise SystemExit(f"Expected OAuth redirect, received {response.status}: {body}")
+              location = response.headers.get("Location", "")
+              if not location:
+                  raise SystemExit("OAuth redirect did not include Location")
+              return urllib.parse.urljoin(url, location)
+
+          broker = redirect(start)
+          if urllib.parse.urlparse(broker).hostname != "oauth.lovable.app":
+              raise SystemExit(f"AfiliShop did not use the Lovable managed broker: {broker}")
+
+          google = redirect(broker)
+          google_url = urllib.parse.urlparse(google)
+          if google_url.hostname != "accounts.google.com":
+              raise SystemExit(f"Lovable managed OAuth did not reach Google: {google}")
+          google_query = urllib.parse.parse_qs(google_url.query)
+          if google_query.get("redirect_uri") != ["https://oauth.lovable.app/callback"]:
+              raise SystemExit("Google callback is not owned by the Lovable managed flow")
+          if not google_query.get("client_id"):
+              raise SystemExit("Lovable managed Google client id is missing")
+
+          print("Lovable managed Google OAuth reaches accounts.google.com and preserves the AfiliShop return.")
+          PY
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
@@ -337,7 +396,7 @@ jobs:
               "site settings": b"site_settings",
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
-              "managed Google start bridge": b"mobile-oauth-start.html",
+              "Lovable managed Google broker": b"/~oauth/initiate",
               "allowed Google return": b"mobile-oauth-callback.html",
               "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
@@ -352,13 +411,18 @@ jobs:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
-          if 'Uri.parse("$appUrl/mobile-oauth-start.html")' not in repository_source:
-              raise SystemExit("Google OAuth does not use the managed same-origin start bridge")
-          if 'appendQueryParameter("app_package", BuildConfig.APPLICATION_ID)' not in repository_source:
+          oauth_source = pathlib.Path("app/src/main/java/com/afilishop/app/auth/OAuthDeepLink.kt").read_text()
+          if "OAuthDeepLink.managedGoogleUrl" not in repository_source:
+              raise SystemExit("Android does not start the Lovable-managed Google flow")
+          if "mobile-oauth-start.html" in repository_source:
+              raise SystemExit("Android still opens the missing intermediate OAuth page")
+          for marker in ("/~oauth/initiate", "/mobile-oauth-callback.html", "redirect_uri", "prompt=select_account"):
+              if marker not in oauth_source:
+                  raise SystemExit(f"Lovable-managed Google flow is missing {marker}")
+          if 'appPackage = BuildConfig.APPLICATION_ID' not in repository_source:
               raise SystemExit("Google OAuth does not return to the installed application package")
-          if 'Uri.parse("afilishop://oauth-callback")' in repository_source or \
-             'Uri.parse("$appUrl/mobile-oauth-callback.html")' in repository_source:
-              raise SystemExit("Google OAuth still sends a fragile callback as the provider redirect URI")
+          if "/rest/v1/rpc/effective_tier" not in repository_source:
+              raise SystemExit("Android VIP flow does not use the backend entitlement authority")
           for table in ("site_settings", "content_settings", "product_boosts", "profiles_public"):
               if table not in repository_source:
                   raise SystemExit(f"Home synchronization is missing {table}")
@@ -387,20 +451,17 @@ jobs:
           if "io.agora.rtc:full-sdk" in gradle_source:
               raise SystemExit("Unused Agora extension bundle is still packaged")
 
-          start_source = pathlib.Path("../../public/mobile-oauth-start.html").read_text()
-          for marker in ("afilishop_mobile_oauth_v1", "/~oauth/initiate", 'window.location.origin + "/"'):
-              if marker not in start_source:
-                  raise SystemExit(f"Mobile OAuth start bridge is missing {marker}")
-
           callback_source = pathlib.Path("../../public/mobile-oauth-callback.html").read_text()
-          for marker in ("URLSearchParams", "intent://oauth-callback", "com.afilishop.app.debug", "access_token"):
+          for marker in (
+              "URLSearchParams",
+              "intent://oauth-callback",
+              "com.afilishop.app",
+              "com.afilishop.app.debug",
+              "oauth_state",
+              "access_token",
+          ):
               if marker not in callback_source:
-                  raise SystemExit(f"Mobile OAuth bridge is missing {marker}")
-
-          layout_source = pathlib.Path("../../src/components/Layout.tsx").read_text()
-          for marker in ("readMobileOAuthRequest", "session?.access_token", "/mobile-oauth-callback.html"):
-              if marker not in layout_source:
-                  raise SystemExit(f"Signed-in web session return is missing {marker}")
+                  raise SystemExit(f"Mobile OAuth callback is missing {marker}")
 
           app_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt").read_text()
           for marker in (
@@ -409,6 +470,7 @@ jobs:
               'LaunchedEffect("upload-login-required")',
               'LaunchedEffect("upload-vip-required")',
               'LaunchedEffect("vip-login-required")',
+              "state.effectiveTier >= 1",
           ):
               if marker not in app_source:
                   raise SystemExit(f"Private Android navigation is missing {marker}")
@@ -441,7 +503,9 @@ jobs:
           vip_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt").read_text()
           for marker in (
               "hasPaidVipAccess",
-              "adminAccessOnly",
+              "roleAccessOnly",
+              "state.effectiveTier >= 1",
+              "Instant.parse",
               "it.minTier <= plan.tier",
               "compareByDescending<PlanFeature>",
           ):
@@ -464,21 +528,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.2.apk"
-          tag="android-native-v1.3.2"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.3.apk"
+          tag="android-native-v1.3.3"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.2" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.3" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.2" \
-              --title "AfiliShop Android v1.3.2" \
-              --notes "APK nativo com login Google retornando ao app, configurações e VIP protegidos por sessão, busca compacta e postagem por galeria/câmera com upload contínuo." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.3" \
+              --title "AfiliShop Android v1.3.3" \
+              --notes "APK nativo com o mesmo Google OAuth gerenciado pela Lovable, retorno direto ao app sem página 404, VIP validado por effective_tier, configurações e planos protegidos por sessão, busca compacta e postagem por galeria/câmera." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.2.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.3.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -494,7 +558,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.3.2
+          name: afilishop-native-v1.3.3
           path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
