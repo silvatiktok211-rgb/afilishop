@@ -16,9 +16,9 @@ internal object OAuthDeepLink {
     /**
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
-     * O broker faz o salto imediato para o Google e devolve a sessão para a
-     * página HTTPS já publicada. Essa página apenas abre o Android; não existe
-     * conteúdo do site ou painel no meio do processo.
+     * O broker faz o salto imediato para o Google e devolve os tokens ao
+     * esquema do próprio Android. Assim o Custom Tab fecha no retorno, sem
+     * depender de página do site, App Link ou JavaScript para reabrir o app.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
@@ -36,8 +36,9 @@ internal object OAuthDeepLink {
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
         val callback = buildString {
-            append(origin)
-            append(HTTPS_CALLBACK_PATH)
+            append(APP_SCHEME)
+            append("://")
+            append(APP_CALLBACK_HOST)
             append("?oauth_state=")
             append(encode(state))
             append("&app_package=")
