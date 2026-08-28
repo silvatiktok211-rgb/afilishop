@@ -2,6 +2,8 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -81,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
+import com.afilishop.app.auth.OAuthDeepLink
 import com.afilishop.app.ui.AfiliShopViewModel
 
 enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
@@ -103,6 +106,40 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
     var entered by remember { mutableStateOf(false) }
+    val oauthLauncher = rememberLauncherForActivityResult(
+        contract = AuthTabIntent.AuthenticateUserResultContract(),
+    ) { result ->
+        val callback = result.resultUri?.toString().orEmpty()
+        val parameters = OAuthDeepLink.parameters(callback)
+        val accessToken = parameters["access_token"]
+        val returnedState = parameters["oauth_state"] ?: parameters["state"]
+
+        when {
+            result.resultCode == AuthTabIntent.RESULT_OK &&
+                OAuthDeepLink.isGoogleCallback(callback) &&
+                !accessToken.isNullOrBlank() -> {
+                oauthLaunchError = null
+                viewModel.restoreGoogleSession(
+                    accessToken = accessToken,
+                    refreshToken = parameters["refresh_token"],
+                    returnedState = returnedState,
+                    onSuccess = onDone,
+                )
+            }
+
+            result.resultCode == AuthTabIntent.RESULT_CANCELED -> {
+                oauthLaunchError = "Login Google cancelado."
+            }
+
+            else -> {
+                val message = parameters["error_description"]
+                    ?: parameters["error"]
+                    ?: "O Google não devolveu uma sessão válida."
+                oauthLaunchError = message
+                viewModel.reportGoogleAuthError(returnedState, message)
+            }
+        }
+    }
     val presentation = state.home.presentation
     val brandName = presentation.brandName.ifBlank { "AfiliShop" }
     val brandLogo = presentation.logoUrl?.let(::resolvedAuthAsset)
@@ -272,16 +309,22 @@ fun AuthScreen(
                                     } else {
                                         val uri = Uri.parse(oauthUrl)
                                         val opened = runCatching {
-                                            CustomTabsIntent.Builder()
-                                                .setShowTitle(false)
-                                                .setUrlBarHidingEnabled(true)
-                                                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                                                .setToolbarColor(oauthToolbarColor)
+                                            // Auth Tab devolve afilishop://oauth-callback como
+                                            // resultado do launcher e fecha a janela do Google.
+                                            AuthTabIntent.Builder()
                                                 .build()
-                                                .launchUrl(context, uri)
+                                                .launch(oauthLauncher, uri, "afilishop")
                                         }.isSuccess
                                         if (!opened) {
                                             runCatching {
+                                                CustomTabsIntent.Builder()
+                                                    .setShowTitle(false)
+                                                    .setUrlBarHidingEnabled(true)
+                                                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                                                    .setToolbarColor(oauthToolbarColor)
+                                                    .build()
+                                                    .launchUrl(context, uri)
+                                            }.recoverCatching {
                                                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                                             }.onFailure {
                                                 oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
