@@ -10,6 +10,7 @@ internal object OAuthDeepLink {
     private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
     private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
     private const val MANAGED_OAUTH_PATH = "/~oauth/initiate"
+    private const val NATIVE_CALLBACK = "afilishop://oauth-callback"
     private val allowedPackages = setOf("com.afilishop.app", "com.afilishop.app.debug")
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
@@ -36,9 +37,7 @@ internal object OAuthDeepLink {
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
         val callback = buildString {
-            append(APP_SCHEME)
-            append("://")
-            append(APP_CALLBACK_HOST)
+            append(NATIVE_CALLBACK)
             append("?oauth_state=")
             append(encode(state))
             append("&app_package=")
