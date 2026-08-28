@@ -123,35 +123,50 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun signInWithGoogleIdToken(
-        idToken: String,
-        rawNonce: String,
+    fun googleOAuthUrl(): String? = repository.googleOAuthUrl()
+
+    fun restoreGoogleSession(
+        accessToken: String,
+        refreshToken: String?,
+        returnedState: String?,
         onSuccess: () -> Unit,
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
-            val result = repository.signInWithGoogleIdToken(idToken, rawNonce)
-            val authenticated = result.getOrNull()
-            if (authenticated?.user != null) {
+            val session = repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
+            if (session?.user != null) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        user = authenticated.user,
+                        user = session.user,
                         authMessage = "Login com Google realizado.",
                     )
                 }
                 loadAccountData()
-                delay(360)
+                delay(480)
                 onSuccess()
             } else {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        authMessage = result.exceptionOrNull()?.message
-                            ?: "Não foi possível validar sua conta Google. Tente novamente.",
+                        authMessage = "Não foi possível validar o login com Google. Tente novamente.",
                     )
                 }
             }
+        }
+    }
+
+    fun reportGoogleAuthError(returnedState: String?, message: String) {
+        val callbackIsValid = repository.rejectGoogleOAuthCallback(returnedState)
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                authMessage = if (callbackIsValid) {
+                    message
+                } else {
+                    "O retorno do Google não pôde ser validado. Inicie o login novamente."
+                },
+            )
         }
     }
 

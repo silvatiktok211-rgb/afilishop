@@ -2,13 +2,72 @@ package com.afilishop.app.auth
 
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 
-/**
- * Leitor de parâmetros usado somente por links de recuperação de senha.
- *
- * O login Google é nativo e não depende de site, callback ou deep link.
- */
 internal object OAuthDeepLink {
+    private const val APP_SCHEME = "afilishop"
+    private const val APP_CALLBACK_HOST = "oauth-callback"
+    private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
+    private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
+    private const val MANAGED_OAUTH_PATH = "/~oauth/initiate"
+    private val allowedPackages = setOf("com.afilishop.app", "com.afilishop.app.debug")
+    private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
+
+    /**
+     * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
+     *
+     * O broker faz o salto imediato para o Google e devolve a sessão para a
+     * página HTTPS já publicada. Essa página apenas abre o Android; não existe
+     * conteúdo do site ou painel no meio do processo.
+     */
+    fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
+        if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
+        val base = appBaseUrl.trimEnd('/').toUriOrNull() ?: return null
+        if (
+            !base.scheme.equals("https", ignoreCase = true) ||
+            !base.host.equals(HTTPS_CALLBACK_HOST, ignoreCase = true) ||
+            base.port !in setOf(-1, 443) ||
+            !base.userInfo.isNullOrBlank() ||
+            !base.rawQuery.isNullOrBlank() ||
+            !base.rawFragment.isNullOrBlank()
+        ) {
+            return null
+        }
+
+        val origin = "https://$HTTPS_CALLBACK_HOST"
+        val callback = buildString {
+            append(origin)
+            append(HTTPS_CALLBACK_PATH)
+            append("?oauth_state=")
+            append(encode(state))
+            append("&app_package=")
+            append(encode(appPackage))
+        }
+        return buildString {
+            append(origin)
+            append(MANAGED_OAUTH_PATH)
+            append("?provider=google")
+            append("&redirect_uri=")
+            append(encode(callback))
+            append("&state=")
+            append(encode(state))
+            append("&prompt=select_account")
+        }
+    }
+
+    fun isGoogleCallback(rawDeepLink: String): Boolean {
+        val uri = rawDeepLink.toUriOrNull() ?: return false
+        val customSchemeCallback =
+            uri.scheme.equals(APP_SCHEME, ignoreCase = true) &&
+                uri.host.equals(APP_CALLBACK_HOST, ignoreCase = true)
+        val verifiedHttpsCallback =
+            uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals(HTTPS_CALLBACK_HOST, ignoreCase = true) &&
+                uri.path?.trimEnd('/') == HTTPS_CALLBACK_PATH
+
+        return customSchemeCallback || verifiedHttpsCallback
+    }
+
     fun parameters(rawDeepLink: String): Map<String, String> {
         val uri = rawDeepLink.toUriOrNull() ?: return emptyMap()
         return buildMap {
@@ -30,6 +89,9 @@ internal object OAuthDeepLink {
                 }
             }
     }
+
+    private fun encode(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     private fun decode(value: String): String =
         runCatching { URLDecoder.decode(value, Charsets.UTF_8.name()) }

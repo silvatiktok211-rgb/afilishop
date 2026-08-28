@@ -254,7 +254,7 @@ fun HomeScreen(
                         onValueChange = { searchText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 22.dp, end = 22.dp, bottom = 6.dp)
+                            .padding(start = 22.dp, end = 22.dp, bottom = 8.dp)
                             .height(44.dp),
                         placeholder = {
                             Text(

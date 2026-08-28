@@ -95,13 +95,6 @@ data class AuthUser(
 data class SignInRequest(val email: String, val password: String)
 
 @Serializable
-data class GoogleIdTokenRequest(
-    val provider: String = "google",
-    @SerialName("id_token") val idToken: String,
-    val nonce: String,
-)
-
-@Serializable
 data class SignUpRequest(val email: String, val password: String, val data: Map<String, String> = emptyMap())
 
 @Serializable
