@@ -9,16 +9,17 @@ internal object OAuthDeepLink {
     private const val APP_CALLBACK_HOST = "oauth-callback"
     private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
     private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
-    private const val MANAGED_OAUTH_PATH = "/~oauth/initiate"
+    private const val SITE_LOGIN_PATH = "/login"
     private val allowedPackages = setOf("com.afilishop.app", "com.afilishop.app.debug")
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /**
-     * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
+     * Abre a própria rota de login do site, que usa o Google OAuth gerenciado
+     * pela Lovable e o cliente Supabase já usado pela AfiliShop.
      *
-     * O broker faz o salto imediato para o Google e devolve a sessão para a
-     * página HTTPS já publicada. Essa página apenas abre o Android; não existe
-     * tela intermediária /mobile-oauth-start.html.
+     * O site restaura a sessão primeiro e só depois envia os tokens validados
+     * ao pacote Android solicitado. Isso evita depender do deep link interno
+     * reservado ao aplicativo da Lovable.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
@@ -35,23 +36,14 @@ internal object OAuthDeepLink {
         }
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
-        val callback = buildString {
+        return buildString {
             append(origin)
-            append(HTTPS_CALLBACK_PATH)
-            append("?oauth_state=")
+            append(SITE_LOGIN_PATH)
+            append("?mobile_oauth=google")
+            append("&oauth_state=")
             append(encode(state))
             append("&app_package=")
             append(encode(appPackage))
-        }
-        return buildString {
-            append(origin)
-            append(MANAGED_OAUTH_PATH)
-            append("?provider=google")
-            append("&redirect_uri=")
-            append(encode(callback))
-            append("&state=")
-            append(encode(state))
-            append("&prompt=select_account")
         }
     }
 
