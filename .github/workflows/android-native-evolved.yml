@@ -234,22 +234,32 @@ jobs:
               location = error.headers.get("Location", "")
               body = error.read(512).decode("utf-8", "replace")
 
-          if status not in (301, 302, 303, 307, 308):
-              raise SystemExit(
-                  f"Supabase Google provider is not ready ({status}): {body}"
+          provider_ready = status in (301, 302, 303, 307, 308)
+          if provider_ready:
+              google_url = urllib.parse.urlparse(location)
+              google_query = urllib.parse.parse_qs(google_url.query)
+              client_id = google_query.get("client_id", [""])[0]
+              if google_url.hostname not in {"accounts.google.com", "accounts.googleusercontent.com"}:
+                  raise SystemExit("The AfiliShop Supabase did not redirect to Google")
+              if not client_id.endswith(".apps.googleusercontent.com"):
+                  raise SystemExit("The Google Web OAuth client ID is missing")
+              print("Same AfiliShop Supabase Google provider is ready for native sign-in.")
+          else:
+              # Compile every native path now, but never publish a build with
+              # this build-only placeholder.
+              client_id = "000000000000-afilishop-native-build.apps.googleusercontent.com"
+              print(
+                  "::warning::Supabase Google provider is not ready: "
+                  + body.replace("\n", " ")[:240]
               )
-
-          google_url = urllib.parse.urlparse(location)
-          google_query = urllib.parse.parse_qs(google_url.query)
-          client_id = google_query.get("client_id", [""])[0]
-          if google_url.hostname not in {"accounts.google.com", "accounts.googleusercontent.com"}:
-              raise SystemExit("The AfiliShop Supabase did not redirect to Google")
-          if not client_id.endswith(".apps.googleusercontent.com"):
-              raise SystemExit("The Google Web OAuth client ID is missing")
 
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("GOOGLE_WEB_CLIENT_ID=" + client_id + "\n")
-          print("Same AfiliShop Supabase Google provider is ready for native sign-in.")
+              env.write(
+                  "GOOGLE_PROVIDER_READY="
+                  + ("true" if provider_ready else "false")
+                  + "\n"
+              )
           PY
 
       - name: Setup JDK 17
@@ -538,6 +548,13 @@ jobs:
               f"({bundles[0].stat().st_size} bytes)"
           )
           PY
+
+      - name: Require the live Google provider before publishing
+        run: |
+          if [ "${GOOGLE_PROVIDER_READY:-false}" != "true" ]; then
+            echo "Google is not configured in the AfiliShop Supabase yet."
+            exit 1
+          fi
 
       - name: Publish installable APK as a private prerelease asset
         env:
