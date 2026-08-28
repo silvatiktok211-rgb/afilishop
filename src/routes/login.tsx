@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "framer-motion";
-import { useState, type FormEvent, useEffect } from "react";
+import { useState, type FormEvent, useEffect, useRef } from "react";
 import { Loader2, AlertCircle, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { z } from "zod";
@@ -19,10 +19,39 @@ function safeNext(value: unknown): string | undefined {
   return value;
 }
 
+const MOBILE_OAUTH_STORAGE_KEY = "afilishop_mobile_oauth_v1";
+const MOBILE_OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const MOBILE_APP_PACKAGES = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
+
+type LoginSearch = {
+  next?: string;
+  mobile_oauth?: "google";
+  oauth_state?: string;
+  app_package?: string;
+};
+
 export const Route = createFileRoute("/login")({
-  validateSearch: (s: Record<string, unknown>): { next?: string } => {
+  validateSearch: (s: Record<string, unknown>): LoginSearch => {
     const next = safeNext(s.next);
-    return next ? { next } : {};
+    const oauthState = typeof s.oauth_state === "string" ? s.oauth_state : undefined;
+    const appPackage = typeof s.app_package === "string" ? s.app_package : undefined;
+    const validMobileRequest =
+      s.mobile_oauth === "google" &&
+      !!oauthState &&
+      MOBILE_OAUTH_STATE_PATTERN.test(oauthState) &&
+      !!appPackage &&
+      MOBILE_APP_PACKAGES.has(appPackage);
+
+    return {
+      ...(next ? { next } : {}),
+      ...(validMobileRequest
+        ? {
+            mobile_oauth: "google" as const,
+            oauth_state: oauthState,
+            app_package: appPackage,
+          }
+        : {}),
+    };
   },
   head: () => {
     const url = "https://afilishop.lovable.app/login";
@@ -53,26 +82,116 @@ const schema = z.object({
 
 function LoginPage() {
   const navigate = useNavigate();
-  const { next } = Route.useSearch();
+  const { next, mobile_oauth, oauth_state, app_package } = Route.useSearch();
   const { config } = useLoginConfig();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mobileOAuthStarted = useRef(false);
 
-  const { user, profile, loading: authLoading, getDashboardRoute } = useAuth() as any;
+  const { user, profile, session, loading: authLoading, getDashboardRoute } = useAuth() as any;
+  const isMobileOAuth =
+    mobile_oauth === "google" &&
+    !!oauth_state &&
+    !!app_package &&
+    MOBILE_OAUTH_STATE_PATTERN.test(oauth_state) &&
+    MOBILE_APP_PACKAGES.has(app_package);
 
   useEffect(() => {
-    if (!authLoading && user && profile) {
+    if (!isMobileOAuth && !authLoading && user && profile) {
       if (next) {
         window.location.href = next;
         return;
       }
       navigate({ to: getDashboardRoute() });
     }
-  }, [user, profile, authLoading, getDashboardRoute, navigate, next]);
+  }, [user, profile, authLoading, getDashboardRoute, navigate, next, isMobileOAuth]);
 
+  // O APK usa exatamente o mesmo login do site. A página guarda apenas o
+  // estado do retorno Android; a Lovable autentica e o cliente Supabase do site
+  // restaura a sessão antes de enviá-la de volta ao aplicativo.
+  useEffect(() => {
+    if (!isMobileOAuth || authLoading || mobileOAuthStarted.current) return;
+    if (!oauth_state || !app_package) return;
+
+    mobileOAuthStarted.current = true;
+    setError(null);
+    setLoading(true);
+
+    const mobileRequest = {
+      state: oauth_state,
+      appPackage: app_package,
+      createdAt: Date.now(),
+    };
+
+    const returnToAndroid = (activeSession: NonNullable<typeof session>) => {
+      const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
+      callback.searchParams.set("oauth_state", oauth_state);
+      callback.searchParams.set("app_package", app_package);
+
+      const tokens = new URLSearchParams();
+      tokens.set("access_token", activeSession.access_token);
+      if (activeSession.refresh_token) tokens.set("refresh_token", activeSession.refresh_token);
+      tokens.set("token_type", activeSession.token_type || "bearer");
+      if (activeSession.expires_in) tokens.set("expires_in", String(activeSession.expires_in));
+      callback.hash = tokens.toString();
+
+      window.localStorage.removeItem(MOBILE_OAUTH_STORAGE_KEY);
+      window.location.replace(callback.toString());
+    };
+
+    try {
+      window.localStorage.setItem(MOBILE_OAUTH_STORAGE_KEY, JSON.stringify(mobileRequest));
+    } catch {
+      setError("O navegador bloqueou o retorno seguro ao aplicativo. Libere cookies e tente novamente.");
+      setLoading(false);
+      return;
+    }
+
+    if (session?.access_token) {
+      returnToAndroid(session);
+      return;
+    }
+
+    const startGoogle = async () => {
+      const redirectTo = new URL("/", window.location.origin);
+      redirectTo.searchParams.set("mobile_oauth", "complete");
+
+      const result = await lovable.auth.signInWithOAuth("google", {
+        redirect_uri: redirectTo.toString(),
+        extraParams: { prompt: "select_account" },
+      });
+      if (result.error) throw result.error;
+      if (result.redirected) return;
+
+      // Em navegadores incorporados a biblioteca pode concluir sem navegação.
+      // Nesse caso ela já chamou supabase.auth.setSession; devolva a sessão real.
+      const {
+        data: { session: completedSession },
+      } = await supabase.auth.getSession();
+      if (!completedSession?.access_token) {
+        throw new Error("A Lovable não devolveu uma sessão válida.");
+      }
+      returnToAndroid(completedSession);
+    };
+
+    void startGoogle().catch((err: any) => {
+      window.localStorage.removeItem(MOBILE_OAUTH_STORAGE_KEY);
+      setError(err?.message || "Não foi possível concluir o login com Google.");
+      setLoading(false);
+    });
+  }, [
+    app_package,
+    authLoading,
+    isMobileOAuth,
+    oauth_state,
+    session?.access_token,
+    session?.refresh_token,
+    session?.token_type,
+    session?.expires_in,
+  ]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -97,9 +216,23 @@ function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const redirectTo = next
+      let redirectTo = next
         ? new URL(next, window.location.origin).toString()
         : `${window.location.origin}/`;
+
+      if (provider === "google" && isMobileOAuth && oauth_state && app_package) {
+        window.localStorage.setItem(
+          MOBILE_OAUTH_STORAGE_KEY,
+          JSON.stringify({
+            state: oauth_state,
+            appPackage: app_package,
+            createdAt: Date.now(),
+          }),
+        );
+        const mobileReturn = new URL("/", window.location.origin);
+        mobileReturn.searchParams.set("mobile_oauth", "complete");
+        redirectTo = mobileReturn.toString();
+      }
 
       if (provider === "google") {
         const result = await lovable.auth.signInWithOAuth("google", {
