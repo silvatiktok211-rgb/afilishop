@@ -4,61 +4,85 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex,nofollow" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
   <title>Entrando na AfiliShop</title>
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0f0f0f; color: #fff; }
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0b1018; color: #fff; }
     main { width: min(88vw, 360px); text-align: center; }
-    h1 { color: #ff6a00; }
-    a { display: inline-block; margin-top: 16px; padding: 14px 20px; border-radius: 999px; background: #ff6a00; color: #fff; font-weight: 700; text-decoration: none; }
+    .mark { width: 58px; height: 58px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 20px; background: #ff641e; font-size: 28px; font-weight: 900; box-shadow: 0 14px 40px #ff641e55; }
+    p { color: #aeb7c7; }
+    a { display: none; margin-top: 16px; padding: 14px 20px; border-radius: 999px; background: #ff641e; color: #fff; font-weight: 800; text-decoration: none; }
   </style>
 </head>
 <body>
   <main>
-    <h1>AfiliShop</h1>
+    <div class="mark" aria-hidden="true">A</div>
+    <strong>AfiliShop</strong>
     <p id="status">Concluindo seu login com Google…</p>
     <a id="open-app">Voltar para o aplicativo</a>
   </main>
   <script>
     (() => {
-      const parameters = new URLSearchParams(window.location.search);
+      const incoming = new URLSearchParams(window.location.search);
       new URLSearchParams(window.location.hash.replace(/^#/, "")).forEach((value, key) => {
-        parameters.set(key, value);
+        incoming.set(key, value);
       });
-      if (!parameters.has("oauth_state") && parameters.has("state")) {
-        parameters.set("oauth_state", parameters.get("state"));
-      }
+
+      // Remove tokens do histórico e da barra antes de mostrar qualquer estado.
+      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
 
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
-      const requestedPackage = parameters.get("app_package") || "";
-      const appPackage = allowedPackages.has(requestedPackage)
-        ? requestedPackage
-        : "com.afilishop.app";
-
-      // Coloca todos os dados no query string: o fragmento é reservado pela
-      // sintaxe intent:// e poderia perder a sessão no retorno ao Android.
-      const query = parameters.toString();
-      const appUrl = "afilishop://oauth-callback" + (query ? "?" + query : "");
-      const intentUrl = "intent://oauth-callback" + (query ? "?" + query : "") +
-        "#Intent;scheme=afilishop;package=" + appPackage + ";end";
+      const state = incoming.get("oauth_state") || incoming.get("state") || "";
+      const appPackage = incoming.get("app_package") || "";
+      const status = document.getElementById("status");
       const button = document.getElementById("open-app");
-      const isAndroid = /Android/i.test(navigator.userAgent);
-      // O clique manual também usa o pacote explícito. Assim, se duas versões
-      // estiverem instaladas, a sessão não cai no AfiliShop antigo.
-      button.href = isAndroid ? intentUrl : appUrl;
 
-      // O pacote explícito evita que o Chrome engula silenciosamente o retorno.
-      if (isAndroid) {
+      if (!/^[A-Za-z0-9_-]{32,128}$/.test(state) || !allowedPackages.has(appPackage)) {
+        status.textContent = "Retorno inválido. Feche esta janela e tente novamente pelo aplicativo.";
+        return;
+      }
+
+      const outgoing = new URLSearchParams();
+      outgoing.set("oauth_state", state);
+      outgoing.set("app_package", appPackage);
+      [
+        "access_token",
+        "refresh_token",
+        "token_type",
+        "expires_in",
+        "expires_at",
+        "error",
+        "error_description",
+      ].forEach((key) => {
+        const value = incoming.get(key);
+        if (value) outgoing.set(key, value);
+      });
+
+      if (!outgoing.has("access_token") && !outgoing.has("error")) {
+        outgoing.set("error", "google_login_not_completed");
+        outgoing.set("error_description", "A Lovable não devolveu uma sessão Google válida.");
+      }
+
+      const query = outgoing.toString();
+      const appUrl = "afilishop://oauth-callback?" + query;
+      const intentUrl = "intent://oauth-callback?" + query +
+        "#Intent;scheme=afilishop;package=" + appPackage + ";end";
+
+      button.href = /Android/i.test(navigator.userAgent) ? intentUrl : appUrl;
+      button.style.display = "inline-block";
+
+      if (/Android/i.test(navigator.userAgent)) {
         window.location.replace(intentUrl);
       } else {
         window.location.replace(appUrl);
       }
+
       window.setTimeout(() => {
-        const hasSession = parameters.has("access_token");
-        document.getElementById("status").textContent = hasSession
+        status.textContent = outgoing.has("access_token")
           ? "Login concluído. Se o app não abriu sozinho, toque no botão."
-          : "O login não foi concluído. Volte ao aplicativo para tentar novamente.";
+          : "Não foi possível concluir o login. Toque no botão para voltar ao aplicativo.";
       }, 1200);
     })();
   </script>

@@ -275,6 +275,7 @@ fun AuthScreen(
                                             CustomTabsIntent.Builder()
                                                 .setShowTitle(false)
                                                 .setUrlBarHidingEnabled(true)
+                                                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
                                                 .setToolbarColor(oauthToolbarColor)
                                                 .build()
                                                 .launchUrl(context, uri)

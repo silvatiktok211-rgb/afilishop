@@ -4,50 +4,48 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
+  <meta name="robots" content="noindex,nofollow" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
   <title>Entrar com Google — AfiliShop</title>
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0f0f0f; color: #fff; }
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0b1018; color: #fff; }
     main { width: min(88vw, 360px); text-align: center; }
-    h1 { color: #ff6a00; }
+    .mark { width: 58px; height: 58px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 20px; background: #ff641e; font-size: 28px; font-weight: 900; box-shadow: 0 14px 40px #ff641e55; }
+    p { color: #aeb7c7; }
   </style>
 </head>
 <body>
   <main>
-    <h1>AfiliShop</h1>
+    <div class="mark" aria-hidden="true">A</div>
+    <strong>AfiliShop</strong>
     <p id="status">Abrindo o login seguro do Google…</p>
   </main>
   <script>
     (() => {
-      const STORAGE_KEY = "afilishop_mobile_oauth_v1";
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
       const input = new URLSearchParams(window.location.search);
       const state = input.get("oauth_state") || "";
-      const requestedPackage = input.get("app_package") || "";
-      const appPackage = allowedPackages.has(requestedPackage)
-        ? requestedPackage
-        : "com.afilishop.app.debug";
+      const appPackage = input.get("app_package") || "";
 
-      if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
+      if (!/^[A-Za-z0-9_-]{32,128}$/.test(state) || !allowedPackages.has(appPackage)) {
         document.getElementById("status").textContent =
           "Solicitação de login inválida. Volte ao aplicativo.";
         return;
       }
 
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        state,
-        appPackage,
-        createdAt: Date.now(),
-      }));
+      const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
+      callback.searchParams.set("oauth_state", state);
+      callback.searchParams.set("app_package", appPackage);
 
-      // O domínio raiz é o retorno HTTPS aceito pelo Google gerenciado pelo
-      // Lovable. Após o site recuperar a sessão, o Layout conclui a ponte.
-      const redirectUri = window.location.origin + "/";
       const oauth = new URL("/~oauth/initiate", window.location.origin);
       oauth.searchParams.set("provider", "google");
-      oauth.searchParams.set("redirect_uri", redirectUri);
+      oauth.searchParams.set("redirect_uri", callback.toString());
+      oauth.searchParams.set("state", state);
       oauth.searchParams.set("prompt", "select_account");
+
+      // Nunca abre /login, / ou o painel: daqui o navegador vai somente ao
+      // broker gerenciado da Lovable e então à tela de contas do Google.
       window.location.replace(oauth.toString());
     })();
   </script>

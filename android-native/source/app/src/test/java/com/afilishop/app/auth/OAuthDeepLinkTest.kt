@@ -8,7 +8,7 @@ import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
-    fun buildsLovableSiteSessionHandoffWithoutMissingPage() {
+    fun buildsLovableManagedGoogleFlowWithoutOpeningTheSite() {
         val state = "AfiliShopState_0123456789abcdef0123456789"
         val url = OAuthDeepLink.managedGoogleUrl(
             appBaseUrl = "https://afilishop.lovable.app",
@@ -17,14 +17,20 @@ class OAuthDeepLinkTest {
         )
 
         assertNotNull(url)
-        assertTrue(url!!.startsWith("https://afilishop.lovable.app/login?"))
-        assertFalse(url.contains("mobile-oauth-start.html"))
-        assertFalse(url.contains("/~oauth/initiate"))
+        assertTrue(url!!.startsWith("https://afilishop.lovable.app/~oauth/initiate?"))
+        assertFalse(url.contains("/login"))
+        assertFalse(url.contains("mobile_oauth=google"))
 
-        val loginParameters = OAuthDeepLink.parameters(url)
-        assertEquals("google", loginParameters["mobile_oauth"])
-        assertEquals(state, loginParameters["oauth_state"])
-        assertEquals("com.afilishop.app", loginParameters["app_package"])
+        val brokerParameters = OAuthDeepLink.parameters(url)
+        assertEquals("google", brokerParameters["provider"])
+        assertEquals(state, brokerParameters["state"])
+        assertEquals("select_account", brokerParameters["prompt"])
+
+        val callback = brokerParameters["redirect_uri"].orEmpty()
+        assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
+        val callbackParameters = OAuthDeepLink.parameters(callback)
+        assertEquals(state, callbackParameters["oauth_state"])
+        assertEquals("com.afilishop.app", callbackParameters["app_package"])
     }
 
     @Test
@@ -52,7 +58,7 @@ class OAuthDeepLinkTest {
     fun recognizesCustomSchemeFallback() {
         assertTrue(
             OAuthDeepLink.isGoogleCallback(
-                "afilishop://oauth-callback?oauth_state=abc#access_token=token",
+                "afilishop://oauth-callback?oauth_state=abc&access_token=token",
             ),
         )
     }
@@ -69,6 +75,7 @@ class OAuthDeepLinkTest {
     @Test
     fun rejectsRegularSiteAndUntrustedCallbackLinks() {
         assertFalse(OAuthDeepLink.isGoogleCallback("https://afilishop.lovable.app/login"))
+        assertFalse(OAuthDeepLink.isGoogleCallback("https://afilishop.lovable.app/"))
         assertFalse(
             OAuthDeepLink.isGoogleCallback(
                 "https://example.com/mobile-oauth-callback.html#access_token=token",
