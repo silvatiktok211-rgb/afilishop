@@ -70,15 +70,21 @@
       const intentUrl = "intent://oauth-callback?" + query +
         "#Intent;scheme=afilishop;package=" + appPackage + ";end";
 
-      button.href = /Android/i.test(navigator.userAgent) ? intentUrl : appUrl;
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      button.href = isAndroid ? intentUrl : appUrl;
 
-      // Fallback para APKs antigos. O Chrome bloqueia intent:// disparado por
-      // JavaScript sem gesto do usuário; por isso a página nunca tenta abrir
-      // automaticamente nem volta ao seletor do Google. O APK atual usa o
-      // callback afilishop:// direto e não passa por esta tela.
-      status.textContent = outgoing.has("access_token")
-        ? "Login concluído. Toque abaixo para voltar ao aplicativo."
-        : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
+      // O Auth Tab espera exatamente o esquema afilishop:// e captura esta
+      // navegação como resultado nativo. Não use intent:// automaticamente:
+      // o Chrome bloqueia intents sem gesto e volta ao seletor de contas.
+      if (isAndroid) {
+        window.location.replace(appUrl);
+      }
+
+      window.setTimeout(() => {
+        status.textContent = outgoing.has("access_token")
+          ? "Login concluído. Se o app não abriu, toque abaixo."
+          : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
+      }, 1200);
     })();
   </script>
 </body>
