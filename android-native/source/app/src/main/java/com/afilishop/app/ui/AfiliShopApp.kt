@@ -86,9 +86,6 @@ fun AfiliShopApp(
     }
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
-    val isGoogleOAuthCallback = remember(rawDeepLink) {
-        OAuthDeepLink.isGoogleCallback(rawDeepLink)
-    }
     val authParams = remember(rawDeepLink) { OAuthDeepLink.parameters(rawDeepLink) }
     val presentation = state.home.presentation
     val whatsAppUrl = remember(presentation.whatsappNumber, presentation.whatsappMessage) {
@@ -106,32 +103,6 @@ fun AfiliShopApp(
         val refreshToken = authParams["refresh_token"]
 
         when {
-            isGoogleOAuthCallback && !accessToken.isNullOrBlank() -> {
-                viewModel.restoreGoogleSession(
-                    accessToken = accessToken,
-                    refreshToken = refreshToken,
-                    returnedState = authParams["oauth_state"] ?: authParams["state"],
-                    onSuccess = {
-                        val destination = pendingPrivateRoute ?: "account"
-                        pendingPrivateRoute = null
-                        navController.navigate(destination) {
-                            popUpTo("login") { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                )
-            }
-
-            isGoogleOAuthCallback -> {
-                val detail = authParams["error_description"] ?: authParams["error"]
-                viewModel.reportGoogleAuthError(
-                    returnedState = authParams["oauth_state"] ?: authParams["state"],
-                    message = detail?.let { "O Google recusou o login: $it" }
-                        ?: "O Google não devolveu uma sessão válida.",
-                )
-                navController.navigate("login") { launchSingleTop = true }
-            }
-
             isRecoveryLink && !accessToken.isNullOrBlank() -> {
                 viewModel.restoreExternalSession(accessToken, refreshToken)
             }

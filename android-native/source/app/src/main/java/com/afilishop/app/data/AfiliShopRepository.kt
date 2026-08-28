@@ -2,8 +2,6 @@ package com.afilishop.app.data
 
 import android.content.Context
 import android.net.Uri
-import com.afilishop.app.auth.OAuthDeepLink
-import android.util.Base64
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.ChatMessage
@@ -50,6 +48,7 @@ import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.HomePayload
+import com.afilishop.app.model.GoogleIdTokenRequest
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.ProductBoost
 import com.afilishop.app.model.PremiumProductRow
@@ -91,8 +90,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.Instant
 
 @Serializable
@@ -116,11 +113,6 @@ class AfiliShopRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
-    private val oauthPreferences = appContext.getSharedPreferences(
-        "afilishop_oauth",
-        Context.MODE_PRIVATE,
-    )
-    private val secureRandom = SecureRandom()
     private val wireJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -153,54 +145,58 @@ class AfiliShopRepository(context: Context) {
 
     fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
-    fun googleOAuthUrl(): String? {
-        val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (appUrl.isBlank()) return null
-
-        val randomBytes = ByteArray(32).also(secureRandom::nextBytes)
-        val state = Base64.encodeToString(
-            randomBytes,
-            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
-        )
-        if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
-
-        // Usa o mesmo Google OAuth gerenciado pela Lovable que o site. O broker
-        // redireciona imediatamente ao Google e retorna a sessão para a página
-        // HTTPS já publicada, que abre este pacote Android.
-        return OAuthDeepLink.managedGoogleUrl(
-            appBaseUrl = appUrl,
-            state = state,
-            appPackage = BuildConfig.APPLICATION_ID,
-        ) ?: run {
-            oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).commit()
-            null
+    /**
+     * Troca o ID token emitido pelo Google por uma sessão do mesmo Supabase
+     * usado pelo site. O segredo OAuth permanece somente no backend.
+     */
+    suspend fun signInWithGoogleIdToken(
+        idToken: String,
+        rawNonce: String,
+    ): Result<AuthSession> = runCatching {
+        require(configured) {
+            "Configure SUPABASE_URL e SUPABASE_ANON_KEY para autenticar."
         }
-    }
+        require(idToken.length > 100 && rawNonce.length >= 32) {
+            "O Google devolveu uma credencial inválida."
+        }
 
-    suspend fun restoreGoogleSession(
-        accessToken: String,
-        refreshToken: String?,
-        returnedState: String?,
-    ): AuthSession? {
-        if (!consumePendingGoogleState(returnedState)) return null
-        return restoreExternalSession(accessToken, refreshToken)
-    }
-
-    fun rejectGoogleOAuthCallback(returnedState: String?): Boolean =
-        consumePendingGoogleState(returnedState)
-
-    private fun consumePendingGoogleState(returnedState: String?): Boolean {
-        val expectedState = oauthPreferences.getString(PENDING_GOOGLE_STATE, null)
-        val stateMatches = !expectedState.isNullOrBlank() &&
-            !returnedState.isNullOrBlank() &&
-            MessageDigest.isEqual(
-                expectedState.toByteArray(Charsets.UTF_8),
-                returnedState.toByteArray(Charsets.UTF_8),
+        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=id_token") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(
+                GoogleIdTokenRequest(
+                    idToken = idToken,
+                    nonce = rawNonce,
+                ),
             )
-        if (!stateMatches) return false
+        }
 
-        // commit() closes the replay window before any returned token is accepted.
-        return oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).commit()
+        if (response.status.value !in 200..299) {
+            val failure = response.bodyAsText().lowercase()
+            when {
+                "missing oauth secret" in failure ||
+                    "unsupported provider" in failure -> {
+                    error("O login Google ainda não foi ligado ao Supabase da AfiliShop.")
+                }
+
+                "nonce" in failure -> {
+                    error("O Google recusou a validação de segurança. Tente novamente.")
+                }
+
+                else -> {
+                    error("Não foi possível validar sua conta Google (${response.status.value}).")
+                }
+            }
+        }
+
+        val authenticated = response.body<AuthSession>()
+        require(authenticated.user != null && authenticated.accessToken.isNotBlank()) {
+            "O Supabase não devolveu uma sessão válida."
+        }
+        authenticated.also {
+            session = it
+            sessionStore.write(it)
+        }
     }
 
     suspend fun restoreExternalSession(accessToken: String, refreshToken: String? = null): AuthSession? {
@@ -1031,7 +1027,6 @@ class AfiliShopRepository(context: Context) {
         session = null
         sessionStore.clear()
         PushTokenStore.clear(appContext)
-        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
     }
 
     fun close() {
@@ -1073,6 +1068,5 @@ class AfiliShopRepository(context: Context) {
     }
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
-        const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }

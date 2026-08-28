@@ -1,8 +1,7 @@
 package com.afilishop.app.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
@@ -58,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +65,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -81,7 +80,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
+import com.afilishop.app.auth.NativeGoogleSignIn
 import com.afilishop.app.ui.AfiliShopViewModel
+import kotlinx.coroutines.launch
 
 enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
 
@@ -96,12 +97,15 @@ fun AuthScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val nativeGoogleSignIn = remember(context) { NativeGoogleSignIn(context) }
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var oauthLaunchError by remember { mutableStateOf<String?>(null) }
+    var googleLoginError by remember { mutableStateOf<String?>(null) }
+    var googleInProgress by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
     val presentation = state.home.presentation
     val brandName = presentation.brandName.ifBlank { "AfiliShop" }
@@ -111,7 +115,7 @@ fun AuthScreen(
     val googleInteraction = remember { MutableInteractionSource() }
     val googlePressed by googleInteraction.collectIsPressedAsState()
     val googleScale by animateFloatAsState(
-        targetValue = if (googlePressed && !state.isLoading) 0.97f else 1f,
+        targetValue = if (googlePressed && !state.isLoading && !googleInProgress) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
         label = "google-press",
     )
@@ -137,8 +141,7 @@ fun AuthScreen(
             ?: "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
     }
 
-    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
-    val authFeedback = state.authMessage ?: oauthLaunchError
+    val authFeedback = state.authMessage ?: googleLoginError
 
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
         Box(
@@ -265,26 +268,31 @@ fun AuthScreen(
                             OutlinedButton(
                                 onClick = {
                                     viewModel.clearMessage()
-                                    oauthLaunchError = null
-                                    val oauthUrl = viewModel.googleOAuthUrl()
-                                    if (oauthUrl.isNullOrBlank()) {
-                                        oauthLaunchError = "O login Google não está disponível agora."
-                                    } else {
-                                        val uri = Uri.parse(oauthUrl)
-                                        val opened = runCatching {
-                                            CustomTabsIntent.Builder()
-                                                .setShowTitle(false)
-                                                .setUrlBarHidingEnabled(true)
-                                                .setToolbarColor(oauthToolbarColor)
-                                                .build()
-                                                .launchUrl(context, uri)
-                                        }.isSuccess
-                                        if (!opened) {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                            }.onFailure {
-                                                oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
-                                            }
+                                    googleLoginError = null
+                                    coroutineScope.launch {
+                                        googleInProgress = true
+                                        try {
+                                            val credential = nativeGoogleSignIn.signIn(
+                                                BuildConfig.GOOGLE_WEB_CLIENT_ID,
+                                            )
+                                            viewModel.signInWithGoogleIdToken(
+                                                idToken = credential.idToken,
+                                                rawNonce = credential.rawNonce,
+                                                onSuccess = onDone,
+                                            )
+                                        } catch (_: GetCredentialCancellationException) {
+                                            googleLoginError = "Login cancelado. Escolha uma conta para entrar."
+                                        } catch (_: GetCredentialException) {
+                                            googleLoginError =
+                                                "O Google não conseguiu abrir suas contas. Tente novamente."
+                                        } catch (error: IllegalArgumentException) {
+                                            googleLoginError = error.message
+                                                ?: "O login Google ainda não foi configurado."
+                                        } catch (_: Throwable) {
+                                            googleLoginError =
+                                                "Não foi possível concluir o login Google neste aparelho."
+                                        } finally {
+                                            googleInProgress = false
                                         }
                                     }
                                 },
@@ -294,17 +302,31 @@ fun AuthScreen(
                                         scaleX = googleScale
                                         scaleY = googleScale
                                     },
-                                enabled = !state.isLoading,
+                                enabled = !state.isLoading && !googleInProgress,
                                 interactionSource = googleInteraction,
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_google_g),
-                                    contentDescription = null,
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                if (googleInProgress || state.isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_google_g),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                                 Spacer(Modifier.size(10.dp))
-                                Text("Continuar com Google", fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (googleInProgress || state.isLoading) {
+                                        "Entrando com Google..."
+                                    } else {
+                                        "Continuar com Google"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
 
                             Text(

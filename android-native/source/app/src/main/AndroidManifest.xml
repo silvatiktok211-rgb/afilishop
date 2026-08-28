@@ -56,19 +56,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- Não capture a raiz inteira da AfiliShop: o Google precisa voltar
-                 ao site primeiro para o SDK restaurar a sessão. Somente a página
-                 final da ponte OAuth pode abrir diretamente este aplicativo. -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="https"
-                    android:host="afilishop.lovable.app"
-                    android:path="/mobile-oauth-callback.html" />
-            </intent-filter>
-
             <!-- Compatibilidade com links de recuperação já emitidos. O app
                  valida o token de recuperação no Supabase antes de aceitar a sessão. -->
             <intent-filter>
@@ -78,13 +65,6 @@
                 <data android:scheme="afilishop" android:host="reset-password" />
             </intent-filter>
 
-            <!-- Retorno do Google OAuth gerenciado pelo Lovable Cloud. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="afilishop" android:host="oauth-callback" />
-            </intent-filter>
         </activity>
     </application>
 </manifest>

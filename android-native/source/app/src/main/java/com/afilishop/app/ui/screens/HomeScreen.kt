@@ -254,12 +254,12 @@ fun HomeScreen(
                         onValueChange = { searchText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                            .height(48.dp),
+                            .padding(start = 22.dp, end = 22.dp, bottom = 6.dp)
+                            .height(44.dp),
                         placeholder = {
                             Text(
                                 "Buscar produtos...",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         },
                         leadingIcon = {

@@ -1,90 +1,34 @@
 package com.afilishop.app.auth
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
-    fun buildsLovableSiteSessionHandoffWithoutMissingPage() {
-        val state = "AfiliShopState_0123456789abcdef0123456789"
-        val url = OAuthDeepLink.managedGoogleUrl(
-            appBaseUrl = "https://afilishop.lovable.app",
-            state = state,
-            appPackage = "com.afilishop.app",
-        )
-
-        assertNotNull(url)
-        assertTrue(url!!.startsWith("https://afilishop.lovable.app/login?"))
-        assertFalse(url.contains("mobile-oauth-start.html"))
-        assertFalse(url.contains("/~oauth/initiate"))
-
-        val loginParameters = OAuthDeepLink.parameters(url)
-        assertEquals("google", loginParameters["mobile_oauth"])
-        assertEquals(state, loginParameters["oauth_state"])
-        assertEquals("com.afilishop.app", loginParameters["app_package"])
-    }
-
-    @Test
-    fun refusesUntrustedManagedOAuthInputs() {
-        val state = "AfiliShopState_0123456789abcdef0123456789"
-        assertEquals(
-            null,
-            OAuthDeepLink.managedGoogleUrl(
-                "https://example.com",
-                state,
-                "com.afilishop.app",
-            ),
-        )
-        assertEquals(
-            null,
-            OAuthDeepLink.managedGoogleUrl(
-                "https://afilishop.lovable.app",
-                "short",
-                "com.fake.app",
-            ),
-        )
-    }
-
-    @Test
-    fun recognizesCustomSchemeFallback() {
-        assertTrue(
-            OAuthDeepLink.isGoogleCallback(
-                "afilishop://oauth-callback?oauth_state=abc#access_token=token",
-            ),
-        )
-    }
-
-    @Test
-    fun recognizesVerifiedHttpsAppLink() {
-        assertTrue(
-            OAuthDeepLink.isGoogleCallback(
-                "https://afilishop.lovable.app/mobile-oauth-callback.html?oauth_state=abc#access_token=token",
-            ),
-        )
-    }
-
-    @Test
-    fun rejectsRegularSiteAndUntrustedCallbackLinks() {
-        assertFalse(OAuthDeepLink.isGoogleCallback("https://afilishop.lovable.app/login"))
-        assertFalse(
-            OAuthDeepLink.isGoogleCallback(
-                "https://example.com/mobile-oauth-callback.html#access_token=token",
-            ),
-        )
-    }
-
-    @Test
-    fun mergesDecodedQueryAndFragmentParameters() {
+    fun readsRecoveryTokensFromQueryAndFragment() {
         val parameters = OAuthDeepLink.parameters(
-            "afilishop://oauth-callback?oauth_state=state%2B%2F%3D" +
+            "afilishop://reset-password?type=recovery" +
                 "#access_token=access.value&refresh_token=refresh%20value",
         )
 
-        assertEquals("state+/=", parameters["oauth_state"])
+        assertEquals("recovery", parameters["type"])
         assertEquals("access.value", parameters["access_token"])
         assertEquals("refresh value", parameters["refresh_token"])
+    }
+
+    @Test
+    fun decodesParametersWithoutOpeningAnyWebLogin() {
+        val parameters = OAuthDeepLink.parameters(
+            "afilishop://reset-password?email=deivid%2Bapp%40gmail.com",
+        )
+
+        assertEquals("deivid+app@gmail.com", parameters["email"])
+    }
+
+    @Test
+    fun ignoresInvalidOrEmptyLinks() {
+        assertTrue(OAuthDeepLink.parameters("").isEmpty())
+        assertTrue(OAuthDeepLink.parameters("not a valid URI []").isEmpty())
     }
 }
