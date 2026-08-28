@@ -101,10 +101,14 @@ export function Layout() {
         if (session.expires_in) tokens.set("expires_in", String(session.expires_in));
         callback.hash = tokens.toString();
       } else {
-        callback.searchParams.set("error", error || "google_login_not_completed");
+        const returnedParameters = new URLSearchParams(window.location.search);
+        new URLSearchParams(window.location.hash.replace(/^#/, "")).forEach((value, key) => {
+          returnedParameters.set(key, value);
+        });
+        callback.searchParams.set("error", error || returnedParameters.get("error") || "google_login_not_completed");
         callback.searchParams.set(
           "error_description",
-          new URLSearchParams(window.location.search).get("error_description") ||
+          returnedParameters.get("error_description") ||
             "O login com Google não foi concluído.",
         );
       }
@@ -123,7 +127,7 @@ export function Layout() {
     // Em aparelhos mais lentos o SDK pode terminar o estado inicial antes de
     // persistir a sessão recém-criada. Mantenha a ponte viva por alguns
     // segundos para não transformar uma entrada válida em falso cancelamento.
-    const timeout = window.setTimeout(() => returnToAndroid(), 8000);
+    const timeout = window.setTimeout(() => returnToAndroid(), 20000);
     return () => window.clearTimeout(timeout);
   }, [
     authLoading,
