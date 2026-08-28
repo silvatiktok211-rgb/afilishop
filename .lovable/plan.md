@@ -1,80 +1,41 @@
-# Arquitetura IA AfiliShop V2.0 — Plano detalhado
+# Diagnóstico: loop no Google Auth do app Android
 
-Confirmado: usar **xAI Grok** como cérebro do Assistente VIP. A integração Groq Cloud (LLaMA) atual permanece intacta como fallback/legado.
+Nenhum arquivo foi alterado. Abaixo o diagnóstico e o menor patch proposto.
 
-## Preservar (não mexer)
-- Fluxo manual de links ML, wizard de 4 etapas em `VipAffiliateLinks.tsx`
-- Sistema de slots VIP, marketplace, seller_applications, stores
-- Auth, RLS, migrações antigas, integração Supabase gerada
-- Bottom navigation, home premium, perfil premium, feed de vídeos
-- `src/lib/srv/ai.functions.ts` (Groq/Gemini para resolver URL ML) — mantém como está
-- FCM base em `src/lib/srv/fcm.server.ts`
-- Identidade visual e tokens de design
+## 1. O que está causando o loop
 
-## Módulo 1 — Grok (xAI) como Assistente VIP oficial
+A causa principal não é o site reiniciar o OAuth — é o **retorno ao app falhar**, e o Custom Tab voltar no histórico (a página anterior é o seletor de contas do Google).
 
-**Alterações em `src/lib/srv/assistant.functions.ts`:**
-- Trocar endpoint `api.groq.com` → `https://api.x.ai/v1/chat/completions`
-- Trocar model `llama-3.3-70b-versatile` → `grok-4-latest` (configurável)
-- Nova chave `xai_api_key` em `system_config.ai_keys` (mantém `groq_api_key` como fallback)
-- Function calling nativo do Grok: expõe ferramentas `search_ml_products`, `validate_ml_link`, `check_vip_slots`, `suggest_title_description`
-- Loop de tool-calls com `stopWhen` de 6 iterações
-- Rate limit por usuário: reaproveita `vip_ai_search_usage`
+Evidências no código atual:
 
-**Frontend `src/components/vip/VipAssistant.tsx`:**
-- Renderização de tool activity (buscando produto, validando link…)
-- Botão "Publicar link" quando a IA retorna produto validado → chama `createAffiliateLink` existente
-- Sem quebra visual; mesmo card já integrado em `/planos`
+- `public/.well-known/assetlinks.json` declara **apenas** `app.lovable.afilishop.twa` (impressão digital do TWA antigo). O app nativo é `com.afilishop.app`. Como o App Link **não está verificado** para esse pacote, o `intent-filter android:autoVerify="true"` de `https://afilishop.lovable.app/mobile-oauth-callback.html` (AndroidManifest, linhas ~64-71) nunca abre o app: o link continua sendo tratado pelo navegador.
+- Por isso `public/mobile-oauth-callback.html` cai no caminho `window.location.replace(intentUrl)` (linhas 76-80). Um `intent://` disparado **sem gesto do usuário dentro de um Custom Tab** é bloqueado pelo Chrome. A navegação falha, a página já apagou a própria URL com `history.replaceState` (linha 34) e o Custom Tab retorna à entrada anterior do histórico = tela de contas do Google. Visualmente: "Concluindo seu login…" aparece por um instante e volta ao seletor. O botão manual existe, mas só é revelado depois — e o retorno acontece antes.
+- Caminho secundário, se o broker devolver os tokens sem preservar a query (`oauth_state`/`app_package`): a página cai no bloco de linha 42-45 ou marca `error=google_login_not_completed` (linhas 63-66) e o app recebe erro, reabrindo o login — segundo vetor do mesmo loop.
+- `src/components/Layout.tsx` (efeito das linhas 85-137) e `src/routes/login.tsx` (efeito das linhas 113-160) mantêm uma **segunda ponte** legada, que usa `localStorage` + espera de sessão + `location.replace` para o mesmo callback. Com a página `mobile-oauth-start.html` já em uso, há duas rotas concorrentes para o mesmo `oauth_state`; a versão publicada usa `redirect_uri=/` e depende desse efeito, que reenvia o navegador ao callback e pode disparar o intent bloqueado de novo.
 
-## Módulo 2 — Backend orquestrador
+## 2. Fluxo oficialmente suportado
 
-**Novas server functions (arquivo `src/lib/srv/assistant-tools.functions.ts`):**
-- `toolSearchML(query)` → reusa `searchMLProducts` de `ml.functions.ts`
-- `toolResolveMLLink(url)` → reusa `resolveMLB` + `fetchMLProduct`
-- `toolCheckVipSlots(userId)` → conta `affiliate_links` vs tier
-- `toolStagePublication(payload)` → grava em `vip_pending_publications` (tabela já criada)
+O SDK `@lovable.dev/cloud-auth-js` (v1.1.2, já instalado) mostra o contrato do broker:
 
-Todas com `requireSupabaseAuth`. Logs em `ai_notification_dispatch` para auditoria.
+- Endpoint: `/~oauth/initiate` → 302 para `https://oauth.lovable.app/initiate?...&project_id=...` (confirmado por requisição real).
+- Parâmetros aceitos: `provider`, `redirect_uri`, `state`, `response_mode` (opcional) e extras como `prompt`.
+- Sem `response_mode=web_message` (caso do app: navegação de página inteira), o broker **redireciona de volta para o `redirect_uri`** entregando `access_token`, `refresh_token`, `state` e, em falha, `error`/`error_description`.
+- `redirect_uri` **customizado é suportado**, inclusive esquema próprio: o padrão do próprio SDK para app móvel é `lovable://oauth-callback`. Ou seja, `afilishop://oauth-callback` é um formato válido de retorno.
+- Com esses tokens, o app usa o mesmo banco/sessão chamando `setSession` no cliente Supabase (é o que `restoreExternalSession` já faz no `AfiliShopRepository`).
 
-## Módulo 3 — NVIDIA Nemotron (fallback de raciocínio pesado)
+## 3. Menor patch proposto
 
-- `src/lib/srv/ai-nemotron.server.ts` já existe como esqueleto
-- Ativar quando `NVIDIA_API_KEY` estiver presente
-- Uso: fallback quando Grok retorna erro/timeout, ou tarefas de análise longa (resumo de descrição, sugestão SEO)
-- Endpoint `https://integrate.api.nvidia.com/v1/chat/completions`, model `nvidia/llama-3.1-nemotron-70b-instruct`
-- Wrapper unificado `callReasoningModel({provider: 'grok' | 'nemotron', …})`
+Site (2 arquivos):
 
-## Módulo 4 — Firebase FCM inteligente
+1. `public/mobile-oauth-start.html`: usar `redirect_uri = afilishop://oauth-callback` (mantendo `state`, e `app_package` embutido no state ou no próprio deep link), eliminando a dependência de App Link verificado. O Chrome abre esquema desconhecido diretamente pelo intent-filter já existente (`afilishop://oauth-callback`), fechando o Custom Tab.
+2. `public/mobile-oauth-callback.html`: manter apenas como **fallback**, sem `location.replace` automático — mostrar de imediato o botão "Voltar para o aplicativo" (gesto do usuário permite o `intent://`) e não apagar o histórico antes de ter para onde ir.
+3. Opcional, mas recomendado: desativar a ponte legada em `src/components/Layout.tsx` e `src/routes/login.tsx` para não existirem dois caminhos para o mesmo `oauth_state`.
 
-**Aproveita tabelas já criadas (`ai_notification_dispatch`, `ai_notification_feedback`):**
-- Nova função `dispatchSmartNotification(userId, event)` em `fcm.server.ts`
-- Grok decide: título, corpo, timing (agora vs agendar), agrupamento
-- Feedback loop: quando usuário abre/ignora, grava em `ai_notification_feedback` para tuning
-- Deduplicação por `event_hash` (resolve reclamação antiga de notificações duplicadas)
+Android (2 arquivos):
 
-## Segredos necessários
-- `XAI_API_KEY` (novo — via `add_secret`)
-- `NVIDIA_API_KEY` (opcional, Módulo 3)
-- `FIREBASE_SERVICE_ACCOUNT` (já configurado)
+4. `OAuthDeepLink.managedGoogleUrl`: montar `redirect_uri=afilishop://oauth-callback?oauth_state=...&app_package=...` em vez do HTTPS, mantendo a validação de `state` e pacote.
+5. `public/.well-known/assetlinks.json`: acrescentar a entrada de `com.afilishop.app` com a SHA-256 do certificado de assinatura real do APK — necessário se quisermos manter também o retorno HTTPS como plano B.
 
-## Arquivos que serão criados
-- `src/lib/srv/assistant-tools.functions.ts`
-- `src/lib/srv/grok.server.ts` (cliente xAI com function calling)
-- Migração: coluna `xai_api_key` em `system_config` (via update do JSON existente, sem nova tabela)
+Resultado: o usuário vê somente a tela do Google e uma ponte neutra momentânea; o app volta ao primeiro plano já logado, usando o mesmo Google gerenciado e a mesma sessão/banco do projeto — sem exibir o site.
 
-## Arquivos modificados
-- `src/lib/srv/assistant.functions.ts` (Grok como default)
-- `src/lib/srv/ai-nemotron.server.ts` (ativar wrapper)
-- `src/lib/srv/fcm.server.ts` (adiciona `dispatchSmartNotification`)
-- `src/components/vip/VipAssistant.tsx` (tool activity + ação publicar)
-- `src/lib/server-functions.ts` (exportar novas server fns)
-
-## Ordem de execução
-1. Solicitar `XAI_API_KEY` via `add_secret`
-2. Criar `grok.server.ts` + `assistant-tools.functions.ts`
-3. Migrar assistant para Grok mantendo Groq como fallback
-4. Adicionar tool activity no frontend
-5. Wrapper Nemotron
-6. Smart FCM + dedup
-
-Aprova para eu executar?
+Preciso da SHA-256 do certificado de assinatura do APK `com.afilishop.app` caso queira também o item 5.
