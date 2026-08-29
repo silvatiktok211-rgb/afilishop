@@ -7,8 +7,8 @@ import java.net.URLEncoder
 internal object OAuthDeepLink {
     private const val APP_SCHEME = "afilishop"
     private const val APP_CALLBACK_HOST = "oauth-callback"
-    private const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
-    private const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
+    const val HTTPS_CALLBACK_HOST = "afilishop.lovable.app"
+    const val HTTPS_CALLBACK_PATH = "/mobile-oauth-callback.html"
     private const val MANAGED_OAUTH_PATH = "/~oauth/initiate"
     private val allowedPackages = setOf("com.afilishop.app", "com.afilishop.app.debug")
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
@@ -17,8 +17,9 @@ internal object OAuthDeepLink {
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
      * O broker exige retorno HTTPS no domínio publicado. A página final
-     * transforma esse retorno em afilishop:// e o Android Auth Tab captura a
-     * URL como resultado, sem carregar a Home ou o painel do site.
+     * O Android Auth Tab observa diretamente o host/caminho HTTPS e fecha a
+     * janela assim que o broker devolve a sessão. O afilishop:// da página é
+     * mantido somente como compatibilidade para navegadores sem Auth Tab.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
