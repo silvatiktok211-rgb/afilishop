@@ -282,8 +282,57 @@ jobs:
       - name: Lint and unit tests
         run: ./gradlew lintDebug testDebugUnitTest --stacktrace
 
-      - name: Build optimized installable Release and Android App Bundle
-        run: ./gradlew clean assembleRelease bundleRelease --no-build-cache --rerun-tasks --stacktrace
+      - name: Prepare stable preview signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          key_path="$RUNNER_TEMP/afilishop-preview.p12"
+          tag="android-preview-signing-key"
+          asset="afilishop-preview.p12"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" --pattern "$asset" --output "$key_path" --clobber
+          else
+            keytool -genkeypair -v \
+              -keystore "$key_path" -storetype PKCS12 \
+              -storepass afilishop-preview -keypass afilishop-preview \
+              -alias afilishop-preview -keyalg RSA -keysize 3072 -validity 3650 \
+              -dname "CN=AfiliShop Preview, OU=Android Preview, O=AfiliShop, C=BR"
+            gh release create "$tag" "$key_path#$asset" \
+              --title "AfiliShop preview signing key" \
+              --notes "Chave estável exclusiva do pacote .debug; não é a chave de produção da Play Store." \
+              --prerelease
+          fi
+
+          test -s "$key_path"
+          echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$key_path" >> "$GITHUB_ENV"
+
+      - name: Configure protected Play upload signing when available
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AFILISHOP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AFILISHOP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AFILISHOP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AFILISHOP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            key_path="$RUNNER_TEMP/afilishop-play-upload.p12"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key_path"
+            test -s "$key_path"
+            {
+              echo "AFILISHOP_KEYSTORE_PATH=$key_path"
+              echo "AFILISHOP_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "AFILISHOP_KEY_ALIAS=$KEY_ALIAS"
+              echo "AFILISHOP_KEY_PASSWORD=$KEY_PASSWORD"
+              echo "AFILISHOP_PLAY_SIGNED=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "AFILISHOP_PLAY_SIGNED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build optimized preview APK and Play Android App Bundle
+        run: ./gradlew clean assemblePreview bundleRelease --no-build-cache --rerun-tasks --stacktrace
 
       - name: Verify complete app, Google login, motion and sync
         run: |
@@ -293,9 +342,9 @@ jobs:
           import pathlib
           import zipfile
 
-          apks = sorted(pathlib.Path("app/build/outputs/apk/release").glob("*.apk"))
+          apks = sorted(pathlib.Path("app/build/outputs/apk/preview").glob("*.apk"))
           if len(apks) != 1:
-              raise SystemExit(f"Expected one optimized Release APK, found {len(apks)}")
+              raise SystemExit(f"Expected one optimized signed preview APK, found {len(apks)}")
 
           bundles = sorted(pathlib.Path("app/build/outputs/bundle/release").glob("*.aab"))
           if len(bundles) != 1 or bundles[0].stat().st_size == 0:
@@ -456,10 +505,17 @@ jobs:
 
           gradle_source = pathlib.Path("app/build.gradle").read_text()
           for marker in (
+              'applicationId "com.afilishop.app"',
               'applicationIdSuffix ".debug"',
-              "signingConfig signingConfigs.debug",
+              "preview {",
+              "playUpload",
+              "AFILISHOP_KEYSTORE_PATH",
               "minifyEnabled true",
               "shrinkResources true",
+              "compileSdk 36",
+              "targetSdk 36",
+              "versionCode 11",
+              'versionName "1.4.0"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -487,13 +543,12 @@ jobs:
                   raise SystemExit(f"Mobile OAuth callback is missing {marker}")
           if 'window.location.origin + "/"' in callback_source:
               raise SystemExit("Mobile OAuth callback can still expose the site root")
-          if "window.location.replace(intentUrl)" in callback_source:
-              raise SystemExit("Fallback callback still auto-launches a Chrome-blocked intent")
-
           auth_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AuthScreen.kt").read_text()
           for marker in (
               "AuthTabIntent.AuthenticateUserResultContract()",
-              '.launch(oauthLauncher, uri, "afilishop")',
+              'authTab.launch(oauthLauncher, uri, "afilishop")',
+              "OAuthDeepLink.HTTPS_CALLBACK_HOST",
+              "OAuthDeepLink.HTTPS_CALLBACK_PATH",
               "OAuthDeepLink.parameters(callback)",
               "viewModel.restoreGoogleSession(",
               "CustomTabsIntent.Builder()",
@@ -521,6 +576,22 @@ jobs:
           account_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt").read_text()
           if "if (state.user != null)" not in account_source or "Configurações e privacidade" not in account_source:
               raise SystemExit("Account settings are not protected by a validated session")
+
+          profile_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt").read_text()
+          for marker in ("ProfileVideoCard", "aspectRatio(9f / 14f)", "profileVideos", "Compartilhar"):
+              if marker not in profile_source:
+                  raise SystemExit(f"Polished creator profile is missing {marker}")
+
+          videos_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt").read_text()
+          for marker in ("VideoCommentsSheet", "Denunciar comentário", "Bloquear criador", "deleteOwnVideo"):
+              if marker not in videos_source:
+                  raise SystemExit(f"Video comments/moderation flow is missing {marker}")
+
+          settings_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt").read_text()
+          settings_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountSettingsScreens.kt").read_text()
+          for marker in ("Editar perfil", "Conta e segurança", "Entrada nas lives"):
+              if marker not in settings_source + settings_detail_source:
+                  raise SystemExit(f"Functional account settings are missing {marker}")
 
           home_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt").read_text()
           for marker in ("Buscar produtos...", ".height(44.dp)"):
@@ -559,7 +630,7 @@ jobs:
               raise SystemExit("live_gifts query still selects the nonexistent benefits column")
 
           print(
-              f"Verified complete optimized AfiliShop Release: {apks[0]} "
+              f"Verified complete optimized AfiliShop preview: {apks[0]} "
               f"({apks[0].stat().st_size} bytes); AAB: {bundles[0]} "
               f"({bundles[0].stat().st_size} bytes)"
           )
@@ -570,22 +641,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.6.apk"
-          tag="android-native-v1.3.6"
+          apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
+          asset="AfiliShop-Play-Perfil-Comentarios-v1.4.0.apk"
+          tag="android-native-v1.4.0"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.6" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.0 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.6" \
-              --title "AfiliShop Android v1.3.6" \
-              --notes "APK nativo com o mesmo Google OAuth gerenciado pela Lovable: callback HTTPS aceito pelo broker e retorno afilishop:// capturado pelo Android Auth Tab, sem abrir a Home ou o painel do site. VIP, configurações, planos, busca e postagem permanecem sincronizados." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.0 preview" \
+              --title "AfiliShop Android v1.4.0" \
+              --notes "Prévia nativa com retorno automático do Google, perfil com vídeos, comentários/moderação, configurações e preparação Play Store. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.6.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Play-Perfil-Comentarios-v1.4.0.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -601,7 +672,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.3.6
-          path: android-native/source/app/build/outputs/apk/release/*.apk
+          name: afilishop-native-v1.4.0-preview
+          path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1
