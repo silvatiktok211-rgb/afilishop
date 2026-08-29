@@ -108,6 +108,7 @@ fun AuthScreen(
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
     var pendingOAuthUri by remember { mutableStateOf<Uri?>(null) }
     var triedCustomSchemeAuthTab by remember { mutableStateOf(false) }
+    var relaunchWithCustomScheme by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
     val oauthLauncher = rememberLauncherForActivityResult(
         contract = AuthTabIntent.AuthenticateUserResultContract(),
@@ -142,11 +143,8 @@ fun AuthScreen(
                     // fechando sozinho, sem pedir que o usuário aperte Voltar.
                     val openedWithScheme = if (!triedCustomSchemeAuthTab) {
                         triedCustomSchemeAuthTab = true
-                        runCatching {
-                            AuthTabIntent.Builder()
-                                .build()
-                                .launch(oauthLauncher, uri, "afilishop")
-                        }.isSuccess
+                        relaunchWithCustomScheme = true
+                        true
                     } else false
 
                     if (!openedWithScheme) {
@@ -175,6 +173,28 @@ fun AuthScreen(
                     ?: "O Google não devolveu uma sessão válida."
                 oauthLaunchError = message
                 viewModel.reportGoogleAuthError(returnedState, message)
+            }
+        }
+    }
+    LaunchedEffect(relaunchWithCustomScheme, pendingOAuthUri) {
+        val uri = pendingOAuthUri
+        if (!relaunchWithCustomScheme || uri == null) return@LaunchedEffect
+        relaunchWithCustomScheme = false
+        runCatching {
+            AuthTabIntent.Builder()
+                .build()
+                .launch(oauthLauncher, uri, "afilishop")
+        }.onFailure {
+            runCatching {
+                CustomTabsIntent.Builder()
+                    .setShowTitle(false)
+                    .setUrlBarHidingEnabled(true)
+                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                    .setToolbarColor(oauthToolbarColor)
+                    .build()
+                    .launchUrl(context, uri)
+            }.onFailure {
+                oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
             }
         }
     }
