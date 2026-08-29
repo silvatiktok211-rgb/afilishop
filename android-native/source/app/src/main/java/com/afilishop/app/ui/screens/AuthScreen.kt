@@ -99,12 +99,14 @@ fun AuthScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
+    var pendingOAuthUri by remember { mutableStateOf<Uri?>(null) }
     var entered by remember { mutableStateOf(false) }
     val oauthLauncher = rememberLauncherForActivityResult(
         contract = AuthTabIntent.AuthenticateUserResultContract(),
@@ -125,6 +127,26 @@ fun AuthScreen(
                     returnedState = returnedState,
                     onSuccess = onDone,
                 )
+            }
+
+            result.resultCode == AuthTabIntent.RESULT_VERIFICATION_FAILED ||
+                result.resultCode == AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
+                val uri = pendingOAuthUri
+                if (uri == null) {
+                    oauthLaunchError = "Não foi possível validar o retorno seguro do Google."
+                } else {
+                    runCatching {
+                        CustomTabsIntent.Builder()
+                            .setShowTitle(false)
+                            .setUrlBarHidingEnabled(true)
+                            .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                            .setToolbarColor(oauthToolbarColor)
+                            .build()
+                            .launchUrl(context, uri)
+                    }.onFailure {
+                        oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                    }
+                }
             }
 
             result.resultCode == AuthTabIntent.RESULT_CANCELED -> {
@@ -174,7 +196,6 @@ fun AuthScreen(
             ?: "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
     }
 
-    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     val authFeedback = state.authMessage ?: oauthLaunchError
 
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
@@ -308,12 +329,19 @@ fun AuthScreen(
                                         oauthLaunchError = "O login Google não está disponível agora."
                                     } else {
                                         val uri = Uri.parse(oauthUrl)
+                                        pendingOAuthUri = uri
                                         val opened = runCatching {
-                                            // Auth Tab devolve afilishop://oauth-callback como
-                                            // resultado do launcher e fecha a janela do Google.
+                                            // O broker Lovable termina na página HTTPS abaixo.
+                                            // A Auth Tab captura essa URL, fecha o Google e entrega
+                                            // os tokens ao aplicativo sem exigir o botão Voltar.
                                             AuthTabIntent.Builder()
                                                 .build()
-                                                .launch(oauthLauncher, uri, "afilishop")
+                                                .launch(
+                                                    oauthLauncher,
+                                                    uri,
+                                                    OAuthDeepLink.HTTPS_CALLBACK_HOST,
+                                                    OAuthDeepLink.HTTPS_CALLBACK_PATH,
+                                                )
                                         }.isSuccess
                                         if (!opened) {
                                             runCatching {
