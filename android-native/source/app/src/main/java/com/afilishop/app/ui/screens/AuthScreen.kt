@@ -107,6 +107,7 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
     var pendingOAuthUri by remember { mutableStateOf<Uri?>(null) }
+    var triedCustomSchemeAuthTab by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
     val oauthLauncher = rememberLauncherForActivityResult(
         contract = AuthTabIntent.AuthenticateUserResultContract(),
@@ -135,16 +136,31 @@ fun AuthScreen(
                 if (uri == null) {
                     oauthLaunchError = "Não foi possível validar o retorno seguro do Google."
                 } else {
-                    runCatching {
-                        CustomTabsIntent.Builder()
-                            .setShowTitle(false)
-                            .setUrlBarHidingEnabled(true)
-                            .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                            .setToolbarColor(oauthToolbarColor)
-                            .build()
-                            .launchUrl(context, uri)
-                    }.onFailure {
-                        oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                    // A prévia pode ainda não ter o certificado publicado no
+                    // Digital Asset Links do domínio. Nesse caso observamos o
+                    // afilishop:// emitido pela ponte e o Auth Tab continua
+                    // fechando sozinho, sem pedir que o usuário aperte Voltar.
+                    val openedWithScheme = if (!triedCustomSchemeAuthTab) {
+                        triedCustomSchemeAuthTab = true
+                        runCatching {
+                            AuthTabIntent.Builder()
+                                .build()
+                                .launch(oauthLauncher, uri, "afilishop")
+                        }.isSuccess
+                    } else false
+
+                    if (!openedWithScheme) {
+                        runCatching {
+                            CustomTabsIntent.Builder()
+                                .setShowTitle(false)
+                                .setUrlBarHidingEnabled(true)
+                                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                                .setToolbarColor(oauthToolbarColor)
+                                .build()
+                                .launchUrl(context, uri)
+                        }.onFailure {
+                            oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                        }
                     }
                 }
             }
@@ -330,6 +346,7 @@ fun AuthScreen(
                                     } else {
                                         val uri = Uri.parse(oauthUrl)
                                         pendingOAuthUri = uri
+                                        triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
                                             // O broker Lovable termina na página HTTPS abaixo.
                                             // A Auth Tab captura essa URL, fecha o Google e entrega
