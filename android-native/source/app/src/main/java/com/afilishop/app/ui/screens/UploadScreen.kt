@@ -142,18 +142,31 @@ fun UploadScreen(
     ) { permissions ->
         val kind = pendingCapture
         pendingCapture = null
-        if (permissions[Manifest.permission.CAMERA] == true && kind != null) {
+        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
+        val audioGranted = kind != CaptureKind.VIDEO ||
+            permissions[Manifest.permission.RECORD_AUDIO] == true
+        if (cameraGranted && audioGranted && kind != null) {
             openCamera(kind)
         } else {
-            localMessage = "Permita o acesso à câmera para gravar ou tirar uma foto."
+            localMessage = if (kind == CaptureKind.VIDEO && !audioGranted) {
+                "Permita câmera e microfone para gravar um vídeo."
+            } else {
+                "Permita o acesso à câmera para gravar ou tirar uma foto."
+            }
         }
     }
 
     fun requestCamera(kind: CaptureKind) {
-        if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        val cameraGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        val audioGranted = kind != CaptureKind.VIDEO || ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (cameraGranted && audioGranted) {
             openCamera(kind)
         } else {
             pendingCapture = kind
