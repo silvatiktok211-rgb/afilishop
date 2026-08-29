@@ -6,7 +6,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-export const Route = createFileRoute("/excluir-conta")({ component: DeleteAccountPage });
+// The generated route tree is refreshed by the TanStack/Vite build. This cast
+// lets the earlier standalone TypeScript check discover the new file safely.
+export const Route = createFileRoute("/excluir-conta" as never)({ component: DeleteAccountPage });
 
 function DeleteAccountPage() {
   const { user, loading, signOut } = useAuth();
@@ -51,7 +53,7 @@ function DeleteAccountPage() {
           </div>
         )}
         {message && <p className="rounded-xl bg-red-500/10 p-3 text-sm text-red-600">{message}</p>}
-        <div className="flex flex-wrap gap-4 text-sm font-bold"><Link to="/privacidade" className="text-primary">Política de Privacidade</Link><Link to="/" className="text-primary">Voltar ao início</Link></div>
+        <div className="flex flex-wrap gap-4 text-sm font-bold"><Link to={"/privacidade" as never} className="text-primary">Política de Privacidade</Link><Link to="/" className="text-primary">Voltar ao início</Link></div>
       </article>
     </main>
   );
