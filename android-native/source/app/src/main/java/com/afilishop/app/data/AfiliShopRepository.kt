@@ -165,8 +165,8 @@ class AfiliShopRepository(context: Context) {
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
         // Usa o mesmo Google OAuth gerenciado pela Lovable que o site. O broker
-        // redireciona imediatamente ao Google e retorna a sessão para a página
-        // HTTPS já publicada, que abre este pacote Android.
+        // retorna à ponte HTTPS permitida; o Android Auth Tab captura o deep link
+        // final deste pacote, sem carregar a Home ou o painel web.
         return OAuthDeepLink.managedGoogleUrl(
             appBaseUrl = appUrl,
             state = state,

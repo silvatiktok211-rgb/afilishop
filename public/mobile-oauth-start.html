@@ -34,6 +34,8 @@
         return;
       }
 
+      // O broker gerenciado aceita o retorno HTTPS do domínio publicado.
+      // O Android Auth Tab captura o deep link emitido pela página final.
       const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
       callback.searchParams.set("oauth_state", state);
       callback.searchParams.set("app_package", appPackage);
@@ -45,7 +47,7 @@
       oauth.searchParams.set("prompt", "select_account");
 
       // Nunca abre /login, / ou o painel: daqui o navegador vai somente ao
-      // broker gerenciado da Lovable e então à tela de contas do Google.
+      // broker gerenciado, ao Google e à ponte neutra de retorno.
       window.location.replace(oauth.toString());
     })();
   </script>

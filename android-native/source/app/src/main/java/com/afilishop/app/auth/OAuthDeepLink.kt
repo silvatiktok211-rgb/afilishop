@@ -16,9 +16,9 @@ internal object OAuthDeepLink {
     /**
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
-     * O broker faz o salto imediato para o Google e devolve a sessão para a
-     * página HTTPS já publicada. Essa página apenas abre o Android; não existe
-     * conteúdo do site ou painel no meio do processo.
+     * O broker exige retorno HTTPS no domínio publicado. A página final
+     * transforma esse retorno em afilishop:// e o Android Auth Tab captura a
+     * URL como resultado, sem carregar a Home ou o painel do site.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null

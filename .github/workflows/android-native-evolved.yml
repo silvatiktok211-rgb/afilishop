@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.5"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.6"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -397,7 +397,8 @@ jobs:
               "content settings": b"content_settings",
               "product boosts": b"product_boosts",
               "Lovable managed Google broker": b"/~oauth/initiate",
-              "allowed Google return": b"mobile-oauth-callback.html",
+              "Lovable HTTPS callback": b"mobile-oauth-callback.html",
+              "native Google return": b"oauth-callback",
               "bundled live content": b"afilishop_bootstrap.json",
               "WhatsApp sync": b"https://wa.me/",
           }
@@ -416,12 +417,22 @@ jobs:
               raise SystemExit("Android does not start the Lovable-managed Google flow")
           if "/login" in oauth_source or "mobile_oauth=google" in oauth_source:
               raise SystemExit("Android still routes Google login through the visible website")
-          for marker in ("/~oauth/initiate", "/mobile-oauth-callback.html", "redirect_uri", "prompt=select_account"):
+          for marker in (
+              "/~oauth/initiate",
+              "/mobile-oauth-callback.html",
+              "redirect_uri",
+              "prompt=select_account",
+          ):
               if marker not in oauth_source:
                   raise SystemExit(f"Lovable-managed Google flow is missing {marker}")
 
           start_source = pathlib.Path("../../public/mobile-oauth-start.html").read_text()
-          for marker in ("/~oauth/initiate", "/mobile-oauth-callback.html", "oauth_state", "app_package"):
+          for marker in (
+              "/~oauth/initiate",
+              "/mobile-oauth-callback.html",
+              "oauth_state",
+              "app_package",
+          ):
               if marker not in start_source:
                   raise SystemExit(f"Compatibility OAuth start page is missing {marker}")
           if 'window.location.origin + "/"' in start_source:
@@ -452,6 +463,7 @@ jobs:
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
+              "androidx.browser:browser:1.10.0",
           ):
               if marker not in gradle_source:
                   raise SystemExit(f"Optimized Release configuration is missing {marker}")
@@ -467,22 +479,30 @@ jobs:
               "oauth_state",
               "access_token",
               "window.history.replaceState",
-              "button.href = /Android/i.test",
+              'const appUrl = "afilishop://oauth-callback?"',
+              "button.href = isAndroid ? intentUrl : appUrl",
+              "window.location.replace(appUrl)",
           ):
               if marker not in callback_source:
                   raise SystemExit(f"Mobile OAuth callback is missing {marker}")
           if 'window.location.origin + "/"' in callback_source:
               raise SystemExit("Mobile OAuth callback can still expose the site root")
+          if "window.location.replace(intentUrl)" in callback_source:
+              raise SystemExit("Fallback callback still auto-launches a Chrome-blocked intent")
 
           auth_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AuthScreen.kt").read_text()
           for marker in (
+              "AuthTabIntent.AuthenticateUserResultContract()",
+              '.launch(oauthLauncher, uri, "afilishop")',
+              "OAuthDeepLink.parameters(callback)",
+              "viewModel.restoreGoogleSession(",
               "CustomTabsIntent.Builder()",
               "setShowTitle(false)",
               "setUrlBarHidingEnabled(true)",
               "setShareState(CustomTabsIntent.SHARE_STATE_OFF)",
           ):
               if marker not in auth_source:
-                  raise SystemExit(f"Secure Google authentication window is missing {marker}")
+                  raise SystemExit(f"Secure native Google authentication is missing {marker}")
           if "WebView" in auth_source:
               raise SystemExit("Google OAuth must not run inside an embedded WebView")
 
@@ -551,21 +571,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.5.apk"
-          tag="android-native-v1.3.5"
+          asset="AfiliShop-Completo-Sincronizado-v1.3.6.apk"
+          tag="android-native-v1.3.6"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.3.5" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.3.6" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.3.5" \
-              --title "AfiliShop Android v1.3.5" \
-              --notes "APK nativo com o mesmo Google OAuth gerenciado pela Lovable, retorno direto ao app sem página 404, VIP validado por effective_tier, configurações e planos protegidos por sessão, busca compacta e postagem por galeria/câmera." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.3.6" \
+              --title "AfiliShop Android v1.3.6" \
+              --notes "APK nativo com o mesmo Google OAuth gerenciado pela Lovable: callback HTTPS aceito pelo broker e retorno afilishop:// capturado pelo Android Auth Tab, sem abrir a Home ou o painel do site. VIP, configurações, planos, busca e postagem permanecem sincronizados." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.5.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Completo-Sincronizado-v1.3.6.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -581,7 +601,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.3.5
+          name: afilishop-native-v1.3.6
           path: android-native/source/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
