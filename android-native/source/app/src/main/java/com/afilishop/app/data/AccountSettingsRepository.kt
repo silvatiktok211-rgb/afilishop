@@ -17,7 +17,24 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+@Serializable
+private data class ProfileSettingsRow(
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val bio: String? = null,
+    @SerialName("hide_last_seen") val hideLastSeen: Boolean = false,
+    @SerialName("welcome_type") val welcomeType: String? = null,
+    @SerialName("welcome_video_url") val welcomeVideoUrl: String? = null,
+)
+
+@Serializable
+private data class PrivateProfileRow(val phone: String? = null)
 
 @Serializable
 private data class ProfilePrivacyRow(
@@ -63,6 +80,12 @@ data class BlockedAccount(
 )
 
 data class AccountSettingsSnapshot(
+    val displayName: String = "",
+    val avatarUrl: String? = null,
+    val bio: String = "",
+    val phone: String = "",
+    val welcomeType: String = "animation",
+    val welcomeVideoUrl: String? = null,
     val activityStatusEnabled: Boolean = true,
     val allowPromo: Boolean = true,
     val allowPriceAlerts: Boolean = true,
@@ -85,11 +108,16 @@ class AccountSettingsRepository(context: Context) {
         val session = sessionStore.read() ?: return AccountSettingsSnapshot()
         val userId = session.user?.id ?: return AccountSettingsSnapshot()
 
-        val profile = getTable<ProfilePrivacyRow>(
+        val profile = getTable<ProfileSettingsRow>(
             table = "profiles",
             token = session.accessToken,
-            params = mapOf("select" to "hide_last_seen", "id" to "eq.$userId", "limit" to "1"),
+            params = mapOf(
+                "select" to "display_name,avatar_url,bio,hide_last_seen,welcome_type,welcome_video_url",
+                "id" to "eq.$userId",
+                "limit" to "1",
+            ),
         ).firstOrNull()
+        val privateProfile = loadPrivateProfile(session.accessToken)
 
         val notification = getTable<NotificationPreferenceRow>(
             table = "notification_preferences",
@@ -132,11 +160,48 @@ class AccountSettingsRepository(context: Context) {
         }
 
         return AccountSettingsSnapshot(
+            displayName = profile?.displayName.orEmpty(),
+            avatarUrl = profile?.avatarUrl,
+            bio = profile?.bio.orEmpty(),
+            phone = privateProfile?.phone.orEmpty(),
+            welcomeType = profile?.welcomeType ?: "animation",
+            welcomeVideoUrl = profile?.welcomeVideoUrl,
             activityStatusEnabled = profile?.hideLastSeen != true,
             allowPromo = notification?.allowPromo ?: true,
             allowPriceAlerts = notification?.allowPriceAlerts ?: true,
             blockedAccounts = blockedAccounts,
         )
+    }
+
+    suspend fun saveProfile(displayName: String, bio: String, phone: String): Boolean {
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val response = client.patch("$supabaseUrl/rest/v1/profiles") {
+            commonHeaders(session.accessToken)
+            header("Prefer", "return=minimal")
+            url.parameters.append("id", "eq.$userId")
+            setBody(
+                buildJsonObject {
+                    put("display_name", displayName.trim())
+                    if (bio.isBlank()) put("bio", JsonNull) else put("bio", bio.trim())
+                    if (phone.isBlank()) put("phone", JsonNull) else put("phone", phone.trim())
+                },
+            )
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun setWelcomeType(type: String): Boolean {
+        if (type !in setOf("off", "animation", "video")) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val response = client.patch("$supabaseUrl/rest/v1/profiles") {
+            commonHeaders(session.accessToken)
+            header("Prefer", "return=minimal")
+            url.parameters.append("id", "eq.$userId")
+            setBody(mapOf("welcome_type" to type))
+        }
+        return response.status.value in 200..299
     }
 
     suspend fun setActivityStatus(enabled: Boolean): Boolean {
@@ -206,5 +271,17 @@ class AccountSettingsRepository(context: Context) {
         }
         if (response.status.value !in 200..299) return emptyList()
         return response.body()
+    }
+
+    private suspend fun loadPrivateProfile(token: String): PrivateProfileRow? {
+        val response = client.post("$supabaseUrl/rest/v1/rpc/get_my_private_profile") {
+            commonHeaders(token)
+            setBody("{}")
+        }
+        if (response.status.value !in 200..299) return null
+        val raw = response.bodyAsText()
+        return runCatching { json.decodeFromString<List<PrivateProfileRow>>(raw).firstOrNull() }
+            .recoverCatching { json.decodeFromString<PrivateProfileRow>(raw) }
+            .getOrNull()
     }
 }
