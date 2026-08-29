@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,12 +51,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
 import java.util.UUID
@@ -70,6 +75,7 @@ fun UploadScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onPublished: () -> Unit,
+    onTerms: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -78,6 +84,7 @@ fun UploadScreen(
     var pendingCapture by remember { mutableStateOf<CaptureKind?>(null) }
     var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var acceptedGuidelines by remember { mutableStateOf(false) }
 
     fun upload(uri: Uri, mediaType: String) {
         localMessage = prepareUpload(
@@ -225,6 +232,12 @@ fun UploadScreen(
                     }
                     if (state.uploadedVideoUrl != null) {
                         ReadyRow("Vídeo pronto para publicar")
+                        AsyncImage(
+                            model = state.uploadedImageUrl ?: state.uploadedVideoUrl,
+                            contentDescription = "Prévia da publicação",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(9f / 14f),
+                            contentScale = ContentScale.Crop,
+                        )
                     }
                 }
             }
@@ -285,10 +298,23 @@ fun UploadScreen(
                 Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = acceptedGuidelines,
+                    onCheckedChange = { acceptedGuidelines = it },
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("Confirmo que posso publicar este conteúdo.")
+                    TextButton(onClick = onTerms, contentPadding = PaddingValues(0.dp)) {
+                        Text("Ver regras da comunidade e termos")
+                    }
+                }
+            }
+
             Button(
                 onClick = { viewModel.publishVideo(description) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = state.uploadedVideoUrl != null && !state.isUploading,
+                enabled = state.uploadedVideoUrl != null && acceptedGuidelines && !state.isUploading,
             ) {
                 Icon(Icons.Default.RocketLaunch, null)
                 Text("Publicar no feed", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
