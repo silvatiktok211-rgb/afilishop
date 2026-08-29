@@ -70,6 +70,8 @@ fun SettingsScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onProfile: () -> Unit,
+    onSecurity: () -> Unit,
+    onLiveEntry: () -> Unit,
     onLives: () -> Unit,
     onNotifications: () -> Unit = {},
     onCommunity: () -> Unit = {},
@@ -229,10 +231,7 @@ fun SettingsScreen(
                         Icons.Default.Security,
                         "Conta e segurança",
                         "Senha, acesso e exclusão da conta",
-                        onClick = {
-                            state.user?.email?.let(viewModel::requestPasswordReset)
-                            message = "Enviamos a solicitação de redefinição para seu e-mail."
-                        },
+                        onClick = onSecurity,
                     )
                 }
             }
@@ -392,6 +391,12 @@ fun SettingsScreen(
                         "Pontos",
                         "Saldo, nível e histórico",
                         onPoints,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.LiveTv,
+                        "Entrada nas lives",
+                        "Animação ou vídeo de apresentação",
+                        onLiveEntry,
                     )
                     SettingsNavigationRow(
                         Icons.Default.LiveTv,
