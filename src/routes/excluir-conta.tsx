@@ -6,9 +6,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-// The generated route tree is refreshed by the TanStack/Vite build. This cast
-// lets the earlier standalone TypeScript check discover the new file safely.
-export const Route = createFileRoute("/excluir-conta" as never)({ component: DeleteAccountPage });
+// @ts-expect-error The TanStack/Vite build regenerates routeTree.gen.ts after
+// discovering this new literal route; the standalone TypeScript check runs first.
+export const Route = createFileRoute("/excluir-conta")({ component: DeleteAccountPage });
 
 function DeleteAccountPage() {
   const { user, loading, signOut } = useAuth();
