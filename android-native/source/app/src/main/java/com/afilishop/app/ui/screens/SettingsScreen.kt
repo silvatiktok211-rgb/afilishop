@@ -1,5 +1,7 @@
 package com.afilishop.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.AccountSettingsRepository
 import com.afilishop.app.data.AccountSettingsSnapshot
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -358,9 +361,24 @@ fun SettingsScreen(
                 SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Gavel,
-                        "Termos de Uso e Privacidade",
-                        "Regras da plataforma, afiliados e tratamento de dados",
+                        "Termos e Diretrizes da Comunidade",
+                        "Regras da plataforma, comentários e moderação",
                         onTerms,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Lock,
+                        "Política de Privacidade",
+                        "Dados, controles e exclusão da conta",
+                        onClick = {
+                            val uri = Uri.parse(
+                                "${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade",
+                            )
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }.onFailure {
+                                message = "Não foi possível abrir a Política de Privacidade."
+                            }
+                        },
                     )
                 }
             }
