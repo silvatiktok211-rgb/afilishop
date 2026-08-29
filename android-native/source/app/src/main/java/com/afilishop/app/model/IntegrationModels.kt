@@ -160,7 +160,10 @@ data class AuthUserUpdateRequest(
 data class ProfileUpdatePayload(
     @SerialName("display_name") val displayName: String? = null,
     val bio: String? = null,
-    @SerialName("avatar_url") val avatarUrl: String? = null
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val phone: String? = null,
+    @SerialName("welcome_type") val welcomeType: String? = null,
+    @SerialName("welcome_video_url") val welcomeVideoUrl: String? = null,
 )
 
 @Serializable
@@ -227,7 +230,8 @@ data class VideoComment(
     @SerialName("user_id") val userId: String,
     val content: String,
     @SerialName("parent_id") val parentId: String? = null,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    val profile: Profile? = null,
 )
 
 @Serializable
