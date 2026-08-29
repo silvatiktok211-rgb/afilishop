@@ -53,6 +53,10 @@ data class AfiliShopUiState(
     val query: String = "",
     val user: AuthUser? = null,
     val profile: Profile? = null,
+    val socialProfile: Profile? = null,
+    val profileVideos: List<SocialVideo> = emptyList(),
+    val profileProducts: List<Product> = emptyList(),
+    val isProfileLoading: Boolean = false,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
@@ -66,6 +70,7 @@ data class AfiliShopUiState(
     val planFeatures: List<PlanFeature> = emptyList(),
     val productComments: List<ProductComment> = emptyList(),
     val videoComments: List<VideoComment> = emptyList(),
+    val isCommentsLoading: Boolean = false,
     val error: String? = null,
     val authMessage: String? = null,
     val notifications: List<NotificationItem> = emptyList(),
@@ -86,7 +91,8 @@ data class AfiliShopUiState(
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
     val accountMessage: String? = null,
-    val publishMessage: String? = null
+    val publishMessage: String? = null,
+    val moderationMessage: String? = null,
 )
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
@@ -345,12 +351,43 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadVideoComments(videoId: String) {
-        viewModelScope.launch { _uiState.update { it.copy(videoComments = repository.listVideoComments(videoId)) } }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCommentsLoading = true) }
+            val comments = repository.listVideoComments(videoId)
+            _uiState.update { it.copy(videoComments = comments, isCommentsLoading = false) }
+        }
     }
 
     fun addVideoComment(videoId: String, content: String) {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch { if (repository.addVideoComment(userId, videoId, content)) loadVideoComments(videoId) }
+    }
+
+    fun deleteVideoComment(videoId: String, commentId: String) {
+        viewModelScope.launch {
+            val ok = repository.deleteOwnVideoComment(commentId)
+            _uiState.update {
+                it.copy(
+                    moderationMessage = if (ok) "Comentário excluído." else "Não foi possível excluir o comentário.",
+                )
+            }
+            if (ok) loadVideoComments(videoId)
+        }
+    }
+
+    fun reportVideoComment(commentId: String, creatorId: String, reason: String) {
+        viewModelScope.launch {
+            val ok = repository.reportVideoComment(commentId, creatorId, reason)
+            _uiState.update {
+                it.copy(
+                    moderationMessage = if (ok) {
+                        "Comentário enviado para a moderação da AfiliShop."
+                    } else {
+                        "Não foi possível denunciar o comentário."
+                    },
+                )
+            }
+        }
     }
 
     fun requestPasswordReset(email: String) {
@@ -369,11 +406,47 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadPublicProfile(userId: String) {
+        loadSocialProfile(userId)
+    }
+
+    fun loadSocialProfile(userId: String) {
+        if (userId.isBlank()) return
         val viewerId = _uiState.value.user?.id
         viewModelScope.launch {
-            val profile = repository.loadProfile(userId)
-            val following = if (viewerId != null) repository.isFollowing(viewerId, userId) else false
-            _uiState.update { it.copy(profile = profile, publicProfileId = userId, isFollowingPublicProfile = following) }
+            _uiState.update {
+                it.copy(
+                    isProfileLoading = true,
+                    publicProfileId = userId,
+                    socialProfile = null,
+                    profileVideos = emptyList(),
+                    profileProducts = emptyList(),
+                )
+            }
+            val result = coroutineScope {
+                val profile = async { repository.loadProfile(userId) }
+                val videos = async { repository.loadProfileVideos(userId) }
+                val products = async { repository.loadProfileProducts(userId) }
+                val following = async {
+                    if (viewerId != null && viewerId != userId) {
+                        repository.isFollowing(viewerId, userId)
+                    } else false
+                }
+                SocialProfileSnapshot(
+                    profile = profile.await(),
+                    videos = videos.await(),
+                    products = products.await(),
+                    following = following.await(),
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    socialProfile = result.profile,
+                    profileVideos = result.videos,
+                    profileProducts = result.products,
+                    isFollowingPublicProfile = result.following,
+                    isProfileLoading = false,
+                )
+            }
         }
     }
 
@@ -382,12 +455,148 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch { repository.toggleFollow(viewerId, userId).onSuccess { following -> _uiState.update { it.copy(isFollowingPublicProfile = following) } } }
     }
 
-    fun updateProfile(displayName: String, bio: String, avatarUrl: String? = null) {
+    fun updateProfile(
+        displayName: String,
+        bio: String,
+        avatarUrl: String? = null,
+        phone: String? = null,
+    ) {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            val ok = repository.updateProfile(userId, ProfileUpdatePayload(displayName, bio, avatarUrl))
+            val ok = repository.updateProfile(
+                userId,
+                ProfileUpdatePayload(
+                    displayName = displayName,
+                    bio = bio,
+                    avatarUrl = avatarUrl,
+                    phone = phone,
+                ),
+            )
             val profile = repository.loadProfile(userId)
-            _uiState.update { it.copy(profile = profile, accountMessage = if (ok) "Perfil atualizado." else "Não foi possível atualizar o perfil.") }
+            _uiState.update {
+                it.copy(
+                    profile = profile,
+                    socialProfile = profile,
+                    accountMessage = if (ok) "Perfil atualizado." else "Não foi possível atualizar o perfil.",
+                )
+            }
+        }
+    }
+
+    fun uploadProfileAvatar(uri: Uri, contentType: String) {
+        val userId = _uiState.value.user?.id ?: return
+        val extension = when {
+            contentType.contains("png", ignoreCase = true) -> "png"
+            contentType.contains("webp", ignoreCase = true) -> "webp"
+            contentType.contains("gif", ignoreCase = true) -> "gif"
+            else -> "jpg"
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploading = true, accountMessage = null) }
+            val url = runCatching {
+                repository.uploadObject(
+                    bucket = "avatars",
+                    path = "$userId/profile-${Instant.now().toEpochMilli()}.$extension",
+                    contentUri = uri,
+                    contentType = contentType,
+                )
+            }.getOrNull()
+            val ok = url != null && repository.updateProfile(
+                userId,
+                ProfileUpdatePayload(avatarUrl = url),
+            )
+            val profile = repository.loadProfile(userId)
+            _uiState.update {
+                it.copy(
+                    isUploading = false,
+                    profile = profile,
+                    socialProfile = profile,
+                    accountMessage = if (ok) "Foto de perfil atualizada." else "Não foi possível atualizar a foto.",
+                )
+            }
+        }
+    }
+
+    fun uploadWelcomeVideo(uri: Uri, contentType: String) {
+        val userId = _uiState.value.user?.id ?: return
+        val extension = when {
+            contentType.contains("webm", ignoreCase = true) -> "webm"
+            contentType.contains("quicktime", ignoreCase = true) -> "mov"
+            else -> "mp4"
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploading = true, accountMessage = null) }
+            val url = runCatching {
+                repository.uploadObject(
+                    bucket = "avatars",
+                    path = "$userId/welcome-${Instant.now().toEpochMilli()}.$extension",
+                    contentUri = uri,
+                    contentType = contentType,
+                )
+            }.getOrNull()
+            val ok = url != null && repository.updateProfile(
+                userId,
+                ProfileUpdatePayload(welcomeType = "video", welcomeVideoUrl = url),
+            )
+            _uiState.update {
+                it.copy(
+                    isUploading = false,
+                    accountMessage = if (ok) {
+                        "Vídeo de entrada atualizado."
+                    } else {
+                        "Não foi possível atualizar o vídeo de entrada."
+                    },
+                )
+            }
+        }
+    }
+
+    fun reportVideo(videoId: String, creatorId: String, reason: String) {
+        viewModelScope.launch {
+            val ok = repository.reportVideo(videoId, creatorId, reason)
+            _uiState.update {
+                it.copy(
+                    moderationMessage = if (ok) {
+                        "Denúncia enviada para a moderação da AfiliShop."
+                    } else {
+                        "Não foi possível enviar a denúncia."
+                    },
+                )
+            }
+        }
+    }
+
+    fun blockCreator(creatorId: String) {
+        viewModelScope.launch {
+            val ok = repository.blockUser(creatorId)
+            _uiState.update {
+                if (ok) {
+                    it.copy(
+                        videos = it.videos.filterNot { video -> video.userId == creatorId },
+                        profileVideos = it.profileVideos.filterNot { video -> video.userId == creatorId },
+                        moderationMessage = "Conta bloqueada. O conteúdo foi removido do seu feed.",
+                    )
+                } else {
+                    it.copy(moderationMessage = "Não foi possível bloquear esta conta.")
+                }
+            }
+        }
+    }
+
+    fun deleteOwnVideo(videoId: String) {
+        viewModelScope.launch {
+            val ok = repository.deleteOwnVideo(videoId)
+            _uiState.update {
+                if (ok) {
+                    it.copy(
+                        videos = it.videos.filterNot { video -> video.id == videoId },
+                        profileVideos = it.profileVideos.filterNot { video -> video.id == videoId },
+                        moderationMessage = "Vídeo excluído.",
+                    )
+                } else {
+                    it.copy(moderationMessage = "Não foi possível excluir o vídeo.")
+                }
+            }
         }
     }
 
@@ -602,6 +811,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 )
             }
             if (ok.getOrDefault(false)) refresh()
+            if (ok.getOrDefault(false)) loadSocialProfile(userId)
         }
     }
 
@@ -628,6 +838,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     user = null,
                     profile = null,
+                    socialProfile = null,
+                    profileVideos = emptyList(),
+                    profileProducts = emptyList(),
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
                     favoriteIds = emptySet(),
@@ -658,6 +871,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun clearMessage() { _uiState.update { it.copy(authMessage = null, error = null) } }
 
+    fun clearModerationMessage() {
+        _uiState.update { it.copy(moderationMessage = null) }
+    }
+
     override fun onCleared() {
         repository.close()
         super.onCleared()
@@ -675,4 +892,11 @@ private data class AccountSnapshot(
     val favoriteIds: Set<String>,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
+)
+
+private data class SocialProfileSnapshot(
+    val profile: Profile?,
+    val videos: List<SocialVideo>,
+    val products: List<Product>,
+    val following: Boolean,
 )
