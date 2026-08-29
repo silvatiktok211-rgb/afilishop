@@ -416,12 +416,43 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
     }
 
+    /**
+     * Perfil social não pode depender do recorte do feed geral. Esta consulta é
+     * a mesma usada pelo site: todos os vídeos ativos do criador, em ordem de
+     * publicação, com capa ou frame do próprio vídeo no cliente.
+     */
+    suspend fun loadProfileVideos(userId: String, limit: Int = 100): List<SocialVideo> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            val videos = getTable<SocialVideo>("social_videos", mapOf(
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "user_id" to "eq.$userId",
+                "is_active" to "eq.true",
+                "order" to "created_at.desc",
+                "limit" to limit.coerceIn(1, 200).toString(),
+            ))
+            attachVideoProfiles(videos)
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<Product>("products", mapOf(
+                "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                "created_by" to "eq.$userId",
+                "order" to "created_at.desc",
+                "limit" to limit.coerceIn(1, 100).toString(),
+            ))
+        }.getOrElse { emptyList() }
+    }
+
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
         val userIds = videos.mapNotNull { it.userId }.distinct()
         if (userIds.isEmpty()) return videos
         val profiles = runCatching {
             getTable<Profile>("profiles_public", mapOf(
-                "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
                 "id" to "in.(${userIds.joinToString(",")})",
             ))
         }.getOrElse { emptyList() }
@@ -538,12 +569,41 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun listVideoComments(videoId: String): List<VideoComment> {
         if (!configured || videoId.isBlank()) return emptyList()
-        return runCatching { getTable<VideoComment>("video_comments", mapOf("select" to "id,video_id,user_id,content,parent_id,created_at", "video_id" to "eq.$videoId", "order" to "created_at.asc", "limit" to "100")) }.getOrElse { emptyList() }
+        return runCatching {
+            val comments = getTable<VideoComment>(
+                "video_comments",
+                mapOf(
+                    "select" to "id,video_id,user_id,content,parent_id,created_at",
+                    "video_id" to "eq.$videoId",
+                    "order" to "created_at.asc",
+                    "limit" to "200",
+                ),
+            )
+            val userIds = comments.map(VideoComment::userId).distinct()
+            if (userIds.isEmpty()) return@runCatching comments
+            val profiles = getTable<Profile>(
+                "profiles_public",
+                mapOf(
+                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                    "id" to "in.(${userIds.joinToString(",")})",
+                ),
+            ).associateBy(Profile::id)
+            comments.map { it.copy(profile = profiles[it.userId]) }
+        }.getOrElse { emptyList() }
     }
 
     suspend fun addVideoComment(userId: String, videoId: String, content: String, parentId: String? = null): Boolean {
         if (content.isBlank()) return false
         return postTable("video_comments", VideoCommentInsert(videoId, userId, content, parentId))
+    }
+
+    suspend fun deleteOwnVideoComment(commentId: String): Boolean {
+        val userId = session?.user?.id ?: return false
+        if (commentId.isBlank()) return false
+        return deleteTable(
+            "video_comments",
+            mapOf("id" to "eq.$commentId", "user_id" to "eq.$userId"),
+        )
     }
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
@@ -553,6 +613,60 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+
+    suspend fun deleteOwnVideo(videoId: String): Boolean {
+        val userId = session?.user?.id ?: return false
+        if (videoId.isBlank()) return false
+        return deleteTable(
+            "social_videos",
+            mapOf("id" to "eq.$videoId", "user_id" to "eq.$userId"),
+        )
+    }
+
+    suspend fun reportVideo(videoId: String, reportedUserId: String, reason: String): Boolean {
+        val reporterId = session?.user?.id ?: return false
+        if (videoId.isBlank() || reportedUserId.isBlank() || reporterId == reportedUserId) return false
+        return postTable(
+            "user_reports",
+            mapOf(
+                "reporter_id" to reporterId,
+                "reported_user_id" to reportedUserId,
+                "reason" to "video:$videoId:${reason.trim().take(240)}",
+                "status" to "pending",
+            ),
+        )
+    }
+
+    suspend fun reportVideoComment(
+        commentId: String,
+        reportedUserId: String,
+        reason: String,
+    ): Boolean {
+        val reporterId = session?.user?.id ?: return false
+        if (commentId.isBlank() || reportedUserId.isBlank() || reporterId == reportedUserId) return false
+        return postTable(
+            "user_reports",
+            mapOf(
+                "reporter_id" to reporterId,
+                "reported_user_id" to reportedUserId,
+                "reason" to "comment:$commentId:${reason.trim().take(240)}",
+                "status" to "pending",
+            ),
+        )
+    }
+
+    suspend fun blockUser(targetUserId: String): Boolean {
+        val userId = session?.user?.id ?: return false
+        val token = session?.accessToken ?: return false
+        if (targetUserId.isBlank() || targetUserId == userId) return false
+        val response = client.post("$supabaseUrl/rest/v1/rpc/block_user") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(mapOf("target_user_id" to targetUserId))
+        }
+        return response.status.value in 200..299
+    }
 
     suspend fun recordProductClick(userId: String?, productId: String, source: String = "android"): Boolean {
         if (!configured) return false
@@ -588,7 +702,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
@@ -879,7 +993,7 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", "return=minimal")
             params.forEach { (key, value) -> url.parameters.append(key, value) }
-            setBody(Json.encodeToString(payload))
+            setBody(wireJson.encodeToString(payload))
         }
         return response.status.value in 200..299
     }
@@ -891,7 +1005,7 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", if (onConflict == null) "return=minimal" else "resolution=merge-duplicates,return=minimal")
             onConflict?.let { url.parameters.append("on_conflict", it) }
-            setBody(Json.encodeToString(payload))
+            setBody(wireJson.encodeToString(payload))
         }
         return response.status.value in 200..299
     }
