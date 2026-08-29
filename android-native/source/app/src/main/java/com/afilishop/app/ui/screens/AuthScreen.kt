@@ -348,17 +348,22 @@ fun AuthScreen(
                                         pendingOAuthUri = uri
                                         triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
-                                            // O broker Lovable termina na página HTTPS abaixo.
-                                            // A Auth Tab captura essa URL, fecha o Google e entrega
-                                            // os tokens ao aplicativo sem exigir o botão Voltar.
-                                            AuthTabIntent.Builder()
-                                                .build()
-                                                .launch(
+                                            val authTab = AuthTabIntent.Builder().build()
+                                            if (BuildConfig.APPLICATION_ID.endsWith(".debug")) {
+                                                // A prévia usa o esquema nativo observado pelo Auth
+                                                // Tab e não depende do certificado final da Play.
+                                                triedCustomSchemeAuthTab = true
+                                                authTab.launch(oauthLauncher, uri, "afilishop")
+                                            } else {
+                                                // A versão Play observa o callback HTTPS verificado,
+                                                // fecha o Google e entrega a sessão sem botão Voltar.
+                                                authTab.launch(
                                                     oauthLauncher,
                                                     uri,
                                                     OAuthDeepLink.HTTPS_CALLBACK_HOST,
                                                     OAuthDeepLink.HTTPS_CALLBACK_PATH,
                                                 )
+                                            }
                                         }.isSuccess
                                         if (!opened) {
                                             runCatching {
