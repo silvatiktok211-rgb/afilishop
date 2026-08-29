@@ -73,11 +73,13 @@
       const isAndroid = /Android/i.test(navigator.userAgent);
       button.href = isAndroid ? intentUrl : appUrl;
 
-      // O Auth Tab espera exatamente o esquema afilishop:// e captura esta
-      // navegação como resultado nativo. Não use intent:// automaticamente:
-      // o Chrome bloqueia intents sem gesto e volta ao seletor de contas.
+      // Navegadores com AndroidX Auth Tab fecham antes de executar este HTML,
+      // pois capturam diretamente o callback HTTPS. Este trecho é apenas a
+      // compatibilidade para navegadores antigos: tenta o esquema do app e,
+      // se ele for ignorado, o intent explícito do pacote instalado.
       if (isAndroid) {
         window.location.replace(appUrl);
+        window.setTimeout(() => window.location.replace(intentUrl), 450);
       }
 
       window.setTimeout(() => {
