@@ -248,21 +248,33 @@ async function releaseReceipt(
   }
 }
 
+async function resolveDispatchSecret(admin: AdminClient): Promise<string> {
+  const { data, error } = await admin
+    .from("app_secrets")
+    .select("value")
+    .eq("key", "PUSH_DISPATCH_SECRET")
+    .maybeSingle();
+
+  if (error) {
+    console.warn("[push] database dispatch secret lookup failed:", error.message);
+  }
+
+  const databaseSecret = (data as { value?: unknown } | null)?.value;
+  if (typeof databaseSecret === "string" && databaseSecret.trim()) {
+    return databaseSecret.trim();
+  }
+
+  // Keeps old deployments available while the database migration rolls out.
+  return process.env.PUSH_DISPATCH_SECRET?.trim() || "";
+}
+
 export const Route = createFileRoute("/api/public/send-push")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const expected = process.env.PUSH_DISPATCH_SECRET;
-        const provided = request.headers.get("x-dispatch-secret");
-        if (!expected || !provided || provided !== expected) {
+        const provided = request.headers.get("x-dispatch-secret")?.trim() || "";
+        if (provided.length < 16) {
           return new Response("unauthorized", { status: 401 });
-        }
-
-        let payload: Payload;
-        try {
-          payload = (await request.json()) as Payload;
-        } catch {
-          return new Response("bad json", { status: 400 });
         }
 
         const url = process.env.SUPABASE_URL;
@@ -276,6 +288,20 @@ export const Route = createFileRoute("/api/public/send-push")({
         const admin = createClient(url, key, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
+
+        // The database trigger and dispatcher now read the same canonical
+        // secret. This avoids 401s when an environment value becomes stale.
+        const expected = await resolveDispatchSecret(admin);
+        if (!expected || provided !== expected) {
+          return new Response("unauthorized", { status: 401 });
+        }
+
+        let payload: Payload;
+        try {
+          payload = (await request.json()) as Payload;
+        } catch {
+          return new Response("bad json", { status: 400 });
+        }
 
         let canonical: NotificationRow | null = null;
         if (payload.notification_id) {
