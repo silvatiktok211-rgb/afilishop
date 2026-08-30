@@ -10,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -37,6 +41,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +86,14 @@ fun VipAssistantScreen(
     val repository = remember { VipAssistantRepository(context) }
     val scope = rememberCoroutineScope()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val suggestions = remember {
+        listOf(
+            "Celular até R$ 1.500",
+            "TV 55 4K",
+            "Notebook para trabalho",
+            "Fone Bluetooth",
+        )
+    }
     var query by remember { mutableStateOf("") }
     var response by remember { mutableStateOf<VipAiSearchResponse?>(null) }
     var usage by remember { mutableStateOf<VipAiUsage?>(null) }
@@ -240,17 +254,54 @@ fun VipAssistantScreen(
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(28.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("O que você quer encontrar?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Column(
+                        Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(
+                                    "Seu assistente de produtos",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    "Pesquise, confira e publique em poucos passos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Text(
-                            "Descreva o produto com marca, modelo, tamanho ou faixa de preço. A mesma IA da AfiliShop consulta o catálogo real do Mercado Livre.",
-                            style = MaterialTheme.typography.bodySmall,
+                            "Diga o que procura com marca, modelo e faixa de preço. A IA consulta o catálogo real e ajuda a escolher.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 5.dp),
                         )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(suggestions) { suggestion ->
+                                OutlinedButton(
+                                    onClick = { query = suggestion },
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Text(suggestion, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -261,15 +312,17 @@ fun VipAssistantScreen(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Ex.: TV Samsung 55 4K até R$ 3.000") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
-                    minLines = 2,
-                    maxLines = 4,
+                    minLines = 1,
+                    maxLines = 3,
+                    shape = RoundedCornerShape(22.dp),
                 )
             }
             item {
                 Button(
                     onClick = { runSearch(false) },
                     enabled = query.trim().length >= 2 && !loading,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
                 ) {
                     if (loading) {
                         CircularProgressIndicator(
@@ -286,16 +339,41 @@ fun VipAssistantScreen(
 
             usage?.let { currentUsage ->
                 item {
-                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                    val usageRatio = if (currentUsage.limit > 0) {
+                        (currentUsage.used.toFloat() / currentUsage.limit).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            Text("Buscas hoje: ${currentUsage.used}/${currentUsage.limit}")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Seu uso hoje", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${currentUsage.remaining} restantes",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { usageRatio },
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            )
                             Text(
-                                "${currentUsage.remaining} restantes",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
+                                "${currentUsage.used} de ${currentUsage.limit} buscas utilizadas",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -399,7 +477,7 @@ private fun SelectedVipProduct(
         modifier = Modifier.fillMaxWidth().animateContentSize(
             animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
         ),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -455,7 +533,7 @@ private fun VipResultCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         ),
@@ -465,7 +543,11 @@ private fun VipResultCard(
                 AsyncImage(
                     model = image,
                     contentDescription = product.title,
-                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentScale = ContentScale.Fit,
                 )
             }
