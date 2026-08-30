@@ -1,6 +1,9 @@
 package com.afilishop.app.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -11,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -103,6 +108,29 @@ fun AfiliShopApp(
 
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
+
+    DisposableEffect(context, state.user?.id) {
+        val receiver = state.user?.id?.let {
+            object : BroadcastReceiver() {
+                override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                    if (intent?.action == AfiliShopMessagingService.ACTION_NOTIFICATION_RECEIVED) {
+                        viewModel.refreshNotifications()
+                    }
+                }
+            }
+        }
+        if (receiver != null) {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(AfiliShopMessagingService.ACTION_NOTIFICATION_RECEIVED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose {
+            if (receiver != null) runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     LaunchedEffect(initialIntent, rawDeepLink) {
         val accessToken = authParams["access_token"]
