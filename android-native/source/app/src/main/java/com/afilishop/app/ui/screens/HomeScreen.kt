@@ -47,6 +47,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -184,6 +186,7 @@ fun HomeScreen(
         premiumProducts.isNotEmpty() ||
         state.home.categories.isNotEmpty() ||
         state.home.banners.isNotEmpty()
+    val unreadNotifications = state.notifications.count { !it.isRead }
 
     val buyProduct: (Product) -> Unit = { product ->
         val href = product.affiliateUrl ?: product.originalAffiliateUrl
@@ -242,7 +245,17 @@ fun HomeScreen(
                                 Icon(Icons.Default.DarkMode, "Alternar tema")
                             }
                             IconButton(onClick = onNotifications) {
-                                Icon(Icons.Default.NotificationsNone, "Notificações")
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadNotifications > 0) {
+                                            Badge {
+                                                Text(if (unreadNotifications > 99) "99+" else unreadNotifications.toString())
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Default.NotificationsNone, "Notificações")
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
