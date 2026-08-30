@@ -2,6 +2,11 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -196,6 +201,20 @@ fun VideosScreen(
             ) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White) }
         }
 
+        if (onBack == null) {
+            Text(
+                "Para você",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 14.dp)
+                    .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+
         state.moderationMessage?.let { message ->
             LaunchedEffect(message) {
                 delay(3_200)
@@ -254,6 +273,7 @@ private fun VideoFeedItem(
     var paused by remember(video.id) { mutableStateOf(false) }
     var muted by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
+    var heartBurst by remember(video.id) { mutableStateOf(false) }
     var menuExpanded by remember(video.id) { mutableStateOf(false) }
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
@@ -272,6 +292,12 @@ private fun VideoFeedItem(
     }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
+    LaunchedEffect(heartBurst) {
+        if (heartBurst) {
+            delay(620)
+            heartBurst = false
+        }
+    }
     DisposableEffect(player) { onDispose { player.release() } }
 
     if (showReport) {
@@ -337,6 +363,16 @@ private fun VideoFeedItem(
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
+                        if (state.user != null) {
+                            if (!liked) {
+                                liked = true
+                                likes += 1
+                                viewModel.toggleVideoLike(video.id)
+                            }
+                            heartBurst = true
+                        }
+                    },
+                    onLongPress = {
                         speed = when (speed) {
                             1f -> 1.5f
                             1.5f -> 2f
@@ -359,6 +395,20 @@ private fun VideoFeedItem(
             modifier = Modifier.fillMaxSize(),
             update = { it.player = player },
         )
+
+        AnimatedVisibility(
+            visible = heartBurst,
+            enter = fadeIn() + scaleIn(initialScale = 0.35f),
+            exit = fadeOut() + scaleOut(targetScale = 1.3f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Icon(
+                Icons.Default.Favorite,
+                contentDescription = null,
+                tint = Color(0xFFFF6A00),
+                modifier = Modifier.size(104.dp),
+            )
+        }
 
         if (state.user != null && !video.userId.isNullOrBlank()) {
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
@@ -514,6 +564,9 @@ private fun VideoFeedItem(
                             }
                         },
                         enabled = state.user != null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -522,15 +575,31 @@ private fun VideoFeedItem(
                             modifier = Modifier.size(30.dp),
                         )
                     }
-                    Text(likes.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    IconButton(onClick = onComments) {
+                    Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(
+                        onClick = onComments,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(29.dp))
                     }
-                    Text((video.commentsCount ?: 0).toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    IconButton(onClick = ::shareVideo) {
+                    Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(
+                        onClick = ::shareVideo,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-                    IconButton(onClick = { muted = !muted }) {
+                    Spacer(Modifier.height(4.dp))
+                    IconButton(
+                        onClick = { muted = !muted },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(
                             if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                             if (muted) "Ativar som" else "Silenciar",
@@ -542,6 +611,12 @@ private fun VideoFeedItem(
             }
         }
     }
+}
+
+private fun compactCount(value: Int): String = when {
+    value >= 1_000_000 -> String.format(Locale("pt", "BR"), "%.1f mi", value / 1_000_000.0)
+    value >= 1_000 -> String.format(Locale("pt", "BR"), "%.1f mil", value / 1_000.0)
+    else -> value.toString()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
