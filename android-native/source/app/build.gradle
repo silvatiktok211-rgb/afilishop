@@ -1,9 +1,49 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id "com.android.application"
     id "org.jetbrains.kotlin.android"
     id "org.jetbrains.kotlin.plugin.compose"
     id "org.jetbrains.kotlin.plugin.serialization"
 }
+
+// A configuração do cliente Firebase é pública, mas o App ID precisa ser o
+// registro Android correto (não o App ID "web"). Se google-services.json estiver
+// presente, o Gradle extrai os clientes de produção e preview sem aplicar o
+// plugin Google Services nem misturar autenticação Google com FCM.
+def firebaseConfigFile = file("google-services.json")
+def firebaseConfig = firebaseConfigFile.exists()
+    ? new JsonSlurper().parse(firebaseConfigFile)
+    : null
+def firebaseClientFor = { String packageName ->
+    (firebaseConfig?.client ?: []).find { client ->
+        client?.client_info?.android_client_info?.package_name == packageName
+    }
+}
+def firebaseProductionClient = firebaseClientFor("com.afilishop.app")
+def firebasePreviewClient = firebaseClientFor("com.afilishop.app.debug")
+def firebaseProjectInfo = firebaseConfig?.project_info
+def firebaseApiKeyValue = project.findProperty("FIREBASE_API_KEY") ?:
+    System.getenv("FIREBASE_API_KEY") ?:
+    firebaseProductionClient?.api_key?.find { it.current_key }?.current_key ?:
+    firebasePreviewClient?.api_key?.find { it.current_key }?.current_key ?:
+    ""
+def firebaseProjectIdValue = project.findProperty("FIREBASE_PROJECT_ID") ?:
+    System.getenv("FIREBASE_PROJECT_ID") ?:
+    firebaseProjectInfo?.project_id ?:
+    ""
+def firebaseSenderIdValue = project.findProperty("FIREBASE_SENDER_ID") ?:
+    System.getenv("FIREBASE_SENDER_ID") ?:
+    firebaseProjectInfo?.project_number ?:
+    ""
+def firebaseProductionAppId = project.findProperty("FIREBASE_APP_ID") ?:
+    System.getenv("FIREBASE_APP_ID") ?:
+    firebaseProductionClient?.client_info?.mobilesdk_app_id ?:
+    ""
+def firebasePreviewAppId = project.findProperty("FIREBASE_PREVIEW_APP_ID") ?:
+    System.getenv("FIREBASE_PREVIEW_APP_ID") ?:
+    firebasePreviewClient?.client_info?.mobilesdk_app_id ?:
+    firebaseProductionAppId
 
 android {
     namespace "com.afilishop.app"
@@ -19,17 +59,13 @@ android {
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
         def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
         def apiBaseUrl = project.findProperty("API_BASE_URL") ?: System.getenv("API_BASE_URL") ?: "https://afilishop.lovable.app"
-        def firebaseApiKey = project.findProperty("FIREBASE_API_KEY") ?: System.getenv("FIREBASE_API_KEY") ?: ""
-        def firebaseAppId = project.findProperty("FIREBASE_APP_ID") ?: System.getenv("FIREBASE_APP_ID") ?: ""
-        def firebaseProjectId = project.findProperty("FIREBASE_PROJECT_ID") ?: System.getenv("FIREBASE_PROJECT_ID") ?: ""
-        def firebaseSenderId = project.findProperty("FIREBASE_SENDER_ID") ?: System.getenv("FIREBASE_SENDER_ID") ?: ""
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${apiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
-        buildConfigField "String", "FIREBASE_API_KEY", "\"${firebaseApiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
-        buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
-        buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.replace('\\', '\\\\').replace('"', '\\"')}\""
-        buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderId.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_API_KEY", "\"${firebaseApiKeyValue.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseProductionAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         manifestPlaceholders = [
             appLabel: "AfiliShop",
             supabaseUrl: supabaseUrl
@@ -83,6 +119,7 @@ android {
         debug {
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
+            buildConfigField "String", "FIREBASE_APP_ID", "\"${firebasePreviewAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
         }
         release {
             // Pacote real da Play Store. A chave de upload entra somente por
@@ -97,6 +134,7 @@ android {
             initWith release
             applicationIdSuffix ".debug"
             versionNameSuffix "-preview"
+            buildConfigField "String", "FIREBASE_APP_ID", "\"${firebasePreviewAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
             signingConfig hasPreviewSigning ? signingConfigs.stablePreview : signingConfigs.debug
             matchingFallbacks = ["release"]
         }
