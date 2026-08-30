@@ -262,13 +262,6 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
                         trailingIcon = {
                             IconButton(onClick = {
                                 if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
