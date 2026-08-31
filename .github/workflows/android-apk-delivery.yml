@@ -1,5 +1,6 @@
 name: Android APK Delivery Link
 
+# Generates a short-lived encoded URL for the latest private v1.4.0 release asset.
 on:
   workflow_dispatch:
   push:
