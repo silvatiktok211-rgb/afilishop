@@ -1,0 +1,105 @@
+{
+  "project_info": {
+    "project_number": "61259740700",
+    "project_id": "afilishopp-b1569",
+    "storage_bucket": "afilishopp-b1569.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61259740700:android:4800f72c89dd953f9b11d9",
+        "android_client_info": {
+          "package_name": "com.afilishop.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC04Qs_H9UbD8j3cgHMW40aF0rfuElMrNo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61259740700:android:9a448e44b8cbe3759b11d9",
+        "android_client_info": {
+          "package_name": "com.afilishop.app.debug"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC04Qs_H9UbD8j3cgHMW40aF0rfuElMrNo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:61259740700:android:d3e59fe0089aa7ef9b11d9",
+        "android_client_info": {
+          "package_name": "com.example.afilishop"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "61259740700-kpce24srq0muamhduu2fio3anmcn8ajk.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.afilishop",
+            "certificate_hash": "338121759a04035fd1e09847d7f71cc251f6bd40"
+          }
+        },
+        {
+          "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC04Qs_H9UbD8j3cgHMW40aF0rfuElMrNo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "61259740700-bpldo5123pceo3f3up5oecp2d80jvvpu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

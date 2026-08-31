@@ -59,7 +59,7 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
                 Term(
                     Icons.Default.Person,
                     "2. Responsabilidade do Usuário",
-                    "Você é responsável por manter a confidencialidade da conta e senha. É proibido usar o aplicativo em atividades ilegais ou fraudulentas. Comentários e conteúdos devem ser respeitosos e livres de discurso de ódio.",
+                    "Você é responsável por sua conta e pelo conteúdo que publica. Não são permitidos golpes, spam, assédio, nudez, exploração, violência, discurso de ódio, violação de direitos autorais ou atividades ilegais. Vídeos e comentários podem ser denunciados e removidos após moderação.",
                 )
             }
             item {
@@ -73,19 +73,26 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
                 Term(
                     Icons.Default.Lock,
                     "4. Privacidade de Dados",
-                    "Coletamos dados básicos para personalizar a experiência. Seus dados não são vendidos. Você pode solicitar a exclusão da conta nas configurações.",
+                    "Usamos dados de conta, perfil, publicações, interações e dispositivo para operar e proteger o serviço. Seus dados não são vendidos. Você controla status de atividade, notificações e contas bloqueadas e pode excluir a conta em Conta e segurança.",
                 )
             }
             item {
                 Term(
                     Icons.Default.Gavel,
-                    "5. Limitação de Responsabilidade",
+                    "5. Segurança da Comunidade",
+                    "Use o menu de cada vídeo ou comentário para denunciar conteúdo e bloquear contas. Pessoas bloqueadas deixam de aparecer no seu feed e podem ser desbloqueadas em Configurações e privacidade. Denúncias abusivas também podem ser revisadas.",
+                )
+            }
+            item {
+                Term(
+                    Icons.Default.Gavel,
+                    "6. Limitação de Responsabilidade",
                     "Os preços dependem de fontes externas e podem mudar. A AfiliShop não se responsabiliza por perdas decorrentes de compras realizadas em sites de terceiros.",
                 )
             }
             item {
                 Text(
-                    "Última atualização: 9 de maio de 2026",
+                    "Última atualização: 29 de agosto de 2026",
                     modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

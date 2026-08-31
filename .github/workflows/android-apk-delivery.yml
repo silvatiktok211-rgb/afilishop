@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - "fix/android-full-sync-brand-20260826"
+      - "feat/android-play-profile-ux"
     paths:
       - ".github/workflows/android-apk-delivery.yml"
 
@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-native-v1.3.0"
-          asset="AfiliShop-Completo-Sincronizado-v1.3.0.apk"
+          tag="android-native-v1.4.0"
+          asset="AfiliShop-Play-Perfil-Comentarios-v1.4.0.apk"
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
             --jq ".assets[] | select(.name == \"$asset\") | .id")"
           test -n "$asset_id"

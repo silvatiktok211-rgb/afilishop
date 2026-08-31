@@ -99,12 +99,16 @@ fun AuthScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var oauthLaunchError by remember { mutableStateOf<String?>(null) }
+    var pendingOAuthUri by remember { mutableStateOf<Uri?>(null) }
+    var triedCustomSchemeAuthTab by remember { mutableStateOf(false) }
+    var relaunchWithCustomScheme by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
     val oauthLauncher = rememberLauncherForActivityResult(
         contract = AuthTabIntent.AuthenticateUserResultContract(),
@@ -127,6 +131,38 @@ fun AuthScreen(
                 )
             }
 
+            result.resultCode == AuthTabIntent.RESULT_VERIFICATION_FAILED ||
+                result.resultCode == AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
+                val uri = pendingOAuthUri
+                if (uri == null) {
+                    oauthLaunchError = "Não foi possível validar o retorno seguro do Google."
+                } else {
+                    // A prévia pode ainda não ter o certificado publicado no
+                    // Digital Asset Links do domínio. Nesse caso observamos o
+                    // afilishop:// emitido pela ponte e o Auth Tab continua
+                    // fechando sozinho, sem pedir que o usuário aperte Voltar.
+                    val openedWithScheme = if (!triedCustomSchemeAuthTab) {
+                        triedCustomSchemeAuthTab = true
+                        relaunchWithCustomScheme = true
+                        true
+                    } else false
+
+                    if (!openedWithScheme) {
+                        runCatching {
+                            CustomTabsIntent.Builder()
+                                .setShowTitle(false)
+                                .setUrlBarHidingEnabled(true)
+                                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                                .setToolbarColor(oauthToolbarColor)
+                                .build()
+                                .launchUrl(context, uri)
+                        }.onFailure {
+                            oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
+                        }
+                    }
+                }
+            }
+
             result.resultCode == AuthTabIntent.RESULT_CANCELED -> {
                 oauthLaunchError = "Login Google cancelado."
             }
@@ -137,6 +173,28 @@ fun AuthScreen(
                     ?: "O Google não devolveu uma sessão válida."
                 oauthLaunchError = message
                 viewModel.reportGoogleAuthError(returnedState, message)
+            }
+        }
+    }
+    LaunchedEffect(relaunchWithCustomScheme, pendingOAuthUri) {
+        val uri = pendingOAuthUri
+        if (!relaunchWithCustomScheme || uri == null) return@LaunchedEffect
+        relaunchWithCustomScheme = false
+        runCatching {
+            AuthTabIntent.Builder()
+                .build()
+                .launch(oauthLauncher, uri, "afilishop")
+        }.onFailure {
+            runCatching {
+                CustomTabsIntent.Builder()
+                    .setShowTitle(false)
+                    .setUrlBarHidingEnabled(true)
+                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                    .setToolbarColor(oauthToolbarColor)
+                    .build()
+                    .launchUrl(context, uri)
+            }.onFailure {
+                oauthLaunchError = "Não foi possível abrir o Google neste aparelho."
             }
         }
     }
@@ -174,7 +232,6 @@ fun AuthScreen(
             ?: "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
     }
 
-    val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     val authFeedback = state.authMessage ?: oauthLaunchError
 
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
@@ -308,12 +365,25 @@ fun AuthScreen(
                                         oauthLaunchError = "O login Google não está disponível agora."
                                     } else {
                                         val uri = Uri.parse(oauthUrl)
+                                        pendingOAuthUri = uri
+                                        triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
-                                            // Auth Tab devolve afilishop://oauth-callback como
-                                            // resultado do launcher e fecha a janela do Google.
-                                            AuthTabIntent.Builder()
-                                                .build()
-                                                .launch(oauthLauncher, uri, "afilishop")
+                                            val authTab = AuthTabIntent.Builder().build()
+                                            if (BuildConfig.APPLICATION_ID.endsWith(".debug")) {
+                                                // A prévia usa o esquema nativo observado pelo Auth
+                                                // Tab e não depende do certificado final da Play.
+                                                triedCustomSchemeAuthTab = true
+                                                authTab.launch(oauthLauncher, uri, "afilishop")
+                                            } else {
+                                                // A versão Play observa o callback HTTPS verificado,
+                                                // fecha o Google e entrega a sessão sem botão Voltar.
+                                                authTab.launch(
+                                                    oauthLauncher,
+                                                    uri,
+                                                    OAuthDeepLink.HTTPS_CALLBACK_HOST,
+                                                    OAuthDeepLink.HTTPS_CALLBACK_PATH,
+                                                )
+                                            }
                                         }.isSuccess
                                         if (!opened) {
                                             runCatching {

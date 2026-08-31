@@ -50,6 +50,8 @@ data class Profile(
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val bio: String? = null,
+    @SerialName("verification_type") val verificationType: String? = null,
+    @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("followers_count") val followersCount: Int? = 0,
     @SerialName("following_count") val followingCount: Int? = 0
 )

@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.PushRegistrationCard
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
@@ -160,7 +161,7 @@ fun NotificationsScreen(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 64.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 36.dp),
                 ) {
                     Icon(
                         Icons.Default.NotificationsNone,
@@ -169,6 +170,7 @@ fun NotificationsScreen(
                         modifier = Modifier.size(46.dp),
                     )
                     Text("Nenhuma notificação por aqui ainda.")
+                    PushRegistrationCard()
                 }
             }
 
@@ -177,6 +179,9 @@ fun NotificationsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                item(key = "native-push-status") {
+                    PushRegistrationCard()
+                }
                 items(notifications, key = { it.id }) { notification ->
                     NotificationCard(
                         notification = notification,

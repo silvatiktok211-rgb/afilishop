@@ -1,6 +1,9 @@
 package com.afilishop.app.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -11,6 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -34,14 +39,17 @@ import com.afilishop.app.ui.components.SiteSyncEffect
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.screens.AccountScreen
+import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.ExploreScreen
+import com.afilishop.app.ui.screens.EditProfileSettingsScreen
 import com.afilishop.app.ui.screens.FavoritesScreen
 import com.afilishop.app.ui.screens.HomeScreen
 import com.afilishop.app.ui.screens.LiveScreen
+import com.afilishop.app.ui.screens.LiveEntrySettingsScreen
 import com.afilishop.app.ui.screens.NotificationsScreen
 import com.afilishop.app.ui.screens.PointsScreen
 import com.afilishop.app.ui.screens.ProductDetailScreen
@@ -100,6 +108,29 @@ fun AfiliShopApp(
 
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
+
+    DisposableEffect(context, state.user?.id) {
+        val receiver = state.user?.id?.let {
+            object : BroadcastReceiver() {
+                override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                    if (intent?.action == AfiliShopMessagingService.ACTION_NOTIFICATION_RECEIVED) {
+                        viewModel.refreshNotifications()
+                    }
+                }
+            }
+        }
+        if (receiver != null) {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(AfiliShopMessagingService.ACTION_NOTIFICATION_RECEIVED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose {
+            if (receiver != null) runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     LaunchedEffect(initialIntent, rawDeepLink) {
         val accessToken = authParams["access_token"]
@@ -269,6 +300,10 @@ fun AfiliShopApp(
                     padding = padding,
                     onProfile = { userId -> navController.navigate("profile/$userId") },
                     onProduct = { productId -> navController.navigate("product/$productId") },
+                    onLogin = {
+                        pendingPrivateRoute = "videos"
+                        navController.navigate("login")
+                    },
                 )
             }
             composable("vip") {
@@ -329,7 +364,9 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onBack = { navController.popBackStack() },
-                        onProfile = { navController.navigate("profile") },
+                        onProfile = { navController.navigate("profile-edit") },
+                        onSecurity = { navController.navigate("account-security") },
+                        onLiveEntry = { navController.navigate("live-entry-settings") },
                         onLives = { navController.navigate("lives") },
                         onNotifications = { navController.navigate("notifications") },
                         onCommunity = { navController.navigate("community") },
@@ -415,7 +452,12 @@ fun AfiliShopApp(
                 ProfileScreen(
                     viewModel = viewModel,
                     padding = padding,
+                    onBack = { navController.popBackStack() },
                     onUpload = { navController.navigate("upload") },
+                    onVideo = { userId, videoId ->
+                        navController.navigate("creator-videos/$userId/$videoId")
+                    },
+                    onProduct = { navController.navigate("product/$it") },
                     onSettings = { navController.navigate("settings") },
                     onNotifications = { navController.navigate("notifications") },
                 )
@@ -427,9 +469,85 @@ fun AfiliShopApp(
                 ProfileScreen(
                     viewModel = viewModel,
                     padding = padding,
+                    onBack = { navController.popBackStack() },
                     onUpload = {},
+                    onVideo = { userId, videoId ->
+                        navController.navigate("creator-videos/$userId/$videoId")
+                    },
+                    onProduct = { navController.navigate("product/$it") },
                     publicUserId = entry.arguments?.getString("userId"),
                 )
+            }
+            composable(
+                "creator-videos/{userId}/{videoId}",
+                arguments = listOf(
+                    navArgument("userId") { type = NavType.StringType },
+                    navArgument("videoId") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val creatorId = entry.arguments?.getString("userId").orEmpty()
+                val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                VideosScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onProfile = { userId -> navController.navigate("profile/$userId") },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
+                    creatorUserId = creatorId,
+                    startVideoId = selectedVideoId,
+                    onBack = { navController.popBackStack() },
+                    onLogin = {
+                        pendingPrivateRoute = "creator-videos/$creatorId/$selectedVideoId"
+                        navController.navigate("login")
+                    },
+                )
+            }
+            composable("profile-edit") {
+                if (state.user == null) {
+                    LaunchedEffect("profile-edit-login-required") {
+                        pendingPrivateRoute = "profile-edit"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    EditProfileSettingsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable("account-security") {
+                if (state.user == null) {
+                    LaunchedEffect("security-login-required") {
+                        pendingPrivateRoute = "account-security"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    AccountSecurityScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onDeleted = {
+                            navController.navigate("home") {
+                                popUpTo("home") { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+            }
+            composable("live-entry-settings") {
+                if (state.user == null) {
+                    LaunchedEffect("live-entry-login-required") {
+                        pendingPrivateRoute = "live-entry-settings"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    LiveEntrySettingsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
             composable("upload") {
                 if (state.user == null) {
@@ -455,6 +573,7 @@ fun AfiliShopApp(
                                 launchSingleTop = true
                             }
                         },
+                        onTerms = { navController.navigate("terms") },
                     )
                 }
             }

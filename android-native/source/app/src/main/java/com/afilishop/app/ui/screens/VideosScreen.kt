@@ -2,6 +2,11 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,26 +18,40 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,9 +70,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,12 +86,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
+import java.time.Duration
+import java.time.Instant
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun VideosScreen(
@@ -77,27 +104,32 @@ fun VideosScreen(
     padding: PaddingValues,
     onProfile: (String) -> Unit,
     onProduct: (String) -> Unit,
+    startVideoId: String? = null,
+    creatorUserId: String? = null,
+    onBack: (() -> Unit)? = null,
+    onLogin: () -> Unit = {},
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val feedRepository = remember { VideoFeedRepository() }
-    var videos by remember { mutableStateOf<List<SocialVideo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var videos by remember(creatorUserId) { mutableStateOf<List<SocialVideo>>(emptyList()) }
+    var loading by remember(creatorUserId) { mutableStateOf(true) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        videos = feedRepository.loadVideos()
+    LaunchedEffect(creatorUserId) {
+        loading = true
+        videos = feedRepository.loadVideos(
+            limit = if (creatorUserId == null) 40 else 100,
+            creatorUserId = creatorUserId,
+        )
         loading = false
     }
-    DisposableEffect(feedRepository) {
-        onDispose { feedRepository.close() }
-    }
+    DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
 
     if (loading) {
         Box(
             Modifier.fillMaxSize().padding(padding).background(Color.Black),
             contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(color = Color.White)
-        }
+        ) { CircularProgressIndicator(color = Color.White) }
         return
     }
 
@@ -106,30 +138,99 @@ fun VideosScreen(
             Modifier.fillMaxSize().padding(padding).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Nenhum vídeo publicado ainda.", color = Color.White)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Nenhum vídeo publicado ainda.", color = Color.White)
+                onBack?.let { back ->
+                    TextButton(onClick = back, modifier = Modifier.padding(top = 8.dp)) { Text("Voltar") }
+                }
+            }
         }
         return
     }
 
-    val pagerState = rememberPagerState(pageCount = { videos.size })
+    val initialPage = remember(videos, startVideoId) {
+        videos.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { videos.size })
+    LaunchedEffect(startVideoId, videos.size) {
+        val target = videos.indexOfFirst { it.id == startVideoId }
+        if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
+    }
 
-    VerticalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize().padding(padding).background(Color.Black),
-        beyondViewportPageCount = 1,
-    ) { page ->
-        val video = videos[page]
-        VideoFeedItem(
-            video = video,
-            viewModel = viewModel,
-            isActive = pagerState.currentPage == page,
-            onProfile = { video.userId?.let(onProfile) },
-            onProduct = onProduct,
-            onComments = {
-                commentsVideoId = video.id
-                viewModel.loadVideoComments(video.id)
-            },
-        )
+    Box(Modifier.fillMaxSize().padding(padding).background(Color.Black)) {
+        VerticalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+        ) { page ->
+            val video = videos[page]
+            VideoFeedItem(
+                video = video,
+                viewModel = viewModel,
+                isActive = pagerState.currentPage == page,
+                onProfile = { video.userId?.let(onProfile) },
+                onProduct = onProduct,
+                onComments = {
+                    commentsVideoId = video.id
+                    viewModel.loadVideoComments(video.id)
+                },
+                onReport = { reason ->
+                    video.userId?.let { viewModel.reportVideo(video.id, it, reason) }
+                },
+                onBlock = {
+                    val creatorId = video.userId
+                    if (creatorId != null) {
+                        viewModel.blockCreator(creatorId)
+                        videos = videos.filterNot { it.userId == creatorId }
+                    }
+                },
+                onDelete = {
+                    viewModel.deleteOwnVideo(video.id)
+                    videos = videos.filterNot { it.id == video.id }
+                },
+            )
+        }
+
+        onBack?.let { back ->
+            IconButton(
+                onClick = back,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.48f), CircleShape),
+            ) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White) }
+        }
+
+        if (onBack == null) {
+            Text(
+                "Para você",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 14.dp)
+                    .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+
+        state.moderationMessage?.let { message ->
+            LaunchedEffect(message) {
+                delay(3_200)
+                viewModel.clearModerationMessage()
+            }
+            Text(
+                message,
+                color = Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp, start = 58.dp, end = 58.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
     }
 
     commentsVideoId?.let { videoId ->
@@ -137,6 +238,7 @@ fun VideosScreen(
             viewModel = viewModel,
             videoId = videoId,
             onDismiss = { commentsVideoId = null },
+            onLogin = onLogin,
         )
     }
 }
@@ -150,6 +252,9 @@ private fun VideoFeedItem(
     onProfile: () -> Unit,
     onProduct: (String) -> Unit,
     onComments: () -> Unit,
+    onReport: (String) -> Unit,
+    onBlock: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -168,27 +273,66 @@ private fun VideoFeedItem(
     var paused by remember(video.id) { mutableStateOf(false) }
     var muted by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
+    var heartBurst by remember(video.id) { mutableStateOf(false) }
+    var menuExpanded by remember(video.id) { mutableStateOf(false) }
+    var showReport by remember(video.id) { mutableStateOf(false) }
+    var showBlock by remember(video.id) { mutableStateOf(false) }
+    var showDelete by remember(video.id) { mutableStateOf(false) }
+    val isOwner = state.user?.id == video.userId
 
     LaunchedEffect(isActive) {
         if (isActive) {
             paused = false
             player.seekTo(0)
             player.play()
-        } else {
-            player.pause()
-        }
+        } else player.pause()
     }
-
     LaunchedEffect(paused, isActive) {
-        if (!isActive) return@LaunchedEffect
-        if (paused) player.pause() else player.play()
+        if (isActive) if (paused) player.pause() else player.play()
     }
-
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
+    LaunchedEffect(heartBurst) {
+        if (heartBurst) {
+            delay(620)
+            heartBurst = false
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
 
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    if (showReport) {
+        ReportReasonDialog(
+            title = "Denunciar este vídeo",
+            onDismiss = { showReport = false },
+            onReason = {
+                showReport = false
+                onReport(it)
+            },
+        )
+    }
+    if (showBlock) {
+        ConfirmModerationDialog(
+            title = "Bloquear esta conta?",
+            message = "Você deixará de ver os vídeos desta pessoa. É possível desbloquear em Configurações e privacidade.",
+            confirmLabel = "Bloquear",
+            onDismiss = { showBlock = false },
+            onConfirm = {
+                showBlock = false
+                onBlock()
+            },
+        )
+    }
+    if (showDelete) {
+        ConfirmModerationDialog(
+            title = "Excluir este vídeo?",
+            message = "A publicação será removida do seu perfil e do feed.",
+            confirmLabel = "Excluir",
+            onDismiss = { showDelete = false },
+            onConfirm = {
+                showDelete = false
+                onDelete()
+            },
+        )
     }
 
     fun shareVideo() {
@@ -206,11 +350,8 @@ private fun VideoFeedItem(
             onProduct(productId)
             return
         }
-        val external = video.productExternalUrl
-        if (!external.isNullOrBlank()) {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(external)))
-            }
+        video.productExternalUrl?.takeIf(String::isNotBlank)?.let { external ->
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(external))) }
         }
     }
 
@@ -222,6 +363,16 @@ private fun VideoFeedItem(
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
+                        if (state.user != null) {
+                            if (!liked) {
+                                liked = true
+                                likes += 1
+                                viewModel.toggleVideoLike(video.id)
+                            }
+                            heartBurst = true
+                        }
+                    },
+                    onLongPress = {
                         speed = when (speed) {
                             1f -> 1.5f
                             1.5f -> 2f
@@ -236,7 +387,7 @@ private fun VideoFeedItem(
             factory = {
                 PlayerView(it).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                 }
@@ -245,9 +396,61 @@ private fun VideoFeedItem(
             update = { it.player = player },
         )
 
+        AnimatedVisibility(
+            visible = heartBurst,
+            enter = fadeIn() + scaleIn(initialScale = 0.35f),
+            exit = fadeOut() + scaleOut(targetScale = 1.3f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Icon(
+                Icons.Default.Favorite,
+                contentDescription = null,
+                tint = Color(0xFFFF6A00),
+                modifier = Modifier.size(104.dp),
+            )
+        }
+
+        if (state.user != null && !video.userId.isNullOrBlank()) {
+            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.46f), CircleShape),
+                ) { Icon(Icons.Default.MoreVert, "Mais ações", tint = Color.White) }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    if (isOwner) {
+                        DropdownMenuItem(
+                            text = { Text("Excluir vídeo") },
+                            leadingIcon = { Icon(Icons.Default.Delete, null) },
+                            onClick = {
+                                menuExpanded = false
+                                showDelete = true
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Denunciar vídeo") },
+                            leadingIcon = { Icon(Icons.Default.Flag, null) },
+                            onClick = {
+                                menuExpanded = false
+                                showReport = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Bloquear criador") },
+                            leadingIcon = { Icon(Icons.Default.Block, null) },
+                            onClick = {
+                                menuExpanded = false
+                                showBlock = true
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         if (speed != 1f) {
             Text(
-                text = "${speed}x",
+                "${speed}x",
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
@@ -257,10 +460,9 @@ private fun VideoFeedItem(
                     .padding(horizontal = 9.dp, vertical = 5.dp),
             )
         }
-
         if (paused) {
             Text(
-                text = "Pausado",
+                "Pausado",
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
@@ -274,11 +476,7 @@ private fun VideoFeedItem(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)),
-                    ),
-                )
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
                 .padding(start = 16.dp, end = 10.dp, bottom = 18.dp, top = 90.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -287,14 +485,19 @@ private fun VideoFeedItem(
                         IconButton(
                             onClick = onProfile,
                             enabled = !video.userId.isNullOrBlank(),
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(Color.White.copy(alpha = 0.12f), CircleShape),
+                            modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
                         ) {
-                            Icon(Icons.Default.Person, "Perfil", tint = Color.White)
+                            if (!video.profile?.avatarUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = video.profile?.avatarUrl,
+                                    contentDescription = "Perfil",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else Icon(Icons.Default.Person, "Perfil", tint = Color.White)
                         }
                         Text(
-                            text = video.profile?.displayName ?: "Criador AfiliShop",
+                            video.profile?.displayName ?: "Criador AfiliShop",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -305,7 +508,7 @@ private fun VideoFeedItem(
                     if (!video.caption.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = video.caption,
+                            video.caption,
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 3,
@@ -329,7 +532,7 @@ private fun VideoFeedItem(
                                 Icon(Icons.Default.ShoppingBag, null, tint = Color(0xFFFF6A00))
                                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                     Text(
-                                        text = video.productTitle ?: "Ver produto",
+                                        video.productTitle ?: "Ver produto",
                                         color = Color(0xFF111827),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -338,28 +541,20 @@ private fun VideoFeedItem(
                                     )
                                     video.productPrice?.takeIf { it > 0 }?.let {
                                         Text(
-                                            text = formatter.format(it),
+                                            formatter.format(it),
                                             color = Color(0xFFFF6A00),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
                                 }
-                                Text(
-                                    "Ver oferta",
-                                    color = Color(0xFFFF6A00),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Text("Ver oferta", color = Color(0xFFFF6A00), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     IconButton(
                         onClick = {
                             if (state.user != null) {
@@ -369,6 +564,9 @@ private fun VideoFeedItem(
                             }
                         },
                         enabled = state.user != null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -377,22 +575,31 @@ private fun VideoFeedItem(
                             modifier = Modifier.size(30.dp),
                         )
                     }
-                    Text(likes.toString(), color = Color.White, style = MaterialTheme.typography.labelSmall)
-
-                    IconButton(onClick = onComments) {
+                    Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(
+                        onClick = onComments,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(29.dp))
                     }
-                    Text(
-                        (video.commentsCount ?: 0).toString(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-
-                    IconButton(onClick = ::shareVideo) {
+                    Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    IconButton(
+                        onClick = ::shareVideo,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-
-                    IconButton(onClick = { muted = !muted }) {
+                    Spacer(Modifier.height(4.dp))
+                    IconButton(
+                        onClick = { muted = !muted },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                    ) {
                         Icon(
                             if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                             if (muted) "Ativar som" else "Silenciar",
@@ -406,43 +613,155 @@ private fun VideoFeedItem(
     }
 }
 
+private fun compactCount(value: Int): String = when {
+    value >= 1_000_000 -> String.format(Locale("pt", "BR"), "%.1f mi", value / 1_000_000.0)
+    value >= 1_000 -> String.format(Locale("pt", "BR"), "%.1f mil", value / 1_000.0)
+    else -> value.toString()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoCommentsSheet(
     viewModel: AfiliShopViewModel,
     videoId: String,
     onDismiss: () -> Unit,
+    onLogin: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var comment by remember(videoId) { mutableStateOf("") }
+    var menuComment by remember { mutableStateOf<VideoComment?>(null) }
+    var reportComment by remember { mutableStateOf<VideoComment?>(null) }
+
+    reportComment?.let { selected ->
+        ReportReasonDialog(
+            title = "Denunciar comentário",
+            onDismiss = { reportComment = null },
+            onReason = { reason ->
+                reportComment = null
+                viewModel.reportVideoComment(selected.id, selected.userId, reason)
+            },
+        )
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 680.dp)
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            Text("Comentários", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "Comentários • ${state.videoComments.size}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
 
-            if (state.videoComments.isEmpty()) {
-                Text(
-                    "Seja o primeiro a comentar.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 14.dp),
-                )
-            } else {
-                state.videoComments.takeLast(20).forEach { item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        Text(item.content, modifier = Modifier.padding(12.dp))
+            when {
+                state.isCommentsLoading -> Box(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+
+                state.videoComments.isEmpty() -> Box(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Seja o primeiro a comentar.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(state.videoComments, key = VideoComment::id) { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                modifier = Modifier.size(38.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!item.profile?.avatarUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.profile?.avatarUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(
+                                    item.profile?.displayName ?: "Usuário AfiliShop",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(item.content, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    relativeTime(item.createdAt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
+                            if (state.user != null) {
+                                Box {
+                                    IconButton(onClick = { menuComment = item }, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.MoreVert, "Ações do comentário")
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuComment?.id == item.id,
+                                        onDismissRequest = { menuComment = null },
+                                    ) {
+                                        if (state.user?.id == item.userId) {
+                                            DropdownMenuItem(
+                                                text = { Text("Excluir") },
+                                                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                                onClick = {
+                                                    menuComment = null
+                                                    viewModel.deleteVideoComment(videoId, item.id)
+                                                },
+                                            )
+                                        } else {
+                                            DropdownMenuItem(
+                                                text = { Text("Denunciar") },
+                                                leadingIcon = { Icon(Icons.Default.Flag, null) },
+                                                onClick = {
+                                                    menuComment = null
+                                                    reportComment = item
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Bloquear conta") },
+                                                leadingIcon = { Icon(Icons.Default.Block, null) },
+                                                onClick = {
+                                                    menuComment = null
+                                                    viewModel.blockCreator(item.userId)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            if (state.user != null) {
+            if (state.user == null) {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onLogin()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) { Text("Entrar para comentar") }
+            } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedTextField(
@@ -450,9 +769,9 @@ private fun VideoCommentsSheet(
                         onValueChange = { comment = it.take(500) },
                         modifier = Modifier.weight(1f),
                         placeholder = { Text("Adicionar comentário") },
-                        singleLine = true,
+                        maxLines = 3,
                     )
-                    Button(
+                    IconButton(
                         onClick = {
                             val text = comment.trim()
                             if (text.isNotEmpty()) {
@@ -461,10 +780,62 @@ private fun VideoCommentsSheet(
                             }
                         },
                         enabled = comment.isNotBlank(),
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) { Text("Enviar") }
+                        modifier = Modifier.padding(start = 5.dp),
+                    ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReportReasonDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onReason: (String) -> Unit,
+) {
+    val reasons = listOf("Spam ou golpe", "Conteúdo impróprio", "Assédio", "Informação enganosa", "Outro")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                reasons.forEach { reason ->
+                    TextButton(onClick = { onReason(reason) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(reason, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun ConfirmModerationDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+private fun relativeTime(raw: String?): String {
+    val instant = raw?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return "Agora"
+    val duration = Duration.between(instant, Instant.now()).coerceAtLeast(Duration.ZERO)
+    return when {
+        duration.toDays() >= 1 -> "${duration.toDays()}d"
+        duration.toHours() >= 1 -> "${duration.toHours()}h"
+        duration.toMinutes() >= 1 -> "${duration.toMinutes()}min"
+        else -> "Agora"
     }
 }
