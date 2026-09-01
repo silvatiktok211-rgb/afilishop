@@ -1,5 +1,8 @@
 package com.afilishop.app.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +31,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -86,10 +91,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -128,9 +138,42 @@ fun VideosScreen(
     var videos by remember(creatorUserId) { mutableStateOf<List<SocialVideo>>(emptyList()) }
     var loading by remember(creatorUserId) { mutableStateOf(true) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
+    val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val view = LocalView.current
     var appInForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        @Suppress("DEPRECATION")
+        val previousStatusColor = window?.statusBarColor
+        @Suppress("DEPRECATION")
+        val previousNavigationColor = window?.navigationBarColor
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
+        val previousLightNavigationBars = controller?.isAppearanceLightNavigationBars
+
+        if (window != null && controller != null) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.BLACK
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.BLACK
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+
+        onDispose {
+            if (window != null && controller != null) {
+                @Suppress("DEPRECATION")
+                previousStatusColor?.let { window.statusBarColor = it }
+                @Suppress("DEPRECATION")
+                previousNavigationColor?.let { window.navigationBarColor = it }
+                previousLightStatusBars?.let { controller.isAppearanceLightStatusBars = it }
+                previousLightNavigationBars?.let { controller.isAppearanceLightNavigationBars = it }
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -157,7 +200,7 @@ fun VideosScreen(
 
     if (loading) {
         Box(
-            Modifier.fillMaxSize().padding(padding).background(Color.Black),
+            Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) { CircularProgressIndicator(color = Color.White) }
         return
@@ -165,7 +208,7 @@ fun VideosScreen(
 
     if (videos.isEmpty()) {
         Box(
-            Modifier.fillMaxSize().padding(padding).background(Color.Black),
+            Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -187,7 +230,7 @@ fun VideosScreen(
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
 
-    Box(Modifier.fillMaxSize().padding(padding).background(Color.Black)) {
+    Box(Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black)) {
         VerticalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -227,23 +270,47 @@ fun VideosScreen(
                 onClick = back,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .background(Color.Black.copy(alpha = 0.48f), CircleShape),
-            ) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White) }
+                    .padding(start = 4.dp, top = 4.dp)
+                    .size(42.dp),
+            ) {
+                Icon(
+                    Icons.Default.ArrowBack,
+                    "Voltar",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp),
+                )
+            }
         }
 
         if (onBack == null) {
-            Text(
-                "Para você",
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 14.dp)
-                    .background(Color.Black.copy(alpha = 0.42f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            )
+                    .padding(top = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Para você",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.78f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 5f,
+                        ),
+                    ),
+                )
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    Modifier
+                        .width(22.dp)
+                        .height(2.dp)
+                        .background(Color.White, CircleShape),
+                )
+            }
         }
 
         state.moderationMessage?.let { message ->
@@ -455,11 +522,18 @@ private fun VideoFeedItem(
         }
 
         if (state.user != null && !video.userId.isNullOrBlank()) {
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)) {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.background(Color.Black.copy(alpha = 0.46f), CircleShape),
-                ) { Icon(Icons.Default.MoreVert, "Mais ações", tint = Color.White) }
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        "Mais ações",
+                        tint = Color.White,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     if (isOwner) {
                         DropdownMenuItem(
@@ -520,8 +594,8 @@ private fun VideoFeedItem(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                .padding(start = 16.dp, end = 10.dp, bottom = 18.dp, top = 90.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))))
+                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 100.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -529,7 +603,7 @@ private fun VideoFeedItem(
                         IconButton(
                             onClick = onProfile,
                             enabled = !video.userId.isNullOrBlank(),
-                            modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
+                            modifier = Modifier.size(38.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
                         ) {
                             if (!video.profile?.avatarUrl.isNullOrBlank()) {
                                 AsyncImage(
@@ -543,7 +617,7 @@ private fun VideoFeedItem(
                         Text(
                             video.profile?.displayName ?: "Criador AfiliShop",
                             color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -652,53 +726,53 @@ private fun VideoFeedItem(
                             }
                         },
                         enabled = state.user != null,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Curtir",
                             tint = if (liked) Color(0xFFFF6A00) else Color.White,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(27.dp),
                         )
                     }
                     Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = onComments,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                        modifier = Modifier.size(44.dp),
                     ) {
-                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(29.dp))
+                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
                     Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = ::shareVideo,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                        modifier = Modifier.size(44.dp),
                     ) {
-                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = { muted = !muted },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                             if (muted) "Ativar som" else "Silenciar",
                             tint = Color.White,
-                            modifier = Modifier.size(27.dp),
+                            modifier = Modifier.size(25.dp),
                         )
                     }
                 }
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun compactCount(value: Int): String = when {

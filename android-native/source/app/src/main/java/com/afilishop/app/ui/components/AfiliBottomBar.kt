@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -53,6 +54,7 @@ private data class BottomDestination(
 /** Barra inferior do APK canônico com toque elástico, elevação e ícones vivos. */
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
+    val videoMode = selectedRoute == "videos"
     val items = listOf(
         BottomDestination("home", "Início", Icons.Filled.Home),
         BottomDestination("videos", "Vídeos", Icons.Filled.VideoLibrary),
@@ -62,18 +64,19 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     )
 
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        color = if (videoMode) Color.Black else MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         tonalElevation = 0.dp,
-        shadowElevation = 14.dp,
+        shadowElevation = if (videoMode) 0.dp else 14.dp,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(72.dp),
+            modifier = Modifier.fillMaxWidth().height(if (videoMode) 64.dp else 72.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             items.forEach { item ->
                 BottomItem(
                     item = item,
                     selected = selectedRoute == item.route,
+                    videoMode = videoMode,
                     onClick = { if (selectedRoute != item.route) onNavigate(item.route) },
                     modifier = Modifier.weight(1f),
                 )
@@ -86,6 +89,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
 private fun BottomItem(
     item: BottomDestination,
     selected: Boolean,
+    videoMode: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -102,7 +106,7 @@ private fun BottomItem(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.86f
-            selected -> 1.09f
+            selected -> if (videoMode) 1.02f else 1.09f
             else -> 1f
         },
         animationSpec = spring(
@@ -114,7 +118,7 @@ private fun BottomItem(
     val lift by animateFloatAsState(
         targetValue = when {
             pressed -> 1.5f
-            selected -> -3.5f
+            selected -> if (videoMode) 0f else -3.5f
             else -> 0f
         },
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
@@ -122,9 +126,9 @@ private fun BottomItem(
     )
     val rotation by animateFloatAsState(
         targetValue = when {
-            pressed && item.featured -> 22f
+            pressed && item.featured -> if (videoMode) 8f else 22f
             pressed -> -7f
-            selected && item.featured -> 90f
+            selected && item.featured -> if (videoMode) 0f else 90f
             else -> 0f
         },
         animationSpec = spring(
@@ -134,7 +138,9 @@ private fun BottomItem(
         label = "bottom-rotation-${item.route}",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) {
+        targetValue = if (videoMode) {
+            if (selected) Color.White else Color.White.copy(alpha = 0.62f)
+        } else if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
@@ -158,25 +164,31 @@ private fun BottomItem(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = (-14).dp)
-                    .size(58.dp)
+                    .offset(y = if (videoMode) 5.dp else (-14).dp)
+                    .size(
+                        width = if (videoMode) 50.dp else 58.dp,
+                        height = if (videoMode) 34.dp else 58.dp,
+                    )
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationY = lift
                         shadowElevation = 6f + (selectedProgress * 8f)
                     },
-                shape = CircleShape,
+                shape = if (videoMode) RoundedCornerShape(9.dp) else CircleShape,
                 color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 9.dp,
-                border = BorderStroke(4.dp, MaterialTheme.colorScheme.surface),
+                shadowElevation = if (videoMode) 2.dp else 9.dp,
+                border = BorderStroke(
+                    if (videoMode) 2.dp else 4.dp,
+                    if (videoMode) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface,
+                ),
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = item.label,
                     tint = Color.White,
                     modifier = Modifier
-                        .padding(14.dp)
+                        .padding(if (videoMode) 7.dp else 14.dp)
                         .graphicsLayer { rotationZ = rotation },
                 )
             }
@@ -185,18 +197,29 @@ private fun BottomItem(
                 color = contentColor,
                 selected = selected,
                 progress = selectedProgress,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp),
+                videoMode = videoMode,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (videoMode) 2.dp else 7.dp),
             )
         } else {
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (videoMode) 3.dp else 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 44.dp, height = 31.dp)
+                        .size(
+                            width = if (videoMode) 40.dp else 44.dp,
+                            height = if (videoMode) 28.dp else 31.dp,
+                        )
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = selectedProgress))
+                        .background(
+                            if (videoMode) Color.Transparent
+                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = selectedProgress),
+                        )
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -209,7 +232,7 @@ private fun BottomItem(
                         contentDescription = item.label,
                         tint = contentColor,
                         modifier = Modifier
-                            .size(23.dp)
+                            .size(if (videoMode) 22.dp else 23.dp)
                             .graphicsLayer {
                                 rotationZ = rotation
                                 alpha = 0.82f + (selectedProgress * 0.18f)
@@ -221,21 +244,24 @@ private fun BottomItem(
                     color = contentColor,
                     selected = selected,
                     progress = selectedProgress,
+                    videoMode = videoMode,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 4.dp)
-                    .size(
-                        width = (4f + 14f * selectedProgress).dp,
-                        height = 3.dp,
-                    )
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .graphicsLayer { alpha = selectedProgress },
-            )
+            if (!videoMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 4.dp)
+                        .size(
+                            width = (4f + 14f * selectedProgress).dp,
+                            height = 3.dp,
+                        )
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .graphicsLayer { alpha = selectedProgress },
+                )
+            }
         }
     }
 }
@@ -246,6 +272,7 @@ private fun BottomLabel(
     color: Color,
     selected: Boolean,
     progress: Float,
+    videoMode: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Text(
@@ -256,8 +283,8 @@ private fun BottomLabel(
             scaleY = 0.96f + (progress * 0.04f)
         },
         color = color,
-        fontSize = 10.sp,
-        lineHeight = 12.sp,
+        fontSize = if (videoMode) 9.sp else 10.sp,
+        lineHeight = if (videoMode) 11.sp else 12.sp,
         fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
     )
 }
