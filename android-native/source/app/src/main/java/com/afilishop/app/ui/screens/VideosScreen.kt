@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -270,6 +271,7 @@ fun VideosScreen(
                 onClick = back,
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .statusBarsPadding()
                     .padding(start = 4.dp, top = 4.dp)
                     .size(42.dp),
             ) {
@@ -286,6 +288,7 @@ fun VideosScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .statusBarsPadding()
                     .padding(top = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -324,6 +327,7 @@ fun VideosScreen(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .statusBarsPadding()
                     .padding(top = 18.dp, start = 58.dp, end = 58.dp)
                     .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -522,7 +526,12 @@ private fun VideoFeedItem(
         }
 
         if (state.user != null && !video.userId.isNullOrBlank()) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 2.dp, end = 2.dp),
+            ) {
                 IconButton(
                     onClick = { menuExpanded = true },
                     modifier = Modifier.size(42.dp),
@@ -573,6 +582,7 @@ private fun VideoFeedItem(
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .statusBarsPadding()
                     .padding(start = 14.dp, top = 18.dp)
                     .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 9.dp, vertical = 5.dp),

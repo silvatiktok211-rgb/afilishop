@@ -632,6 +632,7 @@ jobs:
               "window.statusBarColor = android.graphics.Color.BLACK",
               "window.navigationBarColor = android.graphics.Color.BLACK",
               "controller.isAppearanceLightStatusBars = false",
+              ".statusBarsPadding()",
               '"Para você"',
               ".width(22.dp)",
               "Modifier.size(44.dp)",
