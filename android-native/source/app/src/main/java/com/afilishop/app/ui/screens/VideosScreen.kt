@@ -109,6 +109,7 @@ import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -312,6 +313,10 @@ private fun VideoFeedItem(
     var showProductCard by remember(video.id) { mutableStateOf(false) }
     val isOwner = state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
+    val productImage = video.productImage ?: video.product?.imageUrl
+    val productTitle = video.productTitle ?: video.product?.title
+    val productPrice = video.productPrice ?: video.product?.price
+    val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
 
     LaunchedEffect(isActive) {
         if (isActive) {
@@ -586,10 +591,10 @@ private fun VideoFeedItem(
                                         .background(Color(0xFFFFF2E8)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (!video.productImage.isNullOrBlank()) {
+                                    if (!productImage.isNullOrBlank()) {
                                         AsyncImage(
-                                            model = video.productImage,
-                                            contentDescription = video.productTitle ?: "Produto",
+                                            model = productImage,
+                                            contentDescription = productTitle ?: "Produto",
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                         )
@@ -599,20 +604,31 @@ private fun VideoFeedItem(
                                 }
                                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                     Text(
-                                        video.productTitle ?: "Ver produto",
+                                        productTitle ?: "Ver produto",
                                         color = Color(0xFF111827),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    video.productPrice?.takeIf { it > 0 }?.let {
-                                        Text(
-                                            formatter.format(it),
-                                            color = Color(0xFFFF6A00),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                                    productPrice?.takeIf { it > 0 }?.let { price ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                formatter.format(price),
+                                                color = Color(0xFFFF6A00),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                            productDiscount?.let { discount ->
+                                                Text(
+                                                    "-${discount.roundToInt()}%",
+                                                    color = Color(0xFF15803D),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(start = 6.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Text(

@@ -622,10 +622,14 @@ jobs:
               "isAppForeground",
               "Lifecycle.Event.ON_PAUSE",
               "RESIZE_MODE_FIT",
-              "video.productImage",
+              "productDiscount",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Lifecycle-safe video product card is missing {marker}")
+          video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
+          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
+              if marker not in video_repository_source:
+                  raise SystemExit(f"Video product metadata sync is missing {marker}")
 
           settings_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt").read_text()
           settings_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountSettingsScreens.kt").read_text()

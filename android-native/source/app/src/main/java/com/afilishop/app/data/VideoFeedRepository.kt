@@ -1,6 +1,7 @@
 package com.afilishop.app.data
 
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.model.Product
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.SocialVideo
 import io.ktor.client.HttpClient
@@ -58,7 +59,7 @@ class VideoFeedRepository {
 
             if (response.status.value !in 200..299) return@runCatching emptyList()
             val videos = response.body<List<SocialVideo>>()
-            attachProfiles(videos)
+            attachProducts(attachProfiles(videos))
         }.getOrElse { emptyList() }
     }
 
@@ -81,6 +82,28 @@ class VideoFeedRepository {
         return videos.map { video ->
             video.copy(profile = video.userId?.let(byId::get))
         }
+    }
+
+    private suspend fun attachProducts(videos: List<SocialVideo>): List<SocialVideo> {
+        val ids = videos.mapNotNull { it.productId }.distinct()
+        if (ids.isEmpty()) return videos
+
+        val products = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/products") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append(
+                    "select",
+                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value !in 200..299) emptyList() else response.body<List<Product>>()
+        }.getOrElse { emptyList() }
+
+        if (products.isEmpty()) return videos
+        val byId = products.associateBy(Product::id)
+        return videos.map { video -> video.copy(product = video.productId?.let(byId::get)) }
     }
 
     fun close() {
