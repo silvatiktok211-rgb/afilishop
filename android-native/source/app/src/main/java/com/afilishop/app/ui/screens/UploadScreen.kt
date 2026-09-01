@@ -31,6 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -308,6 +310,19 @@ fun UploadScreen(
                             Text("Gravar", Modifier.padding(start = 7.dp))
                         }
                     }
+                    AnimatedVisibility(state.isUploading) {
+                        OutlinedButton(
+                            onClick = {
+                                localMessage = null
+                                viewModel.cancelMediaUpload()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Icon(Icons.Default.Close, null, Modifier.size(19.dp))
+                            Text("Cancelar envio", Modifier.padding(start = 7.dp), fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (videoReady) {
                         ReadyRow("Vídeo pronto para publicar")
                         AsyncImage(
@@ -319,6 +334,19 @@ fun UploadScreen(
                                 .clip(RoundedCornerShape(22.dp)),
                             contentScale = ContentScale.Crop,
                         )
+                        OutlinedButton(
+                            onClick = {
+                                acceptedGuidelines = false
+                                localMessage = null
+                                viewModel.removeDraftVideo()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            enabled = !state.isUploading,
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(19.dp))
+                            Text("Remover vídeo", Modifier.padding(start = 7.dp), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -373,7 +401,19 @@ fun UploadScreen(
                             Text("Tirar foto", Modifier.padding(start = 7.dp))
                         }
                     }
-                    if (state.uploadedImageUrl != null) ReadyRow("Capa adicionada")
+                    if (state.uploadedImageUrl != null) {
+                        ReadyRow("Capa adicionada")
+                        TextButton(
+                            onClick = {
+                                localMessage = null
+                                viewModel.removeDraftCover()
+                            },
+                            enabled = !state.isUploading,
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
+                            Text("Remover capa", Modifier.padding(start = 6.dp))
+                        }
+                    }
                 }
             }
 

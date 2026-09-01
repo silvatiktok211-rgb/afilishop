@@ -911,6 +911,17 @@ class AfiliShopRepository(context: Context) {
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
     }
 
+    suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
+        if (!configured || bucket.isBlank() || path.isBlank()) return false
+        return runCatching {
+            val response = client.delete("$supabaseUrl/storage/v1/object/$bucket/$path") {
+                header("apikey", anonKey)
+                session?.accessToken?.let { bearerAuth(it) }
+            }
+            response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
+        }.getOrDefault(false)
+    }
+
     suspend fun listConversations(userId: String): List<Conversation> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {

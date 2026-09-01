@@ -31,6 +31,8 @@ import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +86,9 @@ data class AfiliShopUiState(
     val subscription: UserSubscription? = null,
     val uploadUrl: String? = null,
     val uploadedVideoUrl: String? = null,
+    val uploadedVideoPath: String? = null,
     val uploadedImageUrl: String? = null,
+    val uploadedImagePath: String? = null,
     val isUploading: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
@@ -97,6 +101,8 @@ data class AfiliShopUiState(
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
+    private var mediaUploadJob: Job? = null
+    private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
@@ -358,9 +364,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun addVideoComment(videoId: String, content: String) {
+    fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { if (repository.addVideoComment(userId, videoId, content)) loadVideoComments(videoId) }
+        viewModelScope.launch {
+            if (repository.addVideoComment(userId, videoId, content, parentId)) {
+                loadVideoComments(videoId)
+            }
+        }
     }
 
     fun deleteVideoComment(videoId: String, commentId: String) {
@@ -806,7 +816,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
                     uploadedVideoUrl = if (ok.getOrDefault(false)) null else it.uploadedVideoUrl,
+                    uploadedVideoPath = if (ok.getOrDefault(false)) null else it.uploadedVideoPath,
                     uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
+                    uploadedImagePath = if (ok.getOrDefault(false)) null else it.uploadedImagePath,
                     uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
                 )
             }
@@ -816,19 +828,71 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
-        viewModelScope.launch {
+        mediaUploadJob?.cancel()
+        activeUploadTarget = bucket to path
+        mediaUploadJob = viewModelScope.launch {
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
-            val url = runCatching { repository.uploadObject(bucket, path, uri, contentType) }.getOrNull()
-            _uiState.update {
-                it.copy(
-                    isUploading = false,
-                    uploadUrl = url,
-                    uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
-                    uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
-                    publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
-                )
+            try {
+                val url = repository.uploadObject(bucket, path, uri, contentType)
+                _uiState.update {
+                    it.copy(
+                        isUploading = false,
+                        uploadUrl = url,
+                        uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
+                        uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
+                        uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
+                        uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
+                        publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                _uiState.update {
+                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                }
+                throw cancelled
+            } finally {
+                activeUploadTarget = null
+                mediaUploadJob = null
             }
         }
+    }
+
+    fun cancelMediaUpload() {
+        val target = activeUploadTarget
+        mediaUploadJob?.cancel()
+        mediaUploadJob = null
+        activeUploadTarget = null
+        _uiState.update {
+            it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+        }
+        target?.let { (bucket, path) ->
+            viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
+        }
+    }
+
+    fun removeDraftVideo() {
+        val path = _uiState.value.uploadedVideoPath
+        _uiState.update {
+            it.copy(
+                uploadedVideoUrl = null,
+                uploadedVideoPath = null,
+                uploadUrl = null,
+                publishMessage = "Vídeo removido da publicação.",
+            )
+        }
+        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
+    }
+
+    fun removeDraftCover() {
+        val path = _uiState.value.uploadedImagePath
+        _uiState.update {
+            it.copy(
+                uploadedImageUrl = null,
+                uploadedImagePath = null,
+                publishMessage = "Capa removida.",
+            )
+        }
+        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
     }
 
     fun signOut() {
@@ -862,7 +926,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     plans = emptyList(),
                     planFeatures = emptyList(),
                     uploadedVideoUrl = null,
+                    uploadedVideoPath = null,
                     uploadedImageUrl = null,
+                    uploadedImagePath = null,
                     uploadUrl = null,
                 )
             }
