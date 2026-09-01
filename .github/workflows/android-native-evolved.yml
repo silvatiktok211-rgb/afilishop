@@ -622,7 +622,7 @@ jobs:
                   raise SystemExit(f"Functional account settings are missing {marker}")
 
           home_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt").read_text()
-          for marker in ("Buscar produtos...", ".height(44.dp)"):
+          for marker in ("Buscar produtos...", "BasicTextField", ".height(48.dp)"):
               if marker not in home_source:
                   raise SystemExit(f"Compact product search is missing {marker}")
 
