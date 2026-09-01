@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.3.6"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.1"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -437,6 +437,35 @@ jobs:
           if missing_sources:
               raise SystemExit("Missing native screens: " + ", ".join(missing_sources))
 
+          home_source = (screens_dir / "HomeScreen.kt").read_text()
+          for marker in ("BasicTextField", ".height(48.dp)", "Alignment.CenterVertically"):
+              if marker not in home_source:
+                  raise SystemExit(f"Compact Home search alignment is missing {marker}")
+
+          videos_source = (screens_dir / "VideosScreen.kt").read_text()
+          for marker in ("FocusRequester", "skipPartiallyExpanded = true", "Responder", "replyingTo?.id"):
+              if marker not in videos_source:
+                  raise SystemExit(f"Automatic comment composer or replies are missing {marker}")
+
+          upload_source = (screens_dir / "UploadScreen.kt").read_text()
+          view_model_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt").read_text()
+          repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
+          for marker in ("Cancelar envio", "Remover vídeo", "removeDraftCover"):
+              if marker not in upload_source:
+                  raise SystemExit(f"Video draft controls are missing {marker}")
+          for marker in ("cancelMediaUpload", "removeDraftVideo", "uploadedVideoPath"):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Cancelable media upload is missing {marker}")
+          if "deleteStorageObject" not in repository_source:
+              raise SystemExit("Canceled or removed media is not cleaned from storage")
+
+          splash_source = (screens_dir / "NativeSplashScreen.kt").read_text()
+          icon_source = pathlib.Path("app/src/main/res/drawable-nodpi/afilishop_app_icon.png")
+          if "R.drawable.afilishop_app_icon" not in splash_source:
+              raise SystemExit("Native splash does not use the approved AfiliShop icon")
+          if not icon_source.is_file() or icon_source.stat().st_size < 20_000:
+              raise SystemExit("Approved AfiliShop launcher artwork is missing or empty")
+
           markers = {
               "site product layout": "Produtos Premium".encode(),
               "site video layout": "Vídeos dos Premium".encode(),
@@ -460,7 +489,6 @@ jobs:
               if marker not in live_source:
                   raise SystemExit(f"Live runtime permission flow is missing {marker}")
 
-          repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
           oauth_source = pathlib.Path("app/src/main/java/com/afilishop/app/auth/OAuthDeepLink.kt").read_text()
           if "OAuthDeepLink.managedGoogleUrl" not in repository_source:
               raise SystemExit("Android does not start the Lovable-managed Google flow")
@@ -514,8 +542,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 11",
-              'versionName "1.4.0"',
+              "versionCode 12",
+              'versionName "1.4.1"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -586,6 +614,22 @@ jobs:
           for marker in ("VideoCommentsSheet", "Denunciar comentário", "Bloquear criador", "deleteOwnVideo"):
               if marker not in videos_source:
                   raise SystemExit(f"Video comments/moderation flow is missing {marker}")
+          for marker in (
+              "delay(1_000)",
+              "showProductCard = false",
+              "FastOutSlowInEasing",
+              "initialScale = 0.95f",
+              "isAppForeground",
+              "Lifecycle.Event.ON_PAUSE",
+              "RESIZE_MODE_FIT",
+              "productDiscount",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"Lifecycle-safe video product card is missing {marker}")
+          video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
+          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
+              if marker not in video_repository_source:
+                  raise SystemExit(f"Video product metadata sync is missing {marker}")
 
           settings_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt").read_text()
           settings_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountSettingsScreens.kt").read_text()
@@ -594,9 +638,20 @@ jobs:
                   raise SystemExit(f"Functional account settings are missing {marker}")
 
           home_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt").read_text()
-          for marker in ("Buscar produtos...", ".height(44.dp)"):
+          for marker in ("Buscar produtos...", "BasicTextField", ".height(48.dp)"):
               if marker not in home_source:
                   raise SystemExit(f"Compact product search is missing {marker}")
+
+          product_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/ProductDetailScreen.kt").read_text()
+          for marker in ("item.profile?.displayName", "item.profile?.avatarUrl", "Usuário AfiliShop"):
+              if marker not in product_detail_source:
+                  raise SystemExit(f"Product comment identity is missing {marker}")
+          product_comments_start = repository_source.index("suspend fun listProductComments")
+          product_comments_end = repository_source.index("suspend fun addProductComment")
+          product_comments_source = repository_source[product_comments_start:product_comments_end]
+          for marker in ("profiles_public", "comments.map { it.copy(profile = profiles[it.userId]) }"):
+              if marker not in product_comments_source:
+                  raise SystemExit(f"Product comments profile sync is missing {marker}")
 
           upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
           for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
@@ -642,21 +697,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Play-Perfil-Comentarios-v1.4.0.apk"
-          tag="android-native-v1.4.0"
+          asset="AfiliShop-Play-Perfil-Comentarios-v1.4.1.apk"
+          tag="android-native-v1.4.1"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.0 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.1 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.0 preview" \
-              --title "AfiliShop Android v1.4.0" \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.1 preview" \
+              --title "AfiliShop Android v1.4.1" \
               --notes "Prévia nativa com retorno automático do Google, perfil com vídeos, comentários/moderação, configurações e preparação Play Store. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Play-Perfil-Comentarios-v1.4.0.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Play-Perfil-Comentarios-v1.4.1.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -672,7 +727,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.0-preview
+          name: afilishop-native-v1.4.1-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

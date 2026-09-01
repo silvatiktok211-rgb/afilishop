@@ -559,7 +559,27 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun listProductComments(productId: String): List<ProductComment> {
         if (!configured || productId.isBlank()) return emptyList()
-        return runCatching { getTable<ProductComment>("product_comments", mapOf("select" to "id,product_id,user_id,content,parent_id,likes_count,is_promoted,created_at", "product_id" to "eq.$productId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+        return runCatching {
+            val comments = getTable<ProductComment>(
+                "product_comments",
+                mapOf(
+                    "select" to "id,product_id,user_id,content,parent_id,likes_count,is_promoted,created_at",
+                    "product_id" to "eq.$productId",
+                    "order" to "created_at.desc",
+                    "limit" to "100",
+                ),
+            )
+            val userIds = comments.map(ProductComment::userId).distinct()
+            if (userIds.isEmpty()) return@runCatching comments
+            val profiles = getTable<Profile>(
+                "profiles_public",
+                mapOf(
+                    "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                    "id" to "in.(${userIds.joinToString(",")})",
+                ),
+            ).associateBy(Profile::id)
+            comments.map { it.copy(profile = profiles[it.userId]) }
+        }.getOrElse { emptyList() }
     }
 
     suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
@@ -909,6 +929,17 @@ class AfiliShopRepository(context: Context) {
             )
         }
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
+    }
+
+    suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
+        if (!configured || bucket.isBlank() || path.isBlank()) return false
+        return runCatching {
+            val response = client.delete("$supabaseUrl/storage/v1/object/$bucket/$path") {
+                header("apikey", anonKey)
+                session?.accessToken?.let { bearerAuth(it) }
+            }
+            response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
+        }.getOrDefault(false)
     }
 
     suspend fun listConversations(userId: String): List<Conversation> {

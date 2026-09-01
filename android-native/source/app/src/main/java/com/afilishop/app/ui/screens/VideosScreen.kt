@@ -7,6 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -58,8 +63,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,16 +78,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -96,6 +109,7 @@ import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -114,6 +128,22 @@ fun VideosScreen(
     var videos by remember(creatorUserId) { mutableStateOf<List<SocialVideo>>(emptyList()) }
     var loading by remember(creatorUserId) { mutableStateOf(true) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appInForeground by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> appInForeground = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> appInForeground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(creatorUserId) {
         loading = true
@@ -168,6 +198,7 @@ fun VideosScreen(
                 video = video,
                 viewModel = viewModel,
                 isActive = pagerState.currentPage == page,
+                isAppForeground = appInForeground,
                 onProfile = { video.userId?.let(onProfile) },
                 onProduct = onProduct,
                 onComments = {
@@ -249,6 +280,7 @@ private fun VideoFeedItem(
     video: SocialVideo,
     viewModel: AfiliShopViewModel,
     isActive: Boolean,
+    isAppForeground: Boolean,
     onProfile: () -> Unit,
     onProduct: (String) -> Unit,
     onComments: () -> Unit,
@@ -278,17 +310,29 @@ private fun VideoFeedItem(
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
+    var showProductCard by remember(video.id) { mutableStateOf(false) }
     val isOwner = state.user?.id == video.userId
+    val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
+    val productImage = video.productImage ?: video.product?.imageUrl
+    val productTitle = video.productTitle ?: video.product?.title
+    val productPrice = video.productPrice ?: video.product?.price
+    val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
 
     LaunchedEffect(isActive) {
         if (isActive) {
             paused = false
             player.seekTo(0)
-            player.play()
         } else player.pause()
     }
-    LaunchedEffect(paused, isActive) {
-        if (isActive) if (paused) player.pause() else player.play()
+    LaunchedEffect(paused, isActive, isAppForeground) {
+        if (isActive && isAppForeground && !paused) player.play() else player.pause()
+    }
+    LaunchedEffect(video.id, isActive, isAppForeground, hasProduct) {
+        showProductCard = false
+        if (isActive && isAppForeground && hasProduct) {
+            delay(1_000)
+            showProductCard = true
+        }
     }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
@@ -387,7 +431,7 @@ private fun VideoFeedItem(
             factory = {
                 PlayerView(it).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                 }
@@ -516,12 +560,25 @@ private fun VideoFeedItem(
                         )
                     }
 
-                    val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
-                    if (hasProduct) {
-                        Spacer(Modifier.height(12.dp))
+                    AnimatedVisibility(
+                        visible = showProductCard,
+                        enter = fadeIn(
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        ) + slideInVertically(
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            initialOffsetY = { height -> height / 3 },
+                        ) + scaleIn(
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            initialScale = 0.95f,
+                        ),
+                        exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(
+                            animationSpec = tween(140),
+                            targetOffsetY = { height -> height / 4 },
+                        ) + scaleOut(animationSpec = tween(140), targetScale = 0.98f),
+                    ) {
                         Card(
                             onClick = ::openProduct,
-                            modifier = Modifier.widthIn(max = 320.dp),
+                            modifier = Modifier.padding(top = 12.dp).widthIn(max = 320.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.94f)),
                         ) {
@@ -529,26 +586,57 @@ private fun VideoFeedItem(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Default.ShoppingBag, null, tint = Color(0xFFFF6A00))
+                                Box(
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFFFFF2E8)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!productImage.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = productImage,
+                                            contentDescription = productTitle ?: "Produto",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.ShoppingBag, null, tint = Color(0xFFFF6A00))
+                                    }
+                                }
                                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                     Text(
-                                        video.productTitle ?: "Ver produto",
+                                        productTitle ?: "Ver produto",
                                         color = Color(0xFF111827),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    video.productPrice?.takeIf { it > 0 }?.let {
-                                        Text(
-                                            formatter.format(it),
-                                            color = Color(0xFFFF6A00),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                                    productPrice?.takeIf { it > 0 }?.let { price ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                formatter.format(price),
+                                                color = Color(0xFFFF6A00),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                            productDiscount?.let { discount ->
+                                                Text(
+                                                    "-${discount.roundToInt()}%",
+                                                    color = Color(0xFF15803D),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(start = 6.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Text("Ver oferta", color = Color(0xFFFF6A00), fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Ver oferta",
+                                    color = Color(0xFFFF6A00),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
                     }
@@ -631,6 +719,18 @@ private fun VideoCommentsSheet(
     var comment by remember(videoId) { mutableStateOf("") }
     var menuComment by remember { mutableStateOf<VideoComment?>(null) }
     var reportComment by remember { mutableStateOf<VideoComment?>(null) }
+    var replyingTo by remember(videoId) { mutableStateOf<VideoComment?>(null) }
+    val focusRequester = remember(videoId) { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    LaunchedEffect(videoId, state.user?.id) {
+        if (state.user != null) {
+            delay(320)
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     reportComment?.let { selected ->
         ReportReasonDialog(
@@ -643,7 +743,10 @@ private fun VideoCommentsSheet(
         )
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -676,7 +779,13 @@ private fun VideoCommentsSheet(
                 ) {
                     items(state.videoComments, key = VideoComment::id) { item ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = if (item.parentId == null) 0.dp else 28.dp,
+                                    top = 7.dp,
+                                    bottom = 7.dp,
+                                ),
                             verticalAlignment = Alignment.Top,
                         ) {
                             Box(
@@ -700,12 +809,29 @@ private fun VideoCommentsSheet(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(item.content, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    relativeTime(item.createdAt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 3.dp),
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        relativeTime(item.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (state.user != null) {
+                                        TextButton(
+                                            onClick = {
+                                                replyingTo = item
+                                                focusRequester.requestFocus()
+                                                keyboardController?.show()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                        ) {
+                                            Text(
+                                                "Responder",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             if (state.user != null) {
                                 Box {
@@ -760,28 +886,61 @@ private fun VideoCommentsSheet(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) { Text("Entrar para comentar") }
             } else {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
-                        value = comment,
-                        onValueChange = { comment = it.take(500) },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Adicionar comentário") },
-                        maxLines = 3,
-                    )
-                    IconButton(
-                        onClick = {
-                            val text = comment.trim()
-                            if (text.isNotEmpty()) {
-                                viewModel.addVideoComment(videoId, text)
-                                comment = ""
+                    replyingTo?.let { target ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Respondendo a ${target.profile?.displayName ?: "Usuário AfiliShop"}",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Default.Close, "Cancelar resposta")
+                                }
                             }
-                        },
-                        enabled = comment.isNotBlank(),
-                        modifier = Modifier.padding(start = 5.dp),
-                    ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = comment,
+                            onValueChange = { comment = it.take(500) },
+                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                            placeholder = {
+                                Text(
+                                    if (replyingTo == null) "Adicionar comentário" else "Escreva sua resposta",
+                                )
+                            },
+                            maxLines = 3,
+                        )
+                        IconButton(
+                            onClick = {
+                                val text = comment.trim()
+                                if (text.isNotEmpty()) {
+                                    viewModel.addVideoComment(videoId, text, replyingTo?.id)
+                                    comment = ""
+                                    replyingTo = null
+                                }
+                            },
+                            enabled = comment.isNotBlank(),
+                            modifier = Modifier.padding(start = 5.dp),
+                        ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
+                    }
                 }
             }
         }

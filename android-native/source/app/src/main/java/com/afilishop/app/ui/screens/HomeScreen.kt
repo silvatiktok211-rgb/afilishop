@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -57,8 +58,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -262,45 +262,68 @@ fun HomeScreen(
                             containerColor = Color.Transparent,
                         ),
                     )
-                    OutlinedTextField(
-                        value = searchText,
-                        onValueChange = { searchText = it },
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 22.dp, end = 22.dp, bottom = 8.dp)
-                            .height(44.dp),
-                        placeholder = {
-                            Text(
-                                "Buscar produtos...",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
-                            }) {
-                                Icon(
-                                    Icons.Default.Search,
-                                    "Buscar",
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        },
-                        singleLine = true,
+                            .height(48.dp),
                         shape = CircleShape,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        ),
+                    ) {
+                        BasicTextField(
+                            value = searchText,
+                            onValueChange = { searchText = it },
+                            modifier = Modifier.fillMaxSize(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
+                                },
+                            ),
+                            decorationBox = { innerTextField ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        if (searchText.isBlank()) {
+                                            Text(
+                                                "Buscar produtos...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (searchText.isBlank()) viewModel.refresh() else viewModel.search(searchText)
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Search,
+                                            "Buscar",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
                             },
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                    )
+                        )
+                    }
                 }
             }
         },
