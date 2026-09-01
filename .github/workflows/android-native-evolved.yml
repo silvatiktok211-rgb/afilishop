@@ -614,6 +614,18 @@ jobs:
           for marker in ("VideoCommentsSheet", "Denunciar comentário", "Bloquear criador", "deleteOwnVideo"):
               if marker not in videos_source:
                   raise SystemExit(f"Video comments/moderation flow is missing {marker}")
+          for marker in (
+              "delay(1_000)",
+              "showProductCard = false",
+              "FastOutSlowInEasing",
+              "initialScale = 0.95f",
+              "isAppForeground",
+              "Lifecycle.Event.ON_PAUSE",
+              "RESIZE_MODE_FIT",
+              "video.productImage",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"Lifecycle-safe video product card is missing {marker}")
 
           settings_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt").read_text()
           settings_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountSettingsScreens.kt").read_text()
@@ -625,6 +637,17 @@ jobs:
           for marker in ("Buscar produtos...", "BasicTextField", ".height(48.dp)"):
               if marker not in home_source:
                   raise SystemExit(f"Compact product search is missing {marker}")
+
+          product_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/ProductDetailScreen.kt").read_text()
+          for marker in ("item.profile?.displayName", "item.profile?.avatarUrl", "Usuário AfiliShop"):
+              if marker not in product_detail_source:
+                  raise SystemExit(f"Product comment identity is missing {marker}")
+          product_comments_start = repository_source.index("suspend fun listProductComments")
+          product_comments_end = repository_source.index("suspend fun addProductComment")
+          product_comments_source = repository_source[product_comments_start:product_comments_end]
+          for marker in ("profiles_public", "comments.map { it.copy(profile = profiles[it.userId]) }"):
+              if marker not in product_comments_source:
+                  raise SystemExit(f"Product comments profile sync is missing {marker}")
 
           upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
           for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
