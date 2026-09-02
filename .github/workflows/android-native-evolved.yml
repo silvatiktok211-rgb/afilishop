@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.1"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.2"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +542,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 12",
-              'versionName "1.4.1"',
+              "versionCode 13",
+              'versionName "1.4.2"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -626,6 +626,36 @@ jobs:
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Lifecycle-safe video product card is missing {marker}")
+          for marker in (
+              "feedBottomPadding = padding.calculateBottomPadding()",
+              ".padding(bottom = feedBottomPadding)",
+              "window.statusBarColor = android.graphics.Color.BLACK",
+              "window.navigationBarColor = android.graphics.Color.BLACK",
+              "controller.isAppearanceLightStatusBars = false",
+              ".statusBarsPadding()",
+              '"Para você"',
+              ".width(22.dp)",
+              "Modifier.size(44.dp)",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"Immersive distraction-free video feed is missing {marker}")
+          if ".padding(padding).background(Color.Black)" in videos_source:
+              raise SystemExit("Video feed still applies the duplicated top Scaffold inset")
+          if ".background(Color.Black.copy(alpha = 0.32f), CircleShape)" in videos_source:
+              raise SystemExit("Video actions still use the oversized opaque circular treatment")
+
+          bottom_bar_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/ui/components/AfiliBottomBar.kt"
+          ).read_text()
+          for marker in (
+              'videoMode = selectedRoute == "videos"',
+              "if (videoMode) Color.Black",
+              "height(if (videoMode) 64.dp else 72.dp)",
+              "if (videoMode) 22.dp else 23.dp",
+              "RoundedCornerShape(9.dp)",
+          ):
+              if marker not in bottom_bar_source:
+                  raise SystemExit(f"Focused TikTok-scale video navigation is missing {marker}")
           video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
           for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
               if marker not in video_repository_source:
@@ -697,21 +727,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Play-Perfil-Comentarios-v1.4.1.apk"
-          tag="android-native-v1.4.1"
+          asset="AfiliShop-Feed-Imersivo-v1.4.2.apk"
+          tag="android-native-v1.4.2"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.1 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.2 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.1 preview" \
-              --title "AfiliShop Android v1.4.1" \
-              --notes "Prévia nativa com retorno automático do Google, perfil com vídeos, comentários/moderação, configurações e preparação Play Store. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.2 preview" \
+              --title "AfiliShop Android v1.4.2" \
+              --notes "Prévia nativa com feed de vídeo imersivo, cabeçalho sobreposto, ações compactas, navegação focada e todos os fluxos validados da v1.4.1. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Play-Perfil-Comentarios-v1.4.1.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Feed-Imersivo-v1.4.2.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -727,7 +757,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.1-preview
+          name: afilishop-native-v1.4.2-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1
