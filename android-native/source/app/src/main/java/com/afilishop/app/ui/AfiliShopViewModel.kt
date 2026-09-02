@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.time.Instant
+import java.util.UUID
 
 data class AfiliShopUiState(
     val isLoading: Boolean = true,
@@ -94,6 +95,11 @@ data class AfiliShopUiState(
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
+    val adminBannerMediaUrl: String? = null,
+    val adminBannerMediaType: String = "image",
+    val isAdminBannerUploading: Boolean = false,
+    val isAdminBannerSaving: Boolean = false,
+    val adminBannerMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
     val moderationMessage: String? = null,
@@ -612,11 +618,151 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadAdminData() {
         if (!_uiState.value.isAdmin) return
-        viewModelScope.launch { repository.loadAdminData().onSuccess { response -> _uiState.update { it.copy(adminData = response) } } }
+        viewModelScope.launch {
+            repository.loadAdminData()
+                .onSuccess { response -> _uiState.update { it.copy(adminData = response) } }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(adminBannerMessage = error.message ?: "Não foi possível carregar os banners.")
+                    }
+                }
+        }
     }
 
     fun adminDeactivateVideo(videoId: String) {
         viewModelScope.launch { repository.adminAction(AdminActionRequest("deactivate_video", id = videoId)).onSuccess { loadAdminData() } }
+    }
+
+    fun uploadAdminBannerMedia(uri: Uri, contentType: String) {
+        val current = _uiState.value
+        val userId = current.user?.id
+        if (!current.isAdmin || userId.isNullOrBlank()) {
+            _uiState.update { it.copy(adminBannerMessage = "Acesso restrito à conta administradora.") }
+            return
+        }
+        val normalizedType = contentType.lowercase()
+        val mediaType = if (normalizedType.startsWith("video/")) "video" else "image"
+        val extension = when (normalizedType) {
+            "video/mp4" -> "mp4"
+            "video/webm" -> "webm"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> "jpg"
+        }
+        val path = "$userId/${System.currentTimeMillis()}-${UUID.randomUUID()}.$extension"
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAdminBannerUploading = true,
+                    adminBannerMessage = "Enviando mídia do banner…",
+                )
+            }
+            val url = runCatching {
+                repository.uploadObject("banners", path, uri, normalizedType)
+            }.getOrNull()
+            _uiState.update {
+                it.copy(
+                    adminBannerMediaUrl = url ?: it.adminBannerMediaUrl,
+                    adminBannerMediaType = if (url != null) mediaType else it.adminBannerMediaType,
+                    isAdminBannerUploading = false,
+                    adminBannerMessage = if (url != null) {
+                        "Mídia pronta para publicar."
+                    } else {
+                        "Não foi possível enviar a mídia do banner."
+                    },
+                )
+            }
+        }
+    }
+
+    fun adminCreateBanner(
+        title: String,
+        subtitle: String,
+        linkUrl: String,
+        sortOrder: Int,
+        isActive: Boolean,
+    ) {
+        val current = _uiState.value
+        if (!current.isAdmin) return
+        val mediaUrl = current.adminBannerMediaUrl.orEmpty()
+        if (mediaUrl.isBlank()) {
+            _uiState.update { it.copy(adminBannerMessage = "Selecione uma imagem ou um vídeo para o banner.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAdminBannerSaving = true, adminBannerMessage = "Publicando banner…") }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "create_banner",
+                    type = current.adminBannerMediaType,
+                    title = title,
+                    subtitle = subtitle,
+                    mediaUrl = mediaUrl,
+                    linkUrl = linkUrl,
+                    isActive = isActive,
+                    sortOrder = sortOrder,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        adminBannerMediaUrl = null,
+                        adminBannerMediaType = "image",
+                        isAdminBannerSaving = false,
+                        adminBannerMessage = "Banner publicado na Home.",
+                    )
+                }
+                loadAdminData()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isAdminBannerSaving = false,
+                        adminBannerMessage = error.message ?: "Não foi possível publicar o banner.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun adminSetBannerActive(bannerId: String, isActive: Boolean) {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            repository.adminAction(
+                AdminActionRequest("update_banner", id = bannerId, isActive = isActive),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(adminBannerMessage = if (isActive) "Banner ativado." else "Banner pausado.")
+                }
+                loadAdminData()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(adminBannerMessage = error.message ?: "Não foi possível alterar o banner.")
+                }
+            }
+        }
+    }
+
+    fun adminDeleteBanner(bannerId: String) {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            repository.adminAction(AdminActionRequest("delete_banner", id = bannerId))
+                .onSuccess {
+                    _uiState.update { it.copy(adminBannerMessage = "Banner removido.") }
+                    loadAdminData()
+                    refresh()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(adminBannerMessage = error.message ?: "Não foi possível remover o banner.")
+                    }
+                }
+        }
+    }
+
+    fun clearAdminBannerMessage() {
+        _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
     fun loadAccountData() {
@@ -917,6 +1063,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     liveMessage = null,
                     activeLive = null,
                     adminData = null,
+                    adminBannerMediaUrl = null,
+                    adminBannerMediaType = "image",
+                    isAdminBannerUploading = false,
+                    isAdminBannerSaving = false,
+                    adminBannerMessage = null,
                     isAdmin = false,
                     effectiveTier = 0,
                     notifications = emptyList(),

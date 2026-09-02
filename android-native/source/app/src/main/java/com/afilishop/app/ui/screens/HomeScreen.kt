@@ -2,6 +2,7 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.view.LayoutInflater
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -87,13 +90,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.R
 import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
@@ -816,6 +822,7 @@ private fun BannerCarousel(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    var bannerMuted by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(banners.size) {
         if (banners.size < 2) return@LaunchedEffect
@@ -833,7 +840,7 @@ private fun BannerCarousel(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                itemsIndexed(banners, key = { _, item -> item.id }) { _, banner ->
+                itemsIndexed(banners, key = { _, item -> item.id }) { index, banner ->
                     Card(
                         onClick = {
                             val link = banner.linkUrl.orEmpty()
@@ -858,7 +865,12 @@ private fun BannerCarousel(
                             val media = banner.mediaUrl
                             if (!media.isNullOrBlank()) {
                                 if (banner.isVideo()) {
-                                    BannerVideo(media)
+                                    BannerVideo(
+                                        url = media,
+                                        isActive = index == listState.firstVisibleItemIndex,
+                                        muted = bannerMuted,
+                                        onToggleMuted = { bannerMuted = !bannerMuted },
+                                    )
                                 } else {
                                     AsyncImage(
                                         model = media,
@@ -939,31 +951,78 @@ private fun BannerCarousel(
 }
 
 @Composable
-private fun BannerVideo(url: String) {
+private fun BannerVideo(
+    url: String,
+    isActive: Boolean,
+    muted: Boolean,
+    onToggleMuted: () -> Unit,
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appInForeground by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            playWhenReady = true
+            volume = if (muted) 0f else 1f
+            playWhenReady = false
             prepare()
         }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> appInForeground = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> appInForeground = false
+
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(player, isActive, muted, appInForeground) {
+        player.volume = if (muted) 0f else 1f
+        player.playWhenReady = isActive && appInForeground
+        if (isActive && appInForeground) player.play() else player.pause()
     }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    AndroidView(
-        factory = {
-            PlayerView(it).apply {
-                useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                this.player = player
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(22.dp)),
+    ) {
+        AndroidView(
+            factory = {
+                (LayoutInflater.from(it).inflate(R.layout.view_banner_player, null) as PlayerView).apply {
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+                .size(36.dp),
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.38f),
+            contentColor = Color.White,
+        ) {
+            IconButton(onClick = onToggleMuted) {
+                Icon(
+                    imageVector = if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                    contentDescription = if (muted) "Ativar som do banner" else "Silenciar banner",
+                    modifier = Modifier.size(18.dp),
+                )
             }
-        },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxSize(),
-    )
+        }
+    }
 }
 
 @Composable
