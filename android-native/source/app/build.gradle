@@ -53,8 +53,8 @@ android {
         applicationId "com.afilishop.app"
         minSdk 26
         targetSdk 36
-        versionCode 13
-        versionName "1.4.2"
+        versionCode 14
+        versionName "1.4.3"
 
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
         def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
