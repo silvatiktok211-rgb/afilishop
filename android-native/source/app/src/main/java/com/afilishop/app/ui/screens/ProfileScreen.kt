@@ -415,7 +415,11 @@ fun ProfileScreen(
                 }
             }
 
-            if (state.isProfileLoading) {
+            val selectedContentIsEmpty = when (selectedTab) {
+                ProfileTab.VIDEOS -> profileVideos.isEmpty()
+                ProfileTab.PRODUCTS -> profileProducts.isEmpty()
+            }
+            if (state.isProfileLoading && selectedContentIsEmpty) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         "Carregando perfil…",

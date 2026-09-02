@@ -108,6 +108,7 @@ data class AfiliShopUiState(
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private var mediaUploadJob: Job? = null
+    private var socialProfileLoadJob: Job? = null
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
@@ -427,41 +428,84 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadSocialProfile(userId: String) {
         if (userId.isBlank()) return
-        val viewerId = _uiState.value.user?.id
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isProfileLoading = true,
-                    publicProfileId = userId,
-                    socialProfile = null,
-                    profileVideos = emptyList(),
-                    profileProducts = emptyList(),
-                )
-            }
-            val result = coroutineScope {
-                val profile = async { repository.loadProfile(userId) }
-                val videos = async { repository.loadProfileVideos(userId) }
-                val products = async { repository.loadProfileProducts(userId) }
-                val following = async {
-                    if (viewerId != null && viewerId != userId) {
-                        repository.isFollowing(viewerId, userId)
-                    } else false
+        val current = _uiState.value
+        val viewerId = current.user?.id
+        val isSameProfile = current.publicProfileId == userId
+        val cachedProfile = when {
+            isSameProfile -> current.socialProfile
+            viewerId == userId -> current.profile
+            else -> current.videos.firstOrNull { it.userId == userId }?.profile
+        }
+        val cachedVideos = if (isSameProfile && current.profileVideos.isNotEmpty()) {
+            current.profileVideos
+        } else {
+            current.videos.filter { it.userId == userId }
+        }
+        val cachedProducts = if (isSameProfile) current.profileProducts else emptyList()
+        val cachedFollowing = isSameProfile && current.isFollowingPublicProfile
+
+        socialProfileLoadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isProfileLoading = true,
+                publicProfileId = userId,
+                socialProfile = cachedProfile,
+                profileVideos = cachedVideos,
+                profileProducts = cachedProducts,
+                isFollowingPublicProfile = cachedFollowing,
+            )
+        }
+        socialProfileLoadJob = viewModelScope.launch {
+            coroutineScope {
+                launch {
+                    val freshProfile = repository.loadProfile(userId)
+                    if (freshProfile != null) {
+                        _uiState.update {
+                            if (it.publicProfileId == userId) it.copy(socialProfile = freshProfile) else it
+                        }
+                    }
                 }
-                SocialProfileSnapshot(
-                    profile = profile.await(),
-                    videos = videos.await(),
-                    products = products.await(),
-                    following = following.await(),
-                )
+                launch {
+                    val freshVideos = repository.loadProfileVideos(userId)
+                    _uiState.update {
+                        if (it.publicProfileId != userId) {
+                            it
+                        } else if (freshVideos.isNotEmpty() || cachedVideos.isEmpty()) {
+                            it.copy(profileVideos = freshVideos)
+                        } else {
+                            it
+                        }
+                    }
+                }
+                launch {
+                    val freshProducts = repository.loadProfileProducts(userId)
+                    _uiState.update {
+                        if (it.publicProfileId != userId) {
+                            it
+                        } else if (freshProducts.isNotEmpty() || cachedProducts.isEmpty()) {
+                            it.copy(profileProducts = freshProducts)
+                        } else {
+                            it
+                        }
+                    }
+                }
+                launch {
+                    val following = if (viewerId != null && viewerId != userId) {
+                        repository.isFollowing(viewerId, userId)
+                    } else {
+                        false
+                    }
+                    _uiState.update {
+                        if (it.publicProfileId == userId) {
+                            it.copy(isFollowingPublicProfile = following)
+                        } else {
+                            it
+                        }
+                    }
+                }
             }
             _uiState.update {
-                it.copy(
-                    socialProfile = result.profile,
-                    profileVideos = result.videos,
-                    profileProducts = result.products,
-                    isFollowingPublicProfile = result.following,
-                    isProfileLoading = false,
-                )
+                if (it.publicProfileId == userId) it.copy(isProfileLoading = false) else it
             }
         }
     }
@@ -1042,6 +1086,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun signOut() {
+        socialProfileLoadJob?.cancel()
+        socialProfileLoadJob = null
         viewModelScope.launch {
             repository.signOut()
             _uiState.update {
@@ -1109,11 +1155,4 @@ private data class AccountSnapshot(
     val favoriteIds: Set<String>,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
-)
-
-private data class SocialProfileSnapshot(
-    val profile: Profile?,
-    val videos: List<SocialVideo>,
-    val products: List<Product>,
-    val following: Boolean,
 )
