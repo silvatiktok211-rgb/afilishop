@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.3"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.4"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +542,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 14",
-              'versionName "1.4.3"',
+              "versionCode 15",
+              'versionName "1.4.4"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -672,6 +672,48 @@ jobs:
           for marker in ("Buscar produtos...", "BasicTextField", ".height(48.dp)"):
               if marker not in home_source:
                   raise SystemExit(f"Compact product search is missing {marker}")
+          for marker in (
+              "var bannerMuted by rememberSaveable { mutableStateOf(true) }",
+              "player.playWhenReady = isActive && appInForeground",
+              "Ativar som do banner",
+              "Lifecycle.Event.ON_PAUSE",
+              "LayoutInflater.from(it).inflate(R.layout.view_banner_player",
+          ):
+              if marker not in home_source:
+                  raise SystemExit(f"Lifecycle-safe banner video playback is missing {marker}")
+          banner_player_layout = pathlib.Path("app/src/main/res/layout/view_banner_player.xml").read_text()
+          for marker in ('app:surface_type="texture_view"', 'app:resize_mode="zoom"'):
+              if marker not in banner_player_layout:
+                  raise SystemExit(f"Clipped banner video surface is missing {marker}")
+
+          admin_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt").read_text()
+          for marker in (
+              "ActivityResultContracts.PickVisualMedia.ImageAndVideo",
+              "MAX_BANNER_BYTES",
+              "viewModel.adminCreateBanner",
+              "viewModel.adminDeleteBanner",
+              "Acesso restrito à conta administradora autorizada.",
+          ):
+              if marker not in admin_source:
+                  raise SystemExit(f"Protected in-app banner manager is missing {marker}")
+          view_model_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt").read_text()
+          for marker in (
+              "fun uploadAdminBannerMedia",
+              'action = "create_banner"',
+              'AdminActionRequest("delete_banner"',
+          ):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Android banner management action is missing {marker}")
+          admin_api_source = pathlib.Path("../../src/routes/api/mobile/admin.ts").read_text()
+          for marker in (
+              'payload.action === "create_banner"',
+              'payload.action === "delete_banner"',
+              '.eq("role", "admin")',
+              "created_by: auth.userId",
+              'supabaseAdmin.from("banners")',
+          ):
+              if marker not in admin_api_source:
+                  raise SystemExit(f"Server-enforced banner administration is missing {marker}")
 
           product_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/ProductDetailScreen.kt").read_text()
           for marker in ("item.profile?.displayName", "item.profile?.avatarUrl", "Usuário AfiliShop"):
@@ -728,21 +770,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Feed-Limpo-v1.4.3.apk"
-          tag="android-native-v1.4.3"
+          asset="AfiliShop-Banners-v1.4.4.apk"
+          tag="android-native-v1.4.4"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.3 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.4 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.3 preview" \
-              --title "AfiliShop Android v1.4.3" \
-              --notes "Prévia nativa com feed de vídeo imersivo, cabeçalho sobreposto, ações compactas e somente o botão central Postar no feed, sem atalhos flutuantes duplicados. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.4 preview" \
+              --title "AfiliShop Android v1.4.4" \
+              --notes "Prévia nativa com feed imersivo e banners em vídeo perfeitamente recortados, áudio controlável e gestão de banners protegida para administradores. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Feed-Limpo-v1.4.3.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Banners-v1.4.4.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -758,7 +800,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.3-preview
+          name: afilishop-native-v1.4.4-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1
