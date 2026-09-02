@@ -636,7 +636,7 @@ jobs:
               ".statusBarsPadding()",
               '"Para você"',
               ".width(22.dp)",
-              "Modifier.size(44.dp)",
+              "Modifier.size(40.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Immersive distraction-free video feed is missing {marker}")
