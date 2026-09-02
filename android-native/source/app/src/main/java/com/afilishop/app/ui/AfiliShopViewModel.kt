@@ -686,8 +686,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val current = _uiState.value
         if (!current.isAdmin) return
         val mediaUrl = current.adminBannerMediaUrl.orEmpty()
-        if (mediaUrl.isBlank() && title.isBlank()) {
-            _uiState.update { it.copy(adminBannerMessage = "Selecione uma mídia ou informe um título.") }
+        if (mediaUrl.isBlank()) {
+            _uiState.update { it.copy(adminBannerMessage = "Selecione uma imagem ou um vídeo para o banner.") }
             return
         }
         viewModelScope.launch {
