@@ -384,7 +384,7 @@ fun AdminScreen(
                             },
                             enabled = !state.isAdminBannerUploading &&
                                 !state.isAdminBannerSaving &&
-                                (!state.adminBannerMediaUrl.isNullOrBlank() || title.isNotBlank()),
+                                !state.adminBannerMediaUrl.isNullOrBlank(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             if (state.isAdminBannerSaving) {
