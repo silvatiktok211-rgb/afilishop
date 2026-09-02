@@ -207,6 +207,7 @@ fun AfiliShopApp(
         floatingActionButton = {
             if (
                 currentRoute in bottomRoutes &&
+                currentRoute != "videos" &&
                 (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
             ) {
                 AfiliFloatingActions(
