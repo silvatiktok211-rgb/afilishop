@@ -346,8 +346,11 @@ data class AdminUser(
 @Serializable
 data class AdminBanner(
     val id: String,
+    val type: String = "image",
     val title: String? = null,
+    val subtitle: String? = null,
     @SerialName("media_url") val mediaUrl: String? = null,
+    @SerialName("link_url") val linkUrl: String? = null,
     @SerialName("is_active") val isActive: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0
 )
@@ -367,8 +370,11 @@ data class AdminActionRequest(
     val id: String? = null,
     val userId: String? = null,
     val role: String? = null,
+    val type: String? = null,
     val title: String? = null,
+    val subtitle: String? = null,
     val mediaUrl: String? = null,
+    val linkUrl: String? = null,
     val isActive: Boolean? = null,
     val sortOrder: Int? = null
 )
