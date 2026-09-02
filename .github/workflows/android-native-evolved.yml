@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.4"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.5"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +542,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 15",
-              'versionName "1.4.4"',
+              "versionCode 16",
+              'versionName "1.4.5"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -661,6 +661,15 @@ jobs:
           for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
               if marker not in video_repository_source:
                   raise SystemExit(f"Video product metadata sync is missing {marker}")
+          recommendation_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/data/VideoRecommendationEngine.kt"
+          ).read_text()
+          for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank"):
+              if marker not in recommendation_source:
+                  raise SystemExit(f"For You recommendation signal is missing {marker}")
+          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)"):
+              if marker not in videos_source:
+                  raise SystemExit(f"Personalized compact video feed is missing {marker}")
 
           settings_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt").read_text()
           settings_detail_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AccountSettingsScreens.kt").read_text()
@@ -697,6 +706,9 @@ jobs:
               if marker not in admin_source:
                   raise SystemExit(f"Protected in-app banner manager is missing {marker}")
           view_model_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt").read_text()
+          for marker in ("socialProfileLoadJob", "cachedVideos", "profileVideos = freshVideos"):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Fast cached profile loading is missing {marker}")
           for marker in (
               "fun uploadAdminBannerMedia",
               'action = "create_banner"',
@@ -770,21 +782,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Banners-v1.4.4.apk"
-          tag="android-native-v1.4.4"
+          asset="AfiliShop-Final-v1.4.5.apk"
+          tag="android-native-v1.4.5"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.4 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.5 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.4 preview" \
-              --title "AfiliShop Android v1.4.4" \
-              --notes "Prévia nativa com feed imersivo e banners em vídeo perfeitamente recortados, áudio controlável e gestão de banners protegida para administradores. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.5 preview" \
+              --title "AfiliShop Android v1.4.5" \
+              --notes "Prévia nativa com perfil rápido, feed Para você personalizado, ícones compactos, banners em vídeo com áudio e gestão protegida para administradores. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Banners-v1.4.4.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.5.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -800,7 +812,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.4-preview
+          name: afilishop-native-v1.4.5-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

@@ -112,6 +112,7 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.VideoFeedRepository
+import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -133,10 +134,22 @@ fun VideosScreen(
     onBack: (() -> Unit)? = null,
     onLogin: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val feedRepository = remember { VideoFeedRepository() }
-    var videos by remember(creatorUserId) { mutableStateOf<List<SocialVideo>>(emptyList()) }
-    var loading by remember(creatorUserId) { mutableStateOf(true) }
+    val recommendationEngine = remember(state.user?.id) {
+        VideoRecommendationEngine(context, state.user?.id)
+    }
+    val viewedThisSession = remember(state.user?.id) { mutableSetOf<String>() }
+    val initialVideos = remember(creatorUserId, state.user?.id) {
+        when {
+            creatorUserId == null -> recommendationEngine.rank(state.videos)
+            state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
+            else -> state.videos.filter { it.userId == creatorUserId }
+        }
+    }
+    var videos by remember(creatorUserId) { mutableStateOf(initialVideos) }
+    var loading by remember(creatorUserId) { mutableStateOf(initialVideos.isEmpty()) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -189,11 +202,18 @@ fun VideosScreen(
     }
 
     LaunchedEffect(creatorUserId) {
-        loading = true
-        videos = feedRepository.loadVideos(
+        if (videos.isEmpty()) loading = true
+        val refreshedVideos = feedRepository.loadVideos(
             limit = if (creatorUserId == null) 40 else 100,
             creatorUserId = creatorUserId,
         )
+        if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
+            videos = if (creatorUserId == null) {
+                recommendationEngine.rank(refreshedVideos)
+            } else {
+                refreshedVideos
+            }
+        }
         loading = false
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
@@ -261,6 +281,17 @@ fun VideosScreen(
                 onDelete = {
                     viewModel.deleteOwnVideo(video.id)
                     videos = videos.filterNot { it.id == video.id }
+                },
+                onQualifiedView = {
+                    if (creatorUserId == null && viewedThisSession.add(video.id)) {
+                        recommendationEngine.recordWatch(video)
+                        val keepThrough = (page + 1).coerceAtMost(videos.size)
+                        videos = videos.take(keepThrough) +
+                            recommendationEngine.rank(videos.drop(keepThrough))
+                    }
+                },
+                onPositiveSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordLike(video)
                 },
             )
         }
@@ -357,6 +388,8 @@ private fun VideoFeedItem(
     onReport: (String) -> Unit,
     onBlock: () -> Unit,
     onDelete: () -> Unit,
+    onQualifiedView: () -> Unit,
+    onPositiveSignal: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -381,6 +414,7 @@ private fun VideoFeedItem(
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
     var showProductCard by remember(video.id) { mutableStateOf(false) }
+    val currentOnQualifiedView by androidx.compose.runtime.rememberUpdatedState(onQualifiedView)
     val isOwner = state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -402,6 +436,12 @@ private fun VideoFeedItem(
         if (isActive && isAppForeground && hasProduct) {
             delay(1_000)
             showProductCard = true
+        }
+    }
+    LaunchedEffect(video.id, isActive, isAppForeground, paused) {
+        if (isActive && isAppForeground && !paused) {
+            delay(2_500)
+            currentOnQualifiedView()
         }
     }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
@@ -482,6 +522,7 @@ private fun VideoFeedItem(
                                 liked = true
                                 likes += 1
                                 viewModel.toggleVideoLike(video.id)
+                                onPositiveSignal()
                             }
                             heartBurst = true
                         }
@@ -732,44 +773,45 @@ private fun VideoFeedItem(
                                 liked = !liked
                                 likes = (likes + if (liked) 1 else -1).coerceAtLeast(0)
                                 viewModel.toggleVideoLike(video.id)
+                                if (liked) onPositiveSignal()
                             }
                         },
                         enabled = state.user != null,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Curtir",
                             tint = if (liked) Color(0xFFFF6A00) else Color.White,
-                            modifier = Modifier.size(27.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = onComments,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(27.dp))
+                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                     Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = ::shareVideo,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
                     }
                     Spacer(Modifier.height(5.dp))
                     IconButton(
                         onClick = { muted = !muted },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                             if (muted) "Ativar som" else "Silenciar",
                             tint = Color.White,
-                            modifier = Modifier.size(25.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

@@ -431,7 +431,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to limit.coerceIn(1, 200).toString(),
             ))
-            attachVideoProfiles(videos)
+            videos
         }.getOrElse { emptyList() }
     }
 
