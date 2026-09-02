@@ -99,12 +99,12 @@ export const Route = createFileRoute("/api/mobile/admin")({
           } else if (payload.action === "create_banner") {
             const title = optionalText(payload.title);
             const mediaUrl = optionalText(payload.mediaUrl);
-            if (!title && !mediaUrl) {
-              return Response.json({ ok: false, error: "banner_media_or_title_required" }, { status: 400 });
+            if (!mediaUrl) {
+              return Response.json({ ok: false, error: "banner_media_required" }, { status: 400 });
             }
             const { error } = await supabaseAdmin.from("banners").insert({
               type: payload.type === "video" ? "video" : "image",
-              media_url: mediaUrl ?? null,
+              media_url: mediaUrl,
               title: title ?? null,
               subtitle: optionalText(payload.subtitle) ?? null,
               link_url: optionalText(payload.linkUrl) ?? null,
@@ -117,11 +117,25 @@ export const Route = createFileRoute("/api/mobile/admin")({
             });
             if (error) throw error;
           } else if (payload.action === "update_banner" && payload.id) {
-            const update: Record<string, string | number | boolean | null> = {};
+            const update: {
+              type?: string;
+              title?: string | null;
+              subtitle?: string | null;
+              media_url?: string;
+              link_url?: string | null;
+              is_active?: boolean;
+              sort_order?: number;
+            } = {};
             if (payload.type !== undefined) update.type = payload.type === "video" ? "video" : "image";
             if (payload.title !== undefined) update.title = optionalText(payload.title) ?? null;
             if (payload.subtitle !== undefined) update.subtitle = optionalText(payload.subtitle) ?? null;
-            if (payload.mediaUrl !== undefined) update.media_url = optionalText(payload.mediaUrl) ?? null;
+            if (payload.mediaUrl !== undefined) {
+              const mediaUrl = optionalText(payload.mediaUrl);
+              if (!mediaUrl) {
+                return Response.json({ ok: false, error: "banner_media_required" }, { status: 400 });
+              }
+              update.media_url = mediaUrl;
+            }
             if (payload.linkUrl !== undefined) update.link_url = optionalText(payload.linkUrl) ?? null;
             if (payload.isActive !== undefined) update.is_active = payload.isActive;
             if (typeof payload.sortOrder === "number" && Number.isFinite(payload.sortOrder)) {
