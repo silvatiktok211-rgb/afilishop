@@ -86,7 +86,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -289,11 +288,14 @@ fun VideosScreen(
                     videos = videos.filterNot { it.id == video.id }
                 },
                 onQualifiedView = {
-                    if (creatorUserId == null && viewedThisSession.add(video.id)) {
-                        recommendationEngine.recordWatch(video)
-                        val keepThrough = (page + 1).coerceAtMost(videos.size)
-                        videos = videos.take(keepThrough) +
-                            recommendationEngine.rank(videos.drop(keepThrough))
+                    if (viewedThisSession.add(video.id)) {
+                        viewModel.recordVideoView(video.id)
+                        if (creatorUserId == null) {
+                            recommendationEngine.recordWatch(video)
+                            val keepThrough = (page + 1).coerceAtMost(videos.size)
+                            videos = videos.take(keepThrough) +
+                                recommendationEngine.rank(videos.drop(keepThrough))
+                        }
                     }
                 },
                 onPositiveSignal = {
@@ -409,8 +411,13 @@ private fun VideoFeedItem(
         }
     }
 
-    var liked by remember(video.id) { mutableStateOf(false) }
+    var liked by remember(video.id, state.user?.id) {
+        mutableStateOf(video.id in state.likedVideoIds)
+    }
     var likes by remember(video.id) { mutableIntStateOf(video.likesCount ?: 0) }
+    var comments by remember(video.id) { mutableIntStateOf(video.commentsCount ?: 0) }
+    var shares by remember(video.id) { mutableIntStateOf(video.sharesCount) }
+    var likePending by remember(video.id) { mutableStateOf(false) }
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
@@ -430,6 +437,20 @@ private fun VideoFeedItem(
     val productTitle = video.productTitle ?: video.product?.title
     val productPrice = video.productPrice ?: video.product?.price
     val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
+    val currentVideo = state.videos.firstOrNull { it.id == video.id }
+        ?: state.profileVideos.firstOrNull { it.id == video.id }
+
+    LaunchedEffect(
+        state.likedVideoIds,
+        currentVideo?.likesCount,
+        currentVideo?.commentsCount,
+        currentVideo?.sharesCount,
+    ) {
+        liked = video.id in state.likedVideoIds
+        likes = currentVideo?.likesCount ?: video.likesCount ?: 0
+        comments = currentVideo?.commentsCount ?: video.commentsCount ?: 0
+        shares = currentVideo?.sharesCount ?: video.sharesCount
+    }
 
     LaunchedEffect(isActive) {
         if (isActive) {
@@ -531,7 +552,27 @@ private fun VideoFeedItem(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareUrl)
         }
+        viewModel.recordVideoShare(video.id)
         context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
+    }
+
+    fun requestLike() {
+        if (state.user == null || likePending) return
+        val previousLiked = liked
+        val previousLikes = likes
+        liked = !previousLiked
+        likes = (likes + if (liked) 1 else -1).coerceAtLeast(0)
+        likePending = true
+        viewModel.toggleVideoLike(video.id) { result ->
+            likePending = false
+            result.onSuccess { added ->
+                liked = added
+                if (added) onPositiveSignal()
+            }.onFailure {
+                liked = previousLiked
+                likes = previousLikes
+            }
+        }
     }
 
     fun openProduct() {
@@ -553,13 +594,8 @@ private fun VideoFeedItem(
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
-                        if (state.user != null) {
-                            if (!liked) {
-                                liked = true
-                                likes += 1
-                                viewModel.toggleVideoLike(video.id)
-                                onPositiveSignal()
-                            }
+                        if (state.user != null && !liked) {
+                            requestLike()
                             heartBurst = true
                         }
                     },
@@ -715,15 +751,20 @@ private fun VideoFeedItem(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))))
-                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 100.dp),
+                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 36.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         video.profile?.displayName ?: "Criador AfiliShop",
                         color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.92f),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 7f,
+                            ),
+                        ),
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable(
                             enabled = !video.userId.isNullOrBlank(),
@@ -736,7 +777,13 @@ private fun VideoFeedItem(
                         Text(
                             video.caption,
                             color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.96f),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 7f,
+                                ),
+                            ),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -825,12 +872,12 @@ private fun VideoFeedItem(
                 }
 
                 Column(
-                    modifier = Modifier.padding(bottom = 52.dp),
+                    modifier = Modifier.padding(bottom = 56.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(Color.White)
                             .clickable(
@@ -858,40 +905,34 @@ private fun VideoFeedItem(
                     }
                     Spacer(Modifier.height(10.dp))
                     IconButton(
-                        onClick = {
-                            if (state.user != null) {
-                                liked = !liked
-                                likes = (likes + if (liked) 1 else -1).coerceAtLeast(0)
-                                viewModel.toggleVideoLike(video.id)
-                                if (liked) onPositiveSignal()
-                            }
-                        },
-                        enabled = state.user != null,
-                        modifier = Modifier.size(40.dp),
+                        onClick = ::requestLike,
+                        enabled = state.user != null && !likePending,
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Curtir",
                             tint = if (liked) Color(0xFFFF6A00) else Color.White,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
                     Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = onComments,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
-                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
-                    Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(compactCount(comments), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = ::shareVideo,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
-                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
+                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
+                    Text(compactCount(shares), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

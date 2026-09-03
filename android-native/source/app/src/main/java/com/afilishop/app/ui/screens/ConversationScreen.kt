@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ fun ConversationScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { CommunityRepository(context) }
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var conversation by remember { mutableStateOf<CommunityConversation?>(null) }
@@ -83,6 +85,7 @@ fun ConversationScreen(
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var accepting by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(repository) {
         onDispose { repository.close() }
@@ -203,9 +206,12 @@ fun ConversationScreen(
                         Button(
                             onClick = {
                                 accepting = true
-                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                scope.launch {
                                     if (repository.acceptConversation(conversationId)) {
                                         conversation = repository.loadConversation(conversationId)
+                                        sendError = null
+                                    } else {
+                                        sendError = "Não foi possível aceitar a solicitação. Tente novamente."
                                     }
                                     accepting = false
                                 }
@@ -268,11 +274,16 @@ fun ConversationScreen(
                         val text = content.trim()
                         if (text.isBlank() || !canSend || sending) return@IconButton
                         sending = true
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                            if (repository.sendMessage(conversationId, text)) {
-                                content = ""
-                                messages = repository.loadMessages(conversationId)
-                            }
+                        sendError = null
+                        scope.launch {
+                            repository.sendMessage(conversationId, text)
+                                .onSuccess {
+                                    content = ""
+                                    messages = repository.loadMessages(conversationId)
+                                }
+                                .onFailure {
+                                    sendError = it.message ?: "Não foi possível enviar a mensagem."
+                                }
                             sending = false
                         }
                     },
@@ -284,6 +295,14 @@ fun ConversationScreen(
                         tint = if (canSend && content.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            sendError?.let { error ->
+                Text(
+                    error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
         }
     }

@@ -89,6 +89,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
@@ -108,6 +109,21 @@ internal data class BundledContentSnapshot(
     val planFeatures: List<PlanFeature> = emptyList(),
     val siteSettings: List<JsonObject> = emptyList(),
     val contentSettings: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+private data class VideoViewEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("progress_pct") val progressPercent: Int = 10,
+    val completed: Boolean = false,
+)
+
+@Serializable
+private data class VideoShareEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    val channel: String = "android",
 )
 
 class AfiliShopRepository(context: Context) {
@@ -628,8 +644,40 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
         val exists = getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
-        if (exists) deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+        val changed = if (exists) {
+            deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId"))
+        } else {
+            postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+        }
+        if (!changed) error("Não foi possível atualizar a curtida.")
         !exists
+    }
+
+    suspend fun loadLikedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getAllTable<VideoLikeRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrElse { emptySet() }
+    }
+
+    suspend fun recordVideoView(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_view_events",
+            VideoViewEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
+    }
+
+    suspend fun recordVideoShare(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_shares",
+            VideoShareEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
@@ -1036,6 +1084,17 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", if (onConflict == null) "return=minimal" else "resolution=merge-duplicates,return=minimal")
             onConflict?.let { url.parameters.append("on_conflict", it) }
+            setBody(wireJson.encodeToString(payload))
+        }
+        return response.status.value in 200..299
+    }
+
+    private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean {
+        val response = client.post("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            bearerAuth(session?.accessToken ?: anonKey)
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
             setBody(wireJson.encodeToString(payload))
         }
         return response.status.value in 200..299

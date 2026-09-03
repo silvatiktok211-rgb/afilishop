@@ -9,6 +9,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "supabase/migrations/**"
       - ".github/workflows/android-native-evolved.yml"
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "supabase/migrations/**"
       - ".github/workflows/android-native-evolved.yml"
 
 permissions:
@@ -234,7 +236,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.6"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.7"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +544,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 17",
-              'versionName "1.4.6"',
+              "versionCode 18",
+              'versionName "1.4.7"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -636,7 +638,7 @@ jobs:
               ".statusBarsPadding()",
               '"Para você"',
               ".width(22.dp)",
-              "Modifier.size(40.dp)",
+              "Modifier.size(44.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Immersive distraction-free video feed is missing {marker}")
@@ -667,7 +669,7 @@ jobs:
           for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank"):
               if marker not in recommendation_source:
                   raise SystemExit(f"For You recommendation signal is missing {marker}")
-          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)"):
+          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(28.dp)"):
               if marker not in videos_source:
                   raise SystemExit(f"Personalized compact video feed is missing {marker}")
 
@@ -708,11 +710,63 @@ jobs:
               "videoSize.pixelWidthHeightRatio",
               "AspectRatioFrameLayout.RESIZE_MODE_ZOOM",
               "Não foi possível carregar o vídeo.",
-              "modifier = Modifier.padding(bottom = 52.dp)",
-              ".size(42.dp)",
+              "modifier = Modifier.padding(bottom = 56.dp)",
+              ".size(44.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"TikTok-aligned resilient video feed is missing {marker}")
+
+          for marker in (
+              "recordVideoView(video.id)",
+              "recordVideoShare(video.id)",
+              "state.likedVideoIds",
+              "compactCount(comments)",
+              "compactCount(shares)",
+              "Modifier.size(27.dp)",
+              "Modifier.size(26.dp)",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"Live video counters or social actions are missing {marker}")
+          if "Brush.verticalGradient" in videos_source:
+              raise SystemExit("Video description still uses the oversized black gradient bar")
+
+          community_repository = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/data/CommunityRepository.kt"
+          ).read_text()
+          for marker in (
+              "rpc/send_community_message",
+              "rpc/accept_conversation",
+              "rpc/mark_conversation_read",
+              "friendlyChatError",
+              "profiles_public",
+          ):
+              if marker not in community_repository:
+                  raise SystemExit(f"Reliable community chat is missing {marker}")
+
+          account_settings_repository = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt"
+          ).read_text()
+          for marker in ("chat_privacy", "setChatPrivacy", "CHAT_PRIVACY_MUTUALS", "CHAT_PRIVACY_NOBODY"):
+              if marker not in account_settings_repository + settings_source:
+                  raise SystemExit(f"Chat privacy control is missing {marker}")
+
+          migration_source = pathlib.Path(
+              "../../supabase/migrations/20260903200000_android_social_chat_privacy_and_metrics.sql"
+          ).read_text()
+          for marker in (
+              "send_community_message",
+              "can_message_user",
+              "sync_video_views_count",
+              "sync_video_shares_count",
+              "notify_on_product_comment",
+              "trg_notify_on_video_like",
+              "trg_after_message_insert",
+          ):
+              if marker not in migration_source:
+                  raise SystemExit(f"Social database integrity is missing {marker}")
+          for marker in ("loadLikedVideoIds", "recordVideoView", "recordVideoShare", "postSocialEvent"):
+              if marker not in repository_source:
+                  raise SystemExit(f"Android social persistence is missing {marker}")
 
           admin_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt").read_text()
           for marker in (
@@ -801,21 +855,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.6.apk"
-          tag="android-native-v1.4.6"
+          asset="AfiliShop-Final-v1.4.7.apk"
+          tag="android-native-v1.4.7"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.6 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.7 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.6 preview" \
-              --title "AfiliShop Android v1.4.6" \
-              --notes "Prévia nativa com banner em vídeo até o final, feed com PlayerView estável e ações alinhadas ao padrão TikTok, além do botão Postar sem artefato quadrado. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.7 preview" \
+              --title "AfiliShop Android v1.4.7" \
+              --notes "Prévia nativa com chat corrigido e privacidade, notificações sociais, contadores reais de visualizações/curtidas/comentários/compartilhamentos e feed polido sem a faixa preta de descrição. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.6.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.7.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -831,7 +885,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.6-preview
+          name: afilishop-native-v1.4.7-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1
