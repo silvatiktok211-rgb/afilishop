@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.5"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.6"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +542,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 16",
-              'versionName "1.4.5"',
+              "versionCode 17",
+              'versionName "1.4.6"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -653,7 +653,7 @@ jobs:
               "if (videoMode) Color.Black",
               "height(if (videoMode) 64.dp else 72.dp)",
               "if (videoMode) 22.dp else 23.dp",
-              "RoundedCornerShape(9.dp)",
+              ".size(if (videoMode) 46.dp else 58.dp)",
           ):
               if marker not in bottom_bar_source:
                   raise SystemExit(f"Focused TikTok-scale video navigation is missing {marker}")
@@ -687,6 +687,9 @@ jobs:
               "Ativar som do banner",
               "Lifecycle.Event.ON_PAUSE",
               "LayoutInflater.from(it).inflate(R.layout.view_banner_player",
+              "Player.REPEAT_MODE_OFF",
+              "Player.STATE_ENDED",
+              "onEnded =",
           ):
               if marker not in home_source:
                   raise SystemExit(f"Lifecycle-safe banner video playback is missing {marker}")
@@ -694,6 +697,22 @@ jobs:
           for marker in ('app:surface_type="texture_view"', 'app:resize_mode="zoom"'):
               if marker not in banner_player_layout:
                   raise SystemExit(f"Clipped banner video surface is missing {marker}")
+
+          feed_player_layout = pathlib.Path("app/src/main/res/layout/view_video_feed_player.xml").read_text()
+          for marker in ('app:surface_type="texture_view"', 'app:resize_mode="fit"', 'app:shutter_background_color="@android:color/transparent"'):
+              if marker not in feed_player_layout:
+                  raise SystemExit(f"Stable adaptive video feed surface is missing {marker}")
+          for marker in (
+              "R.layout.view_video_feed_player",
+              ".blur(28.dp)",
+              "videoSize.pixelWidthHeightRatio",
+              "AspectRatioFrameLayout.RESIZE_MODE_ZOOM",
+              "Não foi possível carregar o vídeo.",
+              "modifier = Modifier.padding(bottom = 52.dp)",
+              ".size(42.dp)",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"TikTok-aligned resilient video feed is missing {marker}")
 
           admin_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt").read_text()
           for marker in (
@@ -782,21 +801,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.5.apk"
-          tag="android-native-v1.4.5"
+          asset="AfiliShop-Final-v1.4.6.apk"
+          tag="android-native-v1.4.6"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.5 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.6 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.5 preview" \
-              --title "AfiliShop Android v1.4.5" \
-              --notes "Prévia nativa com perfil rápido, feed Para você personalizado, ícones compactos, banners em vídeo com áudio e gestão protegida para administradores. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.6 preview" \
+              --title "AfiliShop Android v1.4.6" \
+              --notes "Prévia nativa com banner em vídeo até o final, feed com PlayerView estável e ações alinhadas ao padrão TikTok, além do botão Postar sem artefato quadrado. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.5.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.6.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -812,7 +831,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.5-preview
+          name: afilishop-native-v1.4.6-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

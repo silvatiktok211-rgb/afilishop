@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -164,18 +163,14 @@ private fun BottomItem(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = if (videoMode) 5.dp else (-14).dp)
-                    .size(
-                        width = if (videoMode) 50.dp else 58.dp,
-                        height = if (videoMode) 34.dp else 58.dp,
-                    )
+                    .offset(y = if (videoMode) 1.dp else (-14).dp)
+                    .size(if (videoMode) 46.dp else 58.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationY = lift
-                        shadowElevation = 6f + (selectedProgress * 8f)
                     },
-                shape = if (videoMode) RoundedCornerShape(9.dp) else CircleShape,
+                shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
                 shadowElevation = if (videoMode) 2.dp else 9.dp,
                 border = BorderStroke(
@@ -188,7 +183,7 @@ private fun BottomItem(
                     contentDescription = item.label,
                     tint = Color.White,
                     modifier = Modifier
-                        .padding(if (videoMode) 7.dp else 14.dp)
+                        .padding(if (videoMode) 11.dp else 14.dp)
                         .graphicsLayer { rotationZ = rotation },
                 )
             }

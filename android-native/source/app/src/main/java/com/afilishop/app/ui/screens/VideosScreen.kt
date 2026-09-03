@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,8 +55,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -82,11 +82,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -105,12 +107,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
@@ -406,7 +412,6 @@ private fun VideoFeedItem(
     var liked by remember(video.id) { mutableStateOf(false) }
     var likes by remember(video.id) { mutableIntStateOf(video.likesCount ?: 0) }
     var paused by remember(video.id) { mutableStateOf(false) }
-    var muted by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
     var menuExpanded by remember(video.id) { mutableStateOf(false) }
@@ -414,6 +419,10 @@ private fun VideoFeedItem(
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
     var showProductCard by remember(video.id) { mutableStateOf(false) }
+    var playbackError by remember(video.id) { mutableStateOf(false) }
+    var videoResizeMode by remember(video.id) {
+        mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    }
     val currentOnQualifiedView by androidx.compose.runtime.rememberUpdatedState(onQualifiedView)
     val isOwner = state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
@@ -444,7 +453,6 @@ private fun VideoFeedItem(
             currentOnQualifiedView()
         }
     }
-    LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
     LaunchedEffect(heartBurst) {
         if (heartBurst) {
@@ -452,7 +460,35 @@ private fun VideoFeedItem(
             heartBurst = false
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val ratio = if (videoSize.height > 0) {
+                    videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio / videoSize.height.toFloat()
+                } else {
+                    0f
+                }
+                videoResizeMode = if (ratio in 0.50f..0.68f) {
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                } else {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = true
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) playbackError = false
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
 
     if (showReport) {
         ReportReasonDialog(
@@ -538,18 +574,53 @@ private fun VideoFeedItem(
                 )
             },
     ) {
+        AsyncImage(
+            model = video.thumbnailUrl ?: video.videoUrl,
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.16f
+                    scaleY = 1.16f
+                }
+                .blur(28.dp),
+            contentScale = ContentScale.Crop,
+            alpha = 0.54f,
+        )
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
+
         AndroidView(
             factory = {
-                PlayerView(it).apply {
+                (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as PlayerView).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = videoResizeMode
                     this.player = player
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
             },
             modifier = Modifier.fillMaxSize(),
-            update = { it.player = player },
+            update = {
+                it.player = player
+                it.resizeMode = videoResizeMode
+            },
         )
+
+        if (playbackError) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Não foi possível carregar o vídeo.", color = Color.White)
+                TextButton(
+                    onClick = {
+                        playbackError = false
+                        player.prepare()
+                        if (isActive && isAppForeground && !paused) player.play()
+                    },
+                ) { Text("Tentar novamente", color = Color.White) }
+            }
+        }
 
         AnimatedVisibility(
             visible = heartBurst,
@@ -649,29 +720,16 @@ private fun VideoFeedItem(
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onProfile,
+                    Text(
+                        video.profile?.displayName ?: "Criador AfiliShop",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(
                             enabled = !video.userId.isNullOrBlank(),
-                            modifier = Modifier.size(38.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
-                        ) {
-                            if (!video.profile?.avatarUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = video.profile?.avatarUrl,
-                                    contentDescription = "Perfil",
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else Icon(Icons.Default.Person, "Perfil", tint = Color.White)
-                        }
-                        Text(
-                            video.profile?.displayName ?: "Criador AfiliShop",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
+                            onClick = onProfile,
+                        ),
+                    )
 
                     if (!video.caption.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -766,7 +824,39 @@ private fun VideoFeedItem(
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.padding(bottom = 52.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(
+                                enabled = !video.userId.isNullOrBlank(),
+                                onClick = onProfile,
+                            )
+                            .padding(2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!video.profile?.avatarUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = video.profile?.avatarUrl,
+                                contentDescription = "Abrir perfil",
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF232323)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Default.Person, "Abrir perfil", tint = Color.White, modifier = Modifier.size(23.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     IconButton(
                         onClick = {
                             if (state.user != null) {
@@ -787,7 +877,7 @@ private fun VideoFeedItem(
                         )
                     }
                     Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    Spacer(Modifier.height(5.dp))
+                    Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = onComments,
                         modifier = Modifier.size(40.dp),
@@ -795,24 +885,12 @@ private fun VideoFeedItem(
                         Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                     Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    Spacer(Modifier.height(5.dp))
+                    Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = ::shareVideo,
                         modifier = Modifier.size(40.dp),
                     ) {
                         Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    IconButton(
-                        onClick = { muted = !muted },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            if (muted) "Ativar som" else "Silenciar",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
                     }
                 }
             }

@@ -72,6 +72,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,6 +109,7 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -822,13 +825,17 @@ private fun BannerCarousel(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val carouselScope = rememberCoroutineScope()
     var bannerMuted by rememberSaveable { mutableStateOf(true) }
+    val activeIndex = listState.firstVisibleItemIndex.coerceIn(0, banners.lastIndex.coerceAtLeast(0))
 
-    LaunchedEffect(banners.size) {
+    LaunchedEffect(banners, activeIndex) {
         if (banners.size < 2) return@LaunchedEffect
-        while (true) {
+        val activeBanner = banners.getOrNull(activeIndex) ?: return@LaunchedEffect
+        if (!activeBanner.isVideo()) {
             delay(5_000)
-            val next = (listState.firstVisibleItemIndex + 1) % banners.size
+            if (listState.firstVisibleItemIndex != activeIndex) return@LaunchedEffect
+            val next = (activeIndex + 1) % banners.size
             listState.animateScrollToItem(next)
         }
     }
@@ -870,6 +877,13 @@ private fun BannerCarousel(
                                         isActive = index == listState.firstVisibleItemIndex,
                                         muted = bannerMuted,
                                         onToggleMuted = { bannerMuted = !bannerMuted },
+                                        onEnded = {
+                                            if (banners.size > 1 && index == listState.firstVisibleItemIndex) {
+                                                carouselScope.launch {
+                                                    listState.animateScrollToItem((index + 1) % banners.size)
+                                                }
+                                            }
+                                        },
                                     )
                                 } else {
                                     AsyncImage(
@@ -956,16 +970,19 @@ private fun BannerVideo(
     isActive: Boolean,
     muted: Boolean,
     onToggleMuted: () -> Unit,
+    onEnded: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var appInForeground by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
+    var wasActive by remember(url) { mutableStateOf(false) }
+    val currentOnEnded by rememberUpdatedState(onEnded)
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = Player.REPEAT_MODE_OFF
             volume = if (muted) 0f else 1f
             playWhenReady = false
             prepare()
@@ -985,11 +1002,22 @@ private fun BannerVideo(
     }
     LaunchedEffect(player, isActive, muted, appInForeground) {
         player.volume = if (muted) 0f else 1f
+        if (isActive && !wasActive) player.seekTo(0)
+        wasActive = isActive
         player.playWhenReady = isActive && appInForeground
         if (isActive && appInForeground) player.play() else player.pause()
     }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) currentOnEnded()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
     Box(
         modifier = Modifier
