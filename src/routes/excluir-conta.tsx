@@ -6,8 +6,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-// @ts-expect-error The TanStack/Vite build regenerates routeTree.gen.ts after
-// discovering this new literal route; the standalone TypeScript check runs first.
 export const Route = createFileRoute("/excluir-conta")({ component: DeleteAccountPage });
 
 function DeleteAccountPage() {
