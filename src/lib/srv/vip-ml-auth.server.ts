@@ -193,7 +193,9 @@ async function resolveCatalogWithPreferredItem(db: SupabaseLike, catalogId: stri
     proxyJson(db, `/products/${id}/items?limit=20`),
   ]);
   if (!product || !offers) return null;
-  const offer = chooseOffer(offers, preferredItemId);
+  // Sem item preferido, o preço correto é o da oferta vencedora (buy box),
+  // que é a que o comprador realmente vê na página do produto.
+  const offer = chooseOffer(offers, preferredItemId || normalizeMLB(product?.buy_box_winner?.item_id || product?.buy_box_winner?.id));
   return offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
 }
 
