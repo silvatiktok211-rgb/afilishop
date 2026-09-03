@@ -2,8 +2,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
-// @ts-expect-error The TanStack/Vite build regenerates routeTree.gen.ts after
-// discovering this new literal route; the standalone TypeScript check runs first.
 export const Route = createFileRoute("/privacidade")({ component: PrivacyPage });
 
 function PrivacyPage() {

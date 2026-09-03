@@ -20,6 +20,11 @@ function positive(value: unknown): number {
 }
 
 async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
+  // Sem token válido a API do ML responde 401 em tudo (busca por nome e preço).
+  try {
+    const { ensureMLTokenFresh } = await import("@/lib/srv/ml-token-guard.server");
+    await ensureMLTokenFresh();
+  } catch {}
   const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
   if (requestError || !requestId) return null;
 
@@ -188,7 +193,9 @@ async function resolveCatalogWithPreferredItem(db: SupabaseLike, catalogId: stri
     proxyJson(db, `/products/${id}/items?limit=20`),
   ]);
   if (!product || !offers) return null;
-  const offer = chooseOffer(offers, preferredItemId);
+  // Sem item preferido, o preço correto é o da oferta vencedora (buy box),
+  // que é a que o comprador realmente vê na página do produto.
+  const offer = chooseOffer(offers, preferredItemId || normalizeMLB(product?.buy_box_winner?.item_id || product?.buy_box_winner?.id));
   return offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
 }
 
@@ -225,7 +232,7 @@ async function findCatalogForItem(db: SupabaseLike, itemId: string, queryHint: s
     // do próprio link (slug) para não deixar o usuário sem resultado.
     const score = relevance(String(product?.name || row?.name || ""), queryHint);
     if (score > fallbackScore && score >= 0.7) {
-      const offer = chooseOffer(offers);
+      const offer = chooseOffer(offers, normalizeMLB(product?.buy_box_winner?.item_id || product?.buy_box_winner?.id));
       const candidate = offer ? productFromCatalogOffer(product, offer, sourceUrl) : null;
       if (candidate) { fallback = candidate; fallbackScore = score; }
     }
@@ -368,10 +375,11 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
     if (!catalogId) return null;
     const offers = await proxyJson(db, `/products/${catalogId}/items?limit=20`);
     if (!offers) return null;
-    const offer = chooseOffer(offers);
-    if (!offer) return null;
     const product = row?.pictures ? row : await proxyJson(db, `/products/${catalogId}`);
-    return product ? productFromCatalogOffer(product, offer) : null;
+    if (!product) return null;
+    const offer = chooseOffer(offers, normalizeMLB(product?.buy_box_winner?.item_id || product?.buy_box_winner?.id));
+    if (!offer) return null;
+    return productFromCatalogOffer(product, offer);
   }));
 
   const unique: VipResolvedProduct[] = [];
