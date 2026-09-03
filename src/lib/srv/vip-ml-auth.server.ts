@@ -20,6 +20,11 @@ function positive(value: unknown): number {
 }
 
 async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
+  // Sem token válido a API do ML responde 401 em tudo (busca por nome e preço).
+  try {
+    const { ensureMLTokenFresh } = await import("@/lib/srv/ml-token-guard.server");
+    await ensureMLTokenFresh();
+  } catch {}
   const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
   if (requestError || !requestId) return null;
 
