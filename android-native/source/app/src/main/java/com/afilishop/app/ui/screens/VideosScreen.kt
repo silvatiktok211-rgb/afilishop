@@ -468,7 +468,6 @@ private fun VideoFeedItem(
                     .buildUpon()
                     .setMaxVideoSize(1_280, 1_280)
                     .setMaxVideoBitrate(3_500_000)
-                    .setExceedVideoConstraintsIfNecessary(true)
                     .build()
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
                 repeatMode = ExoPlayer.REPEAT_MODE_ONE
