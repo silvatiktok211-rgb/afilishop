@@ -97,11 +97,14 @@ fun CommunityScreen(
     }
 
     val userId = state.user?.id
-    val accepted = conversations.filter { it.status == "accepted" }
+    val inbox = conversations.filter {
+        it.status == "accepted" ||
+            (it.status == "pending" && it.requestedBy != null && it.requestedBy == userId)
+    }
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
     }
-    val source = if (selectedTab == CommunityTab.CONVERSATIONS) accepted else requests
+    val source = if (selectedTab == CommunityTab.CONVERSATIONS) inbox else requests
     val filtered = source.filter { conversation ->
         val needle = query.trim().lowercase()
         needle.isBlank() ||
@@ -157,7 +160,7 @@ fun CommunityScreen(
                 Tab(
                     selected = selectedTab == CommunityTab.CONVERSATIONS,
                     onClick = { selectedTab = CommunityTab.CONVERSATIONS },
-                    text = { Text("Conversas (${accepted.size})") },
+                    text = { Text("Conversas (${inbox.size})") },
                 )
                 Tab(
                     selected = selectedTab == CommunityTab.REQUESTS,
@@ -224,6 +227,8 @@ private fun ConversationRow(
     val profile = conversation.otherProfile
     val online = isCommunityOnline(profile?.lastSeenAt)
     val meSentLast = conversation.lastMessageSender == currentUserId
+    val outgoingPending = conversation.status == "pending" &&
+        conversation.requestedBy == currentUserId
 
     Card(
         modifier = Modifier
@@ -305,6 +310,8 @@ private fun ConversationRow(
                     Text(
                         text = if (requestMode) {
                             "Quer conversar com você"
+                        } else if (outgoingPending && conversation.lastMessagePreview.isNullOrBlank()) {
+                            "Solicitação criada • toque para enviar a primeira mensagem"
                         } else if (meSentLast) {
                             "Você: ${conversation.lastMessagePreview ?: "…"}"
                         } else {
