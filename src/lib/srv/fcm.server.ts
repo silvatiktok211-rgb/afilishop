@@ -87,6 +87,8 @@ export type FcmPayload = {
   tag?: string;
   type?: string;
   image?: string;
+  notificationId?: string;
+  count?: number;
 };
 
 export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
@@ -102,6 +104,7 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
     return {
       sent: 0,
       failed: 0,
+      invalidTokens: [] as string[],
       skipped: true as const,
       reason: "legacy-direct-dispatch-disabled" as const,
     };
@@ -111,13 +114,25 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
     new Set(tokens.map((token) => token.trim()).filter((token) => token.length > 10)),
   );
   if (uniqueTokens.length === 0) {
-    return { sent: 0, failed: 0, skipped: true as const, reason: "no-tokens" as const };
+    return {
+      sent: 0,
+      failed: 0,
+      invalidTokens: [] as string[],
+      skipped: true as const,
+      reason: "no-tokens" as const,
+    };
   }
 
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (!raw) {
     console.warn("[fcm] FIREBASE_SERVICE_ACCOUNT not set — skipping push delivery");
-    return { sent: 0, failed: 0, skipped: true as const, reason: "no-service-account" as const };
+    return {
+      sent: 0,
+      failed: 0,
+      invalidTokens: [] as string[],
+      skipped: true as const,
+      reason: "no-service-account" as const,
+    };
   }
 
   let sa: ServiceAccount;
@@ -125,12 +140,21 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
     sa = JSON.parse(raw);
   } catch {
     console.error("[fcm] FIREBASE_SERVICE_ACCOUNT is not valid JSON");
-    return { sent: 0, failed: 0, skipped: true as const, reason: "invalid-service-account" as const };
+    return {
+      sent: 0,
+      failed: 0,
+      invalidTokens: [] as string[],
+      skipped: true as const,
+      reason: "invalid-service-account" as const,
+    };
   }
 
   const token = await getAccessToken(sa);
   const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-  const uniqueTag = `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const deliveryTag =
+    payload.tag?.trim() ||
+    payload.notificationId?.trim() ||
+    `afilishop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   // Data-only payload lets the Android FirebaseMessagingService build a true
   // native notification and lets the web service worker render its own banner.
@@ -138,14 +162,19 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
     title: payload.title,
     body: payload.body ?? "",
     url: payload.link ?? "/",
-    tag: uniqueTag,
+    tag: deliveryTag,
     type: payload.type ?? "admin",
     sentAt: String(Date.now()),
   };
   if (payload.image) dataObj.image = payload.image;
+  if (payload.notificationId) dataObj.notification_id = payload.notificationId;
+  if (Number.isFinite(payload.count) && Number(payload.count) > 0) {
+    dataObj.count = String(Math.floor(Number(payload.count)));
+  }
 
   let sent = 0;
   let failed = 0;
+  const invalidTokens: string[] = [];
 
   await Promise.all(
     uniqueTokens.map(async (targetToken) => {
@@ -162,6 +191,7 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
               data: dataObj,
               android: {
                 priority: "HIGH",
+                ttl: "86400s",
               },
               webpush: {
                 headers: { Urgency: "high", TTL: "86400" },
@@ -181,9 +211,12 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
           sent++;
         } else {
           failed++;
-          const text = await res.text();
+          const errorText = await res.text();
+          if (isUnregisteredFcmToken(res.status, errorText)) {
+            invalidTokens.push(targetToken);
+          }
           console.warn(
-            `[fcm] send failed for token ${targetToken.slice(0, 12)}…: ${res.status} ${text}`,
+            `[fcm] send failed for token ${targetToken.slice(0, 12)}…: ${res.status} ${errorText}`,
           );
         }
       } catch (error) {
@@ -193,5 +226,23 @@ export async function sendFcmToTokens(tokens: string[], payload: FcmPayload) {
     }),
   );
 
-  return { sent, failed, tag: uniqueTag };
+  return { sent, failed, invalidTokens, tag: deliveryTag };
+}
+
+function isUnregisteredFcmToken(status: number, responseBody: string): boolean {
+  if (status !== 404) return false;
+  try {
+    const parsed = JSON.parse(responseBody) as {
+      error?: {
+        status?: string;
+        details?: Array<{ errorCode?: string }>;
+      };
+    };
+    if (parsed.error?.status === "UNREGISTERED") return true;
+    return parsed.error?.details?.some(
+      (detail) => detail.errorCode === "UNREGISTERED",
+    ) === true;
+  } catch {
+    return responseBody.includes("UNREGISTERED");
+  }
 }
