@@ -372,6 +372,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val result = repository.toggleVideoLike(userId, videoId)
             result.onSuccess { added ->
                 val delta = if (added) 1 else -1
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
                 _uiState.update { state ->
                     state.copy(
                         likedVideoIds = if (added) {
@@ -380,10 +381,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             state.likedVideoIds - videoId
                         },
                         videos = state.videos.updateVideo(videoId) { video ->
-                            video.copy(likesCount = ((video.likesCount ?: 0) + delta).coerceAtLeast(0))
+                            video.copy(
+                                likesCount = authoritative?.first
+                                    ?: ((video.likesCount ?: 0) + delta).coerceAtLeast(0),
+                            )
                         },
                         profileVideos = state.profileVideos.updateVideo(videoId) { video ->
-                            video.copy(likesCount = ((video.likesCount ?: 0) + delta).coerceAtLeast(0))
+                            video.copy(
+                                likesCount = authoritative?.first
+                                    ?: ((video.likesCount ?: 0) + delta).coerceAtLeast(0),
+                            )
                         },
                     )
                 }
@@ -430,17 +437,29 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             if (repository.addVideoComment(userId, videoId, content, parentId)) {
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
                 _uiState.update { state ->
                     state.copy(
                         videos = state.videos.updateVideo(videoId) { video ->
-                            video.copy(commentsCount = (video.commentsCount ?: 0) + 1)
+                            video.copy(
+                                commentsCount = authoritative?.second
+                                    ?: (video.commentsCount ?: 0) + 1,
+                            )
                         },
                         profileVideos = state.profileVideos.updateVideo(videoId) { video ->
-                            video.copy(commentsCount = (video.commentsCount ?: 0) + 1)
+                            video.copy(
+                                commentsCount = authoritative?.second
+                                    ?: (video.commentsCount ?: 0) + 1,
+                            )
                         },
+                        moderationMessage = null,
                     )
                 }
                 loadVideoComments(videoId)
+            } else {
+                _uiState.update {
+                    it.copy(moderationMessage = "Não foi possível publicar o comentário.")
+                }
             }
         }
     }
@@ -1013,6 +1032,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     state.copy(notifications = state.notifications.filterNot { it.id == id })
                 }
             }
+        }
+    }
+
+    fun startConversation(
+        targetUserId: String,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        if (_uiState.value.user == null) {
+            onResult(Result.failure(IllegalStateException("Entre para enviar mensagem.")))
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.startConversation(targetUserId)
+            result.onSuccess { loadAccountData() }
+            onResult(result)
         }
     }
 
