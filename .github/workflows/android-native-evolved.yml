@@ -833,7 +833,7 @@ jobs:
           for marker in ("onPublished: (String) -> Unit", "state.lastPublishedVideoId?.let(onPublished)"):
               if marker not in upload_source:
                   raise SystemExit(f"Published-video feed handoff is missing {marker}")
-          for marker in ("lastPublishedVideoId", "videoFeedVisitToken", "fun beginVideoFeedVisit"):
+          for marker in ("lastPublishedVideoId", "videoFeedVisitToken", "fun beginVideoFeedVisit", "nextVideoFeedVisitToken"):
               if marker not in view_model_source:
                   raise SystemExit(f"Published-video state handoff is missing {marker}")
           for marker in ('header("Prefer", "return=representation")', 'url.parameters.append("select", "id,video_url")'):
