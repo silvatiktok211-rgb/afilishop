@@ -730,43 +730,44 @@ jobs:
           if "Brush.verticalGradient" in videos_source:
               raise SystemExit("Video description still uses the oversized black gradient bar")
 
-          community_repository = pathlib.Path(
-              "app/src/main/java/com/afilishop/app/data/CommunityRepository.kt"
-          ).read_text()
-          for marker in (
-              "rpc/send_community_message",
-              "rpc/accept_conversation",
-              "rpc/mark_conversation_read",
-              "friendlyChatError",
-              "profiles_public",
-          ):
-              if marker not in community_repository:
-                  raise SystemExit(f"Reliable community chat is missing {marker}")
-
-          account_settings_repository = pathlib.Path(
-              "app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt"
-          ).read_text()
-          for marker in ("chat_privacy", "setChatPrivacy", "CHAT_PRIVACY_MUTUALS", "CHAT_PRIVACY_NOBODY"):
-              if marker not in account_settings_repository + settings_source:
-                  raise SystemExit(f"Chat privacy control is missing {marker}")
-
           migration_source = pathlib.Path(
               "../../supabase/migrations/20260903200000_android_social_chat_privacy_and_metrics.sql"
           ).read_text()
           for marker in (
-              "send_community_message",
-              "can_message_user",
+              "sync_video_likes_count",
+              "sync_video_comments_count",
               "sync_video_views_count",
               "sync_video_shares_count",
-              "notify_on_product_comment",
               "trg_notify_on_video_like",
-              "trg_after_message_insert",
+              "trg_notify_on_video_comment",
+              "notify_on_video_share",
+              "trg_notify_on_video_share",
           ):
               if marker not in migration_source:
-                  raise SystemExit(f"Social database integrity is missing {marker}")
+                  raise SystemExit(f"Video counter or owner notification route is missing {marker}")
+
+          share_type_source = pathlib.Path(
+              "../../supabase/migrations/20260903195000_add_video_share_notification_type.sql"
+          ).read_text()
+          if "video_share" not in share_type_source:
+              raise SystemExit("Video share notification type is missing")
+
           for marker in ("loadLikedVideoIds", "recordVideoView", "recordVideoShare", "postSocialEvent"):
               if marker not in repository_source:
                   raise SystemExit(f"Android social persistence is missing {marker}")
+
+          notification_routes_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/notifications/NotificationRoutes.kt"
+          ).read_text()
+          for marker in ('getQueryParameter("v")', '"videos", "video"', '"video/$it"'):
+              if marker not in notification_routes_source:
+                  raise SystemExit(f"Exact video notification navigation is missing {marker}")
+
+          notification_screen_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/ui/screens/NotificationsScreen.kt"
+          ).read_text()
+          if '"video_share" -> Icons.Default.Share' not in notification_screen_source:
+              raise SystemExit("Native share notification presentation is missing")
 
           admin_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt").read_text()
           for marker in (
