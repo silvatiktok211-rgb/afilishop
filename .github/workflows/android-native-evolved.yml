@@ -135,7 +135,7 @@ jobs:
           )
           videos = rows(
               "social_videos",
-              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
               is_active="eq.true",
               order="created_at.desc",
           )
@@ -663,7 +663,7 @@ jobs:
               if marker not in bottom_bar_source:
                   raise SystemExit(f"Focused TikTok-scale video navigation is missing {marker}")
           video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
-          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product =", "saves_count"):
+          for marker in ("attachProducts(attachProfiles(attachSaveCounts(", "discount_percentage", "video.copy(product =", "attachSaveCounts"):
               if marker not in video_repository_source:
                   raise SystemExit(f"Video product metadata sync is missing {marker}")
           recommendation_source = pathlib.Path(
