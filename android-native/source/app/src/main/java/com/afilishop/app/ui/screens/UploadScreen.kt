@@ -528,7 +528,7 @@ fun UploadScreen(
                         },
                         enabled = !state.isUploading,
                     ) {
-                        Icon(Icons.Default.DeleteOutline, "Apagar vídeo", tint = AfiliOrange)
+                        Icon(Icons.Default.DeleteOutline, "Remover vídeo", tint = AfiliOrange)
                     }
                 }
 
