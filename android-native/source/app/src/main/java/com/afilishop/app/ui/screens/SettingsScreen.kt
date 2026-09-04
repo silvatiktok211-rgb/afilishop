@@ -1,5 +1,7 @@
 package com.afilishop.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,11 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.AccountSettingsRepository
 import com.afilishop.app.data.AccountSettingsSnapshot
-import com.afilishop.app.data.CHAT_PRIVACY_EVERYONE
-import com.afilishop.app.data.CHAT_PRIVACY_MUTUALS
-import com.afilishop.app.data.CHAT_PRIVACY_NOBODY
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
 import com.afilishop.app.ui.theme.ThemeMode
@@ -73,6 +73,8 @@ fun SettingsScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onProfile: () -> Unit,
+    onSecurity: () -> Unit,
+    onLiveEntry: () -> Unit,
     onLives: () -> Unit,
     onNotifications: () -> Unit = {},
     onCommunity: () -> Unit = {},
@@ -94,7 +96,6 @@ fun SettingsScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
-    var showChatPrivacyDialog by remember { mutableStateOf(false) }
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
 
@@ -159,47 +160,6 @@ fun SettingsScreen(
                 TextButton(onClick = { showAppearanceDialog = false }) {
                     Text("Fechar")
                 }
-            },
-        )
-    }
-
-    if (showChatPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showChatPrivacyDialog = false },
-            title = { Text("Quem pode enviar mensagens") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        CHAT_PRIVACY_EVERYONE to "Todos",
-                        CHAT_PRIVACY_MUTUALS to "Amigos que seguem um ao outro",
-                        CHAT_PRIVACY_NOBODY to "Ninguém",
-                    ).forEach { (value, label) ->
-                        ListItem(
-                            headlineContent = { Text(label) },
-                            trailingContent = {
-                                RadioButton(selected = settings.chatPrivacy == value, onClick = null)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val previous = settings
-                                    settings = settings.copy(chatPrivacy = value)
-                                    showChatPrivacyDialog = false
-                                    scope.launch {
-                                        if (!repository.setChatPrivacy(value)) {
-                                            settings = previous
-                                            message = "Não foi possível atualizar a privacidade das mensagens."
-                                        } else {
-                                            message = "Privacidade das mensagens atualizada."
-                                        }
-                                    }
-                                },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showChatPrivacyDialog = false }) { Text("Fechar") }
             },
         )
     }
@@ -274,10 +234,7 @@ fun SettingsScreen(
                         Icons.Default.Security,
                         "Conta e segurança",
                         "Senha, acesso e exclusão da conta",
-                        onClick = {
-                            state.user?.email?.let(viewModel::requestPasswordReset)
-                            message = "Enviamos a solicitação de redefinição para seu e-mail."
-                        },
+                        onClick = onSecurity,
                     )
                 }
             }
@@ -304,16 +261,6 @@ fun SettingsScreen(
                                 },
                             )
                         },
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Forum,
-                        "Mensagens diretas",
-                        when (settings.chatPrivacy) {
-                            CHAT_PRIVACY_MUTUALS -> "Somente amigos que seguem um ao outro"
-                            CHAT_PRIVACY_NOBODY -> "Ninguém pode iniciar ou continuar conversas"
-                            else -> "Qualquer usuário pode enviar uma solicitação"
-                        },
-                        onClick = { showChatPrivacyDialog = true },
                     )
                     if (settings.blockedAccounts.isEmpty()) {
                         ListItem(
@@ -414,9 +361,24 @@ fun SettingsScreen(
                 SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Gavel,
-                        "Termos de Uso e Privacidade",
-                        "Regras da plataforma, afiliados e tratamento de dados",
+                        "Termos e Diretrizes da Comunidade",
+                        "Regras da plataforma, comentários e moderação",
                         onTerms,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.Lock,
+                        "Política de Privacidade",
+                        "Dados, controles e exclusão da conta",
+                        onClick = {
+                            val uri = Uri.parse(
+                                "${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade",
+                            )
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }.onFailure {
+                                message = "Não foi possível abrir a Política de Privacidade."
+                            }
+                        },
                     )
                 }
             }
@@ -447,6 +409,12 @@ fun SettingsScreen(
                         "Pontos",
                         "Saldo, nível e histórico",
                         onPoints,
+                    )
+                    SettingsNavigationRow(
+                        Icons.Default.LiveTv,
+                        "Entrada nas lives",
+                        "Animação ou vídeo de apresentação",
+                        onLiveEntry,
                     )
                     SettingsNavigationRow(
                         Icons.Default.LiveTv,
