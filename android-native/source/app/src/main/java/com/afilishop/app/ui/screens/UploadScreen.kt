@@ -470,7 +470,7 @@ fun UploadScreen(
                         },
                         enabled = !state.isUploading,
                     ) {
-                        Text("Trocar", color = AfiliOrange, fontWeight = FontWeight.Bold)
+                        Text("Remover vídeo", color = AfiliOrange, fontWeight = FontWeight.Bold)
                     }
                 }
 
