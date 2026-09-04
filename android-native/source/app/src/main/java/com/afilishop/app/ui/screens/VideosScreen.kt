@@ -609,8 +609,11 @@ private fun VideoFeedItem(
             putExtra(Intent.EXTRA_TEXT, shareUrl)
         }
         context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
-        shares += 1
-        viewModel.recordVideoShare(video.id)
+        val previousShares = shares
+        shares = previousShares + 1
+        viewModel.recordVideoShare(video.id) { recorded ->
+            if (!recorded) shares = previousShares
+        }
     }
 
     fun requestLike() {
