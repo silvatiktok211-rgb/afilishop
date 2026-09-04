@@ -122,6 +122,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -435,12 +436,24 @@ private fun VideoFeedItem(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val player = remember(video.videoUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(video.videoUrl))
-            repeatMode = ExoPlayer.REPEAT_MODE_ONE
-            playWhenReady = false
-            prepare()
-        }
+        val fastStartLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                2_500,
+                15_000,
+                250,
+                500,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(fastStartLoadControl)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(video.videoUrl))
+                repeatMode = ExoPlayer.REPEAT_MODE_ONE
+                playWhenReady = isActive && isAppForeground
+                prepare()
+            }
     }
 
     var liked by remember(video.id, state.user?.id) {
@@ -626,10 +639,6 @@ private fun VideoFeedItem(
 
     fun requestLike() {
         if (likePending) return
-        if (state.user == null) {
-            Toast.makeText(context, "Entre na sua conta para curtir.", Toast.LENGTH_SHORT).show()
-            return
-        }
         val previousLiked = liked
         val previousLikes = likes
         liked = !previousLiked
@@ -658,10 +667,6 @@ private fun VideoFeedItem(
 
     fun requestSave() {
         if (savePending) return
-        if (state.user == null) {
-            Toast.makeText(context, "Entre na sua conta para salvar.", Toast.LENGTH_SHORT).show()
-            return
-        }
         val previousSaved = saved
         val previousSaves = saves
         saved = !previousSaved
@@ -704,10 +709,8 @@ private fun VideoFeedItem(
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
-                        if (state.user != null) {
-                            if (!liked) requestLike()
-                            heartBurst = true
-                        }
+                        if (!liked) requestLike()
+                        heartBurst = true
                     },
                     onLongPress = {
                         speed = when (speed) {
@@ -738,7 +741,7 @@ private fun VideoFeedItem(
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    setBackgroundColor(android.graphics.Color.BLACK)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -1155,8 +1158,10 @@ private fun VideoCommentsSheet(
     onDismiss: () -> Unit,
     onLogin: () -> Unit,
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var comment by remember(videoId) { mutableStateOf("") }
+    var commentSending by remember(videoId) { mutableStateOf(false) }
     var menuComment by remember { mutableStateOf<VideoComment?>(null) }
     var reportComment by remember { mutableStateOf<VideoComment?>(null) }
     var replyingTo by remember(videoId) { mutableStateOf<VideoComment?>(null) }
@@ -1164,12 +1169,10 @@ private fun VideoCommentsSheet(
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    LaunchedEffect(videoId, state.user?.id) {
-        if (state.user != null) {
-            delay(320)
-            focusRequester.requestFocus()
-            keyboardController?.show()
-        }
+    LaunchedEffect(videoId) {
+        delay(320)
+        focusRequester.requestFocus()
+        keyboardController?.show()
     }
 
     reportComment?.let { selected ->
@@ -1317,69 +1320,81 @@ private fun VideoCommentsSheet(
                 }
             }
 
-            if (state.user == null) {
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onLogin()
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                ) { Text("Entrar para comentar") }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    replyingTo?.let { target ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                replyingTo?.let { target ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "Respondendo a ${target.profile?.displayName ?: "Usuário AfiliShop"}",
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Default.Close, "Cancelar resposta")
-                                }
+                            Text(
+                                "Respondendo a ${target.profile?.displayName ?: "Usuário AfiliShop"}",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            IconButton(onClick = { replyingTo = null }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Close, "Cancelar resposta")
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = comment,
-                            onValueChange = { comment = it.take(500) },
-                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                            placeholder = {
-                                Text(
-                                    if (replyingTo == null) "Adicionar comentário" else "Escreva sua resposta",
-                                )
-                            },
-                            maxLines = 3,
-                        )
-                        IconButton(
-                            onClick = {
-                                val text = comment.trim()
-                                if (text.isNotEmpty()) {
-                                    viewModel.addVideoComment(videoId, text, replyingTo?.id)
-                                    comment = ""
-                                    replyingTo = null
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = comment,
+                        onValueChange = { comment = it.take(500) },
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                        placeholder = {
+                            Text(
+                                if (replyingTo == null) "Adicionar comentário" else "Escreva sua resposta",
+                            )
+                        },
+                        maxLines = 3,
+                        enabled = !commentSending,
+                    )
+                    IconButton(
+                        onClick = {
+                            val text = comment.trim()
+                            if (text.isNotEmpty() && !commentSending) {
+                                commentSending = true
+                                val parentId = replyingTo?.id
+                                viewModel.addVideoComment(videoId, text, parentId) { added ->
+                                    commentSending = false
+                                    if (added) {
+                                        comment = ""
+                                        replyingTo = null
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Não foi possível publicar o comentário. Tente novamente.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                 }
-                            },
-                            enabled = comment.isNotBlank(),
-                            modifier = Modifier.padding(start = 5.dp),
-                        ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
+                            }
+                        },
+                        enabled = comment.isNotBlank() && !commentSending,
+                        modifier = Modifier.padding(start = 5.dp),
+                    ) {
+                        if (commentSending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
