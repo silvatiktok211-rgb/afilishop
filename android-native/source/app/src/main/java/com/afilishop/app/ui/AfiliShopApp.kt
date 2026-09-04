@@ -41,6 +41,7 @@ import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
+import com.afilishop.app.ui.screens.AdminSponsoredScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
@@ -57,6 +58,8 @@ import com.afilishop.app.ui.screens.ProfileScreen
 import com.afilishop.app.ui.screens.ResetPasswordScreen
 import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
+import com.afilishop.app.ui.screens.SponsoredAdsScreen
+import com.afilishop.app.ui.screens.SponsoredAdvertiseScreen
 import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
@@ -290,6 +293,16 @@ fun AfiliShopApp(
                             if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
                         )
                     },
+                    onAdvertise = {
+                        when {
+                            state.user == null -> {
+                                pendingPrivateRoute = "sponsored-advertise"
+                                navController.navigate("login")
+                            }
+                            !hasVipFeatureAccess -> navController.navigate("vip")
+                            else -> navController.navigate("sponsored-advertise")
+                        }
+                    },
                 )
             }
             composable("explore") {
@@ -336,6 +349,8 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onAssistant = { navController.navigate("vip-assistant") },
+                        onAdvertise = { navController.navigate("sponsored-advertise") },
+                        onSponsoredAds = { navController.navigate("sponsored-ads") },
                     )
                 }
             }
@@ -453,7 +468,51 @@ fun AfiliShopApp(
                 LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
             }
             composable("admin") {
-                AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                AdminScreen(
+                    viewModel,
+                    padding,
+                    onBack = { navController.popBackStack() },
+                    onSponsoredAds = { navController.navigate("admin-sponsored") },
+                )
+            }
+            composable("admin-sponsored") {
+                AdminSponsoredScreen(viewModel, padding, onBack = { navController.popBackStack() })
+            }
+            composable("sponsored-advertise") {
+                when {
+                    state.user == null -> LaunchedEffect("sponsored-login-required") {
+                        pendingPrivateRoute = "sponsored-advertise"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                    !hasVipFeatureAccess -> LaunchedEffect("sponsored-vip-required") {
+                        navController.navigate("vip") {
+                            popUpTo("sponsored-advertise") { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                    else -> SponsoredAdvertiseScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onUpgrade = { navController.navigate("vip") },
+                        onMyAds = { navController.navigate("sponsored-ads") },
+                    )
+                }
+            }
+            composable("sponsored-ads") {
+                if (state.user == null) {
+                    LaunchedEffect("sponsored-list-login-required") {
+                        pendingPrivateRoute = "sponsored-ads"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    SponsoredAdsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onAdvertise = { navController.navigate("sponsored-advertise") },
+                    )
+                }
             }
             composable(
                 "store/{slug}",

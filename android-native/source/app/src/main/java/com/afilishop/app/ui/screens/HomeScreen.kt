@@ -7,6 +7,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -84,7 +87,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +112,7 @@ import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.SponsoredCampaign
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
 import kotlinx.coroutines.delay
@@ -160,6 +167,7 @@ fun HomeScreen(
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
     onToggleTheme: () -> Unit,
+    onAdvertise: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -405,19 +413,42 @@ fun HomeScreen(
                     )
                 }
 
-                if (premiumProducts.isNotEmpty()) {
+                if (!searching) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        ProductRail(
+                        PremiumProductRail(
                             title = "Produtos Premium",
                             subtitle = "Produtos publicados por afiliados VIP",
                             products = premiumProducts,
+                            campaigns = state.sponsoredRotation,
+                            rotationSeconds = state.sponsoredSettings.rotationSeconds,
                             favoriteIds = state.favoriteIds,
                             canFavorite = state.user != null,
                             onProduct = onProduct,
                             onFavorite = viewModel::toggleFavorite,
                             onBuy = buyProduct,
                             onSeeAll = onVip,
-                            showCreators = true,
+                            onAdvertise = onAdvertise,
+                            onSponsoredVisible = { campaign ->
+                                viewModel.recordSponsoredEvent(campaign.id, "impression")
+                            },
+                            onSponsoredBuy = { campaign ->
+                                viewModel.recordSponsoredEvent(campaign.id, "click")
+                                val sponsored = campaign.product
+                                if (sponsored != null) {
+                                    buyProduct(
+                                        Product(
+                                            id = sponsored.id,
+                                            title = sponsored.title,
+                                            price = sponsored.price,
+                                            imageUrl = sponsored.imageUrl,
+                                            affiliateUrl = sponsored.affiliateUrl,
+                                            originalAffiliateUrl = sponsored.originalAffiliateUrl,
+                                            discountPercentage = sponsored.discountPercentage,
+                                            source = sponsored.source,
+                                        ),
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -641,17 +672,21 @@ private fun ShortcutGrid(
 }
 
 @Composable
-private fun ProductRail(
+private fun PremiumProductRail(
     title: String,
     subtitle: String,
     products: List<Product>,
+    campaigns: List<SponsoredCampaign>,
+    rotationSeconds: Int,
     favoriteIds: Set<String>,
     canFavorite: Boolean,
     onProduct: (String) -> Unit,
     onFavorite: (String) -> Unit,
     onBuy: (Product) -> Unit,
     onSeeAll: () -> Unit,
-    showCreators: Boolean = false,
+    onAdvertise: () -> Unit,
+    onSponsoredVisible: (SponsoredCampaign) -> Unit,
+    onSponsoredBuy: (SponsoredCampaign) -> Unit,
 ) {
     Column {
         Row(
@@ -679,18 +714,43 @@ private fun ProductRail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                "Ver todos",
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clickable(onClick = onSeeAll),
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE8A800)),
+                    color = Color.Transparent,
+                    modifier = Modifier.clickable(onClick = onAdvertise),
+                ) {
+                    Text(
+                        "Anuncie aqui",
+                        color = Color(0xFFE8A800),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+                Text(
+                    "Ver todos",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 5.dp).clickable(onClick = onSeeAll),
+                )
+            }
         }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 10.dp, bottom = 2.dp),
         ) {
+            item(key = "sponsored-slot") {
+                SponsoredSlot(
+                    campaigns = campaigns,
+                    rotationSeconds = rotationSeconds,
+                    onVisible = onSponsoredVisible,
+                    onBuy = onSponsoredBuy,
+                    onAdvertise = onAdvertise,
+                )
+            }
             items(products, key = { "premium-" + it.id }) { product ->
                 ProductCard(
                     product = product,
@@ -699,9 +759,183 @@ private fun ProductRail(
                     favorite = product.id in favoriteIds,
                     onFavorite = if (canFavorite) ({ onFavorite(product.id) }) else null,
                     onBuy = { onBuy(product) },
-                    showCreator = showCreators,
+                    showCreator = true,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SponsoredSlot(
+    campaigns: List<SponsoredCampaign>,
+    rotationSeconds: Int,
+    onVisible: (SponsoredCampaign) -> Unit,
+    onBuy: (SponsoredCampaign) -> Unit,
+    onAdvertise: () -> Unit,
+) {
+    if (campaigns.isEmpty()) {
+        EmptySponsoredCard(onAdvertise)
+        return
+    }
+    val identity = campaigns.joinToString("|") { it.id }
+    androidx.compose.runtime.key(identity) {
+        val interval = rotationSeconds.coerceIn(3, 60)
+        val first = remember(identity, interval) {
+            ((System.currentTimeMillis() / (interval * 1_000L)) % campaigns.size).toInt()
+        }
+        val pager = rememberPagerState(initialPage = first, pageCount = { campaigns.size })
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var foreground by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, _ ->
+                foreground = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(pager, foreground, campaigns.size, interval) {
+            while (foreground && campaigns.size > 1) {
+                delay(interval * 1_000L)
+                pager.animateScrollToPage((pager.currentPage + 1) % campaigns.size)
+            }
+        }
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.width(190.dp),
+            pageSpacing = 4.dp,
+        ) { page ->
+            val campaign = campaigns[page]
+            SponsoredProductCard(
+                campaign = campaign,
+                isCurrent = page == pager.currentPage && foreground,
+                onVisible = onVisible,
+                onBuy = { onBuy(campaign) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SponsoredProductCard(
+    campaign: SponsoredCampaign,
+    isCurrent: Boolean,
+    onVisible: (SponsoredCampaign) -> Unit,
+    onBuy: () -> Unit,
+) {
+    val product = campaign.product
+    val rootView = LocalView.current
+    var mostlyVisible by remember(campaign.id) { mutableStateOf(false) }
+    LaunchedEffect(campaign.id, isCurrent, mostlyVisible) {
+        if (isCurrent && mostlyVisible) onVisible(campaign)
+    }
+    Surface(
+        modifier = Modifier
+            .width(186.dp)
+            .onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                val visibleWidth = (minOf(bounds.right, rootView.width.toFloat()) - maxOf(bounds.left, 0f)).coerceAtLeast(0f)
+                val visibleHeight = (minOf(bounds.bottom, rootView.height.toFloat()) - maxOf(bounds.top, 0f)).coerceAtLeast(0f)
+                mostlyVisible = bounds.width > 0f && bounds.height > 0f &&
+                    visibleWidth * visibleHeight >= bounds.width * bounds.height * 0.55f
+            },
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(2.dp, Brush.linearGradient(listOf(Color(0xFFFFF0A3), Color(0xFFFFA000), Color(0xFFFFE98A)))),
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.padding(8.dp)) {
+            Box {
+                AsyncImage(
+                    model = product?.imageUrl,
+                    contentDescription = product?.title ?: "Produto patrocinado",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(176.dp).clip(RoundedCornerShape(16.dp)),
+                )
+                Surface(
+                    color = Color(0xFF18130A),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFFCA45)),
+                    modifier = Modifier.padding(8.dp),
+                ) {
+                    Text(
+                        "PATROCINADO",
+                        color = Color(0xFFFFD45C),
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Surface(
+                color = Color(0xFF17130B),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFFFFC342)),
+                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+            ) {
+                Text(
+                    "◆  DESTAQUE VIP",
+                    color = Color(0xFFFFD054),
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            Text(
+                "Espaço publicitário pago",
+                color = Color(0xFFE8A800),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Text(
+                product?.sellerName ?: "Afiliado VIP",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(top = 6.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                product?.title ?: "Produto indisponível",
+                modifier = Modifier.padding(top = 4.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                product?.price?.let(::formatSponsoredPrice) ?: "Consulte",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 5.dp),
+            )
+            Button(
+                onClick = onBuy,
+                enabled = product != null,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("Comprar agora", fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun EmptySponsoredCard(onAdvertise: () -> Unit) {
+    Surface(
+        modifier = Modifier.width(186.dp).height(350.dp).clickable(onClick = onAdvertise),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(2.dp, Color(0xFFE8A800)),
+    ) {
+        Column(
+            Modifier.padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Default.WorkspacePremium, null, tint = Color(0xFFE8A800), modifier = Modifier.size(44.dp))
+            Text("Seu produto aqui", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text("Anuncie no primeiro espaço da vitrine VIP.", textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Button(onClick = onAdvertise, modifier = Modifier.padding(top = 14.dp)) { Text("Anuncie aqui") }
         }
     }
 }
@@ -1264,6 +1498,9 @@ private fun formatCount(value: Int): String = when {
     value >= 1_000 -> String.format(Locale("pt", "BR"), "%.1fK", value / 1_000.0)
     else -> value.toString()
 }
+
+private fun formatSponsoredPrice(value: Double): String =
+    NumberFormat.getCurrencyInstance(Locale("pt", "BR")).format(value)
 
 private fun siteUrl(path: String): String =
     BuildConfig.API_BASE_URL.trimEnd('/') + path

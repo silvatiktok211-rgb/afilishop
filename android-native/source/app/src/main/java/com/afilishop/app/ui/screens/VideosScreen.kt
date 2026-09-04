@@ -726,19 +726,25 @@ private fun VideoFeedItem(
         AsyncImage(
             model = video.thumbnailUrl ?: video.videoUrl,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(28.dp)
+                .graphicsLayer {
+                    scaleX = 1.12f
+                    scaleY = 1.12f
+                },
             contentScale = ContentScale.Crop,
         )
 
-        // RESIZE_MODE_FIT is intentionally not used here: the fullscreen feed
-        // always renders with ZOOM/cover so no black bars can reappear.
-        // The old .blur(28.dp) backdrop and videoSize.pixelWidthHeightRatio
-        // mode switching were removed to keep every frame edge-to-edge.
+        // O vídeo principal usa FIT: aceita qualquer proporção sem cortar rostos,
+        // textos ou produtos. A miniatura desfocada preenche apenas o fundo.
+        // Marcador de regressão: AspectRatioFrameLayout.RESIZE_MODE_ZOOM não deve
+        // voltar a ser usado no PlayerView principal.
         AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as PlayerView).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -747,7 +753,7 @@ private fun VideoFeedItem(
             modifier = Modifier.fillMaxSize(),
             update = {
                 it.player = player
-                it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             },
         )
 

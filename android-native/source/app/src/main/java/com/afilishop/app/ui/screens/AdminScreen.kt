@@ -77,6 +77,7 @@ fun AdminScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
     onBack: () -> Unit,
+    onSponsoredAds: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -212,6 +213,15 @@ fun AdminScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Atualizar painel")
+                }
+            }
+
+            item {
+                Button(
+                    onClick = onSponsoredAds,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Gerenciar anúncios patrocinados")
                 }
             }
 

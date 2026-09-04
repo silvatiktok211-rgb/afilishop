@@ -32,6 +32,12 @@ import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.SponsoredCampaign
+import com.afilishop.app.model.SponsoredPlan
+import com.afilishop.app.model.SponsoredProduct
+import com.afilishop.app.model.SponsoredRequest
+import com.afilishop.app.model.SponsoredResponse
+import com.afilishop.app.model.SponsoredSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +113,14 @@ data class AfiliShopUiState(
     val isAdminBannerUploading: Boolean = false,
     val isAdminBannerSaving: Boolean = false,
     val adminBannerMessage: String? = null,
+    val sponsoredPlans: List<SponsoredPlan> = emptyList(),
+    val sponsoredSettings: SponsoredSettings = SponsoredSettings(),
+    val sponsoredRotation: List<SponsoredCampaign> = emptyList(),
+    val sponsoredOwnProducts: List<SponsoredProduct> = emptyList(),
+    val sponsoredCampaigns: List<SponsoredCampaign> = emptyList(),
+    val sponsoredAdminCampaigns: List<SponsoredCampaign> = emptyList(),
+    val isSponsoredLoading: Boolean = false,
+    val sponsoredMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
     val moderationMessage: String? = null,
@@ -137,6 +151,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
         restoreSession()
         refresh()
+        loadSponsoredRotation()
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -1206,6 +1221,170 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 plansRequest.await() to featuresRequest.await()
             }
             _uiState.update { it.copy(plans = plans, planFeatures = features) }
+        }
+    }
+
+    fun loadSponsoredRotation() {
+        viewModelScope.launch {
+            repository.loadSponsoredRotation()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            sponsoredPlans = response.plans.ifEmpty { it.sponsoredPlans },
+                            sponsoredSettings = response.settings,
+                            sponsoredRotation = response.campaigns,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun loadSponsoredAdvertiser() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = null) }
+            repository.loadSponsoredAdvertiser()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredPlans = response.plans,
+                            sponsoredSettings = response.settings,
+                            sponsoredOwnProducts = response.products,
+                            sponsoredCampaigns = response.campaigns,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "Não foi possível carregar seus anúncios.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun createSponsoredCheckout(
+        product: SponsoredProduct,
+        plan: SponsoredPlan,
+        scheduledAt: String,
+        onResult: (Result<SponsoredResponse>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Verificando disponibilidade…") }
+            val result = repository.createSponsoredCheckout(
+                productSource = product.source,
+                productId = product.id,
+                planCode = plan.code,
+                scheduledAt = scheduledAt,
+                idempotencyKey = UUID.randomUUID().toString(),
+            )
+            result.onSuccess { response ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = response.message ?: "Aguardando confirmação do pagamento.",
+                        sponsoredCampaigns = response.checkoutCampaign?.let { campaign ->
+                            listOf(campaign) + it.sponsoredCampaigns.filterNot { current -> current.id == campaign.id }
+                        } ?: it.sponsoredCampaigns,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = error.message ?: "Não foi possível criar a campanha.",
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun activateSponsoredPurchase(
+        campaignId: String,
+        productId: String,
+        purchaseToken: String,
+        onResult: (Result<SponsoredResponse>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Confirmando o pagamento no Google Play…") }
+            val result = repository.activateSponsoredPurchase(campaignId, productId, purchaseToken)
+            result.onSuccess { response ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = response.message ?: "Pagamento confirmado. Campanha ativada.",
+                    )
+                }
+                loadSponsoredAdvertiser()
+                loadSponsoredRotation()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = error.message ?: "O pagamento ainda não foi confirmado.",
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun recordSponsoredEvent(campaignId: String, eventType: String) {
+        viewModelScope.launch { repository.recordSponsoredEvent(campaignId, eventType) }
+    }
+
+    fun loadSponsoredAdmin() {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = null) }
+            repository.loadSponsoredAdmin()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredPlans = response.plans,
+                            sponsoredSettings = response.settings,
+                            sponsoredAdminCampaigns = response.campaigns,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "Não foi possível carregar as campanhas.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun adminSponsoredAction(request: SponsoredRequest) {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Salvando alteração…") }
+            repository.adminSponsoredAction(request)
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = response.message ?: "Alteração salva.",
+                        )
+                    }
+                    loadSponsoredAdmin()
+                    loadSponsoredRotation()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "A alteração foi rejeitada.",
+                        )
+                    }
+                }
         }
     }
 

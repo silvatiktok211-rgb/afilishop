@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -23,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -62,6 +64,8 @@ fun VipScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
     onAssistant: () -> Unit,
+    onAdvertise: () -> Unit,
+    onSponsoredAds: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -182,6 +186,19 @@ fun VipScreen(
                                     modifier = Modifier.padding(start = 7.dp),
                                     fontWeight = FontWeight.Bold,
                                 )
+                            }
+                            OutlinedButton(
+                                onClick = onAdvertise,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            ) {
+                                Icon(Icons.Default.Campaign, null)
+                                Text("Anunciar no Destaque", modifier = Modifier.padding(start = 7.dp), fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onSponsoredAds,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            ) {
+                                Text("Meus anúncios", fontWeight = FontWeight.Bold)
                             }
                         }
                     }

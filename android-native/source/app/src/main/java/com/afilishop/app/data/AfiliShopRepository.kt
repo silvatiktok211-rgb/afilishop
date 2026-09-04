@@ -58,6 +58,8 @@ import com.afilishop.app.model.SitePresentation
 import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.SponsoredRequest
+import com.afilishop.app.model.SponsoredResponse
 import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -166,6 +168,10 @@ class AfiliShopRepository(context: Context) {
     )
     private val videoDraftPreferences = appContext.getSharedPreferences(
         "afilishop_video_drafts",
+        Context.MODE_PRIVATE,
+    )
+    private val sponsoredPreferences = appContext.getSharedPreferences(
+        "afilishop_sponsored_metrics",
         Context.MODE_PRIVATE,
     )
     private val secureRandom = SecureRandom()
@@ -1288,6 +1294,99 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadSubscription(userId: String): UserSubscription? {
         if (!configured || userId.isBlank()) return null
         return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,plan_id,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+    }
+
+    suspend fun loadSponsoredRotation(): Result<SponsoredResponse> = sponsoredGet("rotation")
+
+    suspend fun loadSponsoredAdvertiser(): Result<SponsoredResponse> = sponsoredGet("advertiser", true)
+
+    suspend fun loadSponsoredAdmin(): Result<SponsoredResponse> = sponsoredGet("admin", true)
+
+    suspend fun createSponsoredCheckout(
+        productSource: String,
+        productId: String,
+        planCode: String,
+        scheduledAt: String,
+        idempotencyKey: String,
+    ): Result<SponsoredResponse> = sponsoredPost(
+        SponsoredRequest(
+            action = "create_checkout",
+            productSource = productSource,
+            productId = productId,
+            planCode = planCode,
+            scheduledAt = scheduledAt,
+            idempotencyKey = idempotencyKey,
+        ),
+        authenticated = true,
+    )
+
+    suspend fun activateSponsoredPurchase(
+        campaignId: String,
+        productId: String,
+        purchaseToken: String,
+    ): Result<SponsoredResponse> = sponsoredPost(
+        SponsoredRequest(
+            action = "activate_purchase",
+            campaignId = campaignId,
+            purchaseProductId = productId,
+            purchaseToken = purchaseToken,
+        ),
+        authenticated = true,
+    )
+
+    suspend fun recordSponsoredEvent(campaignId: String, eventType: String): Boolean {
+        val sessionKey = sponsoredPreferences.getString("session_key", null)
+            ?: java.util.UUID.randomUUID().toString().also {
+                sponsoredPreferences.edit().putString("session_key", it).apply()
+            }
+        return sponsoredPost(
+            SponsoredRequest(
+                action = "event",
+                campaignId = campaignId,
+                eventType = eventType,
+                sessionKey = sessionKey,
+            ),
+            authenticated = false,
+        ).isSuccess
+    }
+
+    suspend fun adminSponsoredAction(request: SponsoredRequest): Result<SponsoredResponse> =
+        sponsoredPost(request.copy(action = "admin"), authenticated = true)
+
+    private suspend fun sponsoredGet(
+        scope: String,
+        authenticated: Boolean = false,
+    ): Result<SponsoredResponse> = runCatching {
+        val token = session?.accessToken
+        if (authenticated && token.isNullOrBlank()) error("Entre para acessar os anúncios.")
+        val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/sponsored-ads") {
+            header("Accept", "application/json")
+            url.parameters.append("scope", scope)
+            token?.let { bearerAuth(it) }
+        }
+        val body = response.body<SponsoredResponse>()
+        if (response.status.value !in 200..299 || !body.ok) {
+            error(body.message ?: body.error ?: "Não foi possível carregar os anúncios.")
+        }
+        body
+    }
+
+    private suspend fun sponsoredPost(
+        request: SponsoredRequest,
+        authenticated: Boolean,
+    ): Result<SponsoredResponse> = runCatching {
+        val token = session?.accessToken
+        if (authenticated && token.isNullOrBlank()) error("Entre para continuar.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/sponsored-ads") {
+            header("Content-Type", "application/json")
+            token?.let { bearerAuth(it) }
+            setBody(request)
+        }
+        val body = response.body<SponsoredResponse>()
+        if (response.status.value !in 200..299 || !body.ok) {
+            error(body.message ?: body.error ?: "A operação do anúncio foi rejeitada.")
+        }
+        body
     }
 
     private suspend fun deleteTable(table: String, params: Map<String, String>): Boolean {
