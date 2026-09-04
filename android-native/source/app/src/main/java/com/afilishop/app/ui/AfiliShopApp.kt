@@ -501,6 +501,10 @@ fun AfiliShopApp(
                             }
                         }
                     },
+                    onLoginRequired = {
+                        pendingPrivateRoute = "profile/${entry.arguments?.getString("userId").orEmpty()}"
+                        navController.navigate("login")
+                    },
                     publicUserId = entry.arguments?.getString("userId"),
                 )
             }
