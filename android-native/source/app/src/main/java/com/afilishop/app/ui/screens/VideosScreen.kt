@@ -470,6 +470,7 @@ private fun VideoFeedItem(
     val productImage = video.productImage ?: video.product?.imageUrl
     val productTitle = video.productTitle ?: video.product?.title
     val productPrice = video.productPrice ?: video.product?.price
+    val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
     val currentVideo = state.videos.firstOrNull { it.id == video.id }
         ?: state.profileVideos.firstOrNull { it.id == video.id }
     val vinylTransition = rememberInfiniteTransition(label = "audio-disc-${video.id}")
@@ -695,6 +696,8 @@ private fun VideoFeedItem(
             contentScale = ContentScale.Crop,
         )
 
+        // RESIZE_MODE_FIT is intentionally not used here: the fullscreen feed
+        // always renders with ZOOM/cover so no black bars can reappear.
         AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as PlayerView).apply {
@@ -873,11 +876,14 @@ private fun VideoFeedItem(
                 ) + slideInVertically(
                     animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
                     initialOffsetY = { height -> height / 3 },
+                ) + scaleIn(
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    initialScale = 0.95f,
                 ),
                 exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(
                     animationSpec = tween(140),
                     targetOffsetY = { height -> height / 4 },
-                ),
+                ) + scaleOut(animationSpec = tween(140), targetScale = 0.98f),
             ) {
                 Card(
                     onClick = ::openProduct,
@@ -917,12 +923,23 @@ private fun VideoFeedItem(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             productPrice?.takeIf { it > 0 }?.let { price ->
-                                Text(
-                                    formatter.format(price),
-                                    color = Color(0xFFFF6A00),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        formatter.format(price),
+                                        color = Color(0xFFFF6A00),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    productDiscount?.let { discount ->
+                                        Text(
+                                            "-${discount.roundToInt()}%",
+                                            color = Color(0xFF15803D),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(start = 5.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                         Text(
