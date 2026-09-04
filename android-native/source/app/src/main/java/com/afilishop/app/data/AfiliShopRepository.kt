@@ -906,7 +906,25 @@ class AfiliShopRepository(context: Context) {
         return videoDraftPreferences.edit().remove("draft_$userId").commit()
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+    suspend fun publishVideo(request: SocialVideoInsert): Result<String> = runCatching {
+        val response = client.post("$supabaseUrl/rest/v1/social_videos") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", "return=representation")
+            url.parameters.append("select", "id,video_url")
+            setBody(wireJson.encodeToString(request))
+        }
+        val responseBody = response.bodyAsText()
+        if (response.status.value !in 200..299) {
+            error("Não foi possível criar a publicação.")
+        }
+        wireJson.decodeFromString<List<SocialVideo>>(responseBody)
+            .firstOrNull()
+            ?.id
+            ?.takeIf(String::isNotBlank)
+            ?: error("O servidor não devolveu o vídeo recém-publicado.")
+    }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
