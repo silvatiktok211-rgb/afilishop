@@ -380,7 +380,7 @@ export const Route = createFileRoute("/api/public/send-push")({
             await releaseReceipt(admin, dispatchKey);
             console.error(`[push] FCM dispatch unavailable: ${reason}`);
             return Response.json(
-              { ok: false, reason, recipients: tokens.length, ...result },
+              { ok: false, recipients: tokens.length, ...result, reason },
               { status: 503 },
             );
           }
