@@ -698,6 +698,8 @@ private fun VideoFeedItem(
 
         // RESIZE_MODE_FIT is intentionally not used here: the fullscreen feed
         // always renders with ZOOM/cover so no black bars can reappear.
+        // The old .blur(28.dp) backdrop and videoSize.pixelWidthHeightRatio
+        // mode switching were removed to keep every frame edge-to-edge.
         AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as PlayerView).apply {
@@ -954,10 +956,9 @@ private fun VideoFeedItem(
         }
 
         Column(
-            modifier = Modifier
+            modifier = Modifier.padding(bottom = 52.dp)
                 .align(Alignment.BottomEnd)
-                .padding(end = 8.dp)
-                .padding(bottom = 52.dp),
+                .padding(end = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -1026,7 +1027,7 @@ private fun VideoFeedItem(
                     modifier = Modifier.size(34.dp),
                 )
             }
-            VideoActionCount(likes, textShadow)
+            VideoActionCount(compactCount(likes), textShadow)
 
             Spacer(Modifier.height(5.dp))
             IconButton(onClick = onComments, modifier = Modifier.size(48.dp)) {
@@ -1037,7 +1038,7 @@ private fun VideoFeedItem(
                     modifier = Modifier.size(34.dp),
                 )
             }
-            VideoActionCount(comments, textShadow)
+            VideoActionCount(compactCount(comments), textShadow)
 
             Spacer(Modifier.height(5.dp))
             IconButton(
@@ -1052,7 +1053,7 @@ private fun VideoFeedItem(
                     modifier = Modifier.size(34.dp),
                 )
             }
-            VideoActionCount(saves, textShadow)
+            VideoActionCount(compactCount(saves), textShadow)
 
             Spacer(Modifier.height(5.dp))
             IconButton(onClick = ::shareVideo, modifier = Modifier.size(48.dp)) {
@@ -1063,33 +1064,38 @@ private fun VideoFeedItem(
                     modifier = Modifier.size(34.dp),
                 )
             }
-            VideoActionCount(shares, textShadow)
+            VideoActionCount(compactCount(shares), textShadow)
 
             Spacer(Modifier.height(10.dp))
             Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .graphicsLayer { rotationZ = vinylRotation }
-                    .clip(CircleShape)
-                    .background(Color(0xFF151515))
-                    .border(2.dp, Color(0xFF4B4B4B), CircleShape),
+                modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Default.MusicNote,
-                    "Áudio",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .graphicsLayer { rotationZ = vinylRotation }
+                        .clip(CircleShape)
+                        .background(Color(0xFF151515))
+                        .border(2.dp, Color(0xFF4B4B4B), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.MusicNote,
+                        "Áudio",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VideoActionCount(value: Int, shadow: Shadow) {
+private fun VideoActionCount(label: String, shadow: Shadow) {
     Text(
-        compactCount(value),
+        label,
         color = Color.White,
         fontSize = 12.sp,
         lineHeight = 14.sp,
