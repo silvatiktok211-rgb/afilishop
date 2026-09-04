@@ -712,7 +712,6 @@ jobs:
               ".blur(28.dp)",
               ".setMaxVideoSize(1_280, 1_280)",
               ".setMaxVideoBitrate(3_500_000)",
-              ".setExceedVideoConstraintsIfNecessary(true)",
               "AspectRatioFrameLayout.RESIZE_MODE_FIT",
               "Não foi possível carregar o vídeo.",
               "modifier = Modifier.padding(bottom = 52.dp)",
