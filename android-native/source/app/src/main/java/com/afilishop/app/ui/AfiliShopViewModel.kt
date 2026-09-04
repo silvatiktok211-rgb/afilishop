@@ -64,6 +64,7 @@ data class AfiliShopUiState(
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
     val likedVideoIds: Set<String> = emptySet(),
+    val savedVideoIds: Set<String> = emptySet(),
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
     val store: Store? = null,
@@ -374,28 +375,84 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val delta = if (added) 1 else -1
                 val authoritative = repository.loadVideoInteractionCounts(videoId)
                 _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = ((video.likesCount ?: 0) + delta).coerceAtLeast(0)
+                        val persisted = authoritative?.first ?: optimistic
+                        val safeLikes = if (added) {
+                            maxOf(persisted, optimistic, 1)
+                        } else {
+                            persisted.coerceAtLeast(0)
+                        }
+                        return video.copy(likesCount = safeLikes)
+                    }
                     state.copy(
                         likedVideoIds = if (added) {
                             state.likedVideoIds + videoId
                         } else {
                             state.likedVideoIds - videoId
                         },
-                        videos = state.videos.updateVideo(videoId) { video ->
-                            video.copy(
-                                likesCount = authoritative?.first
-                                    ?: ((video.likesCount ?: 0) + delta).coerceAtLeast(0),
-                            )
-                        },
-                        profileVideos = state.profileVideos.updateVideo(videoId) { video ->
-                            video.copy(
-                                likesCount = authoritative?.first
-                                    ?: ((video.likesCount ?: 0) + delta).coerceAtLeast(0),
-                            )
-                        },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
                     )
                 }
             }
             onResult(result)
+        }
+    }
+
+    fun toggleVideoSave(
+        videoId: String,
+        onResult: (Result<Boolean>) -> Unit = {},
+    ) {
+        val userId = _uiState.value.user?.id
+        if (userId == null) {
+            onResult(Result.failure(IllegalStateException("Entre para salvar.")))
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.toggleVideoSave(userId, videoId)
+            result.onSuccess { added ->
+                val delta = if (added) 1 else -1
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
+                _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = (video.savesCount + delta).coerceAtLeast(0)
+                        val persisted = authoritative?.third ?: optimistic
+                        return video.copy(
+                            savesCount = if (added) maxOf(persisted, optimistic, 1) else persisted.coerceAtLeast(0),
+                        )
+                    }
+                    state.copy(
+                        savedVideoIds = if (added) {
+                            state.savedVideoIds + videoId
+                        } else {
+                            state.savedVideoIds - videoId
+                        },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun refreshVideoInteractionCounts(videoId: String) {
+        viewModelScope.launch {
+            val counts = repository.loadVideoInteractionCounts(videoId) ?: return@launch
+            _uiState.update { state ->
+                val likeFloor = if (videoId in state.likedVideoIds) 1 else 0
+                val saveFloor = if (videoId in state.savedVideoIds) 1 else 0
+                fun refresh(video: SocialVideo) = video.copy(
+                    likesCount = counts.first.coerceAtLeast(likeFloor),
+                    commentsCount = counts.second,
+                    savesCount = counts.third.coerceAtLeast(saveFloor),
+                )
+                state.copy(
+                    videos = state.videos.updateVideo(videoId, ::refresh),
+                    profileVideos = state.profileVideos.updateVideo(videoId, ::refresh),
+                )
+            }
         }
     }
 
@@ -920,6 +977,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
                 val likedVideoIds = async { repository.loadLikedVideoIds(userId) }
+                val savedVideoIds = async { repository.loadSavedVideoIds(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
                 AccountSnapshot(
@@ -932,6 +990,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     profile.await(),
                     favoriteIds.await(),
                     likedVideoIds.await(),
+                    savedVideoIds.await(),
                     points.await(),
                     pointTransactions.await(),
                 )
@@ -945,6 +1004,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val profile = account.profile
             val favoriteIds = account.favoriteIds
             val likedVideoIds = account.likedVideoIds
+            val savedVideoIds = account.savedVideoIds
             val points = account.points
             val pointTransactions = account.pointTransactions
             _uiState.update {
@@ -958,6 +1018,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     profile = profile,
                     favoriteIds = favoriteIds,
                     likedVideoIds = likedVideoIds,
+                    savedVideoIds = savedVideoIds,
                     points = points,
                     pointTransactions = pointTransactions,
                 )
@@ -1216,6 +1277,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     isFollowingPublicProfile = false,
                     favoriteIds = emptySet(),
                     likedVideoIds = emptySet(),
+                        savedVideoIds = emptySet(),
                     points = null,
                     pointTransactions = emptyList(),
                     authMessage = null,
@@ -1270,6 +1332,7 @@ private data class AccountSnapshot(
     val profile: Profile?,
     val favoriteIds: Set<String>,
     val likedVideoIds: Set<String>,
+    val savedVideoIds: Set<String>,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
 )
