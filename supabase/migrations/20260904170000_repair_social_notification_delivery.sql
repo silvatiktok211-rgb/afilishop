@@ -113,17 +113,21 @@ begin
 
   return new;
 exception when others then
-  insert into public.push_dispatch_attempts (
-    notification_id, request_id, status, detail, attempted_at
-  ) values (
-    new.id, null, 'error', left(sqlerrm, 500), now()
-  )
-  on conflict (notification_id) do update set
-    request_id = null,
-    status = excluded.status,
-    detail = excluded.detail,
-    attempt_count = public.push_dispatch_attempts.attempt_count + 1,
-    attempted_at = excluded.attempted_at;
+  begin
+    insert into public.push_dispatch_attempts (
+      notification_id, request_id, status, detail, attempted_at
+    ) values (
+      new.id, null, 'error', left(sqlerrm, 500), now()
+    )
+    on conflict (notification_id) do update set
+      request_id = null,
+      status = excluded.status,
+      detail = excluded.detail,
+      attempt_count = public.push_dispatch_attempts.attempt_count + 1,
+      attempted_at = excluded.attempted_at;
+  exception when others then
+    null;
+  end;
 
   -- A notificação interna nunca deve ser perdida porque o push está indisponível.
   return new;
