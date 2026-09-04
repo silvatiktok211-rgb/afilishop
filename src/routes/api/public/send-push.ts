@@ -248,6 +248,28 @@ async function releaseReceipt(
   }
 }
 
+async function updateDispatchAttempt(
+  admin: AdminClient,
+  notificationId: string | null,
+  status: "delivered" | "no_tokens" | "failed",
+  detail?: string,
+) {
+  if (!notificationId) return;
+  const { error } = await admin
+    .from("push_dispatch_attempts")
+    .update({
+      status,
+      detail: detail?.slice(0, 500) || null,
+      attempted_at: new Date().toISOString(),
+    })
+    .eq("notification_id", notificationId);
+
+  // The route may be deployed a few seconds before its migration.
+  if (error && (error as { code?: string }).code !== "42P01") {
+    console.warn("[push] failed to update dispatch diagnostic:", error.message);
+  }
+}
+
 async function resolveDispatchSecret(admin: AdminClient): Promise<string> {
   const { data, error } = await admin
     .from("app_secrets")
@@ -340,6 +362,7 @@ export const Route = createFileRoute("/api/public/send-push")({
 
           const tokens = await collectTokens(admin, userId, type);
           if (tokens.length === 0) {
+            await updateDispatchAttempt(admin, notificationId, "no_tokens", "Nenhum token FCM ativo");
             await completeReceipt(admin, dispatchKey, { sent: 0, failed: 0 });
             return Response.json({ ok: true, sent: 0, failed: 0, recipients: 0 });
           }
@@ -351,6 +374,37 @@ export const Route = createFileRoute("/api/public/send-push")({
             type,
           });
 
+          if ("skipped" in result && result.skipped) {
+            const reason = String(result.reason || "fcm-unavailable");
+            await updateDispatchAttempt(admin, notificationId, "failed", reason);
+            await releaseReceipt(admin, dispatchKey);
+            console.error(`[push] FCM dispatch unavailable: ${reason}`);
+            return Response.json(
+              { ok: false, reason, recipients: tokens.length, ...result },
+              { status: 503 },
+            );
+          }
+
+          if (result.sent === 0 && result.failed > 0) {
+            await updateDispatchAttempt(
+              admin,
+              notificationId,
+              "failed",
+              `FCM recusou ${result.failed} token(s)`,
+            );
+            await releaseReceipt(admin, dispatchKey);
+            return Response.json(
+              { ok: false, reason: "all-fcm-sends-failed", recipients: tokens.length, ...result },
+              { status: 503 },
+            );
+          }
+
+          await updateDispatchAttempt(
+            admin,
+            notificationId,
+            "delivered",
+            `sent=${result.sent}; failed=${result.failed}`,
+          );
           await completeReceipt(admin, dispatchKey, result);
           return Response.json({
             ok: true,
@@ -359,6 +413,12 @@ export const Route = createFileRoute("/api/public/send-push")({
             ...result,
           });
         } catch (error) {
+          await updateDispatchAttempt(
+            admin,
+            notificationId,
+            "failed",
+            error instanceof Error ? error.message : "dispatch failed",
+          );
           if (receiptAcquired) await releaseReceipt(admin, dispatchKey);
           console.error("[push] dispatcher failed:", error);
           return Response.json({ ok: false, reason: "dispatch failed" }, { status: 500 });
