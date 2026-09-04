@@ -105,6 +105,7 @@ fun UploadScreen(
     var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var acceptedGuidelines by remember { mutableStateOf(false) }
+    var publishRequested by remember { mutableStateOf(false) }
 
     fun upload(uri: Uri, mediaType: String) {
         localMessage = prepareUpload(
@@ -241,10 +242,21 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(state.publishMessage) {
-        if (state.publishMessage == "Publicação criada.") {
-            delay(650)
-            onPublished()
+    LaunchedEffect(Unit) {
+        // Uma confirmação antiga não pode expulsar o usuário ao reabrir Postar.
+        viewModel.clearPublishMessage()
+    }
+
+    LaunchedEffect(state.publishMessage, state.isUploading, publishRequested) {
+        if (!publishRequested || state.isUploading) return@LaunchedEffect
+        when (state.publishMessage) {
+            "Publicação criada." -> {
+                publishRequested = false
+                delay(650)
+                onPublished()
+            }
+            null -> Unit
+            else -> publishRequested = false
         }
     }
 
@@ -669,7 +681,11 @@ fun UploadScreen(
                 }
 
                 Button(
-                    onClick = { viewModel.publishVideo(description) },
+                    onClick = {
+                        viewModel.clearPublishMessage()
+                        publishRequested = true
+                        viewModel.publishVideo(description)
+                    },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     enabled = acceptedGuidelines && !state.isUploading,
