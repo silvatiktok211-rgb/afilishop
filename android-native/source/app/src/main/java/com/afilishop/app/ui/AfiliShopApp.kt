@@ -192,6 +192,7 @@ fun AfiliShopApp(
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
+                        if (route == "videos") viewModel.beginVideoFeedVisit()
                         val destination = if (
                             state.user == null && route in loginRequiredBottomRoutes
                         ) {
@@ -274,7 +275,10 @@ fun AfiliShopApp(
                     padding = padding,
                     onProduct = { navController.navigate("product/$it") },
                     onExplore = { navController.navigate("explore") },
-                    onVideos = { navController.navigate("videos") },
+                    onVideos = {
+                        viewModel.beginVideoFeedVisit()
+                        navController.navigate("videos")
+                    },
                     onVip = {
                         if (state.user == null) pendingPrivateRoute = "vip"
                         navController.navigate(if (state.user == null) "login" else "vip")
@@ -314,6 +318,8 @@ fun AfiliShopApp(
                     padding = padding,
                     onProfile = { userId -> navController.navigate("profile/$userId") },
                     onProduct = { productId -> navController.navigate("product/$productId") },
+                    startVideoId = state.lastPublishedVideoId,
+                    feedVisitToken = state.videoFeedVisitToken,
                     onLogin = {
                         pendingPrivateRoute = "videos"
                         navController.navigate("login")
@@ -656,7 +662,7 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onBack = { navController.popBackStack() },
-                        onPublished = {
+                        onPublished = { _ ->
                             navController.navigate("videos") {
                                 popUpTo("upload") { inclusive = true }
                                 launchSingleTop = true
