@@ -552,8 +552,8 @@ private fun VideoFeedItem(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareUrl)
         }
-        viewModel.recordVideoShare(video.id)
         context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
+        viewModel.recordVideoShare(video.id)
     }
 
     fun requestLike() {
