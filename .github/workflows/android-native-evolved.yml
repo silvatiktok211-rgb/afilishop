@@ -863,7 +863,7 @@ jobs:
           else
             gh release create "$tag" "$asset#AfiliShop Android v1.4.7 preview" \
               --title "AfiliShop Android v1.4.7" \
-              --notes "Prévia nativa com chat corrigido e privacidade, notificações sociais, contadores reais de visualizações/curtidas/comentários/compartilhamentos e feed polido sem a faixa preta de descrição. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+              --notes "Prévia nativa baseada na v1.4.6, preservando o visual e os recursos existentes, com rotas sociais de vídeo, notificações ao criador e contadores de visualizações, curtidas, comentários e compartilhamentos. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
