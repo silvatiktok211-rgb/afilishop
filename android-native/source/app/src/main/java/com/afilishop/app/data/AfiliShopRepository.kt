@@ -131,6 +131,11 @@ private data class VideoInteractionRow(
     @SerialName("video_id") val videoId: String,
 )
 
+@Serializable
+private data class VideoShareCountRow(
+    @SerialName("shares_count") val sharesCount: Int = 0,
+)
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -428,7 +433,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured) return bundledContent.videos
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
                 "limit" to "40"
@@ -446,7 +451,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "user_id" to "eq.$userId",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
@@ -533,15 +538,29 @@ class AfiliShopRepository(context: Context) {
                 mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
                 pageSize = 1_000,
             ).size
-        }.getOrDefault(0)
+        }.getOrNull() ?: return null
         val saves = runCatching {
             getAllTable<VideoInteractionRow>(
                 "video_saves",
                 mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
                 pageSize = 1_000,
             ).size
-        }.getOrDefault(0)
+        }.getOrNull() ?: return null
         return Triple(likes, comments, saves)
+    }
+
+    suspend fun loadVideoShareCount(videoId: String): Int? {
+        if (!configured || videoId.isBlank()) return null
+        return runCatching {
+            getTable<VideoShareCountRow>(
+                "social_videos",
+                mapOf(
+                    "select" to "shares_count",
+                    "id" to "eq.$videoId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()?.sharesCount
+        }.getOrNull()
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
