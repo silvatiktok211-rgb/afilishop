@@ -126,7 +126,7 @@ fun UploadScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
     onBack: () -> Unit,
-    onPublished: () -> Unit,
+    onPublished: (String) -> Unit,
     onTerms: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -297,7 +297,7 @@ fun UploadScreen(
             "Publicação criada." -> {
                 publishRequested = false
                 delay(650)
-                onPublished()
+                state.lastPublishedVideoId?.let(onPublished)
             }
             null -> Unit
             else -> publishRequested = false
