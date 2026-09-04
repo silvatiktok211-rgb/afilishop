@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.VideoDraftSnapshot
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -59,6 +60,10 @@ data class AfiliShopUiState(
     val socialProfile: Profile? = null,
     val profileVideos: List<SocialVideo> = emptyList(),
     val profileProducts: List<Product> = emptyList(),
+    val composerProducts: List<Product> = emptyList(),
+    val videoDraftDescription: String = "",
+    val videoDraftProductId: String? = null,
+    val videoDraftSavedAt: String? = null,
     val isProfileLoading: Boolean = false,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
@@ -1187,6 +1192,58 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun prepareVideoComposer() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            val (products, draft) = coroutineScope {
+                val productsRequest = async { repository.loadProfileProducts(userId, limit = 100) }
+                val draftRequest = async { repository.loadVideoDraft(userId) }
+                productsRequest.await() to draftRequest.await()
+            }
+            _uiState.update { state ->
+                val restoreDraft = draft != null && state.uploadedVideoUrl.isNullOrBlank()
+                state.copy(
+                    composerProducts = products,
+                    uploadedVideoUrl = if (restoreDraft) draft?.videoUrl else state.uploadedVideoUrl,
+                    uploadedVideoPath = if (restoreDraft) draft?.videoPath else state.uploadedVideoPath,
+                    uploadedImageUrl = if (restoreDraft) draft?.imageUrl else state.uploadedImageUrl,
+                    uploadedImagePath = if (restoreDraft) draft?.imagePath else state.uploadedImagePath,
+                    videoDraftDescription = if (restoreDraft) draft?.description.orEmpty() else state.videoDraftDescription,
+                    videoDraftProductId = if (restoreDraft) draft?.productId else state.videoDraftProductId,
+                    videoDraftSavedAt = if (restoreDraft) draft?.savedAt else state.videoDraftSavedAt,
+                )
+            }
+        }
+    }
+
+    fun saveVideoDraft(description: String, productId: String?): Boolean {
+        val snapshot = _uiState.value
+        val userId = snapshot.user?.id ?: return false
+        val videoUrl = snapshot.uploadedVideoUrl ?: return false
+        val savedAt = Instant.now().toString()
+        val saved = repository.saveVideoDraft(
+            userId,
+            VideoDraftSnapshot(
+                videoUrl = videoUrl,
+                videoPath = snapshot.uploadedVideoPath,
+                imageUrl = snapshot.uploadedImageUrl,
+                imagePath = snapshot.uploadedImagePath,
+                description = description.trim(),
+                productId = productId,
+                savedAt = savedAt,
+            ),
+        )
+        _uiState.update {
+            it.copy(
+                videoDraftDescription = if (saved) description.trim() else it.videoDraftDescription,
+                videoDraftProductId = if (saved) productId else it.videoDraftProductId,
+                videoDraftSavedAt = if (saved) savedAt else it.videoDraftSavedAt,
+                publishMessage = if (saved) "Rascunho salvo neste aparelho." else "Não foi possível salvar o rascunho.",
+            )
+        }
+        return saved
+    }
+
     fun publishVideo(description: String, product: Product? = null) {
         val snapshot = _uiState.value
         val userId = snapshot.user?.id ?: return
@@ -1210,6 +1267,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 ),
             )
             val published = ok.getOrDefault(false)
+            if (published) repository.clearVideoDraft(userId)
             _uiState.update {
                 it.copy(
                     isUploading = false,
@@ -1223,6 +1281,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     uploadedImageUrl = if (published) null else it.uploadedImageUrl,
                     uploadedImagePath = if (published) null else it.uploadedImagePath,
                     uploadUrl = if (published) null else it.uploadUrl,
+                    videoDraftDescription = if (published) "" else it.videoDraftDescription,
+                    videoDraftProductId = if (published) null else it.videoDraftProductId,
+                    videoDraftSavedAt = if (published) null else it.videoDraftSavedAt,
                 )
             }
             if (published) refresh()
@@ -1274,12 +1335,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun removeDraftVideo() {
-        val path = _uiState.value.uploadedVideoPath
+        val snapshot = _uiState.value
+        val path = snapshot.uploadedVideoPath
+        snapshot.user?.id?.let(repository::clearVideoDraft)
         _uiState.update {
             it.copy(
                 uploadedVideoUrl = null,
                 uploadedVideoPath = null,
                 uploadUrl = null,
+                videoDraftDescription = "",
+                videoDraftProductId = null,
+                videoDraftSavedAt = null,
                 publishMessage = "Vídeo removido da publicação.",
             )
         }

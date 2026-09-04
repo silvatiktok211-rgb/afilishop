@@ -23,11 +23,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.VideoCameraBack
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
@@ -53,6 +57,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,12 +77,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.afilishop.app.model.Product
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -106,6 +115,9 @@ fun UploadScreen(
     var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var acceptedGuidelines by remember { mutableStateOf(false) }
     var publishRequested by remember { mutableStateOf(false) }
+    var selectedProductId by remember { mutableStateOf<String?>(null) }
+    var showProductPicker by remember { mutableStateOf(false) }
+    val selectedProduct = state.composerProducts.firstOrNull { it.id == selectedProductId }
 
     fun upload(uri: Uri, mediaType: String) {
         localMessage = prepareUpload(
@@ -242,9 +254,17 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(state.user?.id) {
         // Uma confirmação antiga não pode expulsar o usuário ao reabrir Postar.
         viewModel.clearPublishMessage()
+        if (state.user != null) viewModel.prepareVideoComposer()
+    }
+
+    LaunchedEffect(state.videoDraftSavedAt) {
+        if (state.videoDraftSavedAt != null) {
+            description = state.videoDraftDescription
+            selectedProductId = state.videoDraftProductId
+        }
     }
 
     LaunchedEffect(state.publishMessage, state.isUploading, publishRequested) {
@@ -263,6 +283,18 @@ fun UploadScreen(
     val videoReady = !state.uploadedVideoUrl.isNullOrBlank()
     val coverReady = !state.uploadedImageUrl.isNullOrBlank()
     val bottomPadding = padding.calculateBottomPadding()
+
+    if (showProductPicker) {
+        ProductPickerDialog(
+            products = state.composerProducts,
+            selectedProductId = selectedProductId,
+            onDismiss = { showProductPicker = false },
+            onSelect = { product ->
+                selectedProductId = product?.id
+                showProductPicker = false
+            },
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -476,13 +508,27 @@ fun UploadScreen(
                     )
                     TextButton(
                         onClick = {
+                            if (viewModel.saveVideoDraft(description, selectedProductId)) {
+                                onBack()
+                            } else {
+                                localMessage = "Não foi possível salvar o rascunho."
+                            }
+                        },
+                        enabled = !state.isUploading,
+                    ) {
+                        Text("Rascunho", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(
+                        onClick = {
                             acceptedGuidelines = false
+                            description = ""
+                            selectedProductId = null
                             localMessage = null
                             viewModel.removeDraftVideo()
                         },
                         enabled = !state.isUploading,
                     ) {
-                        Text("Remover vídeo", color = AfiliOrange, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.DeleteOutline, "Apagar vídeo", tint = AfiliOrange)
                     }
                 }
 
@@ -637,6 +683,67 @@ fun UploadScreen(
                 }
 
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable(
+                            enabled = !state.isUploading && state.composerProducts.isNotEmpty(),
+                            onClick = { showProductPicker = true },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFFF2E8)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!selectedProduct?.imageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = selectedProduct?.imageUrl,
+                                contentDescription = selectedProduct?.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Icon(Icons.Default.ShoppingBag, null, tint = AfiliOrange)
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    ) {
+                        Text(
+                            selectedProduct?.title ?: "Vincular produto",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            when {
+                                selectedProduct != null -> "O card aparecerá no vídeo"
+                                state.composerProducts.isEmpty() -> "Nenhum produto seu disponível"
+                                else -> "Escolha um produto VIP seu"
+                            },
+                            color = Color.White.copy(alpha = 0.60f),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (selectedProduct != null) {
+                        IconButton(
+                            onClick = { selectedProductId = null },
+                            enabled = !state.isUploading,
+                        ) {
+                            Icon(Icons.Default.Close, "Desvincular produto", tint = Color.White)
+                        }
+                    } else if (state.composerProducts.isNotEmpty()) {
+                        Text("Escolher", color = AfiliOrange, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -684,7 +791,7 @@ fun UploadScreen(
                     onClick = {
                         viewModel.clearPublishMessage()
                         publishRequested = true
-                        viewModel.publishVideo(description)
+                        viewModel.publishVideo(description, selectedProduct)
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp),
@@ -704,6 +811,139 @@ fun UploadScreen(
                         )
                     } else {
                         Text("PUBLICAR", fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductPickerDialog(
+    products: List<Product>,
+    selectedProductId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (Product?) -> Unit,
+) {
+    val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF171717),
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Produto do vídeo",
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            "Selecione um produto seu para exibir o card animado.",
+                            color = Color.White.copy(alpha = 0.62f),
+                            fontSize = 13.sp,
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, "Fechar", tint = Color.White)
+                    }
+                }
+
+                if (products.isEmpty()) {
+                    Text(
+                        "Você ainda não tem produtos disponíveis para vincular.",
+                        color = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.padding(vertical = 28.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selectedProductId == null) {
+                                            AfiliOrange.copy(alpha = 0.18f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                    )
+                                    .clickable { onSelect(null) }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Default.Close, null, tint = Color.White)
+                                Text(
+                                    "Publicar sem produto",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 12.dp),
+                                )
+                            }
+                        }
+                        items(products, key = Product::id) { product ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (product.id == selectedProductId) {
+                                            AfiliOrange.copy(alpha = 0.18f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                    )
+                                    .clickable { onSelect(product) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(Color(0xFFFFF2E8)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!product.imageUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = product.imageUrl,
+                                            contentDescription = product.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.ShoppingBag, null, tint = AfiliOrange)
+                                    }
+                                }
+                                Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                                    Text(
+                                        product.title,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                    )
+                                    product.price?.takeIf { it > 0 }?.let { price ->
+                                        Text(
+                                            formatter.format(price),
+                                            color = AfiliOrange,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                }
+                                if (product.id == selectedProductId) {
+                                    Icon(Icons.Default.Check, "Selecionado", tint = AfiliOrange)
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -136,6 +136,17 @@ private data class VideoShareCountRow(
     @SerialName("shares_count") val sharesCount: Int = 0,
 )
 
+@Serializable
+data class VideoDraftSnapshot(
+    val videoUrl: String,
+    val videoPath: String? = null,
+    val imageUrl: String? = null,
+    val imagePath: String? = null,
+    val description: String = "",
+    val productId: String? = null,
+    val savedAt: String,
+)
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -144,6 +155,10 @@ class AfiliShopRepository(context: Context) {
     private val sessionStore = SessionStore(appContext)
     private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
+        Context.MODE_PRIVATE,
+    )
+    private val videoDraftPreferences = appContext.getSharedPreferences(
+        "afilishop_video_drafts",
         Context.MODE_PRIVATE,
     )
     private val secureRandom = SecureRandom()
@@ -797,6 +812,26 @@ class AfiliShopRepository(context: Context) {
             "video_shares",
             VideoShareEventInsert(videoId = videoId, userId = session?.user?.id),
         )
+    }
+
+    fun loadVideoDraft(userId: String): VideoDraftSnapshot? {
+        if (userId.isBlank()) return null
+        val raw = videoDraftPreferences.getString("draft_$userId", null) ?: return null
+        return runCatching { wireJson.decodeFromString<VideoDraftSnapshot>(raw) }.getOrNull()
+    }
+
+    fun saveVideoDraft(userId: String, draft: VideoDraftSnapshot): Boolean {
+        if (userId.isBlank() || draft.videoUrl.isBlank()) return false
+        return runCatching {
+            videoDraftPreferences.edit()
+                .putString("draft_$userId", wireJson.encodeToString(draft))
+                .commit()
+        }.getOrDefault(false)
+    }
+
+    fun clearVideoDraft(userId: String): Boolean {
+        if (userId.isBlank()) return false
+        return videoDraftPreferences.edit().remove("draft_$userId").commit()
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
