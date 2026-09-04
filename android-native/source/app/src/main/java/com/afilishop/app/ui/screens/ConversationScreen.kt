@@ -111,7 +111,8 @@ fun ConversationScreen(
     val other = conversation?.otherProfile
     val online = isChatOnline(other?.lastSeenAt)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
-    val canSend = conversation?.status == "accepted"
+    val outgoingPending = conversation?.status == "pending" && conversation?.requestedBy == userId
+    val canSend = conversation?.status == "accepted" || (outgoingPending && messages.isEmpty())
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -258,7 +259,15 @@ fun ConversationScreen(
                     value = content,
                     onValueChange = { content = it.take(2_000) },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (canSend) "Escreva uma mensagem" else "Aceite a conversa para responder") },
+                    placeholder = {
+                        Text(
+                            when {
+                                canSend -> "Escreva uma mensagem"
+                                outgoingPending -> "Aguardando a outra pessoa aceitar"
+                                else -> "Aceite a conversa para responder"
+                            },
+                        )
+                    },
                     maxLines = 4,
                     enabled = canSend && !sending,
                     shape = RoundedCornerShape(22.dp),
