@@ -92,7 +92,8 @@ data class AuthSession(
 @Serializable
 data class AuthUser(
     val id: String,
-    val email: String? = null
+    val email: String? = null,
+    @SerialName("is_anonymous") val isAnonymous: Boolean = false,
 )
 
 @Serializable
