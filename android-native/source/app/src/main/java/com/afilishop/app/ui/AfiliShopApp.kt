@@ -494,6 +494,13 @@ fun AfiliShopApp(
                         navController.navigate("creator-videos/$userId/$videoId")
                     },
                     onProduct = { navController.navigate("product/$it") },
+                    onMessage = { targetUserId ->
+                        viewModel.startConversation(targetUserId) { result ->
+                            result.onSuccess { conversationId ->
+                                navController.navigate("conversation/$conversationId")
+                            }
+                        }
+                    },
                     publicUserId = entry.arguments?.getString("userId"),
                 )
             }
