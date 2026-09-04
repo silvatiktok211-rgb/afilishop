@@ -13,7 +13,14 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+@Serializable
+private data class FeedVideoInteractionRow(
+    @SerialName("video_id") val videoId: String,
+)
 
 class VideoFeedRepository {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -40,7 +47,7 @@ class VideoFeedRepository {
                 bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
-                    "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                    "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
                 )
                 url.parameters.append("is_active", "eq.true")
                 creatorUserId?.takeIf { it.isNotBlank() }?.let {
@@ -50,8 +57,26 @@ class VideoFeedRepository {
                 url.parameters.append("limit", limit.coerceIn(1, 100).toString())
             }
             if (response.status.value !in 200..299) return@runCatching emptyList()
-            attachProducts(attachProfiles(response.body<List<SocialVideo>>()))
+            attachProducts(attachProfiles(attachSaveCounts(response.body<List<SocialVideo>>())))
         }.getOrElse { emptyList() }
+    }
+
+    private suspend fun attachSaveCounts(videos: List<SocialVideo>): List<SocialVideo> {
+        val ids = videos.map(SocialVideo::id).distinct()
+        if (ids.isEmpty()) return videos
+        val saves = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/video_saves") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append("select", "video_id")
+                url.parameters.append("video_id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value !in 200..299) emptyList()
+            else response.body<List<FeedVideoInteractionRow>>()
+        }.getOrElse { emptyList() }
+        if (saves.isEmpty()) return videos
+        val counts = saves.groupingBy(FeedVideoInteractionRow::videoId).eachCount()
+        return videos.map { video -> video.copy(savesCount = counts[video.id] ?: 0) }
     }
 
     private suspend fun attachProfiles(videos: List<SocialVideo>): List<SocialVideo> {
