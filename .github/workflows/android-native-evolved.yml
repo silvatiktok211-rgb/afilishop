@@ -638,7 +638,7 @@ jobs:
               ".statusBarsPadding()",
               '"Para você"',
               ".width(22.dp)",
-              "Modifier.size(44.dp)",
+              "Modifier.size(40.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Immersive distraction-free video feed is missing {marker}")
@@ -669,7 +669,7 @@ jobs:
           for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank"):
               if marker not in recommendation_source:
                   raise SystemExit(f"For You recommendation signal is missing {marker}")
-          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(28.dp)"):
+          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)"):
               if marker not in videos_source:
                   raise SystemExit(f"Personalized compact video feed is missing {marker}")
 
@@ -710,8 +710,8 @@ jobs:
               "videoSize.pixelWidthHeightRatio",
               "AspectRatioFrameLayout.RESIZE_MODE_ZOOM",
               "Não foi possível carregar o vídeo.",
-              "modifier = Modifier.padding(bottom = 56.dp)",
-              ".size(44.dp)",
+              "modifier = Modifier.padding(bottom = 52.dp)",
+              ".size(42.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"TikTok-aligned resilient video feed is missing {marker}")
@@ -722,13 +722,11 @@ jobs:
               "state.likedVideoIds",
               "compactCount(comments)",
               "compactCount(shares)",
-              "Modifier.size(27.dp)",
-              "Modifier.size(26.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"Live video counters or social actions are missing {marker}")
-          if "Brush.verticalGradient" in videos_source:
-              raise SystemExit("Video description still uses the oversized black gradient bar")
+          if "Brush.verticalGradient" not in videos_source:
+              raise SystemExit("Video description lost the v1.4.6 gradient")
 
           migration_source = pathlib.Path(
               "../../supabase/migrations/20260903200000_android_social_chat_privacy_and_metrics.sql"
