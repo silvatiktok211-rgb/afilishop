@@ -341,23 +341,43 @@ fun VideosScreen(
                     .padding(top = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    "Para você",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.78f),
-                            offset = Offset(0f, 1.5f),
-                            blurRadius = 5f,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Seguindo",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.78f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 5f,
+                            ),
                         ),
-                    ),
-                )
+                    )
+                    Text(
+                        "Para você",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.78f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 5f,
+                            ),
+                        ),
+                    )
+                }
                 Spacer(Modifier.height(5.dp))
                 Box(
                     Modifier
+                        .padding(start = 82.dp)
                         .width(22.dp)
                         .height(2.dp)
                         .background(Color.White, CircleShape),
