@@ -148,6 +148,7 @@ fun VideosScreen(
     onProfile: (String) -> Unit,
     onProduct: (String) -> Unit,
     startVideoId: String? = null,
+    feedVisitToken: Long = 0L,
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
     onLogin: () -> Unit = {},
@@ -159,15 +160,26 @@ fun VideosScreen(
         VideoRecommendationEngine(context, state.user?.id)
     }
     val viewedThisSession = remember(state.user?.id) { mutableSetOf<String>() }
-    val initialVideos = remember(creatorUserId, state.user?.id) {
+    fun arrangeForVisit(source: List<SocialVideo>): List<SocialVideo> {
+        if (creatorUserId != null) return source
+        val ranked = recommendationEngine.rankForVisit(source, feedVisitToken)
+        val pinned = startVideoId?.let { id -> ranked.firstOrNull { it.id == id } } ?: return ranked
+        return listOf(pinned) + ranked.filterNot { it.id == pinned.id }
+    }
+    val initialVideos = remember(creatorUserId, state.user?.id, startVideoId, feedVisitToken) {
         when {
-            creatorUserId == null -> recommendationEngine.rank(state.videos)
+            creatorUserId == null -> arrangeForVisit(state.videos)
             state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
             else -> state.videos.filter { it.userId == creatorUserId }
         }
     }
-    var videos by remember(creatorUserId) { mutableStateOf(initialVideos) }
-    var loading by remember(creatorUserId) { mutableStateOf(initialVideos.isEmpty()) }
+    var videos by remember(creatorUserId, startVideoId, feedVisitToken) { mutableStateOf(initialVideos) }
+    var loading by remember(creatorUserId, startVideoId, feedVisitToken) {
+        mutableStateOf(
+            initialVideos.isEmpty() ||
+                (startVideoId != null && initialVideos.none { it.id == startVideoId }),
+        )
+    }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -219,7 +231,7 @@ fun VideosScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(creatorUserId) {
+    LaunchedEffect(creatorUserId, startVideoId, feedVisitToken) {
         if (videos.isEmpty()) loading = true
         val refreshedVideos = feedRepository.loadVideos(
             limit = if (creatorUserId == null) 40 else 100,
@@ -227,7 +239,7 @@ fun VideosScreen(
         )
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
             videos = if (creatorUserId == null) {
-                recommendationEngine.rank(refreshedVideos)
+                arrangeForVisit(refreshedVideos)
             } else {
                 refreshedVideos
             }
