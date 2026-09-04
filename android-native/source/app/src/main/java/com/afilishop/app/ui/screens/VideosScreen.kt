@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.view.LayoutInflater
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -612,12 +613,23 @@ private fun VideoFeedItem(
         val previousShares = shares
         shares = previousShares + 1
         viewModel.recordVideoShare(video.id) { recorded ->
-            if (!recorded) shares = previousShares
+            if (!recorded) {
+                shares = previousShares
+                Toast.makeText(
+                    context,
+                    "Não foi possível registrar o compartilhamento. Tente novamente.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 
     fun requestLike() {
-        if (state.user == null || likePending) return
+        if (likePending) return
+        if (state.user == null) {
+            Toast.makeText(context, "Entre na sua conta para curtir.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val previousLiked = liked
         val previousLikes = likes
         liked = !previousLiked
@@ -630,16 +642,26 @@ private fun VideoFeedItem(
                     likes = likes.coerceAtLeast(1)
                     onPositiveSignal()
                 }
-            }.onFailure {
+            }.onFailure { error ->
                 liked = previousLiked
                 likes = previousLikes
+                val message = if (error.message.orEmpty().contains("401")) {
+                    "Sua sessão expirou. Entre novamente."
+                } else {
+                    "Não foi possível registrar a curtida. Tente novamente."
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
             likePending = false
         }
     }
 
     fun requestSave() {
-        if (state.user == null || savePending) return
+        if (savePending) return
+        if (state.user == null) {
+            Toast.makeText(context, "Entre na sua conta para salvar.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val previousSaved = saved
         val previousSaves = saves
         saved = !previousSaved
@@ -649,9 +671,15 @@ private fun VideoFeedItem(
             result.onSuccess { added ->
                 saved = added
                 if (added) saves = saves.coerceAtLeast(1)
-            }.onFailure {
+            }.onFailure { error ->
                 saved = previousSaved
                 saves = previousSaves
+                val message = if (error.message.orEmpty().contains("401")) {
+                    "Sua sessão expirou. Entre novamente."
+                } else {
+                    "Não foi possível registrar o salvamento. Tente novamente."
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
             savePending = false
         }

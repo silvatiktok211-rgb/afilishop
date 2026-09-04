@@ -749,7 +749,7 @@ private fun CaptureShutter(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(if (kind == CaptureKind.VIDEO) RoundedCornerShape(18.dp) else CircleShape)
+                .clip(CircleShape)
                 .background(
                     if (kind == CaptureKind.VIDEO) AfiliOrange else Color.White,
                 ),
