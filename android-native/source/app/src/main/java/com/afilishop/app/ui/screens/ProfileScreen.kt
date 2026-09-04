@@ -91,6 +91,7 @@ fun ProfileScreen(
     onSettings: (() -> Unit)? = null,
     onNotifications: (() -> Unit)? = null,
     onMessage: ((String) -> Unit)? = null,
+    onLoginRequired: (() -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
 ) {
@@ -334,20 +335,27 @@ fun ProfileScreen(
                                 Text("Compartilhar", modifier = Modifier.padding(start = 6.dp))
                             }
                         }
-                    } else if (state.user != null && publicUserId != null) {
+                    } else if (publicUserId != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Button(
-                                onClick = { viewModel.toggleFollow(publicUserId) },
+                                onClick = {
+                                    if (state.user == null) onLoginRequired?.invoke()
+                                    else viewModel.toggleFollow(publicUserId)
+                                },
+                                enabled = state.user != null || onLoginRequired != null,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(if (state.isFollowingPublicProfile) "Seguindo" else "Seguir")
                             }
                             OutlinedButton(
-                                onClick = { onMessage?.invoke(publicUserId) },
-                                enabled = onMessage != null,
+                                onClick = {
+                                    if (state.user == null) onLoginRequired?.invoke()
+                                    else onMessage?.invoke(publicUserId)
+                                },
+                                enabled = onMessage != null && (state.user != null || onLoginRequired != null),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Icon(Icons.Default.ChatBubbleOutline, null)
