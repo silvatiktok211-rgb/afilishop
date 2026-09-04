@@ -255,18 +255,23 @@ async function updateDispatchAttempt(
   detail?: string,
 ) {
   if (!notificationId) return;
-  const { error } = await admin
-    .from("push_dispatch_attempts")
-    .update({
-      status,
-      detail: detail?.slice(0, 500) || null,
-      attempted_at: new Date().toISOString(),
-    })
-    .eq("notification_id", notificationId);
+  try {
+    const { error } = await admin
+      .from("push_dispatch_attempts")
+      .update({
+        status,
+        detail: detail?.slice(0, 500) || null,
+        attempted_at: new Date().toISOString(),
+      })
+      .eq("notification_id", notificationId);
 
-  // The route may be deployed a few seconds before its migration.
-  if (error && (error as { code?: string }).code !== "42P01") {
-    console.warn("[push] failed to update dispatch diagnostic:", error.message);
+    // The route may be deployed a few seconds before its migration.
+    if (error && (error as { code?: string }).code !== "42P01") {
+      console.warn("[push] failed to update dispatch diagnostic:", error.message);
+    }
+  } catch (error) {
+    // Diagnostics must never hide the original delivery result or block cleanup.
+    console.warn("[push] dispatch diagnostic request failed:", error);
   }
 }
 
