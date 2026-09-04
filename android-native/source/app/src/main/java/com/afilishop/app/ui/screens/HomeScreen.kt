@@ -831,7 +831,7 @@ private fun SponsoredProductCard(
     }
     Surface(
         modifier = Modifier
-            .width(186.dp)
+            .width(194.dp)
             .onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
                 val visibleWidth = (minOf(bounds.right, rootView.width.toFloat()) - maxOf(bounds.left, 0f)).coerceAtLeast(0f)
@@ -840,11 +840,19 @@ private fun SponsoredProductCard(
                     visibleWidth * visibleHeight >= bounds.width * bounds.height * 0.55f
             },
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(2.dp, Brush.linearGradient(listOf(Color(0xFFFFF0A3), Color(0xFFFFA000), Color(0xFFFFE98A)))),
-        shadowElevation = 8.dp,
+        color = Color(0xFF120D05),
+        border = BorderStroke(3.dp, Brush.linearGradient(listOf(Color(0xFFFFF4B0), Color(0xFFFF9D00), Color(0xFFFFE36D), Color(0xFFFF8A00)))),
+        shadowElevation = 15.dp,
     ) {
-        Column(Modifier.padding(8.dp)) {
+        Column(
+            Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF2B1B05), Color(0xFF120D07), Color(0xFF070707)),
+                    ),
+                )
+                .padding(8.dp),
+        ) {
             Box {
                 AsyncImage(
                     model = product?.imageUrl,
@@ -866,6 +874,21 @@ private fun SponsoredProductCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
+                product?.discountPercentage?.takeIf { it > 0 }?.let { discount ->
+                    Surface(
+                        color = Color(0xFFFF5A4F),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    ) {
+                        Text(
+                            "-${discount.toInt()}%",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
             Surface(
                 color = Color(0xFF17130B),
@@ -883,38 +906,65 @@ private fun SponsoredProductCard(
                 )
             }
             Text(
-                "Espaço publicitário pago",
-                color = Color(0xFFE8A800),
+                "✦ Espaço publicitário pago ✦",
+                color = Color(0xFFFFC83D),
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                product?.sellerName ?: "Afiliado VIP",
                 fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(top = 6.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
+                textAlign = TextAlign.Center,
             )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = CircleShape, color = Color(0xFFFFA000), modifier = Modifier.size(25.dp)) {
+                    if (!product?.sellerAvatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = product?.sellerAvatarUrl,
+                            contentDescription = product?.sellerName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        )
+                    } else {
+                        Icon(Icons.Default.WorkspacePremium, null, tint = Color(0xFF211300), modifier = Modifier.padding(4.dp))
+                    }
+                }
+                Text(
+                    product?.sellerName ?: "Afiliado VIP",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f).padding(start = 7.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 product?.title ?: "Produto indisponível",
+                color = Color.White,
                 modifier = Modifier.padding(top = 4.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 product?.price?.let(::formatSponsoredPrice) ?: "Consulte",
-                color = MaterialTheme.colorScheme.primary,
+                color = Color(0xFFFF7A1A),
                 fontWeight = FontWeight.Black,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 5.dp),
             )
-            Button(
-                onClick = onBuy,
-                enabled = product != null,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) { Text("Comprar agora", fontWeight = FontWeight.Bold) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 9.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFFF8A00), Color(0xFFFF4D00))))
+                    .clickable(enabled = product != null, onClick = onBuy)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("COMPRAR AGORA", color = Color.White, fontWeight = FontWeight.Black)
+            }
         }
     }
 }
@@ -922,20 +972,79 @@ private fun SponsoredProductCard(
 @Composable
 private fun EmptySponsoredCard(onAdvertise: () -> Unit) {
     Surface(
-        modifier = Modifier.width(186.dp).height(350.dp).clickable(onClick = onAdvertise),
+        modifier = Modifier.width(194.dp).height(368.dp).clickable(onClick = onAdvertise),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        border = BorderStroke(2.dp, Color(0xFFE8A800)),
+        color = Color(0xFF120D05),
+        border = BorderStroke(3.dp, Brush.linearGradient(listOf(Color(0xFFFFF4B0), Color(0xFFFF9D00), Color(0xFFFFE36D), Color(0xFFFF8A00)))),
+        shadowElevation = 15.dp,
     ) {
         Column(
-            Modifier.padding(18.dp),
+            Modifier
+                .background(Brush.verticalGradient(listOf(Color(0xFF352008), Color(0xFF130D06), Color.Black)))
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.WorkspacePremium, null, tint = Color(0xFFE8A800), modifier = Modifier.size(44.dp))
-            Text("Seu produto aqui", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Text("Anuncie no primeiro espaço da vitrine VIP.", textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-            Button(onClick = onAdvertise, modifier = Modifier.padding(top = 14.dp)) { Text("Anuncie aqui") }
+            Surface(
+                color = Color(0xFF171008),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color(0xFFFFD45C)),
+            ) {
+                Text(
+                    "★ POSIÇÃO Nº 1",
+                    color = Color(0xFFFFD45C),
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFFFFA000).copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, Color(0xFFFFC342)),
+                modifier = Modifier.padding(top = 18.dp).size(66.dp),
+            ) {
+                Icon(Icons.Default.WorkspacePremium, null, tint = Color(0xFFFFC342), modifier = Modifier.padding(15.dp))
+            }
+            Text(
+                "SEU PRODUTO EM DESTAQUE",
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            Text(
+                "Apareça primeiro na vitrine dos afiliados VIP.",
+                color = Color.White.copy(alpha = 0.76f),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                "A partir de R$ 4,90",
+                color = Color(0xFFFFC342),
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFA000), Color(0xFFFF4D00))))
+                    .clickable(onClick = onAdvertise)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("ANUNCIAR AGORA", color = Color.White, fontWeight = FontWeight.Black)
+            }
+            Text(
+                "Espaço publicitário pago",
+                color = Color.White.copy(alpha = 0.5f),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }
