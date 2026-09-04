@@ -307,6 +307,24 @@ fun AfiliShopApp(
                     },
                 )
             }
+            composable(
+                "video/{videoId}",
+                arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+            ) { entry ->
+                val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                VideosScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onProfile = { userId -> navController.navigate("profile/$userId") },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
+                    startVideoId = selectedVideoId,
+                    onBack = { navController.popBackStack() },
+                    onLogin = {
+                        pendingPrivateRoute = "video/$selectedVideoId"
+                        navController.navigate("login")
+                    },
+                )
+            }
             composable("vip") {
                 if (state.user == null) {
                     LaunchedEffect("vip-login-required") {
