@@ -492,23 +492,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
         val userId = _uiState.value.user?.id ?: return
+        val cleanContent = content.trim()
+        if (cleanContent.isBlank()) return
         viewModelScope.launch {
-            if (repository.addVideoComment(userId, videoId, content, parentId)) {
+            if (repository.addVideoComment(userId, videoId, cleanContent, parentId)) {
                 val authoritative = repository.loadVideoInteractionCounts(videoId)
                 _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = (video.commentsCount ?: 0) + 1
+                        val persisted = authoritative?.second ?: optimistic
+                        return video.copy(commentsCount = maxOf(persisted, optimistic))
+                    }
                     state.copy(
-                        videos = state.videos.updateVideo(videoId) { video ->
-                            video.copy(
-                                commentsCount = authoritative?.second
-                                    ?: (video.commentsCount ?: 0) + 1,
-                            )
-                        },
-                        profileVideos = state.profileVideos.updateVideo(videoId) { video ->
-                            video.copy(
-                                commentsCount = authoritative?.second
-                                    ?: (video.commentsCount ?: 0) + 1,
-                            )
-                        },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
                         moderationMessage = null,
                     )
                 }
@@ -524,24 +521,27 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun deleteVideoComment(videoId: String, commentId: String) {
         viewModelScope.launch {
             val ok = repository.deleteOwnVideoComment(commentId)
-            _uiState.update {
-                it.copy(
-                    moderationMessage = if (ok) "Comentário excluído." else "Não foi possível excluir o comentário.",
+            val authoritative = if (ok) repository.loadVideoInteractionCounts(videoId) else null
+            _uiState.update { state ->
+                fun resolve(video: SocialVideo): SocialVideo {
+                    val fallback = ((video.commentsCount ?: 0) - 1).coerceAtLeast(0)
+                    return video.copy(commentsCount = authoritative?.second ?: fallback)
+                }
+                state.copy(
+                    moderationMessage = if (ok) {
+                        "Comentário excluído."
+                    } else {
+                        "Não foi possível excluir o comentário."
+                    },
+                    videos = if (ok) state.videos.updateVideo(videoId, ::resolve) else state.videos,
+                    profileVideos = if (ok) {
+                        state.profileVideos.updateVideo(videoId, ::resolve)
+                    } else {
+                        state.profileVideos
+                    },
                 )
             }
             if (ok) loadVideoComments(videoId)
-            if (ok) {
-                _uiState.update { state ->
-                    state.copy(
-                        videos = state.videos.updateVideo(videoId) { video ->
-                            video.copy(commentsCount = ((video.commentsCount ?: 0) - 1).coerceAtLeast(0))
-                        },
-                        profileVideos = state.profileVideos.updateVideo(videoId) { video ->
-                            video.copy(commentsCount = ((video.commentsCount ?: 0) - 1).coerceAtLeast(0))
-                        },
-                    )
-                }
-            }
         }
     }
 
@@ -1173,23 +1173,44 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun publishVideo(description: String, product: Product? = null) {
-        val userId = _uiState.value.user?.id ?: return
-        val videoUrl = _uiState.value.uploadedVideoUrl ?: return
-        val thumbnailUrl = _uiState.value.uploadedImageUrl
+        val snapshot = _uiState.value
+        val userId = snapshot.user?.id ?: return
+        val videoUrl = snapshot.uploadedVideoUrl ?: return
+        if (snapshot.isUploading) return
+        val thumbnailUrl = snapshot.uploadedImageUrl
         viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
+            _uiState.update { it.copy(isUploading = true, publishMessage = null) }
+            val ok = repository.publishVideo(
+                SocialVideoInsert(
+                    userId,
+                    videoUrl,
+                    description.trim().ifBlank { null },
+                    product?.id,
+                    product?.affiliateUrl,
+                    product?.title,
+                    product?.price,
+                    product?.imageUrl,
+                    thumbnailUrl,
+                ),
+            )
+            val published = ok.getOrDefault(false)
             _uiState.update {
                 it.copy(
-                    publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
-                    uploadedVideoUrl = if (ok.getOrDefault(false)) null else it.uploadedVideoUrl,
-                    uploadedVideoPath = if (ok.getOrDefault(false)) null else it.uploadedVideoPath,
-                    uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
-                    uploadedImagePath = if (ok.getOrDefault(false)) null else it.uploadedImagePath,
-                    uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
+                    isUploading = false,
+                    publishMessage = if (published) {
+                        "Publicação criada."
+                    } else {
+                        ok.exceptionOrNull()?.message ?: "Não foi possível criar a publicação."
+                    },
+                    uploadedVideoUrl = if (published) null else it.uploadedVideoUrl,
+                    uploadedVideoPath = if (published) null else it.uploadedVideoPath,
+                    uploadedImageUrl = if (published) null else it.uploadedImageUrl,
+                    uploadedImagePath = if (published) null else it.uploadedImagePath,
+                    uploadUrl = if (published) null else it.uploadUrl,
                 )
             }
-            if (ok.getOrDefault(false)) refresh()
-            if (ok.getOrDefault(false)) loadSocialProfile(userId)
+            if (published) refresh()
+            if (published) loadSocialProfile(userId)
         }
     }
 
