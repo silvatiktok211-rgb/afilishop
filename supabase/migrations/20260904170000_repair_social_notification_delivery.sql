@@ -18,7 +18,7 @@ create table if not exists public.push_dispatch_attempts (
     references public.notifications(id) on delete cascade,
   request_id bigint,
   status text not null
-    check (status in ('queued', 'skipped_endpoint', 'skipped_secret', 'error')),
+    check (status in ('queued', 'delivered', 'no_tokens', 'failed', 'skipped_endpoint', 'skipped_secret', 'error')),
   detail text,
   attempt_count integer not null default 1 check (attempt_count > 0),
   attempted_at timestamptz not null default now()
