@@ -4,6 +4,7 @@ import android.content.Context
 import com.afilishop.app.BuildConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
@@ -173,35 +174,44 @@ class CommunityRepository(context: Context) {
         return response.status.value in 200..299
     }
 
-    suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
-        if (!configured || conversationId.isBlank()) return emptyList()
-        val session = sessionStore.read() ?: return emptyList()
-        return runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/messages") {
-                commonHeaders(session.accessToken)
-                url.parameters.append(
-                    "select",
-                    "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
-                )
-                url.parameters.append("conversation_id", "eq.$conversationId")
-                url.parameters.append("order", "created_at.asc")
-                url.parameters.append("limit", "100")
-            }
-            if (response.status.value !in 200..299) emptyList() else response.body<List<CommunityMessage>>()
-        }.getOrElse { emptyList() }
+    suspend fun loadMessages(conversationId: String): List<CommunityMessage> =
+        loadMessagesResult(conversationId).getOrElse { emptyList() }
+
+    suspend fun loadMessagesResult(conversationId: String): Result<List<CommunityMessage>> = runCatching {
+        require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
+        val session = sessionStore.read() ?: error("Sua sessão expirou. Entre novamente.")
+        val response = client.get("$supabaseUrl/rest/v1/messages") {
+            commonHeaders(session.accessToken)
+            url.parameters.append(
+                "select",
+                "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
+            )
+            url.parameters.append("conversation_id", "eq.$conversationId")
+            url.parameters.append("order", "created_at.asc")
+            url.parameters.append("limit", "100")
+        }
+        if (response.status.value !in 200..299) error(messageFailure(response.status.value))
+        response.body<List<CommunityMessage>>()
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Boolean {
-        if (!configured || conversationId.isBlank() || content.isBlank()) return false
-        val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
+    suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
+        require(configured && conversationId.isNotBlank() && content.isNotBlank()) {
+            "Mensagem inválida."
+        }
+        val session = sessionStore.read() ?: error("Sua sessão expirou. Entre novamente.")
+        val userId = session.user?.id ?: error("Sua sessão expirou. Entre novamente.")
         val response = client.post("$supabaseUrl/rest/v1/messages") {
             commonHeaders(session.accessToken)
             header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
+            header("Prefer", "return=representation")
             setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
         }
-        return response.status.value in 200..299
+        if (response.status.value !in 200..299) {
+            runCatching { response.bodyAsText() }
+            error(messageFailure(response.status.value))
+        }
+        response.body<List<CommunityMessage>>().firstOrNull()
+            ?: error("O servidor não confirmou o envio. Tente novamente.")
     }
 
     suspend fun markRead(conversationId: String) {
@@ -267,6 +277,13 @@ class CommunityRepository(context: Context) {
             emptyList()
         }
         return (chatProfiles + publicProfiles).distinctBy(CommunityProfile::id)
+    }
+
+    private fun messageFailure(status: Int): String = when (status) {
+        401 -> "Sua sessão expirou. Entre novamente."
+        403 -> "Esta conversa ainda não permite mensagens."
+        404 -> "O serviço de mensagens precisa ser atualizado."
+        else -> "Não foi possível enviar a mensagem. Verifique a conexão e tente novamente."
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
