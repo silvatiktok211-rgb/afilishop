@@ -354,7 +354,8 @@ fun UploadScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, bottom = 18.dp),
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (state.isUploading) {
