@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { supabaseAdmin as typedSupabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   consumeGooglePlayOneTimeProduct,
   refundGooglePlayOrder,
@@ -13,6 +13,10 @@ const noStoreHeaders = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };
+
+// As tabelas entram pelo migration deste mesmo commit. O tipo gerado do banco
+// só passa a conhecê-las depois do próximo `supabase gen types`.
+const supabaseAdmin: any = typedSupabaseAdmin;
 
 const postSchema = z.object({
   action: z.enum(["create_checkout", "activate_purchase", "event", "admin"]),
@@ -450,6 +454,6 @@ async function handlePost(request: Request) {
   }
 }
 
-export const Route = createFileRoute("/api/mobile/sponsored-ads")({
+export const Route = createFileRoute("/api/mobile/sponsored-ads" as any)({
   server: { handlers: { GET: ({ request }) => handleGet(request), POST: ({ request }) => handlePost(request) } },
 });
