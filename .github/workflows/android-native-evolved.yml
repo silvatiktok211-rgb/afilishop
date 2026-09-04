@@ -135,7 +135,7 @@ jobs:
           )
           videos = rows(
               "social_videos",
-              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
               is_active="eq.true",
               order="created_at.desc",
           )
@@ -600,6 +600,9 @@ jobs:
               'LaunchedEffect("upload-vip-required")',
               'LaunchedEffect("vip-login-required")',
               "state.effectiveTier >= 1",
+              "viewModel.beginVideoFeedVisit()",
+              "startVideoId = state.lastPublishedVideoId",
+              "feedVisitToken = state.videoFeedVisitToken",
           ):
               if marker not in app_source:
                   raise SystemExit(f"Private Android navigation is missing {marker}")
@@ -660,16 +663,16 @@ jobs:
               if marker not in bottom_bar_source:
                   raise SystemExit(f"Focused TikTok-scale video navigation is missing {marker}")
           video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
-          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
+          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product =", "saves_count"):
               if marker not in video_repository_source:
                   raise SystemExit(f"Video product metadata sync is missing {marker}")
           recommendation_source = pathlib.Path(
               "app/src/main/java/com/afilishop/app/data/VideoRecommendationEngine.kt"
           ).read_text()
-          for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank"):
+          for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank", "fun rankForVisit", "MAX_ROTATING_CANDIDATES"):
               if marker not in recommendation_source:
                   raise SystemExit(f"For You recommendation signal is missing {marker}")
-          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)"):
+          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)", "feedVisitToken", "rankForVisit"):
               if marker not in videos_source:
                   raise SystemExit(f"Personalized compact video feed is missing {marker}")
 
@@ -828,6 +831,15 @@ jobs:
           ):
               if marker not in upload_source:
                   raise SystemExit(f"Post media flow is missing {marker}")
+          for marker in ("onPublished: (String) -> Unit", "state.lastPublishedVideoId?.let(onPublished)"):
+              if marker not in upload_source:
+                  raise SystemExit(f"Published-video feed handoff is missing {marker}")
+          for marker in ("lastPublishedVideoId", "videoFeedVisitToken", "fun beginVideoFeedVisit"):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Published-video state handoff is missing {marker}")
+          for marker in ('header("Prefer", "return=representation")', 'url.parameters.append("select", "id,video_url")'):
+              if marker not in repository_source:
+                  raise SystemExit(f"Published-video server identity is missing {marker}")
           if "readBytes()" in upload_source:
               raise SystemExit("Post flow still reads a complete video into memory")
           for marker in ("OutgoingContent.ReadChannelContent", "toByteReadChannel", "openInputStream(contentUri)"):
