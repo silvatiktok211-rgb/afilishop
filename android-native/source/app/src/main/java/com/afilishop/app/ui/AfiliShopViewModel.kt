@@ -1196,7 +1196,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             val (products, draft) = coroutineScope {
-                val productsRequest = async { repository.loadProfileProducts(userId, limit = 100) }
+                val productsRequest = async { repository.loadComposerProducts(userId, limit = 100) }
                 val draftRequest = async { repository.loadVideoDraft(userId) }
                 productsRequest.await() to draftRequest.await()
             }
@@ -1258,7 +1258,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     userId,
                     videoUrl,
                     description.trim().ifBlank { null },
-                    product?.id,
+                    product?.id?.takeIf { product.source == "catalog" },
                     product?.affiliateUrl,
                     product?.title,
                     product?.price,

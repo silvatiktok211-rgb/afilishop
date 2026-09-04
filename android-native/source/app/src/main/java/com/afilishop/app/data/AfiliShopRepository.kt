@@ -488,6 +488,30 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
+    suspend fun loadComposerProducts(userId: String, limit: Int = 100): List<Product> {
+        if (!configured || userId.isBlank()) return emptyList()
+        val safeLimit = limit.coerceIn(1, 100)
+        return coroutineScope {
+            val catalogRequest = async { loadProfileProducts(userId, safeLimit) }
+            val vipRequest = async {
+                runCatching {
+                    getTable<PremiumProductRow>(
+                        "ml_products",
+                        mapOf(
+                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                            "user_id" to "eq.$userId",
+                            "order" to "created_at.desc",
+                            "limit" to safeLimit.toString(),
+                        ),
+                    ).map(PremiumProductRow::toProduct)
+                }.getOrElse { emptyList() }
+            }
+            (vipRequest.await() + catalogRequest.await())
+                .distinctBy { product -> "${product.source}:${product.id}" }
+                .take(safeLimit)
+        }
+    }
+
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
         val userIds = videos.mapNotNull { it.userId }.distinct()
         if (userIds.isEmpty()) return videos

@@ -23,6 +23,7 @@ data class Product(
     @SerialName("priority_tier") val priorityTier: Int? = 0,
     @SerialName("created_at") val createdAt: String? = null,
     @Transient val sellerProfile: Profile? = null,
+    @Transient val source: String = "catalog",
 )
 
 @Serializable
@@ -162,5 +163,6 @@ data class PremiumProductRow(
         originalAffiliateUrl = originalAffiliateUrl,
         userId = userId,
         priorityTier = 3,
+        source = "vip",
     )
 }
