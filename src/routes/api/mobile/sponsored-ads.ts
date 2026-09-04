@@ -454,6 +454,8 @@ async function handlePost(request: Request) {
   }
 }
 
-export const Route = createFileRoute("/api/mobile/sponsored-ads" as any)({
+// The Vite route generator adds this literal to routeTree.gen.ts during build.
+// @ts-expect-error Generated route types are one build behind this new file.
+export const Route = createFileRoute("/api/mobile/sponsored-ads")({
   server: { handlers: { GET: ({ request }) => handleGet(request), POST: ({ request }) => handlePost(request) } },
 });
