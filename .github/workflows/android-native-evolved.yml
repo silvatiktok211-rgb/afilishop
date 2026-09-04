@@ -707,6 +707,9 @@ jobs:
           for marker in (
               "R.layout.view_video_feed_player",
               ".blur(28.dp)",
+              ".setMaxVideoSize(1_280, 1_280)",
+              ".setMaxVideoBitrate(3_500_000)",
+              ".setExceedVideoConstraintsIfNecessary(true)",
               "AspectRatioFrameLayout.RESIZE_MODE_FIT",
               "Não foi possível carregar o vídeo.",
               "modifier = Modifier.padding(bottom = 52.dp)",
@@ -815,7 +818,14 @@ jobs:
                   raise SystemExit(f"Product comments profile sync is missing {marker}")
 
           upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
-          for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
+          for marker in (
+              "PickVisualMedia",
+              "CaptureHighQualityVideo",
+              "MediaStore.EXTRA_VIDEO_QUALITY",
+              "MediaStore.EXTRA_OUTPUT",
+              "TakePicture",
+              "MAX_VIDEO_BYTES",
+          ):
               if marker not in upload_source:
                   raise SystemExit(f"Post media flow is missing {marker}")
           if "readBytes()" in upload_source:
