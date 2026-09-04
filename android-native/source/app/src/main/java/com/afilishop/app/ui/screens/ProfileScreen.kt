@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.NotificationsNone
@@ -89,6 +90,7 @@ fun ProfileScreen(
     onProduct: (String) -> Unit,
     onSettings: (() -> Unit)? = null,
     onNotifications: (() -> Unit)? = null,
+    onMessage: ((String) -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
 ) {
@@ -333,11 +335,24 @@ fun ProfileScreen(
                             }
                         }
                     } else if (state.user != null && publicUserId != null) {
-                        Button(
-                            onClick = { viewModel.toggleFollow(publicUserId) },
+                        Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(if (state.isFollowingPublicProfile) "Deixar de seguir" else "Seguir")
+                            Button(
+                                onClick = { viewModel.toggleFollow(publicUserId) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(if (state.isFollowingPublicProfile) "Seguindo" else "Seguir")
+                            }
+                            OutlinedButton(
+                                onClick = { onMessage?.invoke(publicUserId) },
+                                enabled = onMessage != null,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.ChatBubbleOutline, null)
+                                Text("Mensagem", modifier = Modifier.padding(start = 6.dp))
+                            }
                         }
                     }
 
@@ -445,7 +460,7 @@ fun ProfileScreen(
                         key = { "video-${it.id}" },
                         span = { GridItemSpan(2) },
                     ) { video ->
-                        ProfileVideoCard(video) {
+                        ProfileVideoCard(video, showViews = isOwn) {
                             profileUserId?.let { onVideo(it, video.id) }
                         }
                     }
@@ -513,7 +528,11 @@ private fun ProfileTabButton(
 }
 
 @Composable
-private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
+private fun ProfileVideoCard(
+    video: SocialVideo,
+    showViews: Boolean,
+    onClick: () -> Unit,
+) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().aspectRatio(9f / 14f),
@@ -526,26 +545,28 @@ private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    null,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    formatMetric(video.viewsCount),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+            if (showViews) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .padding(horizontal = 7.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        formatMetric(video.viewsCount),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
         }
     }
