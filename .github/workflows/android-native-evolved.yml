@@ -707,14 +707,18 @@ jobs:
           for marker in (
               "R.layout.view_video_feed_player",
               ".blur(28.dp)",
-              "videoSize.pixelWidthHeightRatio",
-              "AspectRatioFrameLayout.RESIZE_MODE_ZOOM",
+              "AspectRatioFrameLayout.RESIZE_MODE_FIT",
               "Não foi possível carregar o vídeo.",
               "modifier = Modifier.padding(bottom = 52.dp)",
               ".size(42.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"TikTok-aligned resilient video feed is missing {marker}")
+          if (
+              "resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM" in videos_source
+              or "it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM" in videos_source
+          ):
+              raise SystemExit("Main video player must preserve every aspect ratio without zoom")
 
           for marker in (
               "recordVideoView(video.id)",
