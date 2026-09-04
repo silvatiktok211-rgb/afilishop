@@ -12,7 +12,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -79,17 +78,6 @@ private data class CommunityMessageInsert(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("sender_id") val senderId: String,
     val content: String,
-)
-
-@Serializable
-private data class ConversationRpcRequest(
-    @SerialName("conv_id") val conversationId: String,
-)
-
-@Serializable
-private data class SendCommunityMessageRequest(
-    @SerialName("_conversation_id") val conversationId: String,
-    @SerialName("_content") val content: String,
 )
 
 class CommunityRepository(context: Context) {
@@ -164,9 +152,12 @@ class CommunityRepository(context: Context) {
     suspend fun acceptConversation(conversationId: String): Boolean {
         if (!configured || conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
-        val response = client.post("$supabaseUrl/rest/v1/rpc/accept_conversation") {
+        val response = client.patch("$supabaseUrl/rest/v1/conversations") {
             commonHeaders(session.accessToken)
-            setBody(ConversationRpcRequest(conversationId))
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
+            url.parameters.append("id", "eq.$conversationId")
+            setBody(mapOf("status" to "accepted"))
         }
         return response.status.value in 200..299
     }
@@ -189,44 +180,32 @@ class CommunityRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Result<Unit> = runCatching {
-        require(configured) { "O chat está temporariamente indisponível." }
-        require(conversationId.isNotBlank() && content.isNotBlank()) { "Digite uma mensagem." }
-        val session = sessionStore.read() ?: error("Entre novamente para enviar a mensagem.")
-        val userId = session.user?.id ?: error("Sessão inválida. Entre novamente.")
-        val trimmed = content.trim().take(4_000)
-        val rpcResponse = client.post("$supabaseUrl/rest/v1/rpc/send_community_message") {
+    suspend fun sendMessage(conversationId: String, content: String): Boolean {
+        if (!configured || conversationId.isBlank() || content.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val response = client.post("$supabaseUrl/rest/v1/messages") {
             commonHeaders(session.accessToken)
-            setBody(SendCommunityMessageRequest(conversationId, trimmed))
-        }
-        if (rpcResponse.status.value in 200..299) return@runCatching Unit
-
-        val rpcBody = rpcResponse.bodyAsText()
-        val rpcUnavailable = rpcResponse.status.value == 404 ||
-            rpcBody.contains("PGRST202", ignoreCase = true) ||
-            rpcBody.contains("send_community_message", ignoreCase = true) &&
-            rpcBody.contains("schema cache", ignoreCase = true)
-        if (!rpcUnavailable) error(friendlyChatError(rpcBody))
-
-        // Compatibilidade durante a aplicação da migração: mantém o envio pela
-        // tabela protegida por RLS até o novo RPC aparecer no schema cache.
-        val fallback = client.post("$supabaseUrl/rest/v1/messages") {
-            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
             header("Prefer", "return=minimal")
-            setBody(CommunityMessageInsert(conversationId, userId, trimmed))
+            setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
         }
-        if (fallback.status.value !in 200..299) {
-            error(friendlyChatError(fallback.bodyAsText()))
-        }
+        return response.status.value in 200..299
     }
 
     suspend fun markRead(conversationId: String) {
         if (!configured || conversationId.isBlank()) return
         val session = sessionStore.read() ?: return
+        val userId = session.user?.id ?: return
         runCatching {
-            client.post("$supabaseUrl/rest/v1/rpc/mark_conversation_read") {
+            client.patch("$supabaseUrl/rest/v1/messages") {
                 commonHeaders(session.accessToken)
-                setBody(ConversationRpcRequest(conversationId))
+                header("Content-Type", "application/json")
+                header("Prefer", "return=minimal")
+                url.parameters.append("conversation_id", "eq.$conversationId")
+                url.parameters.append("sender_id", "neq.$userId")
+                url.parameters.append("read_at", "is.null")
+                setBody(mapOf("read_at" to Instant.now().toString()))
             }
         }
     }
@@ -253,48 +232,16 @@ class CommunityRepository(context: Context) {
 
     private suspend fun loadProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
-        val chatResponse = client.get("$supabaseUrl/rest/v1/profiles_chat") {
+        val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
             commonHeaders(token)
             url.parameters.append("select", "id,display_name,avatar_url,last_seen_at")
             url.parameters.append("id", "in.(${ids.joinToString(",")})")
         }
-        val chatProfiles: List<CommunityProfile> = if (chatResponse.status.value in 200..299) {
-            chatResponse.body()
-        } else {
-            emptyList()
-        }
-        val missing = ids - chatProfiles.map(CommunityProfile::id).toSet()
-        if (missing.isEmpty()) return chatProfiles
-
-        // Solicitações ainda pendentes não podem ler profiles_chat. O perfil
-        // público fornece somente nome/foto e mantém os dados privados ocultos.
-        val publicResponse = client.get("$supabaseUrl/rest/v1/profiles_public") {
-            commonHeaders(token)
-            url.parameters.append("select", "id,display_name,avatar_url")
-            url.parameters.append("id", "in.(${missing.joinToString(",")})")
-        }
-        val publicProfiles: List<CommunityProfile> = if (publicResponse.status.value in 200..299) {
-            publicResponse.body()
-        } else {
-            emptyList()
-        }
-        return (chatProfiles + publicProfiles).distinctBy(CommunityProfile::id)
+        return if (response.status.value in 200..299) response.body() else emptyList()
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
         header("apikey", anonKey)
         bearerAuth(token)
-    }
-
-    private fun friendlyChatError(raw: String): String = when {
-        raw.contains("privacidade", ignoreCase = true) ||
-            raw.contains("chat privacy", ignoreCase = true) ->
-            "A privacidade desta conta não permite receber mensagens."
-        raw.contains("bloquead", ignoreCase = true) -> "Esta conversa está indisponível."
-        raw.contains("accepted", ignoreCase = true) || raw.contains("aceit", ignoreCase = true) ->
-            "A solicitação precisa ser aceita antes do envio."
-        raw.contains("JWT", ignoreCase = true) || raw.contains("token", ignoreCase = true) ->
-            "Sua sessão expirou. Entre novamente para enviar."
-        else -> "Não foi possível enviar a mensagem. Tente novamente."
     }
 }
