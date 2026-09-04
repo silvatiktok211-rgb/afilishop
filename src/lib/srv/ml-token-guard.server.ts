@@ -18,7 +18,7 @@ function admin() {
   });
 }
 
-async function run() {
+async function run(force: boolean) {
   const db = admin();
   const { data } = await db
     .from("ml_integration")
@@ -31,21 +31,37 @@ async function run() {
   if (!row?.refresh_token) return;
 
   const expMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
-  const stale = !row.access_token || expMs <= Date.now() + 10 * 60_000;
-  if (!stale) return;
+  let stale = !row.access_token || expMs <= Date.now() + 10 * 60_000;
+
+  // O ML pode invalidar um token antes do expires_at (rotação/reconexão).
+  // Nesse caso a data ainda parece válida, mas toda chamada volta 401.
+  if (!force && !stale && row.access_token) {
+    try {
+      const probe = await fetch("https://api.mercadolibre.com/users/me", {
+        headers: { Authorization: `Bearer ${row.access_token}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (probe.status === 401) stale = true;
+    } catch {
+      /* rede instável: mantém o token atual */
+    }
+  }
+
+  if (!force && !stale) return;
 
   const { refreshAccessTokenInternal } = await import("@/lib/srv/ml-oauth.functions");
   await refreshAccessTokenInternal();
 }
 
-export async function ensureMLTokenFresh(): Promise<void> {
+export async function ensureMLTokenFresh(force = false): Promise<void> {
   if (inFlight) return inFlight;
-  if (Date.now() - lastCheck < 60_000) return;
+  if (!force && Date.now() - lastCheck < 60_000) return;
   lastCheck = Date.now();
-  inFlight = run()
+  inFlight = run(force)
     .catch(() => undefined)
     .finally(() => {
       inFlight = null;
     });
   return inFlight;
 }
+
