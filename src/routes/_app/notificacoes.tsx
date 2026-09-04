@@ -8,6 +8,7 @@ import {
   Megaphone,
   MessageCircle,
   Radio,
+  Share2,
   Sparkles,
   Tag,
   Trash2,
@@ -93,6 +94,7 @@ const ICONS: Record<string, typeof Bell> = {
   video_like: Heart,
   video_comment: MessageCircle,
   video_reply: MessageCircle,
+  video_share: Share2,
   live_started: Radio,
   new_message: MessageCircle,
 };
@@ -108,6 +110,7 @@ function timeAgo(iso: string) {
 
 function actionBadge(type: string) {
   if (type === "video_like") return { Icon: Heart, className: "bg-rose-500" };
+  if (type === "video_share") return { Icon: Share2, className: "bg-emerald-500" };
   if (type === "video_comment" || type === "video_reply")
     return { Icon: MessageCircle, className: "bg-sky-500" };
   if (type === "follow" || type === "new_follower")
