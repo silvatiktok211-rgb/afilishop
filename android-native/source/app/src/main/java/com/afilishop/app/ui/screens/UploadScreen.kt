@@ -1,14 +1,19 @@
 package com.afilishop.app.ui.screens
 
 import android.Manifest
+import android.app.Activity
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,6 +101,25 @@ private val AfiliOrange = Color(0xFFFF6A00)
 
 private enum class CaptureKind { VIDEO, PHOTO }
 
+/**
+ * Solicita ao aplicativo de câmera a melhor qualidade disponível no aparelho.
+ * O Android define EXTRA_VIDEO_QUALITY=1 como alta qualidade; EXTRA_OUTPUT e
+ * ClipData garantem que o arquivo completo, e não uma miniatura, seja gravado.
+ */
+private class CaptureHighQualityVideo : ActivityResultContract<Uri, Boolean>() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, input)
+            putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            putExtra(MediaStore.EXTRA_SIZE_LIMIT, MAX_VIDEO_BYTES)
+            clipData = ClipData.newRawUri("AfiliShop vídeo", input)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Boolean =
+        resultCode == Activity.RESULT_OK
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UploadScreen(
@@ -147,7 +171,7 @@ fun UploadScreen(
         }
     }
     val recordVideo = rememberLauncherForActivityResult(
-        ActivityResultContracts.CaptureVideo(),
+        CaptureHighQualityVideo(),
     ) { recorded ->
         val uri = pendingVideoUri
         pendingVideoUri = null
@@ -385,7 +409,7 @@ fun UploadScreen(
                         if (coverReady) {
                             "Capa pronta. Agora adicione o vídeo."
                         } else {
-                            "Use a câmera do aparelho ou abra a galeria."
+                            "720p e 1080p em qualidade original • até 500 MB"
                         },
                         color = Color.White.copy(alpha = 0.68f),
                         fontSize = 14.sp,
