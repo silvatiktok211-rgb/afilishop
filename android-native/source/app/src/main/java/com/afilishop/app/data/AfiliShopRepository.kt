@@ -499,31 +499,49 @@ class AfiliShopRepository(context: Context) {
                 pageSize = 1_000,
             )
         }.getOrNull()
+        val saves = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
         val likesByVideo = likes?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
         val commentsByVideo = comments?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        val savesByVideo = saves?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
         return videos.map { video ->
             video.copy(
                 likesCount = likesByVideo?.get(video.id) ?: video.likesCount,
                 commentsCount = commentsByVideo?.get(video.id) ?: video.commentsCount,
+                savesCount = savesByVideo?.get(video.id) ?: video.savesCount,
             )
         }
     }
 
-    suspend fun loadVideoInteractionCounts(videoId: String): Pair<Int, Int>? {
+    suspend fun loadVideoInteractionCounts(videoId: String): Triple<Int, Int, Int>? {
         if (!configured || videoId.isBlank()) return null
-        return runCatching {
-            val likes = getAllTable<VideoInteractionRow>(
+        val likes = runCatching {
+            getAllTable<VideoInteractionRow>(
                 "video_likes",
                 mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
                 pageSize = 1_000,
             ).size
-            val comments = getAllTable<VideoInteractionRow>(
+        }.getOrNull() ?: return null
+        val comments = runCatching {
+            getAllTable<VideoInteractionRow>(
                 "video_comments",
                 mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
                 pageSize = 1_000,
             ).size
-            likes to comments
-        }.getOrNull()
+        }.getOrDefault(0)
+        val saves = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+        }.getOrDefault(0)
+        return Triple(likes, comments, saves)
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
@@ -714,6 +732,36 @@ class AfiliShopRepository(context: Context) {
                 pageSize = 500,
             ).map(VideoLikeRow::videoId).toSet()
         }.getOrElse { emptySet() }
+    }
+
+    suspend fun loadSavedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getAllTable<VideoLikeRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrElse { emptySet() }
+    }
+
+    suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val exists = getTable<VideoLikeRow>(
+            "video_saves",
+            mapOf(
+                "select" to "video_id",
+                "user_id" to "eq.$userId",
+                "video_id" to "eq.$videoId",
+                "limit" to "1",
+            ),
+        ).isNotEmpty()
+        val changed = if (exists) {
+            deleteTable("video_saves", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId"))
+        } else {
+            postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
+        }
+        if (!changed) error("Não foi possível atualizar os salvos.")
+        !exists
     }
 
     suspend fun recordVideoView(videoId: String): Boolean {
