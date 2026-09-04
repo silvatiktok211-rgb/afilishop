@@ -6,8 +6,9 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Ordena somente o feed "Para você" usando sinais leves mantidos por conta.
- * O vídeo atual nunca é movido; a tela reordena apenas os próximos itens.
+ * Ordena o feed "Para você" usando sinais leves mantidos por conta. Uma pequena
+ * janela dos melhores resultados gira a cada visita para preservar relevância
+ * sem mostrar sempre o mesmo vídeo na abertura.
  */
 class VideoRecommendationEngine(
     context: Context,
@@ -38,6 +39,18 @@ class VideoRecommendationEngine(
             .map(RankedVideo::video)
     }
 
+    fun rankForVisit(videos: List<SocialVideo>, visitToken: Long): List<SocialVideo> {
+        val ranked = rank(videos)
+        val windowSize = minOf(MAX_ROTATING_CANDIDATES, ranked.size)
+        if (windowSize < 2) return ranked
+        val offset = Math.floorMod(visitToken, windowSize.toLong()).toInt()
+        if (offset == 0) return ranked
+        val rotatingWindow = ranked.take(windowSize)
+        return rotatingWindow.drop(offset) +
+            rotatingWindow.take(offset) +
+            ranked.drop(windowSize)
+    }
+
     private fun addSignals(video: SocialVideo, multiplier: Float) {
         val editor = preferences.edit()
         topics(video).forEach { topic ->
@@ -60,9 +73,7 @@ class VideoRecommendationEngine(
             listOfNotNull(video.caption, video.productTitle, video.product?.title).joinToString(" "),
         )
         THEME_KEYWORDS.forEach { (theme, keywords) ->
-            if (keywords.any { keyword -> normalizedText.contains(keyword) }) {
-                result += "theme:$theme"
-            }
+            if (keywords.any { keyword -> normalizedText.contains(keyword) }) result += "theme:$theme"
         }
         normalizedText
             .split(Regex("[^a-z0-9]+"))
@@ -89,6 +100,8 @@ class VideoRecommendationEngine(
     )
 
     private companion object {
+        const val MAX_ROTATING_CANDIDATES = 8
+
         val STOP_WORDS = setOf(
             "para", "com", "uma", "esse", "essa", "este", "esta", "mais", "muito",
             "video", "produto", "oferta", "afili", "shop", "aqui", "voce", "sobre",
