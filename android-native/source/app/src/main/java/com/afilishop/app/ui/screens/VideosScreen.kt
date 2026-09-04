@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -594,8 +595,8 @@ private fun VideoFeedItem(
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
-                        if (state.user != null && !liked) {
-                            requestLike()
+                        if (state.user != null) {
+                            if (!liked) requestLike()
                             heartBurst = true
                         }
                     },
@@ -751,20 +752,15 @@ private fun VideoFeedItem(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 36.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))))
+                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 100.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         video.profile?.displayName ?: "Criador AfiliShop",
                         color = Color.White,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.92f),
-                                offset = Offset(0f, 2f),
-                                blurRadius = 7f,
-                            ),
-                        ),
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable(
                             enabled = !video.userId.isNullOrBlank(),
@@ -777,13 +773,7 @@ private fun VideoFeedItem(
                         Text(
                             video.caption,
                             color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.96f),
-                                    offset = Offset(0f, 2f),
-                                    blurRadius = 7f,
-                                ),
-                            ),
+                            style = MaterialTheme.typography.bodyMedium,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -872,12 +862,12 @@ private fun VideoFeedItem(
                 }
 
                 Column(
-                    modifier = Modifier.padding(bottom = 56.dp),
+                    modifier = Modifier.padding(bottom = 52.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .background(Color.White)
                             .clickable(
@@ -907,30 +897,30 @@ private fun VideoFeedItem(
                     IconButton(
                         onClick = ::requestLike,
                         enabled = state.user != null && !likePending,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             "Curtir",
                             tint = if (liked) Color(0xFFFF6A00) else Color.White,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = onComments,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(27.dp))
+                        Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                     Text(compactCount(comments), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = ::shareVideo,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
-                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
                     }
                     Text(compactCount(shares), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
