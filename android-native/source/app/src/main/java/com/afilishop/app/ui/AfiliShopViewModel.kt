@@ -199,9 +199,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun restoreSession() {
         viewModelScope.launch {
             val session = repository.synchronizeSession()
-            if (session?.user != null) {
-                _uiState.update { it.copy(user = session.user) }
+            val restoredUser = session?.user
+            if (restoredUser != null && !restoredUser.isAnonymous) {
+                _uiState.update { it.copy(user = restoredUser) }
                 loadAccountData()
+            } else if (restoredUser?.isAnonymous == true) {
+                val likedIds = repository.loadLikedVideoIds(restoredUser.id)
+                val savedIds = repository.loadSavedVideoIds(restoredUser.id)
+                _uiState.update {
+                    it.copy(
+                        user = null,
+                        likedVideoIds = likedIds,
+                        savedVideoIds = savedIds,
+                    )
+                }
             }
         }
     }
@@ -229,8 +240,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
             try {
                 val synchronizedSession = repository.synchronizeSession()
-                if (synchronizedSession?.user != null) {
-                    _uiState.update { it.copy(user = synchronizedSession.user) }
+                val synchronizedUser = synchronizedSession?.user
+                if (synchronizedUser != null && !synchronizedUser.isAnonymous) {
+                    _uiState.update { it.copy(user = synchronizedUser) }
+                } else if (synchronizedUser?.isAnonymous == true) {
+                    _uiState.update { it.copy(user = null) }
                 }
 
                 val (home, videos) = coroutineScope {
@@ -369,13 +383,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         videoId: String,
         onResult: (Result<Boolean>) -> Unit = {},
     ) {
-        val userId = _uiState.value.user?.id
-        if (userId == null) {
-            onResult(Result.failure(IllegalStateException("Entre para curtir.")))
-            return
-        }
         viewModelScope.launch {
-            val result = repository.toggleVideoLike(userId, videoId)
+            val actor = repository.ensureEngagementUser().getOrElse { error ->
+                onResult(Result.failure(error))
+                return@launch
+            }
+            val result = repository.toggleVideoLike(actor.id, videoId)
             result.onSuccess { added ->
                 val delta = if (added) 1 else -1
                 val authoritative = repository.loadVideoInteractionCounts(videoId)
@@ -409,13 +422,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         videoId: String,
         onResult: (Result<Boolean>) -> Unit = {},
     ) {
-        val userId = _uiState.value.user?.id
-        if (userId == null) {
-            onResult(Result.failure(IllegalStateException("Entre para salvar.")))
-            return
-        }
         viewModelScope.launch {
-            val result = repository.toggleVideoSave(userId, videoId)
+            val actor = repository.ensureEngagementUser().getOrElse { error ->
+                onResult(Result.failure(error))
+                return@launch
+            }
+            val result = repository.toggleVideoSave(actor.id, videoId)
             result.onSuccess { added ->
                 val delta = if (added) 1 else -1
                 val authoritative = repository.loadVideoInteractionCounts(videoId)
@@ -510,12 +522,27 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
-        val userId = _uiState.value.user?.id ?: return
+    fun addVideoComment(
+        videoId: String,
+        content: String,
+        parentId: String? = null,
+        onResult: (Boolean) -> Unit = {},
+    ) {
         val cleanContent = content.trim()
-        if (cleanContent.isBlank()) return
+        if (cleanContent.isBlank()) {
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
-            if (repository.addVideoComment(userId, videoId, cleanContent, parentId)) {
+            val actor = repository.ensureEngagementUser().getOrElse {
+                _uiState.update {
+                    it.copy(moderationMessage = it.moderationMessage ?: "Não foi possível iniciar o acesso de visitante.")
+                }
+                onResult(false)
+                return@launch
+            }
+            val added = repository.addVideoComment(actor.id, videoId, cleanContent, parentId)
+            if (added) {
                 val authoritative = repository.loadVideoInteractionCounts(videoId)
                 _uiState.update { state ->
                     fun resolve(video: SocialVideo): SocialVideo {
@@ -535,6 +562,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     it.copy(moderationMessage = "Não foi possível publicar o comentário.")
                 }
             }
+            onResult(added)
         }
     }
 
