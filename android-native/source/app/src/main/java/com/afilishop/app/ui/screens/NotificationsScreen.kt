@@ -60,6 +60,7 @@ import com.afilishop.app.ui.components.PushRegistrationCard
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +78,10 @@ fun NotificationsScreen(
     val loading = state.isLoading && notifications.isEmpty()
 
     LaunchedEffect(state.user?.id) {
-        if (state.user != null) viewModel.refreshNotifications()
+        while (state.user != null) {
+            viewModel.refreshNotifications()
+            delay(5_000)
+        }
     }
 
     val unreadCount = notifications.count { !it.isRead }
