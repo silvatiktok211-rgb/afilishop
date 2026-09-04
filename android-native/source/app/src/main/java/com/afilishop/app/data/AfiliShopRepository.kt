@@ -89,6 +89,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -109,6 +111,11 @@ internal data class BundledContentSnapshot(
     val planFeatures: List<PlanFeature> = emptyList(),
     val siteSettings: List<JsonObject> = emptyList(),
     val contentSettings: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+private data class AnonymousSignUpRequest(
+    val data: Map<String, String> = mapOf("full_name" to "Visitante"),
 )
 
 @Serializable
@@ -162,6 +169,7 @@ class AfiliShopRepository(context: Context) {
         Context.MODE_PRIVATE,
     )
     private val secureRandom = SecureRandom()
+    private val guestSessionMutex = Mutex()
     private val wireJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -261,6 +269,37 @@ class AfiliShopRepository(context: Context) {
         val stored = sessionStore.read() ?: return null
         session = stored
         return stored
+    }
+
+    suspend fun ensureEngagementUser(): Result<AuthUser> = runCatching {
+        require(configured) { "O serviço de engajamento não está configurado." }
+        guestSessionMutex.withLock {
+            val existing = (session ?: restoreSession())?.user
+            if (existing != null) return@withLock existing
+
+            val response = client.post("$supabaseUrl/auth/v1/signup") {
+                header("apikey", anonKey)
+                header("Content-Type", "application/json")
+                setBody(AnonymousSignUpRequest())
+            }
+            if (response.status.value !in 200..299) {
+                runCatching { response.bodyAsText() }
+                error(
+                    if (response.status.value == 422) {
+                        "O acesso de visitante precisa ser ativado no servidor."
+                    } else {
+                        "Não foi possível iniciar o acesso de visitante."
+                    },
+                )
+            }
+
+            val guestSession = response.body<AuthSession>()
+            val guestUser = guestSession.user
+                ?: error("O servidor não confirmou o acesso de visitante.")
+            session = guestSession
+            sessionStore.write(guestSession)
+            guestUser
+        }
     }
 
     /**
