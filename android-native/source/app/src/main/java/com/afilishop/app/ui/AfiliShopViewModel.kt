@@ -1477,6 +1477,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             )
             val publishedVideoId = result.getOrNull()
             val published = publishedVideoId != null
+            val nextFeedVisitToken = if (published) repository.nextVideoFeedVisitToken() else null
             if (published) repository.clearVideoDraft(userId)
             _uiState.update {
                 it.copy(
@@ -1487,7 +1488,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         result.exceptionOrNull()?.message ?: "Não foi possível criar a publicação."
                     },
                     lastPublishedVideoId = publishedVideoId ?: it.lastPublishedVideoId,
-                    videoFeedVisitToken = if (published) it.videoFeedVisitToken + 1L else it.videoFeedVisitToken,
+                    videoFeedVisitToken = nextFeedVisitToken ?: it.videoFeedVisitToken,
                     uploadedVideoUrl = if (published) null else it.uploadedVideoUrl,
                     uploadedVideoPath = if (published) null else it.uploadedVideoPath,
                     uploadedImageUrl = if (published) null else it.uploadedImageUrl,
@@ -1534,10 +1535,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun beginVideoFeedVisit() {
+        val nextFeedVisitToken = repository.nextVideoFeedVisitToken()
         _uiState.update {
             it.copy(
                 lastPublishedVideoId = null,
-                videoFeedVisitToken = it.videoFeedVisitToken + 1L,
+                videoFeedVisitToken = nextFeedVisitToken,
             )
         }
     }
