@@ -439,14 +439,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun refreshVideoInteractionCounts(videoId: String) {
         viewModelScope.launch {
-            val counts = repository.loadVideoInteractionCounts(videoId) ?: return@launch
+            val counts = repository.loadVideoInteractionCounts(videoId)
+            val shareCount = repository.loadVideoShareCount(videoId)
+            if (counts == null && shareCount == null) return@launch
             _uiState.update { state ->
                 val likeFloor = if (videoId in state.likedVideoIds) 1 else 0
                 val saveFloor = if (videoId in state.savedVideoIds) 1 else 0
                 fun refresh(video: SocialVideo) = video.copy(
-                    likesCount = counts.first.coerceAtLeast(likeFloor),
-                    commentsCount = counts.second,
-                    savesCount = counts.third.coerceAtLeast(saveFloor),
+                    likesCount = counts?.first?.coerceAtLeast(likeFloor) ?: video.likesCount,
+                    commentsCount = counts?.second ?: video.commentsCount,
+                    savesCount = counts?.third?.coerceAtLeast(saveFloor) ?: video.savesCount,
+                    sharesCount = maxOf(video.sharesCount, shareCount ?: video.sharesCount),
                 )
                 state.copy(
                     videos = state.videos.updateVideo(videoId, ::refresh),
@@ -469,16 +472,28 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun recordVideoShare(videoId: String) {
+    fun recordVideoShare(
+        videoId: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
         viewModelScope.launch {
-            if (repository.recordVideoShare(videoId)) {
+            val recorded = repository.recordVideoShare(videoId)
+            if (recorded) {
+                val authoritative = repository.loadVideoShareCount(videoId)
                 _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = video.sharesCount + 1
+                        return video.copy(
+                            sharesCount = maxOf(authoritative ?: optimistic, optimistic),
+                        )
+                    }
                     state.copy(
-                        videos = state.videos.updateVideo(videoId) { it.copy(sharesCount = it.sharesCount + 1) },
-                        profileVideos = state.profileVideos.updateVideo(videoId) { it.copy(sharesCount = it.sharesCount + 1) },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
                     )
                 }
             }
+            onResult(recorded)
         }
     }
 
@@ -1178,8 +1193,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val videoUrl = snapshot.uploadedVideoUrl ?: return
         if (snapshot.isUploading) return
         val thumbnailUrl = snapshot.uploadedImageUrl
+        // Atualização síncrona impede dois toques antes da coroutine iniciar.
+        _uiState.update { it.copy(isUploading = true, publishMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, publishMessage = null) }
             val ok = repository.publishVideo(
                 SocialVideoInsert(
                     userId,
@@ -1329,6 +1345,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 )
             }
         }
+    }
+
+    fun clearPublishMessage() {
+        _uiState.update { it.copy(publishMessage = null) }
     }
 
     fun clearMessage() { _uiState.update { it.copy(authMessage = null, error = null) } }
