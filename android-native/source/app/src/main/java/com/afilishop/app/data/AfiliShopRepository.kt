@@ -126,6 +126,11 @@ private data class VideoShareEventInsert(
     val channel: String = "android",
 )
 
+@Serializable
+private data class VideoInteractionRow(
+    @SerialName("video_id") val videoId: String,
+)
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -428,7 +433,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to "40"
             ))
-            attachVideoProfiles(videos)
+            attachVideoProfiles(attachVideoInteractionCounts(videos))
         }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
     }
 
@@ -447,7 +452,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to limit.coerceIn(1, 200).toString(),
             ))
-            videos
+            attachVideoInteractionCounts(videos)
         }.getOrElse { emptyList() }
     }
 
@@ -474,6 +479,51 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
         val byId = profiles.associateBy { it.id }
         return videos.map { video -> video.copy(profile = video.userId?.let(byId::get)) }
+    }
+
+    private suspend fun attachVideoInteractionCounts(videos: List<SocialVideo>): List<SocialVideo> {
+        val videoIds = videos.map(SocialVideo::id).distinct()
+        if (videoIds.isEmpty()) return videos
+        val filter = "in.(${videoIds.joinToString(",")})"
+        val likes = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
+        val comments = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_comments",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
+        val likesByVideo = likes?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        val commentsByVideo = comments?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        return videos.map { video ->
+            video.copy(
+                likesCount = likesByVideo?.get(video.id) ?: video.likesCount,
+                commentsCount = commentsByVideo?.get(video.id) ?: video.commentsCount,
+            )
+        }
+    }
+
+    suspend fun loadVideoInteractionCounts(videoId: String): Pair<Int, Int>? {
+        if (!configured || videoId.isBlank()) return null
+        return runCatching {
+            val likes = getAllTable<VideoInteractionRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+            val comments = getAllTable<VideoInteractionRow>(
+                "video_comments",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+            likes to comments
+        }.getOrNull()
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
@@ -617,13 +667,15 @@ class AfiliShopRepository(context: Context) {
             )
             val userIds = comments.map(VideoComment::userId).distinct()
             if (userIds.isEmpty()) return@runCatching comments
-            val profiles = getTable<Profile>(
-                "profiles_public",
-                mapOf(
-                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                    "id" to "in.(${userIds.joinToString(",")})",
-                ),
-            ).associateBy(Profile::id)
+            val profiles = runCatching {
+                getTable<Profile>(
+                    "profiles_public",
+                    mapOf(
+                        "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                        "id" to "in.(${userIds.joinToString(",")})",
+                    ),
+                ).associateBy(Profile::id)
+            }.getOrElse { emptyMap() }
             comments.map { it.copy(profile = profiles[it.userId]) }
         }.getOrElse { emptyList() }
     }
@@ -988,6 +1040,24 @@ class AfiliShopRepository(context: Context) {
             }
             response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
         }.getOrDefault(false)
+    }
+
+    suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
+        require(configured && targetUserId.isNotBlank()) { "Conversa inválida." }
+        require(session?.user?.id != targetUserId) { "Você não pode enviar mensagem para si mesmo." }
+        val token = session?.accessToken ?: error("Entre para enviar mensagem.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(mapOf("target_user_id" to targetUserId))
+        }
+        if (response.status.value !in 200..299) {
+            error("Não foi possível iniciar a conversa.")
+        }
+        response.bodyAsText().trim().removeSurrounding("\"").also {
+            require(it.isNotBlank()) { "Conversa não criada." }
+        }
     }
 
     suspend fun listConversations(userId: String): List<Conversation> {
