@@ -196,11 +196,46 @@ fun SponsoredAdvertiseScreen(
 
             item {
                 Text("1. Escolha o produto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                if (state.sponsoredOwnProducts.isEmpty() && !state.isSponsoredLoading) {
-                    Text(
-                        "Nenhum produto ativo e válido foi encontrado na sua conta.",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
+                when {
+                    state.isSponsoredLoading && state.sponsoredOwnProducts.isEmpty() -> {
+                        Row(
+                            Modifier.padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Text("Carregando os produtos da sua conta…")
+                        }
+                    }
+                    state.sponsoredOwnProducts.isEmpty() -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(
+                                    state.sponsoredMessage
+                                        ?: "Não foi possível localizar seus produtos ativos neste momento.",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                OutlinedButton(
+                                    onClick = viewModel::loadSponsoredAdvertiser,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                ) { Text("Tentar novamente") }
+                            }
+                        }
+                    }
+                    else -> Text(
+                        if (state.sponsoredOwnProducts.size == 1) {
+                            "1 produto disponível"
+                        } else {
+                            "${state.sponsoredOwnProducts.size} produtos disponíveis"
+                        },
+                        color = SponsoredGold,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 7.dp),
                     )
                 }
             }
