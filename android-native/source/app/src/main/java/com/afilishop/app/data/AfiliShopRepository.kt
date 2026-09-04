@@ -173,6 +173,10 @@ class AfiliShopRepository(context: Context) {
         "afilishop_video_drafts",
         Context.MODE_PRIVATE,
     )
+    private val videoFeedPreferences = appContext.getSharedPreferences(
+        "afilishop_video_feed",
+        Context.MODE_PRIVATE,
+    )
     private val sponsoredPreferences = appContext.getSharedPreferences(
         "afilishop_sponsored_metrics",
         Context.MODE_PRIVATE,
@@ -904,6 +908,14 @@ class AfiliShopRepository(context: Context) {
     fun clearVideoDraft(userId: String): Boolean {
         if (userId.isBlank()) return false
         return videoDraftPreferences.edit().remove("draft_$userId").commit()
+    }
+
+    @Synchronized
+    fun nextVideoFeedVisitToken(): Long {
+        val current = videoFeedPreferences.getLong("visit_token", 0L)
+        val next = if (current == Long.MAX_VALUE) 1L else current + 1L
+        videoFeedPreferences.edit().putLong("visit_token", next).apply()
+        return next
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<String> = runCatching {
