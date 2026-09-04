@@ -70,6 +70,8 @@ data class AfiliShopUiState(
     val videoDraftDescription: String = "",
     val videoDraftProductId: String? = null,
     val videoDraftSavedAt: String? = null,
+    val lastPublishedVideoId: String? = null,
+    val videoFeedVisitToken: Long = 0L,
     val isProfileLoading: Boolean = false,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
@@ -1460,7 +1462,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         // Atualização síncrona impede dois toques antes da coroutine iniciar.
         _uiState.update { it.copy(isUploading = true, publishMessage = null) }
         viewModelScope.launch {
-            val ok = repository.publishVideo(
+            val result = repository.publishVideo(
                 SocialVideoInsert(
                     userId,
                     videoUrl,
@@ -1473,7 +1475,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     thumbnailUrl,
                 ),
             )
-            val published = ok.getOrDefault(false)
+            val publishedVideoId = result.getOrNull()
+            val published = publishedVideoId != null
             if (published) repository.clearVideoDraft(userId)
             _uiState.update {
                 it.copy(
@@ -1481,8 +1484,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     publishMessage = if (published) {
                         "Publicação criada."
                     } else {
-                        ok.exceptionOrNull()?.message ?: "Não foi possível criar a publicação."
+                        result.exceptionOrNull()?.message ?: "Não foi possível criar a publicação."
                     },
+                    lastPublishedVideoId = publishedVideoId ?: it.lastPublishedVideoId,
+                    videoFeedVisitToken = if (published) it.videoFeedVisitToken + 1L else it.videoFeedVisitToken,
                     uploadedVideoUrl = if (published) null else it.uploadedVideoUrl,
                     uploadedVideoPath = if (published) null else it.uploadedVideoPath,
                     uploadedImageUrl = if (published) null else it.uploadedImageUrl,
@@ -1525,6 +1530,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 activeUploadTarget = null
                 mediaUploadJob = null
             }
+        }
+    }
+
+    fun beginVideoFeedVisit() {
+        _uiState.update {
+            it.copy(
+                lastPublishedVideoId = null,
+                videoFeedVisitToken = it.videoFeedVisitToken + 1L,
+            )
         }
     }
 
