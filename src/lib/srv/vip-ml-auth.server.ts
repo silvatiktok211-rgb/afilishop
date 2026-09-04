@@ -19,26 +19,43 @@ function positive(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
-  // Sem token válido a API do ML responde 401 em tudo (busca por nome e preço).
-  try {
-    const { ensureMLTokenFresh } = await import("@/lib/srv/ml-token-guard.server");
-    await ensureMLTokenFresh();
-  } catch {}
+async function proxyOnce(db: SupabaseLike, path: string): Promise<{ status: number; json: any | null }> {
   const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
-  if (requestError || !requestId) return null;
+  if (requestError || !requestId) return { status: 0, json: null };
 
   for (let attempt = 0; attempt < 14; attempt++) {
     if (attempt) await sleep(Math.min(80 + attempt * 35, 450));
     const { data, error } = await db.rpc("vip_ml_proxy_response", { _request_id: Number(requestId) });
-    if (error) return null;
+    if (error) return { status: 0, json: null };
     const row = Array.isArray(data) ? data[0] : data;
     if (!row?.ready) continue;
-    if (Number(row.status_code) < 200 || Number(row.status_code) >= 300) return null;
-    try { return JSON.parse(String(row.content || "null")); } catch { return null; }
+    const status = Number(row.status_code) || 0;
+    if (status < 200 || status >= 300) return { status, json: null };
+    try { return { status, json: JSON.parse(String(row.content || "null")) }; } catch { return { status, json: null }; }
   }
-  return null;
+  return { status: 0, json: null };
 }
+
+async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
+  // Sem token válido a API do ML responde 401/403 em tudo (busca por nome e preço).
+  try {
+    const { ensureMLTokenFresh } = await import("@/lib/srv/ml-token-guard.server");
+    await ensureMLTokenFresh();
+  } catch {}
+
+  const first = await proxyOnce(db, path);
+  if (first.json !== null || (first.status !== 401 && first.status !== 403)) return first.json;
+
+  // Token aceito pelo banco mas recusado pelo Mercado Livre: força renovação e tenta de novo.
+  try {
+    const { ensureMLTokenFresh } = await import("@/lib/srv/ml-token-guard.server");
+    await ensureMLTokenFresh(true);
+  } catch {
+    return null;
+  }
+  return (await proxyOnce(db, path)).json;
+}
+
 
 function parseDirectInput(input: string) {
   let itemId = "";
