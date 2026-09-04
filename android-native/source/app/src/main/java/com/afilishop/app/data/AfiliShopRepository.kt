@@ -59,7 +59,10 @@ import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.SponsoredRequest
+import com.afilishop.app.model.SponsoredPlan
+import com.afilishop.app.model.SponsoredProduct
 import com.afilishop.app.model.SponsoredResponse
+import com.afilishop.app.model.SponsoredSettings
 import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -1298,7 +1301,74 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadSponsoredRotation(): Result<SponsoredResponse> = sponsoredGet("rotation")
 
-    suspend fun loadSponsoredAdvertiser(): Result<SponsoredResponse> = sponsoredGet("advertiser", true)
+    suspend fun loadSponsoredAdvertiser(): Result<SponsoredResponse> {
+        val serverResponse = sponsoredGet("advertiser", true)
+        if (serverResponse.isSuccess) return serverResponse
+
+        // A vitrine publicada pode levar alguns minutos para receber uma rota nova.
+        // A seleção continua útil nesse intervalo buscando somente produtos da
+        // sessão autenticada. Checkout, preço e ativação seguem obrigatoriamente
+        // pelo servidor; este fallback nunca cria campanha nem confirma pagamento.
+        return runCatching {
+            val userId = session?.user?.id ?: error("Entre para acessar seus produtos.")
+            require(configured) { "O catálogo ainda não está configurado neste aplicativo." }
+
+            val (premium, catalog) = coroutineScope {
+                val premiumRequest = async {
+                    getAllTable<PremiumProductRow>(
+                        "ml_products",
+                        mapOf(
+                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                            "user_id" to "eq.$userId",
+                            "availability" to "eq.true",
+                            "order" to "created_at.desc",
+                        ),
+                        pageSize = 100,
+                    )
+                }
+                val catalogRequest = async {
+                    getAllTable<Product>(
+                        "products",
+                        mapOf(
+                            "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                            "created_by" to "eq.$userId",
+                            "order" to "created_at.desc",
+                        ),
+                        pageSize = 100,
+                    )
+                }
+                premiumRequest.await() to catalogRequest.await()
+            }
+
+            val products = (
+                premium.map(PremiumProductRow::toProduct) + catalog
+            ).distinctBy { product -> "${product.source}:${product.id}" }
+                .map { product ->
+                    SponsoredProduct(
+                        id = product.id,
+                        source = if (product.source == "vip") "ml_products" else "products",
+                        title = product.title,
+                        price = product.price,
+                        imageUrl = product.imageUrl ?: product.images.firstOrNull(),
+                        affiliateUrl = product.affiliateUrl,
+                        originalAffiliateUrl = product.originalAffiliateUrl,
+                        discountPercentage = product.discountPercentage,
+                    )
+                }
+
+            SponsoredResponse(
+                ok = true,
+                plans = sponsoredFallbackPlans(),
+                settings = SponsoredSettings(maxActive = 5, rotationSeconds = 8),
+                products = products,
+            )
+        }.recoverCatching {
+            throw IllegalStateException(
+                "Não foi possível carregar seus produtos agora. Verifique a conexão e tente novamente.",
+                serverResponse.exceptionOrNull(),
+            )
+        }
+    }
 
     suspend fun loadSponsoredAdmin(): Result<SponsoredResponse> = sponsoredGet("admin", true)
 
@@ -1364,7 +1434,11 @@ class AfiliShopRepository(context: Context) {
             url.parameters.append("scope", scope)
             token?.let { bearerAuth(it) }
         }
-        val body = response.body<SponsoredResponse>()
+        val rawBody = response.bodyAsText()
+        val body = runCatching { wireJson.decodeFromString<SponsoredResponse>(rawBody) }
+            .getOrElse {
+                error("O serviço de anúncios ainda está sendo atualizado. Seus produtos serão carregados diretamente da conta.")
+            }
         if (response.status.value !in 200..299 || !body.ok) {
             error(body.message ?: body.error ?: "Não foi possível carregar os anúncios.")
         }
@@ -1382,7 +1456,11 @@ class AfiliShopRepository(context: Context) {
             token?.let { bearerAuth(it) }
             setBody(request)
         }
-        val body = response.body<SponsoredResponse>()
+        val rawBody = response.bodyAsText()
+        val body = runCatching { wireJson.decodeFromString<SponsoredResponse>(rawBody) }
+            .getOrElse {
+                error("O pagamento patrocinado ainda não está disponível neste servidor.")
+            }
         if (response.status.value !in 200..299 || !body.ok) {
             error(body.message ?: body.error ?: "A operação do anúncio foi rejeitada.")
         }
@@ -1614,3 +1692,10 @@ class AfiliShopRepository(context: Context) {
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }
+
+private fun sponsoredFallbackPlans(): List<SponsoredPlan> = listOf(
+    SponsoredPlan("fallback-3h", "3h", "3 horas", 180, 4.90, "sponsored_3h", sortOrder = 10),
+    SponsoredPlan("fallback-24h", "24h", "24 horas", 1_440, 14.90, "sponsored_24h", "Mais escolhido", sortOrder = 20),
+    SponsoredPlan("fallback-3d", "3d", "3 dias", 4_320, 34.90, "sponsored_3d", sortOrder = 30),
+    SponsoredPlan("fallback-7d", "7d", "7 dias", 10_080, 69.90, "sponsored_7d", "Melhor valor", sortOrder = 40),
+)
