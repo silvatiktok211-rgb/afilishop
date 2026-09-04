@@ -449,6 +449,15 @@ private fun VideoFeedItem(
             .setLoadControl(fastStartLoadControl)
             .build()
             .apply {
+                // Em HLS/DASH com múltiplas faixas, o Media3 adapta pela banda e
+                // prioriza até 720p para equilibrar nitidez e consumo. Vídeos MP4
+                // antigos com uma única faixa continuam tocando mesmo em 1080p.
+                trackSelectionParameters = trackSelectionParameters
+                    .buildUpon()
+                    .setMaxVideoSize(1_280, 1_280)
+                    .setMaxVideoBitrate(3_500_000)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .build()
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
                 repeatMode = ExoPlayer.REPEAT_MODE_ONE
                 playWhenReady = isActive && isAppForeground
