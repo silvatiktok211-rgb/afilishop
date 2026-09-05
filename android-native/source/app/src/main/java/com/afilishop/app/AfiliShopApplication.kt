@@ -6,6 +6,7 @@ import android.util.Log
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.video.VideoFrameDecoder
+import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -17,6 +18,7 @@ class AfiliShopApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        AfiliShopMessagingService.createNotificationChannels(this)
         if (BuildConfig.FIREBASE_PROJECT_ID.isBlank() ||
             BuildConfig.FIREBASE_APP_ID.isBlank() ||
             BuildConfig.FIREBASE_API_KEY.isBlank()
