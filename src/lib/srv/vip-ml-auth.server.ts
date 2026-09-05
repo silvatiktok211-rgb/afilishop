@@ -4,11 +4,13 @@ import {
   normalizeMLB,
   normalizeMLBU,
   resolveDirectInput,
+  resolveItem,
   resolveShareUrl,
   searchMercadoLivreByName,
 
   type VipResolvedProduct,
 } from "@/lib/srv/vip-ml.server";
+
 
 type SupabaseLike = { rpc: (fn: string, args?: any) => Promise<{ data: any; error: any }> };
 
@@ -23,8 +25,11 @@ async function proxyOnce(db: SupabaseLike, path: string): Promise<{ status: numb
   const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
   if (requestError || !requestId) return { status: 0, json: null };
 
-  for (let attempt = 0; attempt < 14; attempt++) {
-    if (attempt) await sleep(Math.min(80 + attempt * 35, 450));
+  // O lado SQL usa timeout de 12s. Esperar menos que isso descartava respostas
+  // válidas do Mercado Livre e fazia a IA parecer que "não achou nada".
+  const deadline = Date.now() + 13_000;
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
+    if (attempt) await sleep(Math.min(120 + attempt * 40, 600));
     const { data, error } = await db.rpc("vip_ml_proxy_response", { _request_id: Number(requestId) });
     if (error) return { status: 0, json: null };
     const row = Array.isArray(data) ? data[0] : data;
@@ -35,6 +40,7 @@ async function proxyOnce(db: SupabaseLike, path: string): Promise<{ status: numb
   }
   return { status: 0, json: null };
 }
+
 
 async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
   // Sem token válido a API do ML responde 401/403 em tudo (busca por nome e preço).
@@ -157,10 +163,15 @@ function chooseOffer(payload: any, preferredItemId = "") {
     const exact = list.find((o: any) => normalizeMLB(o?.item_id || o?.id) === preferredItemId);
     if (exact) return exact;
   }
+  // Sem vencedor de buy box conhecido, prefira a oferta marcada como vencedora
+  // pelo próprio Mercado Livre; só depois caia no menor preço ativo.
+  const flagged = list.find((o: any) => o?.winner === true || o?.is_buybox === true || o?.buy_box_winner === true);
+  if (flagged) return flagged;
   return list
     .filter((o: any) => positive(o?.price) > 0)
     .sort((a: any, b: any) => positive(a.price) - positive(b.price))[0] || list[0];
 }
+
 
 function productFromCatalogOffer(product: any, offer: any, sourceUrl = ""): VipResolvedProduct | null {
   const itemId = normalizeMLB(offer?.item_id || offer?.id);
@@ -310,6 +321,12 @@ export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: s
   if (parsed.itemId) {
     const found = await findCatalogForItem(db, parsed.itemId, parsed.queryHint, sourceUrl);
     if (found) return [found];
+
+    // Anúncio fora de catálogo (vendedor individual): resolve direto pelo ID.
+    try {
+      const direct = await resolveItem(parsed.itemId, { permalink: sourceUrl });
+      if (direct) return [direct];
+    } catch {}
   }
 
   // Último recurso: o slug do link costuma conter o título do anúncio.
@@ -322,6 +339,7 @@ export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: s
     const publicResult = await resolveDirectInput(sourceUrl);
     if (publicResult.length) return publicResult;
   } catch {}
+
 
   return [];
 }
@@ -375,7 +393,7 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
   let ranked = rows
     .filter((row: any) => !domain || !row?.domain_id || String(row.domain_id) === domain)
     .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
-    .filter((x: any) => x.score >= (domain ? 0.2 : 0.4))
+    .filter((x: any) => x.score >= (domain ? 0.15 : 0.25))
     .sort((a: any, b: any) => b.score - a.score)
     .slice(0, 10);
 
