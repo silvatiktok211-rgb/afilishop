@@ -161,10 +161,15 @@ function chooseOffer(payload: any, preferredItemId = "") {
     const exact = list.find((o: any) => normalizeMLB(o?.item_id || o?.id) === preferredItemId);
     if (exact) return exact;
   }
+  // Sem vencedor de buy box conhecido, prefira a oferta marcada como vencedora
+  // pelo próprio Mercado Livre; só depois caia no menor preço ativo.
+  const flagged = list.find((o: any) => o?.winner === true || o?.is_buybox === true || o?.buy_box_winner === true);
+  if (flagged) return flagged;
   return list
     .filter((o: any) => positive(o?.price) > 0)
     .sort((a: any, b: any) => positive(a.price) - positive(b.price))[0] || list[0];
 }
+
 
 function productFromCatalogOffer(product: any, offer: any, sourceUrl = ""): VipResolvedProduct | null {
   const itemId = normalizeMLB(offer?.item_id || offer?.id);
