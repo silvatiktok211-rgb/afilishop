@@ -190,6 +190,28 @@ async function collectTokens(
   return [...tokens];
 }
 
+async function removeInvalidTokens(
+  admin: AdminClient,
+  invalidTokens: string[],
+) {
+  const tokens = Array.from(
+    new Set(invalidTokens.map((token) => token.trim()).filter(Boolean)),
+  );
+  if (tokens.length === 0) return;
+
+  const [{ error: canonicalError }, { error: legacyError }] = await Promise.all([
+    admin.from("user_push_tokens").delete().in("token", tokens),
+    admin.from("profiles").update({ fcm_token: null }).in("fcm_token", tokens),
+  ]);
+
+  if (canonicalError) {
+    console.warn("[push] failed to remove expired canonical tokens:", canonicalError.message);
+  }
+  if (legacyError) {
+    console.warn("[push] failed to remove expired legacy tokens:", legacyError.message);
+  }
+}
+
 async function acquireReceipt(
   admin: AdminClient,
   dispatchKey: string,
@@ -377,7 +399,19 @@ export const Route = createFileRoute("/api/public/send-push")({
             body: bodyText,
             link,
             type,
+            tag: notificationId ?? undefined,
+            notificationId: notificationId ?? undefined,
+            count: canonical?.count ?? 1,
           });
+
+          if (result.invalidTokens.length > 0) {
+            await removeInvalidTokens(admin, result.invalidTokens);
+          }
+          const deliveryResult = {
+            sent: result.sent,
+            failed: result.failed,
+            tag: "tag" in result ? result.tag : undefined,
+          };
 
           if ("skipped" in result && result.skipped) {
             const reason = String(result.reason || "fcm-unavailable");
@@ -385,7 +419,7 @@ export const Route = createFileRoute("/api/public/send-push")({
             await releaseReceipt(admin, dispatchKey);
             console.error(`[push] FCM dispatch unavailable: ${reason}`);
             return Response.json(
-              { ok: false, recipients: tokens.length, ...result, reason },
+              { ok: false, recipients: tokens.length, ...deliveryResult, reason },
               { status: 503 },
             );
           }
@@ -399,7 +433,7 @@ export const Route = createFileRoute("/api/public/send-push")({
             );
             await releaseReceipt(admin, dispatchKey);
             return Response.json(
-              { ok: false, reason: "all-fcm-sends-failed", recipients: tokens.length, ...result },
+              { ok: false, reason: "all-fcm-sends-failed", recipients: tokens.length, ...deliveryResult },
               { status: 503 },
             );
           }
@@ -410,12 +444,13 @@ export const Route = createFileRoute("/api/public/send-push")({
             "delivered",
             `sent=${result.sent}; failed=${result.failed}`,
           );
-          await completeReceipt(admin, dispatchKey, result);
+          await completeReceipt(admin, dispatchKey, deliveryResult);
           return Response.json({
             ok: true,
             recipients: tokens.length,
             broadcast: userId === null,
-            ...result,
+            ...deliveryResult,
+            expiredTokensRemoved: result.invalidTokens.length,
           });
         } catch (error) {
           await updateDispatchAttempt(
