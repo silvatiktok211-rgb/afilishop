@@ -145,8 +145,13 @@ async function resolveSelectedProduct(db: any, productId: string, pending: any):
     const products = await resolveDirectInputAuthenticated(db, permalink).catch(() => []);
     const exact = products.find((p) => p.itemId === normalizeMLB(productId));
     if (exact) return exact;
-    if (products[0]) return products[0];
+    // Nunca troque silenciosamente o produto escolhido: só aceite outra oferta
+    // se o título continuar sendo o mesmo produto.
+    const chosenTitle = String(pending?.title || pending?.product_snapshot?.title || "").toLowerCase();
+    const sameProduct = products.find((p) => chosenTitle && p.title.toLowerCase().slice(0, 40) === chosenTitle.slice(0, 40));
+    if (sameProduct) return sameProduct;
   }
+
 
   // Último fallback para anúncios cujo /items continua público. Não é a rota
   // principal do VIP reconstruído.
