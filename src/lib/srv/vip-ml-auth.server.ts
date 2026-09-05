@@ -23,8 +23,11 @@ async function proxyOnce(db: SupabaseLike, path: string): Promise<{ status: numb
   const { data: requestId, error: requestError } = await db.rpc("vip_ml_proxy_request", { _path: path });
   if (requestError || !requestId) return { status: 0, json: null };
 
-  for (let attempt = 0; attempt < 14; attempt++) {
-    if (attempt) await sleep(Math.min(80 + attempt * 35, 450));
+  // O lado SQL usa timeout de 12s. Esperar menos que isso descartava respostas
+  // válidas do Mercado Livre e fazia a IA parecer que "não achou nada".
+  const deadline = Date.now() + 13_000;
+  for (let attempt = 0; Date.now() < deadline; attempt++) {
+    if (attempt) await sleep(Math.min(120 + attempt * 40, 600));
     const { data, error } = await db.rpc("vip_ml_proxy_response", { _request_id: Number(requestId) });
     if (error) return { status: 0, json: null };
     const row = Array.isArray(data) ? data[0] : data;
@@ -35,6 +38,7 @@ async function proxyOnce(db: SupabaseLike, path: string): Promise<{ status: numb
   }
   return { status: 0, json: null };
 }
+
 
 async function proxyJson(db: SupabaseLike, path: string): Promise<any | null> {
   // Sem token válido a API do ML responde 401/403 em tudo (busca por nome e preço).
