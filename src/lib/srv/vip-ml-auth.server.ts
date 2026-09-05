@@ -4,11 +4,13 @@ import {
   normalizeMLB,
   normalizeMLBU,
   resolveDirectInput,
+  resolveItem,
   resolveShareUrl,
   searchMercadoLivreByName,
 
   type VipResolvedProduct,
 } from "@/lib/srv/vip-ml.server";
+
 
 type SupabaseLike = { rpc: (fn: string, args?: any) => Promise<{ data: any; error: any }> };
 
@@ -319,6 +321,12 @@ export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: s
   if (parsed.itemId) {
     const found = await findCatalogForItem(db, parsed.itemId, parsed.queryHint, sourceUrl);
     if (found) return [found];
+
+    // Anúncio fora de catálogo (vendedor individual): resolve direto pelo ID.
+    try {
+      const direct = await resolveItem(parsed.itemId, { permalink: sourceUrl });
+      if (direct) return [direct];
+    } catch {}
   }
 
   // Último recurso: o slug do link costuma conter o título do anúncio.
@@ -331,6 +339,7 @@ export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: s
     const publicResult = await resolveDirectInput(sourceUrl);
     if (publicResult.length) return publicResult;
   } catch {}
+
 
   return [];
 }
