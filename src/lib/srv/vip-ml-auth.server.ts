@@ -393,7 +393,7 @@ export async function searchMercadoLivreByNameAuthenticated(db: SupabaseLike, qu
   let ranked = rows
     .filter((row: any) => !domain || !row?.domain_id || String(row.domain_id) === domain)
     .map((row: any) => ({ row, score: relevance(String(row?.name || row?.title || ""), query) }))
-    .filter((x: any) => x.score >= (domain ? 0.2 : 0.4))
+    .filter((x: any) => x.score >= (domain ? 0.15 : 0.25))
     .sort((a: any, b: any) => b.score - a.score)
     .slice(0, 10);
 
