@@ -43,7 +43,6 @@ import com.afilishop.app.model.VideoLikeRow
 import com.afilishop.app.model.PlayBillingActivationRequest
 import com.afilishop.app.model.ProfileUpdatePayload
 import com.afilishop.app.model.RefreshTokenRequest
-import com.afilishop.app.model.PushTokenPayload
 import com.afilishop.app.model.UserRole
 import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.AuthUser
