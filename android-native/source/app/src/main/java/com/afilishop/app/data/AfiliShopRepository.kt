@@ -1112,8 +1112,26 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun registerPushToken(userId: String, token: String): Boolean {
-        if (!configured || userId.isBlank() || token.isBlank()) return false
-        return postTable("user_push_tokens", PushTokenPayload(userId, token, "android"), onConflict = "token")
+        val accessToken = session?.accessToken
+        if (!configured || userId.isBlank() || token.isBlank() || accessToken.isNullOrBlank()) {
+            return false
+        }
+        if (session?.user?.id != userId) return false
+
+        val response = client.post("$supabaseUrl/rest/v1/rpc/register_push_token") {
+            header("apikey", anonKey)
+            bearerAuth(accessToken)
+            header("Content-Type", "application/json")
+            setBody(
+                mapOf(
+                    "_token" to token,
+                    "_platform" to "android",
+                    "_user_agent" to "AfiliShop Android",
+                ),
+            )
+        }
+        if (response.status.value !in 200..299) return false
+        return response.bodyAsText().trim().lowercase() != "false"
     }
 
     suspend fun updateNotificationPreferences(userId: String, allowPromo: Boolean, allowPriceAlerts: Boolean): Boolean {
