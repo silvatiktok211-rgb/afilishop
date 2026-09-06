@@ -302,20 +302,45 @@ export function VideoFeedItem({
   const share = async () => {
     const url = `${window.location.origin}/videos?v=${video.id}`;
     let channel = "copy";
+    let shared = false;
     try {
       if (navigator.share) {
         await navigator.share({ url });
         channel = "native";
-      } else {
-        await navigator.clipboard.writeText(url);
-        toast.success("Link copiado!");
+        shared = true;
       }
-      setShares((count) => count + 1);
-      recordVideoShare({ data: { videoId: video.id, channel } }).catch(() => {});
     } catch {
       /* O usuário pode cancelar o compartilhamento nativo. */
+      return;
     }
+
+    if (!shared) {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        // Alguns navegadores no app bloqueiam a área de transferência.
+        const field = document.createElement("textarea");
+        field.value = url;
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        try {
+          document.execCommand("copy");
+        } catch {
+          document.body.removeChild(field);
+          toast.error("Não foi possível copiar o link");
+          return;
+        }
+        document.body.removeChild(field);
+      }
+      toast.success("Link copiado!");
+    }
+
+    setShares((count) => count + 1);
+    recordVideoShare({ data: { videoId: video.id, channel } }).catch(() => {});
   };
+
 
   const removeStorageFile = async () => {
     try {
