@@ -407,7 +407,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured) return bundledContent.videos
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
                 "limit" to "40"
@@ -425,7 +425,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "user_id" to "eq.$userId",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",

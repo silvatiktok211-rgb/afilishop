@@ -74,6 +74,7 @@ data class SocialVideo(
     @SerialName("user_id") val userId: String? = null,
     @SerialName("likes_count") val likesCount: Int? = 0,
     @SerialName("comments_count") val commentsCount: Int? = 0,
+    @SerialName("saves_count") val savesCount: Int? = 0,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
     val product: Product? = null

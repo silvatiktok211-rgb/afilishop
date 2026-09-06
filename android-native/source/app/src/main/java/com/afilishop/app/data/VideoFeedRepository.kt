@@ -47,7 +47,7 @@ class VideoFeedRepository {
                 bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
-                    "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                    "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 )
                 url.parameters.append("is_active", "eq.true")
                 creatorUserId?.takeIf { it.isNotBlank() }?.let {
