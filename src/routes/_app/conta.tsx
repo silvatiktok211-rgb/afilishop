@@ -42,6 +42,12 @@ import { BoostButton } from "@/components/BoostButton";
 import { VipCreatorInsights } from "@/components/profile/VipCreatorInsights";
 import { updateProfile } from "@/lib/srv/profile.functions";
 import { appleSpring } from "@/components/motion/AppleMotion";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
@@ -76,6 +82,48 @@ function AccountPage() {
   const [followersCount, setFollowersCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [metricsVideo, setMetricsVideo] = useState<any | null>(null);
+  const [metricsForm, setMetricsForm] = useState({ views: 0, likes: 0, shares: 0 });
+  const [savingMetrics, setSavingMetrics] = useState(false);
+
+  const openMetrics = (v: any) => {
+    setMetricsVideo(v);
+    setMetricsForm({
+      views: Number(v.views_count || 0),
+      likes: Number(v.likes_count || 0),
+      shares: Number(v.shares_count || 0),
+    });
+  };
+
+  const saveMetrics = async () => {
+    if (!metricsVideo) return;
+    setSavingMetrics(true);
+    const { error } = await (supabase as any).rpc("admin_set_video_metrics", {
+      _video_id: metricsVideo.id,
+      _views: Math.max(0, Math.trunc(metricsForm.views)),
+      _likes: Math.max(0, Math.trunc(metricsForm.likes)),
+      _shares: Math.max(0, Math.trunc(metricsForm.shares)),
+    });
+    setSavingMetrics(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setMyVideos((prev) =>
+      prev.map((item) =>
+        item.id === metricsVideo.id
+          ? {
+              ...item,
+              views_count: metricsForm.views,
+              likes_count: metricsForm.likes,
+              shares_count: metricsForm.shares,
+            }
+          : item,
+      ),
+    );
+    toast.success("Métricas atualizadas");
+    setMetricsVideo(null);
+  };
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
@@ -101,7 +149,7 @@ function AccountPage() {
             supabase
               .from("social_videos")
               .select(
-                "id,video_url,thumbnail_url,description,likes_count,views_count,product_title,product_price",
+                "id,video_url,thumbnail_url,description,likes_count,views_count,comments_count,shares_count,product_title,product_price",
               )
               .eq("user_id", user.id)
               .eq("is_active", true)
@@ -592,34 +640,60 @@ function AccountPage() {
               ) : (
                 <div className="grid grid-cols-3 gap-[3px]">
                   {myVideos.map((v) => (
-                    <Link
-                      key={v.id}
-                      to="/videos"
-                      className="relative overflow-hidden bg-black aspect-[9/14] block"
-                    >
-                      {v.thumbnail_url ? (
-                        <img
-                          src={v.thumbnail_url}
-                          loading="lazy"
-                          alt={v.description || "Vídeo"}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <video
-                          src={v.video_url}
-                          className="h-full w-full object-cover"
-                          muted
-                          preload="metadata"
-                        />
+                    <div key={v.id} className="relative">
+                      <Link
+                        to="/videos"
+                        className="relative overflow-hidden bg-black aspect-[9/14] block"
+                      >
+                        {v.thumbnail_url ? (
+                          <img
+                            src={v.thumbnail_url}
+                            loading="lazy"
+                            alt={v.description || "Vídeo"}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <video
+                            src={v.video_url}
+                            className="h-full w-full object-cover"
+                            muted
+                            preload="metadata"
+                          />
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/70 to-transparent" />
+                        <div className="absolute bottom-1.5 left-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-white">
+                          <span className="flex items-center gap-1">
+                            <Play className="h-3 w-3 fill-white" />
+                            {fmt(v.views_count || 0)}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Heart className="h-3 w-3 fill-white" />
+                            {fmt(v.likes_count || 0)}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Share2 className="h-3 w-3" />
+                            {fmt(v.shares_count || 0)}
+                          </span>
+                        </div>
+                      </Link>
+                      {(isAdmin || isEditor) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openMetrics(v);
+                          }}
+                          aria-label="Editar métricas do vídeo"
+                          className="absolute right-1.5 top-1.5 z-10 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white backdrop-blur transition active:scale-95"
+                        >
+                          <BarChart3 className="h-3.5 w-3.5" />
+                        </button>
                       )}
-                      <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/70 to-transparent" />
-                      <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 text-[11px] font-semibold text-white">
-                        <Play className="h-3 w-3 fill-white" />{" "}
-                        {fmt(v.views_count || 0)}
-                      </div>
-                    </Link>
+                    </div>
                   ))}
                 </div>
+
               )}
             </div>
           )}
@@ -922,6 +996,61 @@ function AccountPage() {
         </div>
 
       </div>
+
+      <Dialog open={!!metricsVideo} onOpenChange={(o) => !o && setMetricsVideo(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Métricas do vídeo</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Visualizações</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.views}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, views: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Curtidas</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.likes}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, likes: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Compartilhamentos</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.shares}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, shares: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => void saveMetrics()}
+              disabled={savingMetrics}
+            >
+              {savingMetrics ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Salvar métricas"
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
+
   );
 }
