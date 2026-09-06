@@ -228,6 +228,7 @@ export function VideoFeedItem({
   useEffect(() => {
     if (!user) {
       setLiked(false);
+      setSaved(false);
       return;
     }
     supabase
@@ -237,7 +238,15 @@ export function VideoFeedItem({
       .eq("user_id", user.id)
       .maybeSingle()
       .then(({ data }) => setLiked(!!data));
+    supabase
+      .from("video_saves")
+      .select("user_id")
+      .eq("video_id", video.id)
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => setSaved(!!data));
   }, [user, video.id]);
+
 
   const toggleLike = async () => {
     if (!user) return toast.error("Faça login para curtir");
@@ -265,21 +274,27 @@ export function VideoFeedItem({
     }
   };
 
-  const toggleSave = () => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = localStorage.getItem("videos.saved");
-      const list: string[] = raw ? JSON.parse(raw) : [];
-      const next = saved
-        ? list.filter((id) => id !== video.id)
-        : Array.from(new Set([...list, video.id]));
-      localStorage.setItem("videos.saved", JSON.stringify(next));
-      setSaved(!saved);
-      toast.success(saved ? "Removido dos salvos" : "Vídeo salvo");
-    } catch {
-      toast.error("Não foi possível salvar o vídeo");
+  const toggleSave = async () => {
+    if (!user) return toast.error("Faça login para salvar");
+    if (saved) {
+      const { error } = await supabase
+        .from("video_saves")
+        .delete()
+        .eq("video_id", video.id)
+        .eq("user_id", user.id);
+      if (error) return toast.error("Não foi possível remover dos salvos");
+      setSaved(false);
+      toast.success("Removido dos salvos");
+    } else {
+      const { error } = await supabase
+        .from("video_saves")
+        .insert({ video_id: video.id, user_id: user.id });
+      if (error) return toast.error("Não foi possível salvar o vídeo");
+      setSaved(true);
+      toast.success("Vídeo salvo");
     }
   };
+
 
   const toggleMute = () => {
     const currentVideo = ref.current;
