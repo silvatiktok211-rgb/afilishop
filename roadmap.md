@@ -3,6 +3,6 @@
 ## Em andamento
 - [ ] IA VIP: puxar dados do produto por link de compartilhamento, código MLB/MLBU e nome exato (preço, fotos, descrição corretos).
 
-## Novas tarefas
-- [ ] Corrigir curtir / compartilhar / salvar vídeo (não funciona no site nem no app).
-- [ ] Notificações nativas no app Android para curtida, comentário e compartilhamento (push sincronizado com o site).
+## Concluído
+- [x] Corrigir curtir / compartilhar / salvar vídeo (salvar agora fica na conta do usuário, sincronizado entre site e app).
+- [x] Aviso automático (também no celular) quando alguém curte, comenta ou compartilha um vídeo, sempre agrupado em um único aviso.
