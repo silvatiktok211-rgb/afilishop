@@ -1153,6 +1153,28 @@ function AccountPage() {
                 }
               />
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Comentários</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.comments}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, comments: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Salvamentos</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.saves}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, saves: Number(e.target.value) }))
+                }
+              />
+            </div>
             <Button
               className="w-full"
               onClick={() => void saveMetrics()}
