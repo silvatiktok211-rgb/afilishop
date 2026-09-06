@@ -2,33 +2,51 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
+  Bookmark,
   Eye,
   Heart,
+  Loader2,
   MessageCircle,
   RefreshCw,
   Share2,
-  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_app/admin/videos-metricas")({
   component: AdminVideoMetrics,
   head: () => ({
     meta: [
-      { title: "Métricas reais de vídeos | Admin AfiliShop" },
+      { title: "Métricas de vídeos | Admin AfiliShop" },
       {
         name: "description",
-        content: "Acompanhe as interações realmente registradas nos vídeos da AfiliShop.",
+        content:
+          "Acompanhe e ajuste as métricas de visualizações, curtidas, comentários, compartilhamentos e salvamentos dos vídeos da AfiliShop.",
       },
+      { property: "og:title", content: "Métricas de vídeos | Admin AfiliShop" },
+      {
+        property: "og:description",
+        content: "Painel administrativo de métricas dos vídeos da AfiliShop.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
 });
 
 type VideoRow = {
   id: string;
+  user_id: string;
   description: string | null;
   thumbnail_url: string | null;
   video_url: string;
@@ -36,7 +54,9 @@ type VideoRow = {
   likes_count: number;
   comments_count: number;
   shares_count: number;
+  saves_count: number;
   created_at: string;
+  author_name?: string;
 };
 
 const compact = new Intl.NumberFormat("pt-BR", {
@@ -46,28 +66,57 @@ const compact = new Intl.NumberFormat("pt-BR", {
 
 function AdminVideoMetrics() {
   const { user, isAdmin, loading } = useAuth();
+  const [scope, setScope] = useState<"mine" | "all">("mine");
   const [rows, setRows] = useState<VideoRow[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [metricsVideo, setMetricsVideo] = useState<VideoRow | null>(null);
+  const [metricsForm, setMetricsForm] = useState({
+    views: 0,
+    likes: 0,
+    comments: 0,
+    shares: 0,
+    saves: 0,
+  });
+  const [savingMetrics, setSavingMetrics] = useState(false);
 
   const load = useCallback(async () => {
     if (!user || !isAdmin) return;
     setRefreshing(true);
-    const { data, error } = await supabase
+    let query = supabase
       .from("social_videos")
       .select(
-        "id,description,thumbnail_url,video_url,views_count,likes_count,comments_count,shares_count,created_at",
+        "id,user_id,description,thumbnail_url,video_url,views_count,likes_count,comments_count,shares_count,saves_count,created_at",
       )
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(120);
+    if (scope === "mine") query = query.eq("user_id", user.id);
+
+    const { data, error } = await query;
 
     if (error) {
       toast.error(error.message);
       setRows([]);
-    } else {
-      setRows((data as VideoRow[] | null) ?? []);
+      setRefreshing(false);
+      return;
     }
+
+    const list = ((data as VideoRow[] | null) ?? []).slice();
+    const ids = Array.from(new Set(list.map((r) => r.user_id).filter(Boolean)));
+    if (ids.length) {
+      const { data: profs } = await supabase
+        .from("profiles_public")
+        .select("id,display_name")
+        .in("id", ids);
+      const map = new Map(
+        (profs ?? []).map((p: any) => [p.id, p.display_name as string]),
+      );
+      list.forEach((r) => {
+        r.author_name = map.get(r.user_id) || "Usuário";
+      });
+    }
+    setRows(list);
     setRefreshing(false);
-  }, [user, isAdmin]);
+  }, [user, isAdmin, scope]);
 
   useEffect(() => {
     void load();
@@ -81,11 +130,57 @@ function AdminVideoMetrics() {
           likes: sum.likes + Number(row.likes_count || 0),
           comments: sum.comments + Number(row.comments_count || 0),
           shares: sum.shares + Number(row.shares_count || 0),
+          saves: sum.saves + Number(row.saves_count || 0),
         }),
-        { views: 0, likes: 0, comments: 0, shares: 0 },
+        { views: 0, likes: 0, comments: 0, shares: 0, saves: 0 },
       ),
     [rows],
   );
+
+  const openMetrics = (v: VideoRow) => {
+    setMetricsVideo(v);
+    setMetricsForm({
+      views: Number(v.views_count || 0),
+      likes: Number(v.likes_count || 0),
+      comments: Number(v.comments_count || 0),
+      shares: Number(v.shares_count || 0),
+      saves: Number(v.saves_count || 0),
+    });
+  };
+
+  const saveMetrics = async () => {
+    if (!metricsVideo) return;
+    setSavingMetrics(true);
+    const { error } = await (supabase as any).rpc("admin_set_video_metrics_full", {
+      _video_id: metricsVideo.id,
+      _views: Math.max(0, Math.trunc(metricsForm.views)),
+      _likes: Math.max(0, Math.trunc(metricsForm.likes)),
+      _comments: Math.max(0, Math.trunc(metricsForm.comments)),
+      _shares: Math.max(0, Math.trunc(metricsForm.shares)),
+      _saves: Math.max(0, Math.trunc(metricsForm.saves)),
+    });
+    setSavingMetrics(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setRows((prev) =>
+      (prev ?? []).map((item) =>
+        item.id === metricsVideo.id
+          ? {
+              ...item,
+              views_count: metricsForm.views,
+              likes_count: metricsForm.likes,
+              comments_count: metricsForm.comments,
+              shares_count: metricsForm.shares,
+              saves_count: metricsForm.saves,
+            }
+          : item,
+      ),
+    );
+    toast.success("Métricas atualizadas");
+    setMetricsVideo(null);
+  };
 
   if (loading) {
     return <div className="p-6 text-center text-sm text-muted-foreground">Carregando...</div>;
@@ -105,9 +200,10 @@ function AdminVideoMetrics() {
           <BarChart3 className="h-5 w-5 text-primary" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold">Métricas reais dos vídeos</h1>
+          <h1 className="text-2xl font-bold">Métricas dos vídeos</h1>
           <p className="text-sm text-muted-foreground">
-            Somente visualizações, curtidas, comentários e compartilhamentos registrados.
+            Visualize e ajuste visualizações, curtidas, comentários, compartilhamentos e
+            salvamentos.
           </p>
         </div>
         <Button
@@ -122,25 +218,38 @@ function AdminVideoMetrics() {
         </Button>
       </div>
 
-      <div className="flex items-start gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-        <p className="text-muted-foreground">
-          Os números são calculados pelas interações registradas e não podem ser editados ou programados.
-        </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setScope("mine")}
+          className={`h-8 rounded-full px-3 text-xs font-semibold transition ${scope === "mine" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/70"}`}
+        >
+          Meus vídeos
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope("all")}
+          className={`h-8 rounded-full px-3 text-xs font-semibold transition ${scope === "all" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/70"}`}
+        >
+          Todos os usuários
+        </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <TotalCard icon={Eye} label="Visualizações" value={totals.views} />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <TotalCard icon={Eye} label="Views" value={totals.views} />
         <TotalCard icon={Heart} label="Curtidas" value={totals.likes} />
-        <TotalCard icon={MessageCircle} label="Comentários" value={totals.comments} />
-        <TotalCard icon={Share2} label="Compartilhamentos" value={totals.shares} />
+        <TotalCard icon={MessageCircle} label="Coment." value={totals.comments} />
+        <TotalCard icon={Share2} label="Compart." value={totals.shares} />
+        <TotalCard icon={Bookmark} label="Salvos" value={totals.saves} />
       </div>
 
-      {rows === null ? (
-        <div className="p-6 text-center text-sm text-muted-foreground">Carregando vídeos...</div>
+      {rows === null || refreshing ? (
+        <div className="flex justify-center py-10">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        </div>
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Você ainda não publicou nenhum vídeo.
+          Nenhum vídeo encontrado.
         </div>
       ) : (
         <div className="space-y-3">
@@ -152,6 +261,7 @@ function AdminVideoMetrics() {
                     <img
                       src={row.thumbnail_url}
                       alt=""
+                      loading="lazy"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -159,29 +269,119 @@ function AdminVideoMetrics() {
                       src={row.video_url}
                       muted
                       playsInline
+                      preload="metadata"
                       className="h-full w-full object-cover"
                     />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-muted-foreground">
+                    {row.author_name}
+                  </p>
                   <p className="line-clamp-2 text-sm font-semibold">
                     {row.description?.trim() || "Sem descrição"}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {new Date(row.created_at).toLocaleDateString("pt-BR")}
                   </p>
-                  <div className="mt-3 grid grid-cols-4 gap-1.5">
+                  <div className="mt-3 grid grid-cols-5 gap-1.5">
                     <Metric icon={Eye} value={row.views_count} label="views" />
                     <Metric icon={Heart} value={row.likes_count} label="likes" />
                     <Metric icon={MessageCircle} value={row.comments_count} label="coment." />
                     <Metric icon={Share2} value={row.shares_count} label="compart." />
+                    <Metric icon={Bookmark} value={row.saves_count} label="salvos" />
                   </div>
                 </div>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="shrink-0"
+                  aria-label="Editar métricas do vídeo"
+                  onClick={() => openMetrics(row)}
+                >
+                  <BarChart3 className="h-4 w-4" />
+                </Button>
               </div>
             </article>
           ))}
         </div>
       )}
+
+      <Dialog open={!!metricsVideo} onOpenChange={(o) => !o && setMetricsVideo(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Métricas do vídeo</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Visualizações</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.views}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, views: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Curtidas</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.likes}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, likes: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Compartilhamentos</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.shares}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, shares: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Comentários</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.comments}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, comments: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Salvamentos</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.saves}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, saves: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => void saveMetrics()}
+              disabled={savingMetrics}
+            >
+              {savingMetrics ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Salvar métricas"
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
