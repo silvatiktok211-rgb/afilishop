@@ -1164,6 +1164,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
                     favoriteIds = emptySet(),
+                    likedVideoIds = emptySet(),
+                    savedVideoIds = emptySet(),
                     points = null,
                     pointTransactions = emptyList(),
                     authMessage = null,

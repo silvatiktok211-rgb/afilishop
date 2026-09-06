@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
@@ -409,8 +411,12 @@ private fun VideoFeedItem(
         }
     }
 
-    var liked by remember(video.id) { mutableStateOf(false) }
+    val likedOnServer = state.likedVideoIds.contains(video.id)
+    val savedOnServer = state.savedVideoIds.contains(video.id)
+    var liked by remember(video.id) { mutableStateOf(likedOnServer) }
     var likes by remember(video.id) { mutableIntStateOf(video.likesCount ?: 0) }
+    LaunchedEffect(video.id, likedOnServer) { liked = likedOnServer }
+    LaunchedEffect(video.id, video.likesCount) { likes = video.likesCount ?: 0 }
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
@@ -892,6 +898,21 @@ private fun VideoFeedItem(
                     ) {
                         Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
                     }
+                    Text(compactCount(video.sharesCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(8.dp))
+                    IconButton(
+                        onClick = { if (state.user != null) viewModel.toggleVideoSave(video.id) },
+                        enabled = state.user != null,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            if (savedOnServer) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            "Salvar",
+                            tint = if (savedOnServer) Color(0xFFFFC107) else Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Text(compactCount(video.savesCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
