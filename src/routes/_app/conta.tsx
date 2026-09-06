@@ -42,6 +42,12 @@ import { BoostButton } from "@/components/BoostButton";
 import { VipCreatorInsights } from "@/components/profile/VipCreatorInsights";
 import { updateProfile } from "@/lib/srv/profile.functions";
 import { appleSpring } from "@/components/motion/AppleMotion";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_app/conta")({
   component: AccountPage,
