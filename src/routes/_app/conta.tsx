@@ -658,7 +658,83 @@ function AccountPage() {
             >
           {activeTab === "videos" && (
             <div className="animate-fade-in">
-              {myVideos.length === 0 ? (
+              {isAdmin && (
+                <div className="mb-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllVideos(false)}
+                    className={`h-8 rounded-full px-3 text-xs font-semibold transition ${!showAllVideos ? "bg-[#FF6A00] text-white" : "bg-muted text-foreground/70"}`}
+                  >
+                    Meus vídeos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllVideos(true);
+                      if (!allVideos.length) void loadAllVideos();
+                    }}
+                    className={`h-8 rounded-full px-3 text-xs font-semibold transition ${showAllVideos ? "bg-[#FF6A00] text-white" : "bg-muted text-foreground/70"}`}
+                  >
+                    Todos os usuários
+                  </button>
+                </div>
+              )}
+
+              {showAllVideos && isAdmin ? (
+                loadingAllVideos ? (
+                  <div className="flex justify-center py-10">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#FF6A00]" />
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {allVideos.map((v) => (
+                      <div
+                        key={v.id}
+                        className="flex items-center gap-3 rounded-xl border bg-card p-2"
+                      >
+                        <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-black">
+                          {v.thumbnail_url ? (
+                            <img
+                              src={v.thumbnail_url}
+                              loading="lazy"
+                              alt={v.description || "Vídeo"}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <video
+                              src={v.video_url}
+                              className="h-full w-full object-cover"
+                              muted
+                              preload="metadata"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold">
+                            {v.author_name}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {v.description || "Sem descrição"}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {fmt(v.views_count || 0)} views · {fmt(v.likes_count || 0)}{" "}
+                            curtidas · {fmt(v.comments_count || 0)} coment. ·{" "}
+                            {fmt(v.shares_count || 0)} comp. · {fmt(v.saves_count || 0)}{" "}
+                            salvos
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openMetrics(v)}
+                        >
+                          <BarChart3 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : myVideos.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#E0E0E6] bg-white p-10 text-center">
                   <Play className="h-8 w-8 text-[#FF6A00] mx-auto mb-2" />
                   <p className="text-sm font-semibold text-[#111827]">
@@ -717,7 +793,7 @@ function AccountPage() {
                           </span>
                         </div>
                       </Link>
-                      {(isAdmin || isEditor) && (
+                      {isAdmin && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -734,10 +810,10 @@ function AccountPage() {
                     </div>
                   ))}
                 </div>
-
               )}
             </div>
           )}
+
 
           {activeTab === "produtos" && (
             <div className="animate-fade-in">
