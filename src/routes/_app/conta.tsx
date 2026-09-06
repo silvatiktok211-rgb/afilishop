@@ -76,6 +76,48 @@ function AccountPage() {
   const [followersCount, setFollowersCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [metricsVideo, setMetricsVideo] = useState<any | null>(null);
+  const [metricsForm, setMetricsForm] = useState({ views: 0, likes: 0, shares: 0 });
+  const [savingMetrics, setSavingMetrics] = useState(false);
+
+  const openMetrics = (v: any) => {
+    setMetricsVideo(v);
+    setMetricsForm({
+      views: Number(v.views_count || 0),
+      likes: Number(v.likes_count || 0),
+      shares: Number(v.shares_count || 0),
+    });
+  };
+
+  const saveMetrics = async () => {
+    if (!metricsVideo) return;
+    setSavingMetrics(true);
+    const { error } = await (supabase as any).rpc("admin_set_video_metrics", {
+      _video_id: metricsVideo.id,
+      _views: Math.max(0, Math.trunc(metricsForm.views)),
+      _likes: Math.max(0, Math.trunc(metricsForm.likes)),
+      _shares: Math.max(0, Math.trunc(metricsForm.shares)),
+    });
+    setSavingMetrics(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setMyVideos((prev) =>
+      prev.map((item) =>
+        item.id === metricsVideo.id
+          ? {
+              ...item,
+              views_count: metricsForm.views,
+              likes_count: metricsForm.likes,
+              shares_count: metricsForm.shares,
+            }
+          : item,
+      ),
+    );
+    toast.success("Métricas atualizadas");
+    setMetricsVideo(null);
+  };
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
