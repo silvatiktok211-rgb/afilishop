@@ -63,6 +63,8 @@ data class AfiliShopUiState(
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
+    val likedVideoIds: Set<String> = emptySet(),
+    val savedVideoIds: Set<String> = emptySet(),
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
     val store: Store? = null,
@@ -360,7 +362,60 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun toggleVideoLike(videoId: String) {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { repository.toggleVideoLike(userId, videoId) }
+        viewModelScope.launch {
+            repository.toggleVideoLike(userId, videoId).onSuccess { liked ->
+                _uiState.update { state ->
+                    state.copy(
+                        likedVideoIds = if (liked) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
+                    )
+                }
+                refreshVideoCounts(videoId)
+            }
+        }
+    }
+
+    fun toggleVideoSave(videoId: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            repository.toggleVideoSave(userId, videoId).onSuccess { saved ->
+                _uiState.update { state ->
+                    state.copy(
+                        savedVideoIds = if (saved) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
+                    )
+                }
+                refreshVideoCounts(videoId)
+            }
+        }
+    }
+
+    fun loadVideoInteractions() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            val liked = repository.loadLikedVideoIds(userId)
+            val saved = repository.loadSavedVideoIds(userId)
+            _uiState.update { it.copy(likedVideoIds = liked, savedVideoIds = saved) }
+        }
+    }
+
+    /** Traz do banco os números reais do vídeo para o app nunca voltar a zero. */
+    private suspend fun refreshVideoCounts(videoId: String) {
+        val counts = repository.loadVideoCounts(videoId) ?: return
+        fun apply(video: SocialVideo) = if (video.id == counts.id) {
+            video.copy(
+                likesCount = counts.likesCount ?: video.likesCount,
+                commentsCount = counts.commentsCount ?: video.commentsCount,
+                savesCount = counts.savesCount ?: video.savesCount,
+                sharesCount = counts.sharesCount ?: video.sharesCount,
+            )
+        } else {
+            video
+        }
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.map(::apply),
+                profileVideos = state.profileVideos.map(::apply),
+            )
+        }
     }
 
     fun loadVideoComments(videoId: String) {
@@ -376,6 +431,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             if (repository.addVideoComment(userId, videoId, content, parentId)) {
                 loadVideoComments(videoId)
+                refreshVideoCounts(videoId)
             }
         }
     }
@@ -823,6 +879,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val effectiveTier = async { repository.loadEffectiveTier(userId) }
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
+                val likedVideos = async { repository.loadLikedVideoIds(userId) }
+                val savedVideos = async { repository.loadSavedVideoIds(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
                 AccountSnapshot(
@@ -848,8 +906,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val favoriteIds = account.favoriteIds
             val points = account.points
             val pointTransactions = account.pointTransactions
+            val likedVideoIds = likedVideosResult
+            val savedVideoIds = savedVideosResult
             _uiState.update {
                 it.copy(
+                    likedVideoIds = likedVideoIds,
+                    savedVideoIds = savedVideoIds,
                     notifications = notifications,
                     notificationPreferences = notificationPreferences,
                     conversations = conversations,
