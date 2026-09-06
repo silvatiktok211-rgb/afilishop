@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.notify_on_video_share() FROM PUBLIC, anon, authenticated;
