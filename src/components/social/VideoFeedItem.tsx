@@ -100,15 +100,8 @@ export function VideoFeedItem({
   const [likes, setLikes] = useState(video.likes_count);
   const [likeBurst, setLikeBurst] = useState(false);
   const [shares, setShares] = useState(Number(video.shares_count ?? 0));
-  const [saved, setSaved] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      const raw = localStorage.getItem("videos.saved");
-      return raw ? (JSON.parse(raw) as string[]).includes(video.id) : false;
-    } catch {
-      return false;
-    }
-  });
+  const [saved, setSaved] = useState<boolean>(false);
+
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [modOpen, setModOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
