@@ -868,7 +868,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            val account = coroutineScope {
+            val accountBundle = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {
                     repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
@@ -883,7 +883,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val savedVideos = async { repository.loadSavedVideoIds(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
-                AccountSnapshot(
+                val snapshot = AccountSnapshot(
                     notifications.await(),
                     notificationPreferences.await(),
                     conversations.await(),
@@ -895,7 +895,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     points.await(),
                     pointTransactions.await(),
                 )
+                Triple(snapshot, likedVideos.await(), savedVideos.await())
             }
+            val account = accountBundle.first
+            val likedVideoIds = accountBundle.second
+            val savedVideoIds = accountBundle.third
             val notifications = account.notifications
             val notificationPreferences = account.notificationPreferences
             val conversations = account.conversations
@@ -906,8 +910,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val favoriteIds = account.favoriteIds
             val points = account.points
             val pointTransactions = account.pointTransactions
-            val likedVideoIds = likedVideosResult
-            val savedVideoIds = savedVideosResult
             _uiState.update {
                 it.copy(
                     likedVideoIds = likedVideoIds,
