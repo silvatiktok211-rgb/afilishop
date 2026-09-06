@@ -83,46 +83,87 @@ function AccountPage() {
   const [followingCount, setFollowingCount] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const [metricsVideo, setMetricsVideo] = useState<any | null>(null);
-  const [metricsForm, setMetricsForm] = useState({ views: 0, likes: 0, shares: 0 });
+  const [metricsForm, setMetricsForm] = useState({
+    views: 0,
+    likes: 0,
+    comments: 0,
+    shares: 0,
+    saves: 0,
+  });
   const [savingMetrics, setSavingMetrics] = useState(false);
+  const [showAllVideos, setShowAllVideos] = useState(false);
+  const [allVideos, setAllVideos] = useState<any[]>([]);
+  const [loadingAllVideos, setLoadingAllVideos] = useState(false);
+
+  const loadAllVideos = async () => {
+    setLoadingAllVideos(true);
+    const { data, error } = await supabase
+      .from("social_videos")
+      .select(
+        "id,user_id,video_url,thumbnail_url,description,likes_count,views_count,comments_count,shares_count,saves_count",
+      )
+      .order("created_at", { ascending: false })
+      .limit(120);
+    if (error) toast.error(error.message);
+    const rows = (data as any[]) || [];
+    const ids = Array.from(new Set(rows.map((r) => r.user_id).filter(Boolean)));
+    if (ids.length) {
+      const { data: profs } = await supabase
+        .from("profiles_public")
+        .select("id,display_name")
+        .in("id", ids);
+      const map = new Map((profs || []).map((p: any) => [p.id, p.display_name]));
+      rows.forEach((r) => {
+        r.author_name = map.get(r.user_id) || "Usuário";
+      });
+    }
+    setAllVideos(rows);
+    setLoadingAllVideos(false);
+  };
 
   const openMetrics = (v: any) => {
     setMetricsVideo(v);
     setMetricsForm({
       views: Number(v.views_count || 0),
       likes: Number(v.likes_count || 0),
+      comments: Number(v.comments_count || 0),
       shares: Number(v.shares_count || 0),
+      saves: Number(v.saves_count || 0),
     });
   };
 
   const saveMetrics = async () => {
     if (!metricsVideo) return;
     setSavingMetrics(true);
-    const { error } = await (supabase as any).rpc("admin_set_video_metrics", {
+    const { error } = await (supabase as any).rpc("admin_set_video_metrics_full", {
       _video_id: metricsVideo.id,
       _views: Math.max(0, Math.trunc(metricsForm.views)),
       _likes: Math.max(0, Math.trunc(metricsForm.likes)),
+      _comments: Math.max(0, Math.trunc(metricsForm.comments)),
       _shares: Math.max(0, Math.trunc(metricsForm.shares)),
+      _saves: Math.max(0, Math.trunc(metricsForm.saves)),
     });
     setSavingMetrics(false);
     if (error) {
       toast.error(error.message);
       return;
     }
-    setMyVideos((prev) =>
-      prev.map((item) =>
-        item.id === metricsVideo.id
-          ? {
-              ...item,
-              views_count: metricsForm.views,
-              likes_count: metricsForm.likes,
-              shares_count: metricsForm.shares,
-            }
-          : item,
-      ),
-    );
+    const patch = (item: any) =>
+      item.id === metricsVideo.id
+        ? {
+            ...item,
+            views_count: metricsForm.views,
+            likes_count: metricsForm.likes,
+            comments_count: metricsForm.comments,
+            shares_count: metricsForm.shares,
+            saves_count: metricsForm.saves,
+          }
+        : item;
+    setMyVideos((prev) => prev.map(patch));
+    setAllVideos((prev) => prev.map(patch));
     toast.success("Métricas atualizadas");
     setMetricsVideo(null);
+
   };
 
   useEffect(() => {
