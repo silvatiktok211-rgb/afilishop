@@ -306,6 +306,15 @@ data class SocialVideoInsert(
 data class VideoLikeRow(@SerialName("video_id") val videoId: String)
 
 @Serializable
+data class VideoCountsRow(
+    val id: String,
+    @SerialName("likes_count") val likesCount: Int? = 0,
+    @SerialName("comments_count") val commentsCount: Int? = 0,
+    @SerialName("saves_count") val savesCount: Int? = 0,
+    @SerialName("shares_count") val sharesCount: Int? = 0,
+)
+
+@Serializable
 data class LiveActionResponse(
     val ok: Boolean = false,
     val error: String? = null,

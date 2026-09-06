@@ -407,7 +407,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured) return bundledContent.videos
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
                 "limit" to "40"
@@ -425,7 +425,7 @@ class AfiliShopRepository(context: Context) {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,created_at",
+                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "user_id" to "eq.$userId",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
@@ -624,6 +624,43 @@ class AfiliShopRepository(context: Context) {
             "video_comments",
             mapOf("id" to "eq.$commentId", "user_id" to "eq.$userId"),
         )
+    }
+
+    suspend fun loadLikedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "limit" to "500"))
+                .map { it.videoId }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun loadSavedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getTable<VideoLikeRow>("video_saves", mapOf("select" to "video_id", "user_id" to "eq.$userId", "limit" to "500"))
+                .map { it.videoId }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val exists = getTable<VideoLikeRow>("video_saves", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
+        if (exists) deleteTable("video_saves", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
+        !exists
+    }
+
+    /** Contadores oficiais do site, usados para o app nunca exibir número desatualizado. */
+    suspend fun loadVideoCounts(videoId: String): VideoCountsRow? {
+        if (!configured || videoId.isBlank()) return null
+        return runCatching {
+            getTable<VideoCountsRow>(
+                "social_videos",
+                mapOf(
+                    "select" to "id,likes_count,comments_count,saves_count,shares_count",
+                    "id" to "eq.$videoId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()
+        }.getOrNull()
     }
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
