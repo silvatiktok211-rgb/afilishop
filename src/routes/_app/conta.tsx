@@ -990,6 +990,61 @@ function AccountPage() {
         </div>
 
       </div>
+
+      <Dialog open={!!metricsVideo} onOpenChange={(o) => !o && setMetricsVideo(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Métricas do vídeo</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">Visualizações</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.views}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, views: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Curtidas</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.likes}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, likes: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Compartilhamentos</Label>
+              <Input
+                type="number"
+                min={0}
+                value={metricsForm.shares}
+                onChange={(e) =>
+                  setMetricsForm((f) => ({ ...f, shares: Number(e.target.value) }))
+                }
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => void saveMetrics()}
+              disabled={savingMetrics}
+            >
+              {savingMetrics ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Salvar métricas"
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
+
   );
 }
