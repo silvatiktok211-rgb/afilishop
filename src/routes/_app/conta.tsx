@@ -180,7 +180,12 @@ function AccountPage() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const { data } = await supabase.from("site_settings").select("*").single();
+      const { data } = await supabase
+        .from("site_settings")
+        .select("*")
+        .limit(1)
+        .maybeSingle();
+
       if (alive) setSiteSettings(data);
     })();
     return () => {
