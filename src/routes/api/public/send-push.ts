@@ -190,6 +190,28 @@ async function collectTokens(
   return [...tokens];
 }
 
+async function removeInvalidTokens(
+  admin: AdminClient,
+  invalidTokens: string[],
+) {
+  const tokens = Array.from(
+    new Set(invalidTokens.map((token) => token.trim()).filter(Boolean)),
+  );
+  if (tokens.length === 0) return;
+
+  const [{ error: canonicalError }, { error: legacyError }] = await Promise.all([
+    admin.from("user_push_tokens").delete().in("token", tokens),
+    admin.from("profiles").update({ fcm_token: null }).in("fcm_token", tokens),
+  ]);
+
+  if (canonicalError) {
+    console.warn("[push] failed to remove expired canonical tokens:", canonicalError.message);
+  }
+  if (legacyError) {
+    console.warn("[push] failed to remove expired legacy tokens:", legacyError.message);
+  }
+}
+
 async function acquireReceipt(
   admin: AdminClient,
   dispatchKey: string,
@@ -245,6 +267,33 @@ async function releaseReceipt(
     .eq("status", "processing");
   if (error && (error as { code?: string }).code !== "42P01") {
     console.warn("[push] failed to release receipt:", error.message);
+  }
+}
+
+async function updateDispatchAttempt(
+  admin: AdminClient,
+  notificationId: string | null,
+  status: "delivered" | "no_tokens" | "failed",
+  detail?: string,
+) {
+  if (!notificationId) return;
+  try {
+    const { error } = await admin
+      .from("push_dispatch_attempts")
+      .update({
+        status,
+        detail: detail?.slice(0, 500) || null,
+        attempted_at: new Date().toISOString(),
+      })
+      .eq("notification_id", notificationId);
+
+    // The route may be deployed a few seconds before its migration.
+    if (error && (error as { code?: string }).code !== "42P01") {
+      console.warn("[push] failed to update dispatch diagnostic:", error.message);
+    }
+  } catch (error) {
+    // Diagnostics must never hide the original delivery result or block cleanup.
+    console.warn("[push] dispatch diagnostic request failed:", error);
   }
 }
 
@@ -340,6 +389,7 @@ export const Route = createFileRoute("/api/public/send-push")({
 
           const tokens = await collectTokens(admin, userId, type);
           if (tokens.length === 0) {
+            await updateDispatchAttempt(admin, notificationId, "no_tokens", "Nenhum token FCM ativo");
             await completeReceipt(admin, dispatchKey, { sent: 0, failed: 0 });
             return Response.json({ ok: true, sent: 0, failed: 0, recipients: 0 });
           }
@@ -349,16 +399,66 @@ export const Route = createFileRoute("/api/public/send-push")({
             body: bodyText,
             link,
             type,
+            tag: notificationId ?? undefined,
+            notificationId: notificationId ?? undefined,
+            count: canonical?.count ?? 1,
           });
 
-          await completeReceipt(admin, dispatchKey, result);
+          if (result.invalidTokens.length > 0) {
+            await removeInvalidTokens(admin, result.invalidTokens);
+          }
+          const deliveryResult = {
+            sent: result.sent,
+            failed: result.failed,
+            tag: "tag" in result ? result.tag : undefined,
+          };
+
+          if ("skipped" in result && result.skipped) {
+            const reason = String(result.reason || "fcm-unavailable");
+            await updateDispatchAttempt(admin, notificationId, "failed", reason);
+            await releaseReceipt(admin, dispatchKey);
+            console.error(`[push] FCM dispatch unavailable: ${reason}`);
+            return Response.json(
+              { ok: false, recipients: tokens.length, ...deliveryResult, reason },
+              { status: 503 },
+            );
+          }
+
+          if (result.sent === 0 && result.failed > 0) {
+            await updateDispatchAttempt(
+              admin,
+              notificationId,
+              "failed",
+              `FCM recusou ${result.failed} token(s)`,
+            );
+            await releaseReceipt(admin, dispatchKey);
+            return Response.json(
+              { ok: false, reason: "all-fcm-sends-failed", recipients: tokens.length, ...deliveryResult },
+              { status: 503 },
+            );
+          }
+
+          await updateDispatchAttempt(
+            admin,
+            notificationId,
+            "delivered",
+            `sent=${result.sent}; failed=${result.failed}`,
+          );
+          await completeReceipt(admin, dispatchKey, deliveryResult);
           return Response.json({
             ok: true,
             recipients: tokens.length,
             broadcast: userId === null,
-            ...result,
+            ...deliveryResult,
+            expiredTokensRemoved: result.invalidTokens.length,
           });
         } catch (error) {
+          await updateDispatchAttempt(
+            admin,
+            notificationId,
+            "failed",
+            error instanceof Error ? error.message : "dispatch failed",
+          );
           if (receiptAcquired) await releaseReceipt(admin, dispatchKey);
           console.error("[push] dispatcher failed:", error);
           return Response.json({ ok: false, reason: "dispatch failed" }, { status: 500 });

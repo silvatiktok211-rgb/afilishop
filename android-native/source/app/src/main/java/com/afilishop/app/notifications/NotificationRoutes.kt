@@ -14,6 +14,7 @@ fun notificationDestination(rawLink: String?): String? {
     val segments = uri.pathSegments.filter { it.isNotBlank() }
     val first = segments.firstOrNull()?.normalized().orEmpty()
     val second = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
+    val videoId = uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }
 
     return when (first) {
         "produto", "produtos", "product" -> second?.let { "product/$it" } ?: "explore"
@@ -31,6 +32,9 @@ fun notificationDestination(rawLink: String?): String? {
             "perfil", "profile" -> "profile"
             else -> "account"
         }
+        "videos", "video" -> videoId?.let { "video/$it" }
+            ?: second?.let { "video/$it" }
+            ?: "videos"
         "home", "" -> "home"
         else -> null
     }

@@ -9,6 +9,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "supabase/migrations/**"
       - ".github/workflows/android-native-evolved.yml"
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - "public/mobile-oauth-start.html"
       - "public/mobile-oauth-callback.html"
       - "src/components/Layout.tsx"
+      - "supabase/migrations/**"
       - ".github/workflows/android-native-evolved.yml"
 
 permissions:
@@ -234,7 +236,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.6"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.7"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -542,8 +544,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 17",
-              'versionName "1.4.6"',
+              "versionCode 18",
+              'versionName "1.4.7"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -598,6 +600,9 @@ jobs:
               'LaunchedEffect("upload-vip-required")',
               'LaunchedEffect("vip-login-required")',
               "state.effectiveTier >= 1",
+              "viewModel.beginVideoFeedVisit()",
+              "startVideoId = state.lastPublishedVideoId",
+              "feedVisitToken = state.videoFeedVisitToken",
           ):
               if marker not in app_source:
                   raise SystemExit(f"Private Android navigation is missing {marker}")
@@ -658,16 +663,16 @@ jobs:
               if marker not in bottom_bar_source:
                   raise SystemExit(f"Focused TikTok-scale video navigation is missing {marker}")
           video_repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/VideoFeedRepository.kt").read_text()
-          for marker in ("attachProducts(attachProfiles(videos))", "discount_percentage", "video.copy(product ="):
+          for marker in ("attachProducts(attachProfiles(attachSaveCounts(", "discount_percentage", "video.copy(product =", "attachSaveCounts"):
               if marker not in video_repository_source:
                   raise SystemExit(f"Video product metadata sync is missing {marker}")
           recommendation_source = pathlib.Path(
               "app/src/main/java/com/afilishop/app/data/VideoRecommendationEngine.kt"
           ).read_text()
-          for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank"):
+          for marker in ("fun recordWatch", "fun recordLike", "category:", "fun rank", "fun rankForVisit", "MAX_ROTATING_CANDIDATES"):
               if marker not in recommendation_source:
                   raise SystemExit(f"For You recommendation signal is missing {marker}")
-          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)"):
+          for marker in ("delay(2_500)", "recommendationEngine.recordWatch", "Modifier.size(24.dp)", "feedVisitToken", "rankForVisit"):
               if marker not in videos_source:
                   raise SystemExit(f"Personalized compact video feed is missing {marker}")
 
@@ -705,14 +710,71 @@ jobs:
           for marker in (
               "R.layout.view_video_feed_player",
               ".blur(28.dp)",
-              "videoSize.pixelWidthHeightRatio",
-              "AspectRatioFrameLayout.RESIZE_MODE_ZOOM",
+              ".setMaxVideoSize(1_280, 1_280)",
+              ".setMaxVideoBitrate(3_500_000)",
+              "AspectRatioFrameLayout.RESIZE_MODE_FIT",
               "Não foi possível carregar o vídeo.",
               "modifier = Modifier.padding(bottom = 52.dp)",
               ".size(42.dp)",
           ):
               if marker not in videos_source:
                   raise SystemExit(f"TikTok-aligned resilient video feed is missing {marker}")
+          if (
+              "resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM" in videos_source
+              or "it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM" in videos_source
+          ):
+              raise SystemExit("Main video player must preserve every aspect ratio without zoom")
+
+          for marker in (
+              "recordVideoView(video.id)",
+              "recordVideoShare(video.id)",
+              "state.likedVideoIds",
+              "compactCount(comments)",
+              "compactCount(shares)",
+          ):
+              if marker not in videos_source:
+                  raise SystemExit(f"Live video counters or social actions are missing {marker}")
+          if "Brush.verticalGradient" not in videos_source:
+              raise SystemExit("Video description lost the v1.4.6 gradient")
+
+          migration_source = pathlib.Path(
+              "../../supabase/migrations/20260903200000_android_social_chat_privacy_and_metrics.sql"
+          ).read_text()
+          for marker in (
+              "sync_video_likes_count",
+              "sync_video_comments_count",
+              "sync_video_views_count",
+              "sync_video_shares_count",
+              "trg_notify_on_video_like",
+              "trg_notify_on_video_comment",
+              "notify_on_video_share",
+              "trg_notify_on_video_share",
+          ):
+              if marker not in migration_source:
+                  raise SystemExit(f"Video counter or owner notification route is missing {marker}")
+
+          share_type_source = pathlib.Path(
+              "../../supabase/migrations/20260903195000_add_video_share_notification_type.sql"
+          ).read_text()
+          if "video_share" not in share_type_source:
+              raise SystemExit("Video share notification type is missing")
+
+          for marker in ("loadLikedVideoIds", "recordVideoView", "recordVideoShare", "postSocialEvent"):
+              if marker not in repository_source:
+                  raise SystemExit(f"Android social persistence is missing {marker}")
+
+          notification_routes_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/notifications/NotificationRoutes.kt"
+          ).read_text()
+          for marker in ('getQueryParameter("v")', '"videos", "video"', '"video/$it"'):
+              if marker not in notification_routes_source:
+                  raise SystemExit(f"Exact video notification navigation is missing {marker}")
+
+          notification_screen_source = pathlib.Path(
+              "app/src/main/java/com/afilishop/app/ui/screens/NotificationsScreen.kt"
+          ).read_text()
+          if '"video_share" -> Icons.Default.Share' not in notification_screen_source:
+              raise SystemExit("Native share notification presentation is missing")
 
           admin_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt").read_text()
           for marker in (
@@ -758,9 +820,25 @@ jobs:
                   raise SystemExit(f"Product comments profile sync is missing {marker}")
 
           upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
-          for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
+          for marker in (
+              "PickVisualMedia",
+              "CaptureHighQualityVideo",
+              "MediaStore.EXTRA_VIDEO_QUALITY",
+              "MediaStore.EXTRA_OUTPUT",
+              "TakePicture",
+              "MAX_VIDEO_BYTES",
+          ):
               if marker not in upload_source:
                   raise SystemExit(f"Post media flow is missing {marker}")
+          for marker in ("onPublished: (String) -> Unit", "state.lastPublishedVideoId?.let(onPublished)"):
+              if marker not in upload_source:
+                  raise SystemExit(f"Published-video feed handoff is missing {marker}")
+          for marker in ("lastPublishedVideoId", "videoFeedVisitToken", "fun beginVideoFeedVisit", "nextVideoFeedVisitToken"):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Published-video state handoff is missing {marker}")
+          for marker in ('header("Prefer", "return=representation")', 'url.parameters.append("select", "id,video_url")'):
+              if marker not in repository_source:
+                  raise SystemExit(f"Published-video server identity is missing {marker}")
           if "readBytes()" in upload_source:
               raise SystemExit("Post flow still reads a complete video into memory")
           for marker in ("OutgoingContent.ReadChannelContent", "toByteReadChannel", "openInputStream(contentUri)"):
@@ -801,21 +879,21 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.6.apk"
-          tag="android-native-v1.4.6"
+          asset="AfiliShop-Final-v1.4.7.apk"
+          tag="android-native-v1.4.7"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.6 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.7 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.6 preview" \
-              --title "AfiliShop Android v1.4.6" \
-              --notes "Prévia nativa com banner em vídeo até o final, feed com PlayerView estável e ações alinhadas ao padrão TikTok, além do botão Postar sem artefato quadrado. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.7 preview" \
+              --title "AfiliShop Android v1.4.7" \
+              --notes "Prévia nativa baseada na v1.4.6, preservando o visual e os recursos existentes, com rotas sociais de vídeo, notificações ao criador e contadores de visualizações, curtidas, comentários e compartilhamentos. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.6.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.7.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -831,7 +909,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.6-preview
+          name: afilishop-native-v1.4.7-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

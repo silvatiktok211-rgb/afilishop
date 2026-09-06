@@ -43,7 +43,6 @@ import com.afilishop.app.model.VideoLikeRow
 import com.afilishop.app.model.PlayBillingActivationRequest
 import com.afilishop.app.model.ProfileUpdatePayload
 import com.afilishop.app.model.RefreshTokenRequest
-import com.afilishop.app.model.PushTokenPayload
 import com.afilishop.app.model.UserRole
 import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.AuthUser
@@ -58,6 +57,11 @@ import com.afilishop.app.model.SitePresentation
 import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.SponsoredRequest
+import com.afilishop.app.model.SponsoredPlan
+import com.afilishop.app.model.SponsoredProduct
+import com.afilishop.app.model.SponsoredResponse
+import com.afilishop.app.model.SponsoredSettings
 import com.afilishop.app.notifications.PushTokenStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -89,6 +93,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
@@ -110,6 +117,47 @@ internal data class BundledContentSnapshot(
     val contentSettings: List<JsonObject> = emptyList(),
 )
 
+@Serializable
+private data class AnonymousSignUpRequest(
+    val data: Map<String, String> = mapOf("full_name" to "Visitante"),
+)
+
+@Serializable
+private data class VideoViewEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("progress_pct") val progressPercent: Int = 10,
+    val completed: Boolean = false,
+)
+
+@Serializable
+private data class VideoShareEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    val channel: String = "android",
+)
+
+@Serializable
+private data class VideoInteractionRow(
+    @SerialName("video_id") val videoId: String,
+)
+
+@Serializable
+private data class VideoShareCountRow(
+    @SerialName("shares_count") val sharesCount: Int = 0,
+)
+
+@Serializable
+data class VideoDraftSnapshot(
+    val videoUrl: String,
+    val videoPath: String? = null,
+    val imageUrl: String? = null,
+    val imagePath: String? = null,
+    val description: String = "",
+    val productId: String? = null,
+    val savedAt: String,
+)
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -120,7 +168,20 @@ class AfiliShopRepository(context: Context) {
         "afilishop_oauth",
         Context.MODE_PRIVATE,
     )
+    private val videoDraftPreferences = appContext.getSharedPreferences(
+        "afilishop_video_drafts",
+        Context.MODE_PRIVATE,
+    )
+    private val videoFeedPreferences = appContext.getSharedPreferences(
+        "afilishop_video_feed",
+        Context.MODE_PRIVATE,
+    )
+    private val sponsoredPreferences = appContext.getSharedPreferences(
+        "afilishop_sponsored_metrics",
+        Context.MODE_PRIVATE,
+    )
     private val secureRandom = SecureRandom()
+    private val guestSessionMutex = Mutex()
     private val wireJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -220,6 +281,37 @@ class AfiliShopRepository(context: Context) {
         val stored = sessionStore.read() ?: return null
         session = stored
         return stored
+    }
+
+    suspend fun ensureEngagementUser(): Result<AuthUser> = runCatching {
+        require(configured) { "O serviço de engajamento não está configurado." }
+        guestSessionMutex.withLock {
+            val existing = (session ?: restoreSession())?.user
+            if (existing != null) return@withLock existing
+
+            val response = client.post("$supabaseUrl/auth/v1/signup") {
+                header("apikey", anonKey)
+                header("Content-Type", "application/json")
+                setBody(AnonymousSignUpRequest())
+            }
+            if (response.status.value !in 200..299) {
+                runCatching { response.bodyAsText() }
+                error(
+                    if (response.status.value == 422) {
+                        "O acesso de visitante precisa ser ativado no servidor."
+                    } else {
+                        "Não foi possível iniciar o acesso de visitante."
+                    },
+                )
+            }
+
+            val guestSession = response.body<AuthSession>()
+            val guestUser = guestSession.user
+                ?: error("O servidor não confirmou o acesso de visitante.")
+            session = guestSession
+            sessionStore.write(guestSession)
+            guestUser
+        }
     }
 
     /**
@@ -412,7 +504,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to "40"
             ))
-            attachVideoProfiles(videos)
+            attachVideoProfiles(attachVideoInteractionCounts(videos))
         }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
     }
 
@@ -431,7 +523,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to limit.coerceIn(1, 200).toString(),
             ))
-            videos
+            attachVideoInteractionCounts(videos)
         }.getOrElse { emptyList() }
     }
 
@@ -447,6 +539,30 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
+    suspend fun loadComposerProducts(userId: String, limit: Int = 100): List<Product> {
+        if (!configured || userId.isBlank()) return emptyList()
+        val safeLimit = limit.coerceIn(1, 100)
+        return coroutineScope {
+            val catalogRequest = async { loadProfileProducts(userId, safeLimit) }
+            val vipRequest = async {
+                runCatching {
+                    getTable<PremiumProductRow>(
+                        "ml_products",
+                        mapOf(
+                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                            "user_id" to "eq.$userId",
+                            "order" to "created_at.desc",
+                            "limit" to safeLimit.toString(),
+                        ),
+                    ).map(PremiumProductRow::toProduct)
+                }.getOrElse { emptyList() }
+            }
+            (vipRequest.await() + catalogRequest.await())
+                .distinctBy { product -> "${product.source}:${product.id}" }
+                .take(safeLimit)
+        }
+    }
+
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
         val userIds = videos.mapNotNull { it.userId }.distinct()
         if (userIds.isEmpty()) return videos
@@ -458,6 +574,83 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
         val byId = profiles.associateBy { it.id }
         return videos.map { video -> video.copy(profile = video.userId?.let(byId::get)) }
+    }
+
+    private suspend fun attachVideoInteractionCounts(videos: List<SocialVideo>): List<SocialVideo> {
+        val videoIds = videos.map(SocialVideo::id).distinct()
+        if (videoIds.isEmpty()) return videos
+        val filter = "in.(${videoIds.joinToString(",")})"
+        val likes = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
+        val comments = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_comments",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
+        val saves = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "video_id" to filter),
+                pageSize = 1_000,
+            )
+        }.getOrNull()
+        val likesByVideo = likes?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        val commentsByVideo = comments?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        val savesByVideo = saves?.groupingBy(VideoInteractionRow::videoId)?.eachCount()
+        return videos.map { video ->
+            video.copy(
+                likesCount = likesByVideo?.get(video.id) ?: video.likesCount,
+                commentsCount = commentsByVideo?.get(video.id) ?: video.commentsCount,
+                savesCount = savesByVideo?.get(video.id) ?: video.savesCount,
+            )
+        }
+    }
+
+    suspend fun loadVideoInteractionCounts(videoId: String): Triple<Int, Int, Int>? {
+        if (!configured || videoId.isBlank()) return null
+        val likes = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+        }.getOrNull() ?: return null
+        val comments = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_comments",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+        }.getOrNull() ?: return null
+        val saves = runCatching {
+            getAllTable<VideoInteractionRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "video_id" to "eq.$videoId"),
+                pageSize = 1_000,
+            ).size
+        }.getOrNull() ?: return null
+        return Triple(likes, comments, saves)
+    }
+
+    suspend fun loadVideoShareCount(videoId: String): Int? {
+        if (!configured || videoId.isBlank()) return null
+        return runCatching {
+            getTable<VideoShareCountRow>(
+                "social_videos",
+                mapOf(
+                    "select" to "shares_count",
+                    "id" to "eq.$videoId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()?.sharesCount
+        }.getOrNull()
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
@@ -601,13 +794,15 @@ class AfiliShopRepository(context: Context) {
             )
             val userIds = comments.map(VideoComment::userId).distinct()
             if (userIds.isEmpty()) return@runCatching comments
-            val profiles = getTable<Profile>(
-                "profiles_public",
-                mapOf(
-                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                    "id" to "in.(${userIds.joinToString(",")})",
-                ),
-            ).associateBy(Profile::id)
+            val profiles = runCatching {
+                getTable<Profile>(
+                    "profiles_public",
+                    mapOf(
+                        "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                        "id" to "in.(${userIds.joinToString(",")})",
+                    ),
+                ).associateBy(Profile::id)
+            }.getOrElse { emptyMap() }
             comments.map { it.copy(profile = profiles[it.userId]) }
         }.getOrElse { emptyList() }
     }
@@ -628,11 +823,119 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
         val exists = getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
-        if (exists) deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+        val changed = if (exists) {
+            deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId"))
+        } else {
+            postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+        }
+        if (!changed) error("Não foi possível atualizar a curtida.")
         !exists
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+    suspend fun loadLikedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getAllTable<VideoLikeRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrElse { emptySet() }
+    }
+
+    suspend fun loadSavedVideoIds(userId: String): Set<String> {
+        if (!configured || userId.isBlank()) return emptySet()
+        return runCatching {
+            getAllTable<VideoLikeRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrElse { emptySet() }
+    }
+
+    suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val exists = getTable<VideoLikeRow>(
+            "video_saves",
+            mapOf(
+                "select" to "video_id",
+                "user_id" to "eq.$userId",
+                "video_id" to "eq.$videoId",
+                "limit" to "1",
+            ),
+        ).isNotEmpty()
+        val changed = if (exists) {
+            deleteTable("video_saves", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId"))
+        } else {
+            postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
+        }
+        if (!changed) error("Não foi possível atualizar os salvos.")
+        !exists
+    }
+
+    suspend fun recordVideoView(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_view_events",
+            VideoViewEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
+    }
+
+    suspend fun recordVideoShare(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_shares",
+            VideoShareEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
+    }
+
+    fun loadVideoDraft(userId: String): VideoDraftSnapshot? {
+        if (userId.isBlank()) return null
+        val raw = videoDraftPreferences.getString("draft_$userId", null) ?: return null
+        return runCatching { wireJson.decodeFromString<VideoDraftSnapshot>(raw) }.getOrNull()
+    }
+
+    fun saveVideoDraft(userId: String, draft: VideoDraftSnapshot): Boolean {
+        if (userId.isBlank() || draft.videoUrl.isBlank()) return false
+        return runCatching {
+            videoDraftPreferences.edit()
+                .putString("draft_$userId", wireJson.encodeToString(draft))
+                .commit()
+        }.getOrDefault(false)
+    }
+
+    fun clearVideoDraft(userId: String): Boolean {
+        if (userId.isBlank()) return false
+        return videoDraftPreferences.edit().remove("draft_$userId").commit()
+    }
+
+    @Synchronized
+    fun nextVideoFeedVisitToken(): Long {
+        val current = videoFeedPreferences.getLong("visit_token", 0L)
+        val next = if (current == Long.MAX_VALUE) 1L else current + 1L
+        videoFeedPreferences.edit().putLong("visit_token", next).apply()
+        return next
+    }
+
+    suspend fun publishVideo(request: SocialVideoInsert): Result<String> = runCatching {
+        val response = client.post("$supabaseUrl/rest/v1/social_videos") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", "return=representation")
+            url.parameters.append("select", "id,video_url")
+            setBody(wireJson.encodeToString(request))
+        }
+        val responseBody = response.bodyAsText()
+        if (response.status.value !in 200..299) {
+            error("Não foi possível criar a publicação.")
+        }
+        wireJson.decodeFromString<List<SocialVideo>>(responseBody)
+            .firstOrNull()
+            ?.id
+            ?.takeIf(String::isNotBlank)
+            ?: error("O servidor não devolveu o vídeo recém-publicado.")
+    }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
@@ -808,8 +1111,26 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun registerPushToken(userId: String, token: String): Boolean {
-        if (!configured || userId.isBlank() || token.isBlank()) return false
-        return postTable("user_push_tokens", PushTokenPayload(userId, token, "android"), onConflict = "token")
+        val accessToken = session?.accessToken
+        if (!configured || userId.isBlank() || token.isBlank() || accessToken.isNullOrBlank()) {
+            return false
+        }
+        if (session?.user?.id != userId) return false
+
+        val response = client.post("$supabaseUrl/rest/v1/rpc/register_push_token") {
+            header("apikey", anonKey)
+            bearerAuth(accessToken)
+            header("Content-Type", "application/json")
+            setBody(
+                mapOf(
+                    "_token" to token,
+                    "_platform" to "android",
+                    "_user_agent" to "AfiliShop Android",
+                ),
+            )
+        }
+        if (response.status.value !in 200..299) return false
+        return response.bodyAsText().trim().lowercase() != "false"
     }
 
     suspend fun updateNotificationPreferences(userId: String, allowPromo: Boolean, allowPriceAlerts: Boolean): Boolean {
@@ -942,6 +1263,24 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(false)
     }
 
+    suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
+        require(configured && targetUserId.isNotBlank()) { "Conversa inválida." }
+        require(session?.user?.id != targetUserId) { "Você não pode enviar mensagem para si mesmo." }
+        val token = session?.accessToken ?: error("Entre para enviar mensagem.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(mapOf("target_user_id" to targetUserId))
+        }
+        if (response.status.value !in 200..299) {
+            error("Não foi possível iniciar a conversa.")
+        }
+        response.bodyAsText().trim().removeSurrounding("\"").also {
+            require(it.isNotBlank()) { "Conversa não criada." }
+        }
+    }
+
     suspend fun listConversations(userId: String): List<Conversation> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
@@ -1007,6 +1346,174 @@ class AfiliShopRepository(context: Context) {
         return runCatching { getTable<UserSubscription>("user_subscriptions", mapOf("select" to "tier,status,plan_id,expires_at,slots_total,slots_used", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
+    suspend fun loadSponsoredRotation(): Result<SponsoredResponse> = sponsoredGet("rotation")
+
+    suspend fun loadSponsoredAdvertiser(): Result<SponsoredResponse> {
+        val serverResponse = sponsoredGet("advertiser", true)
+        if (serverResponse.isSuccess) return serverResponse
+
+        // A vitrine publicada pode levar alguns minutos para receber uma rota nova.
+        // A seleção continua útil nesse intervalo buscando somente produtos da
+        // sessão autenticada. Checkout, preço e ativação seguem obrigatoriamente
+        // pelo servidor; este fallback nunca cria campanha nem confirma pagamento.
+        return runCatching {
+            val userId = session?.user?.id ?: error("Entre para acessar seus produtos.")
+            require(configured) { "O catálogo ainda não está configurado neste aplicativo." }
+
+            val (premium, catalog) = coroutineScope {
+                val premiumRequest = async {
+                    getAllTable<PremiumProductRow>(
+                        "ml_products",
+                        mapOf(
+                            "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                            "user_id" to "eq.$userId",
+                            "availability" to "eq.true",
+                            "order" to "created_at.desc",
+                        ),
+                        pageSize = 100,
+                    )
+                }
+                val catalogRequest = async {
+                    getAllTable<Product>(
+                        "products",
+                        mapOf(
+                            "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                            "created_by" to "eq.$userId",
+                            "order" to "created_at.desc",
+                        ),
+                        pageSize = 100,
+                    )
+                }
+                premiumRequest.await() to catalogRequest.await()
+            }
+
+            val products = (
+                premium.map(PremiumProductRow::toProduct) + catalog
+            ).distinctBy { product -> "${product.source}:${product.id}" }
+                .map { product ->
+                    SponsoredProduct(
+                        id = product.id,
+                        source = if (product.source == "vip") "ml_products" else "products",
+                        title = product.title,
+                        price = product.price,
+                        imageUrl = product.imageUrl ?: product.images.firstOrNull(),
+                        affiliateUrl = product.affiliateUrl,
+                        originalAffiliateUrl = product.originalAffiliateUrl,
+                        discountPercentage = product.discountPercentage,
+                    )
+                }
+
+            SponsoredResponse(
+                ok = true,
+                plans = sponsoredFallbackPlans(),
+                settings = SponsoredSettings(maxActive = 5, rotationSeconds = 8),
+                products = products,
+            )
+        }.recoverCatching {
+            throw IllegalStateException(
+                "Não foi possível carregar seus produtos agora. Verifique a conexão e tente novamente.",
+                serverResponse.exceptionOrNull(),
+            )
+        }
+    }
+
+    suspend fun loadSponsoredAdmin(): Result<SponsoredResponse> = sponsoredGet("admin", true)
+
+    suspend fun createSponsoredCheckout(
+        productSource: String,
+        productId: String,
+        planCode: String,
+        scheduledAt: String,
+        idempotencyKey: String,
+    ): Result<SponsoredResponse> = sponsoredPost(
+        SponsoredRequest(
+            action = "create_checkout",
+            productSource = productSource,
+            productId = productId,
+            planCode = planCode,
+            scheduledAt = scheduledAt,
+            idempotencyKey = idempotencyKey,
+        ),
+        authenticated = true,
+    )
+
+    suspend fun activateSponsoredPurchase(
+        campaignId: String,
+        productId: String,
+        purchaseToken: String,
+    ): Result<SponsoredResponse> = sponsoredPost(
+        SponsoredRequest(
+            action = "activate_purchase",
+            campaignId = campaignId,
+            purchaseProductId = productId,
+            purchaseToken = purchaseToken,
+        ),
+        authenticated = true,
+    )
+
+    suspend fun recordSponsoredEvent(campaignId: String, eventType: String): Boolean {
+        val sessionKey = sponsoredPreferences.getString("session_key", null)
+            ?: java.util.UUID.randomUUID().toString().also {
+                sponsoredPreferences.edit().putString("session_key", it).apply()
+            }
+        return sponsoredPost(
+            SponsoredRequest(
+                action = "event",
+                campaignId = campaignId,
+                eventType = eventType,
+                sessionKey = sessionKey,
+            ),
+            authenticated = false,
+        ).isSuccess
+    }
+
+    suspend fun adminSponsoredAction(request: SponsoredRequest): Result<SponsoredResponse> =
+        sponsoredPost(request.copy(action = "admin"), authenticated = true)
+
+    private suspend fun sponsoredGet(
+        scope: String,
+        authenticated: Boolean = false,
+    ): Result<SponsoredResponse> = runCatching {
+        val token = session?.accessToken
+        if (authenticated && token.isNullOrBlank()) error("Entre para acessar os anúncios.")
+        val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/sponsored-ads") {
+            header("Accept", "application/json")
+            url.parameters.append("scope", scope)
+            token?.let { bearerAuth(it) }
+        }
+        val rawBody = response.bodyAsText()
+        val body = runCatching { wireJson.decodeFromString<SponsoredResponse>(rawBody) }
+            .getOrElse {
+                error("O serviço de anúncios ainda está sendo atualizado. Seus produtos serão carregados diretamente da conta.")
+            }
+        if (response.status.value !in 200..299 || !body.ok) {
+            error(body.message ?: body.error ?: "Não foi possível carregar os anúncios.")
+        }
+        body
+    }
+
+    private suspend fun sponsoredPost(
+        request: SponsoredRequest,
+        authenticated: Boolean,
+    ): Result<SponsoredResponse> = runCatching {
+        val token = session?.accessToken
+        if (authenticated && token.isNullOrBlank()) error("Entre para continuar.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/sponsored-ads") {
+            header("Content-Type", "application/json")
+            token?.let { bearerAuth(it) }
+            setBody(request)
+        }
+        val rawBody = response.bodyAsText()
+        val body = runCatching { wireJson.decodeFromString<SponsoredResponse>(rawBody) }
+            .getOrElse {
+                error("O pagamento patrocinado ainda não está disponível neste servidor.")
+            }
+        if (response.status.value !in 200..299 || !body.ok) {
+            error(body.message ?: body.error ?: "A operação do anúncio foi rejeitada.")
+        }
+        body
+    }
+
     private suspend fun deleteTable(table: String, params: Map<String, String>): Boolean {
         val response = client.delete("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
@@ -1036,6 +1543,17 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", if (onConflict == null) "return=minimal" else "resolution=merge-duplicates,return=minimal")
             onConflict?.let { url.parameters.append("on_conflict", it) }
+            setBody(wireJson.encodeToString(payload))
+        }
+        return response.status.value in 200..299
+    }
+
+    private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean {
+        val response = client.post("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            bearerAuth(session?.accessToken ?: anonKey)
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
             setBody(wireJson.encodeToString(payload))
         }
         return response.status.value in 200..299
@@ -1221,3 +1739,10 @@ class AfiliShopRepository(context: Context) {
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
     }
 }
+
+private fun sponsoredFallbackPlans(): List<SponsoredPlan> = listOf(
+    SponsoredPlan("fallback-3h", "3h", "3 horas", 180, 4.90, "sponsored_3h", sortOrder = 10),
+    SponsoredPlan("fallback-24h", "24h", "24 horas", 1_440, 14.90, "sponsored_24h", "Mais escolhido", sortOrder = 20),
+    SponsoredPlan("fallback-3d", "3d", "3 dias", 4_320, 34.90, "sponsored_3d", sortOrder = 30),
+    SponsoredPlan("fallback-7d", "7d", "7 dias", 10_080, 69.90, "sponsored_7d", "Melhor valor", sortOrder = 40),
+)

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.VideoDraftSnapshot
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -31,6 +32,12 @@ import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.SponsoredCampaign
+import com.afilishop.app.model.SponsoredPlan
+import com.afilishop.app.model.SponsoredProduct
+import com.afilishop.app.model.SponsoredRequest
+import com.afilishop.app.model.SponsoredResponse
+import com.afilishop.app.model.SponsoredSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,10 +66,18 @@ data class AfiliShopUiState(
     val socialProfile: Profile? = null,
     val profileVideos: List<SocialVideo> = emptyList(),
     val profileProducts: List<Product> = emptyList(),
+    val composerProducts: List<Product> = emptyList(),
+    val videoDraftDescription: String = "",
+    val videoDraftProductId: String? = null,
+    val videoDraftSavedAt: String? = null,
+    val lastPublishedVideoId: String? = null,
+    val videoFeedVisitToken: Long = 0L,
     val isProfileLoading: Boolean = false,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
+    val likedVideoIds: Set<String> = emptySet(),
+    val savedVideoIds: Set<String> = emptySet(),
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
     val store: Store? = null,
@@ -100,6 +115,14 @@ data class AfiliShopUiState(
     val isAdminBannerUploading: Boolean = false,
     val isAdminBannerSaving: Boolean = false,
     val adminBannerMessage: String? = null,
+    val sponsoredPlans: List<SponsoredPlan> = emptyList(),
+    val sponsoredSettings: SponsoredSettings = SponsoredSettings(),
+    val sponsoredRotation: List<SponsoredCampaign> = emptyList(),
+    val sponsoredOwnProducts: List<SponsoredProduct> = emptyList(),
+    val sponsoredCampaigns: List<SponsoredCampaign> = emptyList(),
+    val sponsoredAdminCampaigns: List<SponsoredCampaign> = emptyList(),
+    val isSponsoredLoading: Boolean = false,
+    val sponsoredMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
     val moderationMessage: String? = null,
@@ -130,6 +153,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
         restoreSession()
         refresh()
+        loadSponsoredRotation()
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -192,9 +216,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun restoreSession() {
         viewModelScope.launch {
             val session = repository.synchronizeSession()
-            if (session?.user != null) {
-                _uiState.update { it.copy(user = session.user) }
+            val restoredUser = session?.user
+            if (restoredUser != null && !restoredUser.isAnonymous) {
+                _uiState.update { it.copy(user = restoredUser) }
                 loadAccountData()
+            } else if (restoredUser?.isAnonymous == true) {
+                val likedIds = repository.loadLikedVideoIds(restoredUser.id)
+                val savedIds = repository.loadSavedVideoIds(restoredUser.id)
+                _uiState.update {
+                    it.copy(
+                        user = null,
+                        likedVideoIds = likedIds,
+                        savedVideoIds = savedIds,
+                    )
+                }
             }
         }
     }
@@ -222,8 +257,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
             try {
                 val synchronizedSession = repository.synchronizeSession()
-                if (synchronizedSession?.user != null) {
-                    _uiState.update { it.copy(user = synchronizedSession.user) }
+                val synchronizedUser = synchronizedSession?.user
+                if (synchronizedUser != null && !synchronizedUser.isAnonymous) {
+                    _uiState.update { it.copy(user = synchronizedUser) }
+                } else if (synchronizedUser?.isAnonymous == true) {
+                    _uiState.update { it.copy(user = null) }
                 }
 
                 val (home, videos) = coroutineScope {
@@ -358,9 +396,139 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
     }
 
-    fun toggleVideoLike(videoId: String) {
-        val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { repository.toggleVideoLike(userId, videoId) }
+    fun toggleVideoLike(
+        videoId: String,
+        onResult: (Result<Boolean>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val actor = repository.ensureEngagementUser().getOrElse { error ->
+                onResult(Result.failure(error))
+                return@launch
+            }
+            val result = repository.toggleVideoLike(actor.id, videoId)
+            result.onSuccess { added ->
+                val delta = if (added) 1 else -1
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
+                _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = ((video.likesCount ?: 0) + delta).coerceAtLeast(0)
+                        val persisted = authoritative?.first ?: optimistic
+                        val safeLikes = if (added) {
+                            maxOf(persisted, optimistic, 1)
+                        } else {
+                            persisted.coerceAtLeast(0)
+                        }
+                        return video.copy(likesCount = safeLikes)
+                    }
+                    state.copy(
+                        likedVideoIds = if (added) {
+                            state.likedVideoIds + videoId
+                        } else {
+                            state.likedVideoIds - videoId
+                        },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun toggleVideoSave(
+        videoId: String,
+        onResult: (Result<Boolean>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val actor = repository.ensureEngagementUser().getOrElse { error ->
+                onResult(Result.failure(error))
+                return@launch
+            }
+            val result = repository.toggleVideoSave(actor.id, videoId)
+            result.onSuccess { added ->
+                val delta = if (added) 1 else -1
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
+                _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = (video.savesCount + delta).coerceAtLeast(0)
+                        val persisted = authoritative?.third ?: optimistic
+                        return video.copy(
+                            savesCount = if (added) maxOf(persisted, optimistic, 1) else persisted.coerceAtLeast(0),
+                        )
+                    }
+                    state.copy(
+                        savedVideoIds = if (added) {
+                            state.savedVideoIds + videoId
+                        } else {
+                            state.savedVideoIds - videoId
+                        },
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun refreshVideoInteractionCounts(videoId: String) {
+        viewModelScope.launch {
+            val counts = repository.loadVideoInteractionCounts(videoId)
+            val shareCount = repository.loadVideoShareCount(videoId)
+            if (counts == null && shareCount == null) return@launch
+            _uiState.update { state ->
+                val likeFloor = if (videoId in state.likedVideoIds) 1 else 0
+                val saveFloor = if (videoId in state.savedVideoIds) 1 else 0
+                fun refresh(video: SocialVideo) = video.copy(
+                    likesCount = counts?.first?.coerceAtLeast(likeFloor) ?: video.likesCount,
+                    commentsCount = counts?.second ?: video.commentsCount,
+                    savesCount = counts?.third?.coerceAtLeast(saveFloor) ?: video.savesCount,
+                    sharesCount = maxOf(video.sharesCount, shareCount ?: video.sharesCount),
+                )
+                state.copy(
+                    videos = state.videos.updateVideo(videoId, ::refresh),
+                    profileVideos = state.profileVideos.updateVideo(videoId, ::refresh),
+                )
+            }
+        }
+    }
+
+    fun recordVideoView(videoId: String) {
+        viewModelScope.launch {
+            if (repository.recordVideoView(videoId)) {
+                _uiState.update { state ->
+                    state.copy(
+                        videos = state.videos.updateVideo(videoId) { it.copy(viewsCount = it.viewsCount + 1) },
+                        profileVideos = state.profileVideos.updateVideo(videoId) { it.copy(viewsCount = it.viewsCount + 1) },
+                    )
+                }
+            }
+        }
+    }
+
+    fun recordVideoShare(
+        videoId: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val recorded = repository.recordVideoShare(videoId)
+            if (recorded) {
+                val authoritative = repository.loadVideoShareCount(videoId)
+                _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = video.sharesCount + 1
+                        return video.copy(
+                            sharesCount = maxOf(authoritative ?: optimistic, optimistic),
+                        )
+                    }
+                    state.copy(
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
+                    )
+                }
+            }
+            onResult(recorded)
+        }
     }
 
     fun loadVideoComments(videoId: String) {
@@ -371,21 +539,71 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
-        val userId = _uiState.value.user?.id ?: return
+    fun addVideoComment(
+        videoId: String,
+        content: String,
+        parentId: String? = null,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val cleanContent = content.trim()
+        if (cleanContent.isBlank()) {
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
-            if (repository.addVideoComment(userId, videoId, content, parentId)) {
-                loadVideoComments(videoId)
+            val actor = repository.ensureEngagementUser().getOrElse {
+                _uiState.update {
+                    it.copy(moderationMessage = it.moderationMessage ?: "Não foi possível iniciar o acesso de visitante.")
+                }
+                onResult(false)
+                return@launch
             }
+            val added = repository.addVideoComment(actor.id, videoId, cleanContent, parentId)
+            if (added) {
+                val authoritative = repository.loadVideoInteractionCounts(videoId)
+                _uiState.update { state ->
+                    fun resolve(video: SocialVideo): SocialVideo {
+                        val optimistic = (video.commentsCount ?: 0) + 1
+                        val persisted = authoritative?.second ?: optimistic
+                        return video.copy(commentsCount = maxOf(persisted, optimistic))
+                    }
+                    state.copy(
+                        videos = state.videos.updateVideo(videoId, ::resolve),
+                        profileVideos = state.profileVideos.updateVideo(videoId, ::resolve),
+                        moderationMessage = null,
+                    )
+                }
+                loadVideoComments(videoId)
+            } else {
+                _uiState.update {
+                    it.copy(moderationMessage = "Não foi possível publicar o comentário.")
+                }
+            }
+            onResult(added)
         }
     }
 
     fun deleteVideoComment(videoId: String, commentId: String) {
         viewModelScope.launch {
             val ok = repository.deleteOwnVideoComment(commentId)
-            _uiState.update {
-                it.copy(
-                    moderationMessage = if (ok) "Comentário excluído." else "Não foi possível excluir o comentário.",
+            val authoritative = if (ok) repository.loadVideoInteractionCounts(videoId) else null
+            _uiState.update { state ->
+                fun resolve(video: SocialVideo): SocialVideo {
+                    val fallback = ((video.commentsCount ?: 0) - 1).coerceAtLeast(0)
+                    return video.copy(commentsCount = authoritative?.second ?: fallback)
+                }
+                state.copy(
+                    moderationMessage = if (ok) {
+                        "Comentário excluído."
+                    } else {
+                        "Não foi possível excluir o comentário."
+                    },
+                    videos = if (ok) state.videos.updateVideo(videoId, ::resolve) else state.videos,
+                    profileVideos = if (ok) {
+                        state.profileVideos.updateVideo(videoId, ::resolve)
+                    } else {
+                        state.profileVideos
+                    },
                 )
             }
             if (ok) loadVideoComments(videoId)
@@ -823,6 +1041,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val effectiveTier = async { repository.loadEffectiveTier(userId) }
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
+                val likedVideoIds = async { repository.loadLikedVideoIds(userId) }
+                val savedVideoIds = async { repository.loadSavedVideoIds(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
                 AccountSnapshot(
@@ -834,6 +1054,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     effectiveTier.await(),
                     profile.await(),
                     favoriteIds.await(),
+                    likedVideoIds.await(),
+                    savedVideoIds.await(),
                     points.await(),
                     pointTransactions.await(),
                 )
@@ -846,6 +1068,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val effectiveTier = account.effectiveTier
             val profile = account.profile
             val favoriteIds = account.favoriteIds
+            val likedVideoIds = account.likedVideoIds
+            val savedVideoIds = account.savedVideoIds
             val points = account.points
             val pointTransactions = account.pointTransactions
             _uiState.update {
@@ -858,6 +1082,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     effectiveTier = effectiveTier,
                     profile = profile,
                     favoriteIds = favoriteIds,
+                    likedVideoIds = likedVideoIds,
+                    savedVideoIds = savedVideoIds,
                     points = points,
                     pointTransactions = pointTransactions,
                 )
@@ -935,6 +1161,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun startConversation(
+        targetUserId: String,
+        onResult: (Result<String>) -> Unit,
+    ) {
+        if (_uiState.value.user == null) {
+            onResult(Result.failure(IllegalStateException("Entre para enviar mensagem.")))
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.startConversation(targetUserId)
+            result.onSuccess { loadAccountData() }
+            onResult(result)
+        }
+    }
+
     fun loadConversation(conversationId: String) {
         viewModelScope.launch { _uiState.update { it.copy(messages = repository.listMessages(conversationId)) } }
     }
@@ -985,6 +1226,170 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun loadSponsoredRotation() {
+        viewModelScope.launch {
+            repository.loadSponsoredRotation()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            sponsoredPlans = response.plans.ifEmpty { it.sponsoredPlans },
+                            sponsoredSettings = response.settings,
+                            sponsoredRotation = response.campaigns,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun loadSponsoredAdvertiser() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = null) }
+            repository.loadSponsoredAdvertiser()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredPlans = response.plans,
+                            sponsoredSettings = response.settings,
+                            sponsoredOwnProducts = response.products,
+                            sponsoredCampaigns = response.campaigns,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "Não foi possível carregar seus anúncios.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun createSponsoredCheckout(
+        product: SponsoredProduct,
+        plan: SponsoredPlan,
+        scheduledAt: String,
+        onResult: (Result<SponsoredResponse>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Verificando disponibilidade…") }
+            val result = repository.createSponsoredCheckout(
+                productSource = product.source,
+                productId = product.id,
+                planCode = plan.code,
+                scheduledAt = scheduledAt,
+                idempotencyKey = UUID.randomUUID().toString(),
+            )
+            result.onSuccess { response ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = response.message ?: "Aguardando confirmação do pagamento.",
+                        sponsoredCampaigns = response.checkoutCampaign?.let { campaign ->
+                            listOf(campaign) + it.sponsoredCampaigns.filterNot { current -> current.id == campaign.id }
+                        } ?: it.sponsoredCampaigns,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = error.message ?: "Não foi possível criar a campanha.",
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun activateSponsoredPurchase(
+        campaignId: String,
+        productId: String,
+        purchaseToken: String,
+        onResult: (Result<SponsoredResponse>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Confirmando o pagamento no Google Play…") }
+            val result = repository.activateSponsoredPurchase(campaignId, productId, purchaseToken)
+            result.onSuccess { response ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = response.message ?: "Pagamento confirmado. Campanha ativada.",
+                    )
+                }
+                loadSponsoredAdvertiser()
+                loadSponsoredRotation()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSponsoredLoading = false,
+                        sponsoredMessage = error.message ?: "O pagamento ainda não foi confirmado.",
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun recordSponsoredEvent(campaignId: String, eventType: String) {
+        viewModelScope.launch { repository.recordSponsoredEvent(campaignId, eventType) }
+    }
+
+    fun loadSponsoredAdmin() {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = null) }
+            repository.loadSponsoredAdmin()
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredPlans = response.plans,
+                            sponsoredSettings = response.settings,
+                            sponsoredAdminCampaigns = response.campaigns,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "Não foi possível carregar as campanhas.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun adminSponsoredAction(request: SponsoredRequest) {
+        if (!_uiState.value.isAdmin) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSponsoredLoading = true, sponsoredMessage = "Salvando alteração…") }
+            repository.adminSponsoredAction(request)
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = response.message ?: "Alteração salva.",
+                        )
+                    }
+                    loadSponsoredAdmin()
+                    loadSponsoredRotation()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSponsoredLoading = false,
+                            sponsoredMessage = error.message ?: "A alteração foi rejeitada.",
+                        )
+                    }
+                }
+        }
+    }
+
     fun activatePlayBilling(sku: String, purchaseToken: String, acknowledge: () -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(billingMessage = "Validando sua compra com segurança…") }
@@ -996,24 +1401,106 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun publishVideo(description: String, product: Product? = null) {
+    fun prepareVideoComposer() {
         val userId = _uiState.value.user?.id ?: return
-        val videoUrl = _uiState.value.uploadedVideoUrl ?: return
-        val thumbnailUrl = _uiState.value.uploadedImageUrl
         viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
-            _uiState.update {
-                it.copy(
-                    publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
-                    uploadedVideoUrl = if (ok.getOrDefault(false)) null else it.uploadedVideoUrl,
-                    uploadedVideoPath = if (ok.getOrDefault(false)) null else it.uploadedVideoPath,
-                    uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
-                    uploadedImagePath = if (ok.getOrDefault(false)) null else it.uploadedImagePath,
-                    uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
+            val (products, draft) = coroutineScope {
+                val productsRequest = async { repository.loadComposerProducts(userId, limit = 100) }
+                val draftRequest = async { repository.loadVideoDraft(userId) }
+                productsRequest.await() to draftRequest.await()
+            }
+            _uiState.update { state ->
+                val restoreDraft = draft != null && state.uploadedVideoUrl.isNullOrBlank()
+                state.copy(
+                    composerProducts = products,
+                    uploadedVideoUrl = if (restoreDraft) draft?.videoUrl else state.uploadedVideoUrl,
+                    uploadedVideoPath = if (restoreDraft) draft?.videoPath else state.uploadedVideoPath,
+                    uploadedImageUrl = if (restoreDraft) draft?.imageUrl else state.uploadedImageUrl,
+                    uploadedImagePath = if (restoreDraft) draft?.imagePath else state.uploadedImagePath,
+                    videoDraftDescription = if (restoreDraft) draft?.description.orEmpty() else state.videoDraftDescription,
+                    videoDraftProductId = if (restoreDraft) draft?.productId else state.videoDraftProductId,
+                    videoDraftSavedAt = if (restoreDraft) draft?.savedAt else state.videoDraftSavedAt,
                 )
             }
-            if (ok.getOrDefault(false)) refresh()
-            if (ok.getOrDefault(false)) loadSocialProfile(userId)
+        }
+    }
+
+    fun saveVideoDraft(description: String, productId: String?): Boolean {
+        val snapshot = _uiState.value
+        val userId = snapshot.user?.id ?: return false
+        val videoUrl = snapshot.uploadedVideoUrl ?: return false
+        val savedAt = Instant.now().toString()
+        val saved = repository.saveVideoDraft(
+            userId,
+            VideoDraftSnapshot(
+                videoUrl = videoUrl,
+                videoPath = snapshot.uploadedVideoPath,
+                imageUrl = snapshot.uploadedImageUrl,
+                imagePath = snapshot.uploadedImagePath,
+                description = description.trim(),
+                productId = productId,
+                savedAt = savedAt,
+            ),
+        )
+        _uiState.update {
+            it.copy(
+                videoDraftDescription = if (saved) description.trim() else it.videoDraftDescription,
+                videoDraftProductId = if (saved) productId else it.videoDraftProductId,
+                videoDraftSavedAt = if (saved) savedAt else it.videoDraftSavedAt,
+                publishMessage = if (saved) "Rascunho salvo neste aparelho." else "Não foi possível salvar o rascunho.",
+            )
+        }
+        return saved
+    }
+
+    fun publishVideo(description: String, product: Product? = null) {
+        val snapshot = _uiState.value
+        val userId = snapshot.user?.id ?: return
+        val videoUrl = snapshot.uploadedVideoUrl ?: return
+        if (snapshot.isUploading) return
+        val thumbnailUrl = snapshot.uploadedImageUrl
+        // Atualização síncrona impede dois toques antes da coroutine iniciar.
+        _uiState.update { it.copy(isUploading = true, publishMessage = null) }
+        viewModelScope.launch {
+            val result = repository.publishVideo(
+                SocialVideoInsert(
+                    userId,
+                    videoUrl,
+                    description.trim().ifBlank { null },
+                    product?.id?.takeIf { product.source == "catalog" },
+                    product?.affiliateUrl,
+                    product?.title,
+                    product?.price,
+                    product?.imageUrl,
+                    thumbnailUrl,
+                ),
+            )
+            val publishedVideoId = result.getOrNull()
+            val published = publishedVideoId != null
+            val nextFeedVisitToken = if (published) repository.nextVideoFeedVisitToken() else null
+            if (published) repository.clearVideoDraft(userId)
+            _uiState.update {
+                it.copy(
+                    isUploading = false,
+                    publishMessage = if (published) {
+                        "Publicação criada."
+                    } else {
+                        result.exceptionOrNull()?.message ?: "Não foi possível criar a publicação."
+                    },
+                    lastPublishedVideoId = publishedVideoId ?: it.lastPublishedVideoId,
+                    videoFeedVisitToken = nextFeedVisitToken ?: it.videoFeedVisitToken,
+                    uploadedVideoUrl = if (published) null else it.uploadedVideoUrl,
+                    uploadedVideoPath = if (published) null else it.uploadedVideoPath,
+                    uploadedImageUrl = if (published) null else it.uploadedImageUrl,
+                    uploadedImagePath = if (published) null else it.uploadedImagePath,
+                    uploadUrl = if (published) null else it.uploadUrl,
+                    videoDraftDescription = if (published) "" else it.videoDraftDescription,
+                    videoDraftProductId = if (published) null else it.videoDraftProductId,
+                    videoDraftSavedAt = if (published) null else it.videoDraftSavedAt,
+                )
+            }
+            if (published) refresh()
+            if (published) loadSocialProfile(userId)
         }
     }
 
@@ -1047,6 +1534,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun beginVideoFeedVisit() {
+        val nextFeedVisitToken = repository.nextVideoFeedVisitToken()
+        _uiState.update {
+            it.copy(
+                lastPublishedVideoId = null,
+                videoFeedVisitToken = nextFeedVisitToken,
+            )
+        }
+    }
+
     fun cancelMediaUpload() {
         val target = activeUploadTarget
         mediaUploadJob?.cancel()
@@ -1061,12 +1558,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun removeDraftVideo() {
-        val path = _uiState.value.uploadedVideoPath
+        val snapshot = _uiState.value
+        val path = snapshot.uploadedVideoPath
+        snapshot.user?.id?.let(repository::clearVideoDraft)
         _uiState.update {
             it.copy(
                 uploadedVideoUrl = null,
                 uploadedVideoPath = null,
                 uploadUrl = null,
+                videoDraftDescription = "",
+                videoDraftProductId = null,
+                videoDraftSavedAt = null,
                 publishMessage = "Vídeo removido da publicação.",
             )
         }
@@ -1100,6 +1602,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
                     favoriteIds = emptySet(),
+                    likedVideoIds = emptySet(),
+                        savedVideoIds = emptySet(),
                     points = null,
                     pointTransactions = emptyList(),
                     authMessage = null,
@@ -1132,6 +1636,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun clearPublishMessage() {
+        _uiState.update { it.copy(publishMessage = null) }
+    }
+
     fun clearMessage() { _uiState.update { it.copy(authMessage = null, error = null) } }
 
     fun clearModerationMessage() {
@@ -1153,6 +1661,13 @@ private data class AccountSnapshot(
     val effectiveTier: Int,
     val profile: Profile?,
     val favoriteIds: Set<String>,
+    val likedVideoIds: Set<String>,
+    val savedVideoIds: Set<String>,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
 )
+
+private inline fun List<SocialVideo>.updateVideo(
+    videoId: String,
+    transform: (SocialVideo) -> SocialVideo,
+): List<SocialVideo> = map { video -> if (video.id == videoId) transform(video) else video }

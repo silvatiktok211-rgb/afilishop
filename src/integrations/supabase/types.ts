@@ -3357,6 +3357,7 @@ export type Database = {
         | "video_like"
         | "video_comment"
         | "video_reply"
+        | "video_share"
         | "live_started"
         | "new_message"
         | "video_share"
@@ -3513,6 +3514,7 @@ export const Constants = {
         "video_like",
         "video_comment",
         "video_reply",
+        "video_share",
         "live_started",
         "new_message",
         "video_share",

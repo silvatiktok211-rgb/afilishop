@@ -41,6 +41,7 @@ import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
+import com.afilishop.app.ui.screens.AdminSponsoredScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
@@ -57,6 +58,8 @@ import com.afilishop.app.ui.screens.ProfileScreen
 import com.afilishop.app.ui.screens.ResetPasswordScreen
 import com.afilishop.app.ui.screens.SettingsScreen
 import com.afilishop.app.ui.screens.StoreScreen
+import com.afilishop.app.ui.screens.SponsoredAdsScreen
+import com.afilishop.app.ui.screens.SponsoredAdvertiseScreen
 import com.afilishop.app.ui.screens.TermsScreen
 import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
@@ -189,6 +192,7 @@ fun AfiliShopApp(
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
+                        if (route == "videos") viewModel.beginVideoFeedVisit()
                         val destination = if (
                             state.user == null && route in loginRequiredBottomRoutes
                         ) {
@@ -271,7 +275,10 @@ fun AfiliShopApp(
                     padding = padding,
                     onProduct = { navController.navigate("product/$it") },
                     onExplore = { navController.navigate("explore") },
-                    onVideos = { navController.navigate("videos") },
+                    onVideos = {
+                        viewModel.beginVideoFeedVisit()
+                        navController.navigate("videos")
+                    },
                     onVip = {
                         if (state.user == null) pendingPrivateRoute = "vip"
                         navController.navigate(if (state.user == null) "login" else "vip")
@@ -290,6 +297,16 @@ fun AfiliShopApp(
                             if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
                         )
                     },
+                    onAdvertise = {
+                        when {
+                            state.user == null -> {
+                                pendingPrivateRoute = "sponsored-advertise"
+                                navController.navigate("login")
+                            }
+                            !hasVipFeatureAccess -> navController.navigate("vip")
+                            else -> navController.navigate("sponsored-advertise")
+                        }
+                    },
                 )
             }
             composable("explore") {
@@ -301,8 +318,28 @@ fun AfiliShopApp(
                     padding = padding,
                     onProfile = { userId -> navController.navigate("profile/$userId") },
                     onProduct = { productId -> navController.navigate("product/$productId") },
+                    startVideoId = state.lastPublishedVideoId,
+                    feedVisitToken = state.videoFeedVisitToken,
                     onLogin = {
                         pendingPrivateRoute = "videos"
+                        navController.navigate("login")
+                    },
+                )
+            }
+            composable(
+                "video/{videoId}",
+                arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+            ) { entry ->
+                val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                VideosScreen(
+                    viewModel = viewModel,
+                    padding = padding,
+                    onProfile = { userId -> navController.navigate("profile/$userId") },
+                    onProduct = { productId -> navController.navigate("product/$productId") },
+                    startVideoId = selectedVideoId,
+                    onBack = { navController.popBackStack() },
+                    onLogin = {
+                        pendingPrivateRoute = "video/$selectedVideoId"
                         navController.navigate("login")
                     },
                 )
@@ -318,6 +355,8 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onAssistant = { navController.navigate("vip-assistant") },
+                        onAdvertise = { navController.navigate("sponsored-advertise") },
+                        onSponsoredAds = { navController.navigate("sponsored-ads") },
                     )
                 }
             }
@@ -435,7 +474,51 @@ fun AfiliShopApp(
                 LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
             }
             composable("admin") {
-                AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                AdminScreen(
+                    viewModel,
+                    padding,
+                    onBack = { navController.popBackStack() },
+                    onSponsoredAds = { navController.navigate("admin-sponsored") },
+                )
+            }
+            composable("admin-sponsored") {
+                AdminSponsoredScreen(viewModel, padding, onBack = { navController.popBackStack() })
+            }
+            composable("sponsored-advertise") {
+                when {
+                    state.user == null -> LaunchedEffect("sponsored-login-required") {
+                        pendingPrivateRoute = "sponsored-advertise"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                    !hasVipFeatureAccess -> LaunchedEffect("sponsored-vip-required") {
+                        navController.navigate("vip") {
+                            popUpTo("sponsored-advertise") { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                    else -> SponsoredAdvertiseScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onUpgrade = { navController.navigate("vip") },
+                        onMyAds = { navController.navigate("sponsored-ads") },
+                    )
+                }
+            }
+            composable("sponsored-ads") {
+                if (state.user == null) {
+                    LaunchedEffect("sponsored-list-login-required") {
+                        pendingPrivateRoute = "sponsored-ads"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    SponsoredAdsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onAdvertise = { navController.navigate("sponsored-advertise") },
+                    )
+                }
             }
             composable(
                 "store/{slug}",
@@ -476,6 +559,17 @@ fun AfiliShopApp(
                         navController.navigate("creator-videos/$userId/$videoId")
                     },
                     onProduct = { navController.navigate("product/$it") },
+                    onMessage = { targetUserId ->
+                        viewModel.startConversation(targetUserId) { result ->
+                            result.onSuccess { conversationId ->
+                                navController.navigate("conversation/$conversationId")
+                            }
+                        }
+                    },
+                    onLoginRequired = {
+                        pendingPrivateRoute = "profile/${entry.arguments?.getString("userId").orEmpty()}"
+                        navController.navigate("login")
+                    },
                     publicUserId = entry.arguments?.getString("userId"),
                 )
             }
@@ -568,7 +662,7 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onBack = { navController.popBackStack() },
-                        onPublished = {
+                        onPublished = { _ ->
                             navController.navigate("videos") {
                                 popUpTo("upload") { inclusive = true }
                                 launchSingleTop = true

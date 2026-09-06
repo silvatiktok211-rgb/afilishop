@@ -12,6 +12,20 @@ type GoogleSubscription = {
   }>;
 };
 
+type GoogleOneTimeProduct = {
+  productLineItem?: Array<{
+    productId?: string;
+    productOfferDetails?: { consumptionState?: string };
+  }>;
+  purchaseStateContext?: { purchaseState?: string };
+  orderId?: string;
+  obfuscatedExternalAccountId?: string;
+  obfuscatedExternalProfileId?: string;
+  purchaseCompletionTime?: string;
+  acknowledgementState?: string;
+  regionCode?: string;
+};
+
 const PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher";
 const PLAY_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ACTIVE_STATES = new Set([
@@ -93,4 +107,78 @@ export async function verifyGooglePlaySubscription(purchaseToken: string, expect
     orderId: purchase.latestOrderId || null,
     autoRenewing: Boolean(lineItem.autoRenewingPlan?.autoRenewEnabled),
   };
+}
+
+/** Verifica um produto único no backend antes de criar qualquer direito de campanha. */
+export async function verifyGooglePlayOneTimeProduct(
+  purchaseToken: string,
+  expectedSku: string,
+  expectedUserId: string,
+  expectedCampaignId: string,
+) {
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  const accessToken = await getGoogleAccessToken();
+  const endpoint = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/productsv2/tokens/${encodeURIComponent(purchaseToken)}`;
+  const response = await fetch(endpoint, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const purchase = await response.json().catch(() => ({})) as GoogleOneTimeProduct;
+  if (!response.ok) throw new Error("A compra do destaque não foi validada pelo Google Play.");
+
+  const lineItem = purchase.productLineItem?.find((item) => item.productId === expectedSku);
+  if (!lineItem || purchase.purchaseStateContext?.purchaseState !== "PURCHASED") {
+    throw new Error("O pagamento do destaque ainda não foi concluído.");
+  }
+  if (purchase.obfuscatedExternalAccountId !== expectedUserId ||
+      purchase.obfuscatedExternalProfileId !== expectedCampaignId) {
+    throw new Error("A compra não pertence a esta conta ou campanha.");
+  }
+  return {
+    orderId: purchase.orderId || null,
+    completedAt: purchase.purchaseCompletionTime || null,
+    regionCode: purchase.regionCode || null,
+    alreadyConsumed:
+      lineItem.productOfferDetails?.consumptionState === "CONSUMPTION_STATE_CONSUMED",
+    raw: purchase,
+  };
+}
+
+/** Consome no servidor somente depois que a campanha e o pagamento foram persistidos. */
+export async function consumeGooglePlayOneTimeProduct(
+  purchaseToken: string,
+  productId: string,
+) {
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  const accessToken = await getGoogleAccessToken();
+  const endpoint = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}:consume`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`A campanha foi salva, mas a confirmação final no Google Play precisa ser repetida. ${detail.slice(0, 120)}`.trim());
+  }
+}
+
+/** Efetua a devolução financeira real; somente o backend com conta de serviço chama esta rota. */
+export async function refundGooglePlayOrder(orderId: string) {
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  if (!orderId) throw new Error("Pedido do Google Play não encontrado para reembolso.");
+  const accessToken = await getGoogleAccessToken();
+  const endpoint = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/orders/${encodeURIComponent(orderId)}:refund?revoke=true`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`O Google Play recusou o reembolso. ${detail.slice(0, 160)}`.trim());
+  }
 }

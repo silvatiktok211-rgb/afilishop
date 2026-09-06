@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material3.Card
@@ -59,6 +60,7 @@ import com.afilishop.app.ui.components.PushRegistrationCard
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +78,10 @@ fun NotificationsScreen(
     val loading = state.isLoading && notifications.isEmpty()
 
     LaunchedEffect(state.user?.id) {
-        if (state.user != null) viewModel.refreshNotifications()
+        while (state.user != null) {
+            viewModel.refreshNotifications()
+            delay(5_000)
+        }
     }
 
     val unreadCount = notifications.count { !it.isRead }
@@ -299,6 +304,7 @@ private fun notificationIcon(type: String?): ImageVector = when (type) {
     "price_drop", "price_reduction" -> Icons.Default.TrendingDown
     "follow" -> Icons.Default.PersonAdd
     "video_like" -> Icons.Default.Favorite
+    "video_share" -> Icons.Default.Share
     "video_comment", "video_reply", "new_message" -> Icons.Default.ChatBubbleOutline
     "live_started" -> Icons.Default.Radio
     else -> Icons.Default.NotificationsNone

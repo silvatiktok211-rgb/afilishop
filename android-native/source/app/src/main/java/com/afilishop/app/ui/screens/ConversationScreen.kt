@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,7 @@ fun ConversationScreen(
     val context = LocalContext.current
     val repository = remember { CommunityRepository(context) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var conversation by remember { mutableStateOf<CommunityConversation?>(null) }
     var messages by remember { mutableStateOf<List<CommunityMessage>>(emptyList()) }
@@ -83,6 +86,7 @@ fun ConversationScreen(
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var accepting by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(repository) {
         onDispose { repository.close() }
@@ -92,11 +96,11 @@ fun ConversationScreen(
         currentUserId = repository.currentUserId()
         repository.touchLastSeen()
         while (true) {
-            conversation = repository.loadConversation(conversationId)
-            messages = repository.loadMessages(conversationId)
+            repository.loadConversation(conversationId)?.let { conversation = it }
+            repository.loadMessagesResult(conversationId).onSuccess { messages = it }
             repository.markRead(conversationId)
             loading = false
-            delay(3_000)
+            delay(2_000)
         }
     }
 
@@ -106,12 +110,20 @@ fun ConversationScreen(
         }
     }
 
+    LaunchedEffect(sendError) {
+        sendError?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            sendError = null
+        }
+    }
+
     val userId = currentUserId
     val otherId = userId?.let { conversation?.otherUserId(it) }
     val other = conversation?.otherProfile
     val online = isChatOnline(other?.lastSeenAt)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
-    val canSend = conversation?.status == "accepted"
+    val outgoingPending = conversation?.status == "pending" && conversation?.requestedBy == userId
+    val canSend = conversation?.status == "accepted" || (outgoingPending && messages.isEmpty())
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -203,9 +215,11 @@ fun ConversationScreen(
                         Button(
                             onClick = {
                                 accepting = true
-                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                scope.launch {
                                     if (repository.acceptConversation(conversationId)) {
-                                        conversation = repository.loadConversation(conversationId)
+                                        repository.loadConversation(conversationId)?.let { conversation = it }
+                                    } else {
+                                        sendError = "Não foi possível aceitar a conversa. Tente novamente."
                                     }
                                     accepting = false
                                 }
@@ -258,7 +272,15 @@ fun ConversationScreen(
                     value = content,
                     onValueChange = { content = it.take(2_000) },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (canSend) "Escreva uma mensagem" else "Aceite a conversa para responder") },
+                    placeholder = {
+                        Text(
+                            when {
+                                canSend -> "Escreva uma mensagem"
+                                outgoingPending -> "Aguardando a outra pessoa aceitar"
+                                else -> "Aceite a conversa para responder"
+                            },
+                        )
+                    },
                     maxLines = 4,
                     enabled = canSend && !sending,
                     shape = RoundedCornerShape(22.dp),
@@ -268,11 +290,19 @@ fun ConversationScreen(
                         val text = content.trim()
                         if (text.isBlank() || !canSend || sending) return@IconButton
                         sending = true
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                            if (repository.sendMessage(conversationId, text)) {
-                                content = ""
-                                messages = repository.loadMessages(conversationId)
-                            }
+                        sendError = null
+                        scope.launch {
+                            repository.sendMessage(conversationId, text)
+                                .onSuccess { sentMessage ->
+                                    content = ""
+                                    if (messages.none { it.id == sentMessage.id }) {
+                                        messages = messages + sentMessage
+                                    }
+                                }
+                                .onFailure { error ->
+                                    sendError = error.message
+                                        ?: "Não foi possível enviar a mensagem. Tente novamente."
+                                }
                             sending = false
                         }
                     },

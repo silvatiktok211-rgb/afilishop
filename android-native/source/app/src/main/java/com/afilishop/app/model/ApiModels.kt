@@ -23,6 +23,7 @@ data class Product(
     @SerialName("priority_tier") val priorityTier: Int? = 0,
     @SerialName("created_at") val createdAt: String? = null,
     @Transient val sellerProfile: Profile? = null,
+    @Transient val source: String = "catalog",
 )
 
 @Serializable
@@ -74,6 +75,7 @@ data class SocialVideo(
     @SerialName("user_id") val userId: String? = null,
     @SerialName("likes_count") val likesCount: Int? = 0,
     @SerialName("comments_count") val commentsCount: Int? = 0,
+    @SerialName("saves_count") val savesCount: Int = 0,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
     val product: Product? = null
@@ -90,7 +92,8 @@ data class AuthSession(
 @Serializable
 data class AuthUser(
     val id: String,
-    val email: String? = null
+    val email: String? = null,
+    @SerialName("is_anonymous") val isAnonymous: Boolean = false,
 )
 
 @Serializable
@@ -161,5 +164,6 @@ data class PremiumProductRow(
         originalAffiliateUrl = originalAffiliateUrl,
         userId = userId,
         priorityTier = 3,
+        source = "vip",
     )
 }
