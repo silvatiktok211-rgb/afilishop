@@ -95,7 +95,7 @@ exception
     end;
     return new;
 end;
-$;
+$$;
 
 create or replace function public.dequeue_video_like_notification()
 returns trigger
@@ -141,7 +141,7 @@ exception
     end;
     return old;
 end;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.notify_on_video_comment()
 RETURNS trigger
@@ -217,7 +217,7 @@ exception
     end;
     return new;
 end;
-$;
+$$;
 
 create or replace function public.notify_on_video_share()
 returns trigger
@@ -270,7 +270,7 @@ exception
     end;
     return new;
 end;
-$;
+$$;
 
 revoke all on function public.queue_video_like_notification() from public;
 revoke all on function public.dequeue_video_like_notification() from public;
