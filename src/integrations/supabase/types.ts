@@ -3327,6 +3327,7 @@ export type Database = {
         | "video_reply"
         | "live_started"
         | "new_message"
+        | "video_share"
       seller_application_status:
         | "submitted"
         | "under_review"
@@ -3482,6 +3483,7 @@ export const Constants = {
         "video_reply",
         "live_started",
         "new_message",
+        "video_share",
       ],
       seller_application_status: [
         "submitted",
