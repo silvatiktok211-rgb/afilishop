@@ -101,7 +101,7 @@ function AccountPage() {
             supabase
               .from("social_videos")
               .select(
-                "id,video_url,thumbnail_url,description,likes_count,views_count,product_title,product_price",
+                "id,video_url,thumbnail_url,description,likes_count,views_count,comments_count,shares_count,product_title,product_price",
               )
               .eq("user_id", user.id)
               .eq("is_active", true)
