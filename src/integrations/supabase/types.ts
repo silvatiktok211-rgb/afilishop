@@ -2076,6 +2076,7 @@ export type Database = {
           product_image: string | null
           product_price: number | null
           product_title: string | null
+          saves_count: number
           shares_count: number
           thumbnail_url: string | null
           updated_at: string
@@ -2096,6 +2097,7 @@ export type Database = {
           product_image?: string | null
           product_price?: number | null
           product_title?: string | null
+          saves_count?: number
           shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
@@ -2116,6 +2118,7 @@ export type Database = {
           product_image?: string | null
           product_price?: number | null
           product_title?: string | null
+          saves_count?: number
           shares_count?: number
           thumbnail_url?: string | null
           updated_at?: string
@@ -3109,6 +3112,17 @@ export type Database = {
       admin_set_video_metrics: {
         Args: {
           _likes: number
+          _shares: number
+          _video_id: string
+          _views: number
+        }
+        Returns: undefined
+      }
+      admin_set_video_metrics_full: {
+        Args: {
+          _comments: number
+          _likes: number
+          _saves: number
           _shares: number
           _video_id: string
           _views: number
