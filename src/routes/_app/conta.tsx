@@ -168,57 +168,71 @@ function AccountPage() {
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/login" });
-    if (profile) {
-      setNewName(profile.display_name || "");
-      setNewBio(profile.bio || "");
-      setAvatarUrl(profile.avatar_url || "");
-    }
+  }, [loading, user, navigate]);
 
-    const fetchSettings = async () => {
-      const { data } = await supabase
-        .from("site_settings")
-        .select("*")
-        .single();
-      setSiteSettings(data);
+  useEffect(() => {
+    if (!profile) return;
+    setNewName(profile.display_name || "");
+    setNewBio(profile.bio || "");
+    setAvatarUrl(profile.avatar_url || "");
+  }, [profile?.display_name, profile?.bio, profile?.avatar_url]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data } = await supabase.from("site_settings").select("*").single();
+      if (alive) setSiteSettings(data);
+    })();
+    return () => {
+      alive = false;
     };
-    fetchSettings();
+  }, []);
 
-    if (user) {
-      (async () => {
-        const [{ data: vids }, { data: prods }, { count: fc }, { count: fgc }] =
-          await Promise.all([
-            supabase
-              .from("social_videos")
-              .select(
-                "id,video_url,thumbnail_url,description,likes_count,views_count,comments_count,shares_count,saves_count,product_title,product_price",
-              )
-              .eq("user_id", user.id)
-              .eq("is_active", true)
-              .order("created_at", { ascending: false }),
-            supabase
-              .from("products")
-              .select(
-                "id,title,price,old_price,image_url,discount_percentage,affiliate_url",
-              )
-              .eq("created_by", user.id)
-              .order("created_at", { ascending: false })
-              .limit(20),
-            supabase
-              .from("user_follows")
-              .select("*", { count: "exact", head: true })
-              .eq("following_id", user.id),
-            supabase
-              .from("user_follows")
-              .select("*", { count: "exact", head: true })
-              .eq("follower_id", user.id),
-          ]);
-        setMyVideos(vids || []);
-        setMyProducts(prods || []);
-        setFollowersCount(fc || 0);
-        setFollowingCount(fgc || 0);
-      })();
-    }
-  }, [loading, user, navigate, profile]);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    (async () => {
+      const [{ data: vids }, { data: prods }, { count: fc }, { count: fgc }] =
+        await Promise.all([
+          supabase
+            .from("social_videos")
+            .select(
+              "id,video_url,thumbnail_url,description,likes_count,views_count,comments_count,shares_count,saves_count,product_title,product_price",
+            )
+            .eq("user_id", userId)
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(60),
+          supabase
+            .from("products")
+            .select(
+              "id,title,price,old_price,image_url,discount_percentage,affiliate_url",
+            )
+            .eq("created_by", userId)
+            .order("created_at", { ascending: false })
+            .limit(20),
+          supabase
+            .from("user_follows")
+            .select("*", { count: "exact", head: true })
+            .eq("following_id", userId),
+          supabase
+            .from("user_follows")
+            .select("*", { count: "exact", head: true })
+            .eq("follower_id", userId),
+        ]);
+      if (!alive) return;
+      setMyVideos(vids || []);
+      setMyProducts(prods || []);
+      setFollowersCount(fc || 0);
+      setFollowingCount(fgc || 0);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
 
   if (!user) return null;
 
