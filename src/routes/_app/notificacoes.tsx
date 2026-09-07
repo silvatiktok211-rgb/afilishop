@@ -116,6 +116,9 @@ function actionBadge(type: string) {
   if (type === "video_like") return { Icon: Heart, className: "bg-rose-500" };
   if (type === "video_comment" || type === "video_reply")
     return { Icon: MessageCircle, className: "bg-sky-500" };
+  if (type === "video_save") return { Icon: Bookmark, className: "bg-amber-500" };
+  if (type === "video_share") return { Icon: Share2, className: "bg-indigo-500" };
+
   if (type === "follow" || type === "new_follower")
     return { Icon: UserPlus, className: "bg-violet-500" };
   if (type === "new_message") return { Icon: MessageCircle, className: "bg-emerald-500" };
