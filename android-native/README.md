@@ -1,26 +1,84 @@
-# AfiliShop Android — aplicativo canônico
+# AfiliShop Android Native (v1.4.7)
 
-Este diretório representa **somente o aplicativo nativo completo enviado pelo proprietário da AfiliShop**. Ele substitui o projeto Kotlin recomposto que estava gerando uma versão diferente ou vazia.
+## Suporte a Usuários Anônimos
 
-## Identidade obrigatória
+A partir da versão 1.4.7, o aplicativo suporta engajamento completo para usuários anônimos (sem login):
 
-- Arquivo: `base.apk`
-- Tamanho exato: `284999512` bytes
-- SHA-256: `d1107e95b4753ceae913a35e85d473b328bf59688d084401cb1761303b90310b`
-- Pacote: `com.afilishop.app.debug`
-- Versão: `1.0.0-debug`
-- Download canônico: https://drive.google.com/uc?id=1YjGE07fXMaY3ZKVXk_qWJf58F1t9Fw8q&export=download
+### Ações Permitidas sem Login
+- ✅ **Curtir vídeos** - Clique no botão de coração
+- ✅ **Comentar** - Escreva e publique comentários
+- ✅ **Salvar vídeos** - Marque para assistir depois
+- ✅ **Compartilhar** - Envie para redes sociais
+- ✅ **Visualizar** - Registra visualizações
+- ✅ **Ver perfis** - Acesse perfis públicos
 
-O APK não é armazenado diretamente no Git porque excede o limite de tamanho do GitHub. O workflow baixa a cópia canônica, exige o tamanho e o SHA-256 acima e só então publica o artefato para download.
+### Ações que Exigem Login
+- 🔒 **Seguir usuários** - Requer conta permanente
+- 🔒 **Enviar mensagens** - Requer conta permanente
+- 🔒 **Publicar vídeos** - Requer conta permanente
 
-## Código editável vinculado a esta referência
+## Arquitetura
 
-O projeto em `source/` é a única base editável permitida. Ele conserva a estrutura funcional identificada neste APK e todo novo build é publicado como prévia separada até ser testado no aparelho.
+### Backend (Supabase)
+- Row Level Security (RLS) permite `anon` em operações de leitura de engajamento
+- Usuários anônimos inserem com `user_id IS NULL`
+- Contadores sincronizados automaticamente via triggers
+- Notificações não são enviadas para engajamento anônimo
 
-## Regra para alterações futuras
+### Frontend (Android)
+- `ensureEngagementUser()` cria sessão anônima automaticamente
+- Botões de curtir/comentar/salvar nunca ficam desativados
+- Contadores sempre mostram valores precisos
+- Sessão anônima persiste localmente
 
-1. Nunca iniciar outro projeto Android vazio.
-2. Nunca usar uma reconstrução que não seja conferida contra este SHA-256.
-3. Toda recuperação de código ou patch deve partir deste APK e preservar suas telas, fluxos e integrações.
-4. O projeto `android/` continua sendo somente o TWA do site e não substitui este aplicativo nativo.
-5. O site/PWA, o Supabase, as migrations e os dados não pertencem a esta limpeza e devem permanecer intactos.
+## Build & Release
+
+### Gerar APK de Teste
+```bash
+cd android-native/source
+./gradlew assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Gerar APK Assinado (Play Store)
+```bash
+./gradlew bundleRelease
+# Bundle: app/build/outputs/bundle/release/app-release.aab
+```
+
+### Versão Atual
+- **Version Code**: 18
+- **Version Name**: 1.4.7
+- **Package**: com.afilishop.app
+- **Target API**: 34
+- **Min API**: 26
+
+## Testes
+
+### Teste de Engajamento Anônimo
+1. Iniciar app sem login
+2. Navegar para Feed de Vídeos
+3. Clicar em "Curtir" - deve funcionar sem login
+4. Clicar em "Comentar" - deve abrir sheet com sucesso
+5. Salvar vídeo - deve adicionar aos salvos
+6. Compartilhar - deve abrir drawer de compartilhamento
+
+### Teste de Contadores
+1. Registrar engajamento anônimo
+2. Verificar que contadores aumentam em tempo real
+3. Fechar e reabrir app
+4. Verificar que contadores persistem
+
+## Troubleshooting
+
+### Botões de engajamento desativados
+- ✅ Corrigido: `ensureEngagementUser()` cria sessão anônima
+- Verificar logs: `adb logcat | grep AfiliShop`
+
+### Contadores não atualizam
+- ✅ Corrigido: Triggers SQL sincronizam em tempo real
+- Verificar Realtime do Supabase
+
+### Notificações não chegam para anônimos
+- ✅ Esperado: Notificações exigem conta permanente
+- Usuários anônimos podem receber apenas em-app
