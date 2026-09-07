@@ -96,9 +96,12 @@ const ICONS: Record<string, typeof Bell> = {
   video_like: Heart,
   video_comment: MessageCircle,
   video_reply: MessageCircle,
+  video_share: Share2,
+  video_save: Bookmark,
   live_started: Radio,
   new_message: MessageCircle,
 };
+
 
 function timeAgo(iso: string) {
   const d = new Date(iso).getTime();
