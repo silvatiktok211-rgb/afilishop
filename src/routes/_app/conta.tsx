@@ -27,6 +27,7 @@ import {
   Trophy,
   Video as VideoIcon,
   Settings,
+  LogOut,
 } from "lucide-react";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { useSubscription } from "@/hooks/useSubscription";
