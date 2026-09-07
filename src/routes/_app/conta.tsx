@@ -468,18 +468,24 @@ function AccountPage() {
         </motion.div>
 
         {!isEditing ? (
-          <div className="mt-5 flex items-center justify-center gap-2">
+          <div className="mt-5 flex items-center justify-center gap-2 flex-wrap">
             <button
               onClick={() => setIsEditing(true)}
-              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#111827] px-6 text-sm font-bold text-white transition hover:bg-black active:scale-[0.98]"
+              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#111827] px-5 text-sm font-bold text-white transition hover:bg-black active:scale-[0.98]"
             >
               <Edit3 className="h-4 w-4" /> Editar perfil
             </button>
             <button
               onClick={handleShareProfile}
-              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#D9D9DE] bg-white px-5 text-sm font-semibold text-[#111827] transition hover:bg-[#F5F5F6] active:scale-[0.98]"
+              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[#D9D9DE] bg-white px-4 text-sm font-semibold text-[#111827] transition hover:bg-[#F5F5F6] active:scale-[0.98]"
             >
               <Share2 className="h-4 w-4" /> Compartilhar
+            </button>
+            <button
+              onClick={() => signOut()}
+              className="apple-press inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 text-sm font-semibold text-destructive transition hover:bg-destructive/10 active:scale-[0.98]"
+            >
+              <LogOut className="h-4 w-4" /> Sair
             </button>
           </div>
         ) : (
