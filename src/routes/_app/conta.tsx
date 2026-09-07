@@ -65,6 +65,7 @@ function AccountPage() {
     canManageProducts,
     loading,
     refreshProfile,
+    signOut,
   } = useAuth();
   const { balance, award } = usePoints();
   const { sub } = useSubscription();
