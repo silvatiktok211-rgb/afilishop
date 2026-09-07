@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
   BellRing,
+  Bookmark,
   CheckCheck,
   Heart,
   Megaphone,
   MessageCircle,
   Radio,
+  Share2,
   Sparkles,
   Tag,
   Trash2,
@@ -15,6 +17,7 @@ import {
   TrendingUp,
   UserPlus,
 } from "lucide-react";
+
 import { useNotifications } from "@/hooks/useNotifications";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -93,9 +96,12 @@ const ICONS: Record<string, typeof Bell> = {
   video_like: Heart,
   video_comment: MessageCircle,
   video_reply: MessageCircle,
+  video_share: Share2,
+  video_save: Bookmark,
   live_started: Radio,
   new_message: MessageCircle,
 };
+
 
 function timeAgo(iso: string) {
   const d = new Date(iso).getTime();
@@ -110,6 +116,9 @@ function actionBadge(type: string) {
   if (type === "video_like") return { Icon: Heart, className: "bg-rose-500" };
   if (type === "video_comment" || type === "video_reply")
     return { Icon: MessageCircle, className: "bg-sky-500" };
+  if (type === "video_save") return { Icon: Bookmark, className: "bg-amber-500" };
+  if (type === "video_share") return { Icon: Share2, className: "bg-indigo-500" };
+
   if (type === "follow" || type === "new_follower")
     return { Icon: UserPlus, className: "bg-violet-500" };
   if (type === "new_message") return { Icon: MessageCircle, className: "bg-emerald-500" };
