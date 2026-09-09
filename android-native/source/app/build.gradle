@@ -193,7 +193,7 @@ dependencies {
     implementation "io.github.jan-tennert.supabase:storage-kt:3.1.4"
     implementation "io.github.jan-tennert.supabase:realtime-kt:3.1.4"
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0"
-    implementation "org.jetbrains.kotlinx-coroutines-android:1.10.1"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
     testImplementation "junit:junit:4.13.2"
     testImplementation "io.ktor:ktor-client-mock:3.1.2"
     testImplementation "org.jetbrains.kotlin:kotlin-test:2.0.21"
