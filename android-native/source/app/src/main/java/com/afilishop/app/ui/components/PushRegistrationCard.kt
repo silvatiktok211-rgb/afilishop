@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.afilishop.app.notifications.PushTokenStore
@@ -90,61 +91,81 @@ fun PushRegistrationCard() {
         activating = false
     }
 
+    val active = registered && permissionGranted
     val title = when {
-        registered && permissionGranted -> "Notificações ativas"
+        active -> "Notificações ativas"
         !firebaseReady -> "Push aguardando configuração"
         !permissionGranted -> "Ative as notificações"
         else -> "Receba novidades no aparelho"
     }
     val description = when {
-        registered && permissionGranted ->
-            "Este aparelho está conectado à sua conta AfiliShop."
-        !firebaseReady ->
-            "A configuração Firebase Android ainda não entrou nesta versão."
-        !permissionGranted ->
-            "Permita os avisos para receber mensagens, ofertas e atualizações mesmo com o app fechado."
-        else ->
-            "Conecte este aparelho para receber os avisos enviados pelo painel."
+        active -> "Este aparelho recebe os avisos da sua conta."
+        !firebaseReady -> "A configuração Firebase Android ainda não entrou nesta versão."
+        !permissionGranted -> "Permita avisos para receber mensagens, ofertas e atualizações com o app fechado."
+        else -> "Conecte este aparelho para receber os avisos da AfiliShop."
     }
     val icon = when {
-        registered && permissionGranted -> Icons.Default.CheckCircle
+        active -> Icons.Default.CheckCircle
         !permissionGranted -> Icons.Default.NotificationsOff
         else -> Icons.Default.NotificationsActive
     }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(if (active) 16.dp else 20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (registered && permissionGranted) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
+            containerColor = if (active) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.46f)
             },
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(
+                horizontal = if (active) 12.dp else 15.dp,
+                vertical = if (active) 10.dp else 14.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    .size(if (active) 36.dp else 42.dp)
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.primary,
+                        CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (active) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(if (active) 20.dp else 23.dp),
+                )
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    title,
+                    style = if (active) MaterialTheme.typography.bodyMedium
+                    else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp),
+                    maxLines = if (active) 1 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
-                if (!registered || !permissionGranted) {
+                if (!active) {
                     val action: () -> Unit = {
                         if (Build.VERSION.SDK_INT >= 33 && !permissionGranted) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -157,7 +178,7 @@ fun PushRegistrationCard() {
                             onClick = action,
                             enabled = !activating,
                             modifier = Modifier.padding(top = 10.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                         ) {
                             Text(if (activating) "Ativando…" else "Ativar neste aparelho")
                         }
@@ -166,7 +187,7 @@ fun PushRegistrationCard() {
                             onClick = {},
                             enabled = false,
                             modifier = Modifier.padding(top = 10.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                         ) {
                             Text("Indisponível nesta versão")
                         }
