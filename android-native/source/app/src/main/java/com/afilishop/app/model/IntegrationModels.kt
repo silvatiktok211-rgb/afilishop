@@ -312,6 +312,7 @@ data class VideoCountsRow(
     @SerialName("comments_count") val commentsCount: Int? = 0,
     @SerialName("saves_count") val savesCount: Int? = 0,
     @SerialName("shares_count") val sharesCount: Int? = 0,
+    @SerialName("views_count") val viewsCount: Int? = 0,
 )
 
 @Serializable

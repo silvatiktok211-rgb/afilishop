@@ -233,7 +233,7 @@ fun AccountScreen(
                     shape = RoundedCornerShape(20.dp),
                 ) {
                     Column {
-                        AccountMenuItem("Favoritos", Icons.Default.FavoriteBorder, onFavorites)
+                        AccountMenuItem("Favoritos e vídeos salvos", Icons.Default.FavoriteBorder, onFavorites)
                         AccountMenuItem("Pontos e ranking", Icons.Default.StarOutline, onPoints)
                         AccountMenuItem("Notificações", Icons.Default.NotificationsNone, onNotifications)
                         AccountMenuItem("Comunidade e mensagens", Icons.Default.ChatBubbleOutline, onCommunity)

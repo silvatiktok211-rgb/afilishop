@@ -1,0 +1,86 @@
+package com.afilishop.app.ui
+
+import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.VideoCountsRow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VideoInteractionStateTest {
+    private val video = SocialVideo(
+        id = "video-1",
+        videoUrl = "https://example.com/video.mp4",
+        likesCount = 2,
+        commentsCount = 3,
+        savesCount = 1,
+        sharesCount = 4,
+        viewsCount = 5,
+    )
+
+    @Test
+    fun optimisticCountIsAppliedEverywhereAndNeverBecomesNegative() {
+        val initial = AfiliShopUiState(
+            videos = listOf(video),
+            profileVideos = listOf(video),
+            savedVideos = listOf(video),
+        )
+
+        val updated = initial.withAdjustedVideoCounts(
+            videoId = video.id,
+            likesDelta = 1,
+            savesDelta = -10,
+        )
+
+        assertEquals(3, updated.videos.single().likesCount ?: -1)
+        assertEquals(3, updated.profileVideos.single().likesCount ?: -1)
+        assertEquals(3, updated.savedVideos.single().likesCount ?: -1)
+        assertEquals(0, updated.videos.single().savesCount ?: -1)
+        assertEquals(0, updated.videoCountOverrides.getValue(video.id).savesCount ?: -1)
+    }
+
+    @Test
+    fun authoritativeCountsReplaceEveryVisibleCopy() {
+        val updated = AfiliShopUiState(
+            videos = listOf(video),
+            profileVideos = listOf(video),
+            savedVideos = listOf(video),
+        ).withVideoCounts(
+            VideoCountsRow(
+                id = video.id,
+                likesCount = 20,
+                commentsCount = 21,
+                savesCount = 22,
+                sharesCount = 23,
+                viewsCount = 24,
+            ),
+        )
+
+        listOf(
+            updated.videos.single(),
+            updated.profileVideos.single(),
+            updated.savedVideos.single(),
+        ).forEach {
+            assertEquals(20, it.likesCount ?: -1)
+            assertEquals(21, it.commentsCount ?: -1)
+            assertEquals(22, it.savesCount ?: -1)
+            assertEquals(23, it.sharesCount)
+            assertEquals(24, it.viewsCount)
+        }
+    }
+
+    @Test
+    fun savedMembershipIsImmediateAndDeduplicated() {
+        val initial = AfiliShopUiState(videos = listOf(video))
+
+        val saved = initial
+            .withSavedVideoMembership(video.id, true)
+            .withSavedVideoMembership(video.id, true)
+        assertEquals(1, saved.savedVideos.size)
+        assertTrue(saved.savedVideos.any { it.id == video.id })
+
+        val removed = saved.withSavedVideoMembership(video.id, false)
+        assertTrue(removed.savedVideos.isEmpty())
+        assertFalse(removed.savedVideos.any { it.id == video.id })
+    }
+}
