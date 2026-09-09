@@ -79,7 +79,10 @@ class VideoFeedRepository {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
                 bearerAuth(anonKey)
-                url.parameters.append("select", "id,display_name,avatar_url,bio,followers_count,following_count")
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                )
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()
