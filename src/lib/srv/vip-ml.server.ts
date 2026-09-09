@@ -685,8 +685,11 @@ export async function resolveDirectInput(input: string): Promise<VipResolvedProd
     const item = await resolveItem(bareMlb);
     if (item) return [item];
     const catalog = await resolveCatalog(bareMlb);
-    return catalog ? [catalog] : [];
+    if (catalog) return [catalog];
+    const byLink = await resolveDirectInput(`https://produto.mercadolivre.com.br/${bareMlb.replace(/^MLB/, "MLB-")}`);
+    return byLink;
   }
+
 
   const link = await resolveLink(value);
   if (!link) return [];
@@ -703,6 +706,14 @@ export async function resolveDirectInput(input: string): Promise<VipResolvedProd
     const product = await resolveCatalog(link.catalogId, link.seed);
     if (product) return [product];
   }
+
+  // `/items` bloqueado: recupera pelo título (página ou slug) via catálogo.
+  const guessedTitle = String(link.seed?.title || "").trim() || titleFromUrl(link.finalUrl) || titleFromUrl(value);
+  if (guessedTitle) {
+    const product = await resolveCatalogByTitle(guessedTitle, { ...link.seed, permalink: link.finalUrl });
+    if (product) return [product];
+  }
+
 
   if (/\/social\//i.test(link.finalUrl) || /affiliate[_-]profile/i.test(link.html)) {
     const cards = socialCards(link.html);
