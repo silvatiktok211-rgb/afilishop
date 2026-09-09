@@ -1,0 +1,215 @@
+name: Build Current AfiliShop Feature APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-current-feature-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-feature-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/creator-analytics-dashboard
+          fetch-depth: 0
+
+      - name: Wire boost screen into visible navigation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new):
+              p = Path(path)
+              text = p.read_text(encoding="utf-8")
+              if new in text:
+                  return
+              if old not in text:
+                  raise SystemExit(f"Marker not found in {path}: {old[:120]!r}")
+              p.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+          app = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt")
+          text = app.read_text(encoding="utf-8")
+          text = text.replace(
+              "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
+              "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideoBoostScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
+              1,
+          )
+          text = text.replace(
+              '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onNotifications = { navController.navigate("notifications") },',
+              '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onBoost = { navController.navigate("video-boost") },\n                    onNotifications = { navController.navigate("notifications") },',
+              1,
+          )
+          marker = '            composable("settings") {\n'
+          boost_route = '''            composable("video-boost") {
+                if (state.user == null) {
+                    LaunchedEffect("video-boost-login-required") {
+                        pendingPrivateRoute = "video-boost"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    VideoBoostScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+'''
+          if 'composable("video-boost")' not in text:
+              if marker not in text:
+                  raise SystemExit("settings route marker not found")
+              text = text.replace(marker, boost_route + marker, 1)
+          app.write_text(text, encoding="utf-8")
+
+          account = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt")
+          text = account.read_text(encoding="utf-8")
+          text = text.replace(
+              "import androidx.compose.material.icons.filled.BusinessCenter\n",
+              "import androidx.compose.material.icons.filled.BusinessCenter\nimport androidx.compose.material.icons.filled.RocketLaunch\n",
+              1,
+          )
+          text = text.replace(
+              "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onNotifications: () -> Unit,",
+              "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onBoost: () -> Unit,\n    onNotifications: () -> Unit,",
+              1,
+          )
+          creator_button = '''                    Button(
+                        onClick = onCreatorAnalytics,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(19.dp))
+                        Text(
+                            "Abrir Analytics do criador",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+'''
+          creator_boost = creator_button + '''
+                    OutlinedButton(
+                        onClick = onBoost,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))
+                        Text(
+                            "Impulsionar um vídeo",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+'''
+          if '"Impulsionar um vídeo"' not in text:
+              if creator_button not in text:
+                  raise SystemExit("creator analytics button marker not found")
+              text = text.replace(creator_button, creator_boost, 1)
+
+          company_profile_button = '''                    OutlinedButton(
+                        onClick = onProfile,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Storefront, null)
+                        Text("Ver vitrine e perfil", modifier = Modifier.padding(start = 8.dp))
+                    }
+'''
+          company_boost = '''                    OutlinedButton(
+                        onClick = onBoost,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.RocketLaunch, null)
+                        Text(
+                            "Criar campanha patrocinada",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+''' + company_profile_button
+          if '"Criar campanha patrocinada"' not in text:
+              if company_profile_button not in text:
+                  raise SystemExit("company profile button marker not found")
+              text = text.replace(company_profile_button, company_boost, 1)
+          account.write_text(text, encoding="utf-8")
+
+          # Guard rails: fail before compiling if the feature is still hidden.
+          app_text = app.read_text(encoding="utf-8")
+          account_text = account.read_text(encoding="utf-8")
+          for marker in ('VideoBoostScreen', 'composable("video-boost")', 'onBoost = { navController.navigate("video-boost") }'):
+              if marker not in app_text:
+                  raise SystemExit(f"Boost navigation missing {marker}")
+          for marker in ('"Impulsionar um vídeo"', '"Criar campanha patrocinada"'):
+              if marker not in account_text:
+                  raise SystemExit(f"Boost CTA missing {marker}")
+          PY
+
+      - name: Configure AfiliShop backend
+        run: |
+          set -euo pipefail
+          read_env_value() {
+            local value
+            value="$(sed -n "s/^$1=//p" .env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"; value="${value%\"}"
+            value="${value#\'}"; value="${value%\'}"
+            printf '%s' "$value"
+          }
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          [ -n "$supabase_url" ] || supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+          test -n "$supabase_url" && test -n "$supabase_key"
+          echo "SUPABASE_URL=$supabase_url" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY=$supabase_key" >> "$GITHUB_ENV"
+          echo "API_BASE_URL=https://afilishop.lovable.app" >> "$GITHUB_ENV"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build installable debug APK
+        working-directory: android-native/source
+        run: |
+          chmod +x ./gradlew
+          ./gradlew clean assembleDebug --stacktrace
+
+      - name: Verify APK exists
+        run: |
+          set -euo pipefail
+          apk="$(find android-native/source/app/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)"
+          test -n "$apk" && test -s "$apk"
+          cp "$apk" AfiliShop-Atualizado-Teste.apk
+          ls -lh AfiliShop-Atualizado-Teste.apk
+
+      - name: Upload downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AfiliShop-Atualizado-Teste
+          path: AfiliShop-Atualizado-Teste.apk
+          if-no-files-found: error
+
+      - name: Publish stable test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-feature-preview"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" AfiliShop-Atualizado-Teste.apk --clobber
+          else
+            gh release create "$tag" AfiliShop-Atualizado-Teste.apk \
+              --title "AfiliShop Atualizado - Teste" \
+              --notes "APK de teste da branch de funcionalidades atuais: câmera, verificação, analytics, empresa, notificações e impulsionamento." \
+              --prerelease \
+              --target feat/creator-analytics-dashboard
+          fi
