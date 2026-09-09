@@ -1,10 +1,11 @@
 Validação das correções de vídeo — AfiliShop Android
 
-Código analisado a partir de `main` em `1c6c002829e493875c8ed4896ab975314970ec99`. Correções de código em `f4adf017425fdd01d7da5f7d4fce04d437abf383`, na branch `codex/fix-video-engagement-concurrency`. Versão proposta: 1.4.9, versionCode 20.
+Código analisado a partir de `main` em `1c6c002829e493875c8ed4896ab975314970ec99`. Correções de código em `f4adf017425fdd01d7da5f7d4fce04d437abf383`, integradas à `main` em `902c64eca7f7b0a6557172ebc208fe90af932986`. Versão: 1.4.9, versionCode 20.
 
 1. Arquivos alterados
 
 - `.github/workflows/android-engagement-validation.yml`
+- `.github/workflows/android-native-evolved.yml` (identificadores da versão)
 - `.github/workflows/video-engagement-regression.yml`
 - `android-native/source/app/build.gradle`
 - `android-native/source/app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt`
@@ -19,6 +20,8 @@ Código analisado a partir de `main` em `1c6c002829e493875c8ed4896ab975314970ec9
 - `android-native/source/app/src/test/java/com/afilishop/app/ui/VideoInteractionTrackerTest.kt`
 - `supabase/migrations/20260909160000_serialize_video_engagement_counts.sql`
 - `supabase/tests/video_engagement_concurrency.py`
+- `android-native/VIDEO_ENGAGEMENT_REVIEW.md`
+- `android-native/review-publishing-version.patch` (registro do diff aplicado)
 
 2. Resumo técnico
 
@@ -39,6 +42,7 @@ O coração e o marcador mantêm a intenção do usuário durante a gravação. 
 5. Testes executados
 
 - PostgreSQL 16 isolado: reparação de contadores, inserções e exclusões concorrentes nas cinco tabelas de eventos, rollback de transação, reaplicação da migração e exclusão em cascata. Todos os cenários passaram no [run 34351246536](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/34351246536).
+- A mesma regressão PostgreSQL passou novamente após a integração na `main`, no [run 34358320302](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/34358320302).
 - Android: `lintDebug testDebugUnitTest assembleDebug` executados com sucesso no primeiro build. Foram acrescentados 13 testes de regressão para ordenação das requisições, sessão, contadores, recuperação de salvos e falhas de transporte.
 - Totais confirmados no [run 34352060319](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/34352060319): 29 testes registrados, 28 aprovados, 1 ignorado, 0 falhas e 0 erros. O teste ignorado é o do catálogo empacotado, ausente nessa validação isolada.
 - Revisão das rotas de perfil/salvos, dos estados sem login e dos pontos de chamada das ações. A navegação e a persistência em um aparelho real ainda não foram verificadas.
@@ -49,7 +53,13 @@ O primeiro build Android terminou com `BUILD SUCCESSFUL in 5m 2s`, incluindo com
 
 A execução final terminou com status **success** e `BUILD SUCCESSFUL in 6m 54s`. Os resultados estão no log e no resumo do job, independentemente da cota de artefatos.
 
-Esta validação usa somente o código e um banco de teste. Não consulta o banco de produção e não publica releases. O APK debug desse build não é a entrega de produção.
+Essa validação isolada usa somente o código e um banco de teste. O APK debug desse build não é o pacote de entrega.
+
+A rotina completa da versão 1.4.9 terminou com **success** no [run 34358320345](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/34358320345). Passaram a configuração do backend, o catálogo real empacotado, o redirecionamento OAuth, o lint, os testes unitários, a geração do APK/AAB e a verificação do pacote. Lint/testes: `BUILD SUCCESSFUL in 3m 53s`. APK/AAB: `BUILD SUCCESSFUL in 10m 39s`.
+
+O [APK 1.4.9](https://github.com/silvatiktok211-rgb/afilishop/releases/download/android-native-v1.4.9/AfiliShop-Final-v1.4.9.apk) foi publicado em 09/09/2026 como prerelease privado. O arquivo tem 72.062.050 bytes; SHA-256: `4f21e57c5da21459970e1cdf150632b6d2ef32d1e34813429c8c20bb548b1a48`. A tag `android-native-v1.4.9` aponta para o commit integrado `902c64eca7f7b0a6557172ebc208fe90af932986`.
+
+É o pacote de teste `com.afilishop.app.debug`, assinado com a chave estável de preview já utilizada. O AAB também foi gerado (42.799.286 bytes), mas não houve assinatura protegida nem envio à Play Store.
 
 7. Riscos e limites
 
@@ -61,6 +71,4 @@ O teste do catálogo empacotado foi ignorado porque só executa suas verificaç�
 
 - Confirmar o acesso administrativo ao backend `mdfmqslxlpwjczleyfjn` e verificar/aplicar, na ordem, as migrações `20260909123000_stabilize_video_engagement.sql` e `20260909160000_serialize_video_engagement_counts.sql`.
 - Validar no Android o ciclo completo: curtir/salvar, navegar, fechar/reabrir o app e conferir o mesmo estado; remoção com falha; troca de conta; visitante; vídeo aberto pelo perfil/salvos.
-- Atualizar os identificadores da versão na rotina existente de geração/publicação do APK. A revisão automática bloqueou essa alteração por envolver leitura do backend e publicação de um release. O [diff proposto](review-publishing-version.patch) nessa rotina altera somente os identificadores 1.4.8/19 para 1.4.9/20; permissões e operações permanecem iguais.
-- Gerar e disponibilizar o APK final depois da validação e da liberação da rotina de publicação.
 - A refatoração de Publicar continua sendo a próxima etapa. Ela ainda não foi iniciada, porque a confirmação da persistência no backend e no aparelho está pendente.
