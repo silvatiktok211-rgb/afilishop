@@ -66,6 +66,8 @@ fun AccountScreen(
     padding: PaddingValues,
     onLogin: () -> Unit,
     onProfile: () -> Unit,
+    onCreatorAnalytics: () -> Unit,
+    onCompanyAnalytics: () -> Unit,
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
     onLives: () -> Unit,
@@ -332,6 +334,19 @@ fun AccountScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
+
+                    Button(
+                        onClick = onCreatorAnalytics,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(19.dp))
+                        Text(
+                            "Abrir Analytics do criador",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
@@ -413,6 +428,19 @@ fun AccountScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    Button(
+                        onClick = onCompanyAnalytics,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Default.BusinessCenter, null)
+                        Text(
+                            "Abrir painel da empresa",
+                            modifier = Modifier.padding(start = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
 
                     OutlinedButton(
                         onClick = onProfile,
