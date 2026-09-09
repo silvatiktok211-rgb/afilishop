@@ -157,7 +157,10 @@ fun VideosScreen(
         }
     }
     var videos by remember(creatorUserId) { mutableStateOf(initialVideos) }
-    var loading by remember(creatorUserId) { mutableStateOf(initialVideos.isEmpty()) }
+    var loading by remember(creatorUserId, startVideoId) {
+        mutableStateOf(initialVideos.isEmpty() || (startVideoId != null && initialVideos.none { it.id == startVideoId }))
+    }
+    var requestedVideoUnavailable by remember(creatorUserId, startVideoId) { mutableStateOf(false) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -213,12 +216,19 @@ fun VideosScreen(
         if (state.user != null) viewModel.loadVideoInteractions()
     }
 
-    LaunchedEffect(creatorUserId) {
+    LaunchedEffect(creatorUserId, startVideoId) {
         if (videos.isEmpty()) loading = true
-        val refreshedVideos = feedRepository.loadVideos(
+        var refreshedVideos = feedRepository.loadVideos(
             limit = if (creatorUserId == null) 40 else 100,
             creatorUserId = creatorUserId,
         )
+        // A saved/profile link can point outside the latest 40/100 feed items.
+        if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
+            val target = feedRepository.loadVideoById(startVideoId, creatorUserId)
+                ?: videos.firstOrNull { it.id == startVideoId }
+            if (target != null) refreshedVideos = listOf(target) + refreshedVideos
+            else requestedVideoUnavailable = true
+        }
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
             videos = if (creatorUserId == null) {
                 recommendationEngine.rank(refreshedVideos)
@@ -238,13 +248,17 @@ fun VideosScreen(
         return
     }
 
-    if (videos.isEmpty()) {
+    if (videos.isEmpty() || requestedVideoUnavailable) {
         Box(
             Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Nenhum vídeo publicado ainda.", color = Color.White)
+                Text(
+                    if (requestedVideoUnavailable) "Não foi possível abrir este vídeo. Tente novamente."
+                    else "Nenhum vídeo publicado ainda.",
+                    color = Color.White,
+                )
                 onBack?.let { back ->
                     TextButton(onClick = back, modifier = Modifier.padding(top = 8.dp)) { Text("Voltar") }
                 }
@@ -265,6 +279,7 @@ fun VideosScreen(
     Box(Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black)) {
         VerticalPager(
             state = pagerState,
+            key = { videos[it].id },
             modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 1,
         ) { page ->
@@ -296,7 +311,7 @@ fun VideosScreen(
                 },
                 onQualifiedView = {
                     if (viewedThisSession.add(video.id)) {
-                        viewModel.recordVideoView(video.id)
+                        viewModel.recordVideoView(video.id, video)
                         if (creatorUserId == null) {
                             recommendationEngine.recordWatch(video)
                             val keepThrough = (page + 1).coerceAtMost(videos.size)
@@ -422,18 +437,15 @@ private fun VideoFeedItem(
         }
     }
 
-    val currentVideo = state.videos.firstOrNull { it.id == video.id }
-        ?: state.profileVideos.firstOrNull { it.id == video.id }
-        ?: state.savedVideos.firstOrNull { it.id == video.id }
     val countOverride = state.videoCountOverrides[video.id]
     val liked = video.id in state.likedVideoIds
     val saved = video.id in state.savedVideoIds
     val likePending = video.id in state.pendingVideoLikeIds
     val savePending = video.id in state.pendingVideoSaveIds
-    val likes = countOverride?.likesCount ?: currentVideo?.likesCount ?: video.likesCount ?: 0
-    val comments = countOverride?.commentsCount ?: currentVideo?.commentsCount ?: video.commentsCount ?: 0
-    val saves = countOverride?.savesCount ?: currentVideo?.savesCount ?: video.savesCount ?: 0
-    val shares = countOverride?.sharesCount ?: currentVideo?.sharesCount ?: video.sharesCount
+    val likes = countOverride?.likesCount ?: video.likesCount ?: 0
+    val comments = countOverride?.commentsCount ?: video.commentsCount ?: 0
+    val saves = countOverride?.savesCount ?: video.savesCount ?: 0
+    val shares = countOverride?.sharesCount ?: video.sharesCount
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
@@ -558,7 +570,7 @@ private fun VideoFeedItem(
         runCatching {
             context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
         }.onSuccess {
-            viewModel.recordVideoShare(video.id)
+            viewModel.recordVideoShare(video.id, video)
         }
     }
 
@@ -577,13 +589,13 @@ private fun VideoFeedItem(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(video.id) {
+            .pointerInput(video.id, state.user?.id, liked, likePending) {
                 detectTapGestures(
                     onTap = { paused = !paused },
                     onDoubleTap = {
                         if (state.user != null) {
                             if (!liked && !likePending) {
-                                viewModel.toggleVideoLike(video.id)
+                                viewModel.toggleVideoLike(video.id, video)
                                 onPositiveSignal()
                             }
                             heartBurst = true
@@ -887,7 +899,7 @@ private fun VideoFeedItem(
                         onClick = {
                             if (state.user != null && !likePending) {
                                 val willLike = !liked
-                                viewModel.toggleVideoLike(video.id)
+                                viewModel.toggleVideoLike(video.id, video)
                                 if (willLike) onPositiveSignal()
                             }
                         },
@@ -922,7 +934,7 @@ private fun VideoFeedItem(
                     IconButton(
                         onClick = {
                             if (state.user != null && !savePending) {
-                                viewModel.toggleVideoSave(video.id)
+                                viewModel.toggleVideoSave(video.id, video)
                             }
                         },
                         enabled = state.user != null && !savePending,

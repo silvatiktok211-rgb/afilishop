@@ -25,7 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +69,7 @@ fun FavoritesScreen(
     val repository = remember { FavoriteProductsRepository(context) }
     var products by remember { mutableStateOf<List<Product>>(emptyList()) }
     var productsLoading by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableIntStateOf(PRODUCTS_TAB) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(PRODUCTS_TAB) }
 
     DisposableEffect(repository) {
         onDispose { repository.close() }
@@ -142,6 +143,19 @@ fun FavoritesScreen(
                 )
             }
 
+            if (selectedTab == VIDEOS_TAB && state.user != null) {
+                val message = state.videoActionMessage ?: state.savedVideosError
+                if (message != null) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text(message, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = {
+                            viewModel.clearVideoActionMessage()
+                            viewModel.loadSavedVideos()
+                        }) { Text("Tentar novamente") }
+                    }
+                }
+            }
+
             when {
                 selectedLoading -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -164,6 +178,8 @@ fun FavoritesScreen(
                     subtitle = "Toque no coração de um produto para encontrá-lo aqui depois.",
                 )
 
+                selectedTab == VIDEOS_TAB && state.savedVideos.isEmpty() && state.savedVideosError != null -> Unit
+
                 selectedTab == VIDEOS_TAB && state.savedVideos.isEmpty() -> FavoritesEmpty(
                     modifier = Modifier.fillMaxSize(),
                     icon = Icons.Default.Bookmark,
@@ -183,7 +199,7 @@ fun FavoritesScreen(
                 else -> SavedVideosGrid(
                     videos = state.savedVideos,
                     onVideo = onVideo,
-                    onRemove = viewModel::toggleVideoSave,
+                    onRemove = { viewModel.toggleVideoSave(it) },
                 )
             }
         }

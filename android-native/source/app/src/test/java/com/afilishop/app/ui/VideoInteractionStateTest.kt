@@ -70,6 +70,34 @@ class VideoInteractionStateTest {
     }
 
     @Test
+    fun videoLoadedOnlyByTheFeedKeepsItsExistingCount() {
+        val updated = AfiliShopUiState().withAdjustedVideoCounts(
+            videoId = video.id,
+            likesDelta = 1,
+            displayedVideo = video.copy(likesCount = 84),
+        )
+        assertEquals(85, updated.videoCountOverrides.getValue(video.id).likesCount)
+    }
+
+    @Test
+    fun failedRemovalRestoresVideoThatExistsOnlyInSavedList() {
+        val initial = AfiliShopUiState(savedVideos = listOf(video), savedVideoIds = setOf(video.id))
+        val removed = initial.withAdjustedVideoCounts(video.id, savesDelta = -1)
+            .withSavedVideoMembership(video.id, false)
+        val rolledBack = removed.withAdjustedVideoCounts(video.id, savesDelta = 1)
+            .withSavedVideoMembership(video.id, true, video)
+        assertEquals(video, rolledBack.savedVideos.single())
+    }
+
+    @Test
+    fun savingVideoOutsideTheHomeListImmediatelyAddsItWithUpdatedCount() {
+        val saved = AfiliShopUiState().withAdjustedVideoCounts(
+            video.id, savesDelta = 1, displayedVideo = video,
+        ).withSavedVideoMembership(video.id, true, video)
+        assertEquals(2, saved.savedVideos.single().savesCount)
+    }
+
+    @Test
     fun savedMembershipIsImmediateAndDeduplicated() {
         val initial = AfiliShopUiState(videos = listOf(video))
 

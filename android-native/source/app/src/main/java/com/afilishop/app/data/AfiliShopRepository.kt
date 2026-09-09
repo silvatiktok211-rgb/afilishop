@@ -452,35 +452,36 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
-    suspend fun loadSavedVideosSnapshot(userId: String, limit: Int = 100): List<SocialVideo>? {
+    suspend fun loadSavedVideosSnapshot(userId: String, limit: Int = Int.MAX_VALUE): List<SocialVideo>? {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
-            val savedIds = getTable<VideoLikeRow>(
+            val savedIds = getAllTable<VideoLikeRow>(
                 "video_saves",
                 mapOf(
                     "select" to "video_id",
                     "user_id" to "eq.$userId",
-                    "order" to "created_at.desc",
-                    "limit" to limit.coerceIn(1, 200).toString(),
+                    "order" to "created_at.desc,video_id.asc",
                 ),
-            ).map(VideoLikeRow::videoId)
+            ).map(VideoLikeRow::videoId).distinct().take(limit.coerceAtLeast(1))
             if (savedIds.isEmpty()) return@runCatching emptyList()
 
-            val videos = getTable<SocialVideo>(
-                "social_videos",
-                mapOf(
-                    "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-                    "id" to "in.(${savedIds.joinToString(",")})",
-                    "is_active" to "eq.true",
-                    "limit" to savedIds.size.toString(),
-                ),
-            )
+            val videos = savedIds.chunked(100).flatMap { batch ->
+                getTable<SocialVideo>(
+                    "social_videos",
+                    mapOf(
+                        "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                        "id" to "in.(${batch.joinToString(",")})",
+                        "is_active" to "eq.true",
+                        "limit" to batch.size.toString(),
+                    ),
+                )
+            }
             val videosById = attachVideoProfiles(videos).associateBy(SocialVideo::id)
             savedIds.mapNotNull(videosById::get)
         }.getOrNull()
     }
 
-    suspend fun loadSavedVideos(userId: String, limit: Int = 100): List<SocialVideo> =
+    suspend fun loadSavedVideos(userId: String, limit: Int = Int.MAX_VALUE): List<SocialVideo> =
         loadSavedVideosSnapshot(userId, limit).orEmpty()
 
     suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
@@ -679,7 +680,7 @@ class AfiliShopRepository(context: Context) {
         return runCatching {
             getAllTable<VideoLikeRow>(
                 "video_likes",
-                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                mapOf("select" to "video_id", "user_id" to "eq.$userId", "order" to "video_id.asc"),
                 pageSize = 500,
             ).map(VideoLikeRow::videoId).toSet()
         }.getOrNull()
@@ -693,7 +694,7 @@ class AfiliShopRepository(context: Context) {
         return runCatching {
             getAllTable<VideoLikeRow>(
                 "video_saves",
-                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                mapOf("select" to "video_id", "user_id" to "eq.$userId", "order" to "video_id.asc"),
                 pageSize = 500,
             ).map(VideoLikeRow::videoId).toSet()
         }.getOrNull()
@@ -1192,7 +1193,7 @@ class AfiliShopRepository(context: Context) {
         return response.status.value in 200..299
     }
 
-    private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean {
+    private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean = videoEventResult {
         val response = client.post("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
             bearerAuth(session?.accessToken ?: anonKey)
@@ -1200,7 +1201,7 @@ class AfiliShopRepository(context: Context) {
             header("Prefer", "return=minimal")
             setBody(wireJson.encodeToString(payload))
         }
-        return response.status.value in 200..299
+        response.status.value in 200..299
     }
 
     private suspend inline fun <reified T> upsertTable(table: String, payload: T, onConflict: String): Boolean = postTable(table, payload, onConflict)

@@ -68,6 +68,7 @@ data class AfiliShopUiState(
     val savedVideoIds: Set<String> = emptySet(),
     val savedVideos: List<SocialVideo> = emptyList(),
     val isSavedVideosLoading: Boolean = false,
+    val savedVideosError: String? = null,
     val pendingVideoLikeIds: Set<String> = emptySet(),
     val pendingVideoSaveIds: Set<String> = emptySet(),
     val videoCountOverrides: Map<String, VideoCountsRow> = emptyMap(),
@@ -118,8 +119,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val siteSyncMutex = Mutex()
     private var mediaUploadJob: Job? = null
     private var socialProfileLoadJob: Job? = null
-    private var videoInteractionSnapshotRevision: Long = 0L
-    private val videoCountRevisions = mutableMapOf<String, Long>()
+    private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
@@ -369,21 +369,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
     }
 
-    private fun bumpVideoCountRevision(videoId: String): Long {
-        val next = (videoCountRevisions[videoId] ?: 0L) + 1L
-        videoCountRevisions[videoId] = next
-        return next
-    }
-
-    fun toggleVideoLike(videoId: String) {
+    fun toggleVideoLike(videoId: String, displayedVideo: SocialVideo? = null) {
         val current = _uiState.value
         val userId = current.user?.id ?: return
         if (videoId.isBlank() || videoId in current.pendingVideoLikeIds) return
 
         val wasLiked = videoId in current.likedVideoIds
         val shouldLike = !wasLiked
-        videoInteractionSnapshotRevision += 1L
-        val countRevision = bumpVideoCountRevision(videoId)
+        val write = videoInteractions.begin(videoId, userId, membership = true)
         _uiState.update { state ->
             state.copy(
                 likedVideoIds = if (shouldLike) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
@@ -392,11 +385,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             ).withAdjustedVideoCounts(
                 videoId = videoId,
                 likesDelta = if (shouldLike) 1 else -1,
+                displayedVideo = displayedVideo,
             )
         }
 
         viewModelScope.launch {
-            repository.setVideoLike(userId, videoId, shouldLike)
+            val result = repository.setVideoLike(userId, videoId, shouldLike)
+            if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
+            result
                 .onSuccess { confirmedLiked ->
                     _uiState.update { state ->
                         val corrected = state.copy(
@@ -416,7 +412,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             )
                         }
                     }
-                    refreshVideoCounts(videoId, countRevision)
                 }
                 .onFailure { error ->
                     _uiState.update { state ->
@@ -431,18 +426,24 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         )
                     }
                 }
+            refreshVideoCounts(videoId)
+            if (videoInteractions.isCurrent(write.session, _uiState.value.user?.id)) loadVideoInteractions()
         }
     }
 
-    fun toggleVideoSave(videoId: String) {
+    fun toggleVideoSave(videoId: String, displayedVideo: SocialVideo? = null) {
         val current = _uiState.value
         val userId = current.user?.id ?: return
         if (videoId.isBlank() || videoId in current.pendingVideoSaveIds) return
 
         val wasSaved = videoId in current.savedVideoIds
         val shouldSave = !wasSaved
-        videoInteractionSnapshotRevision += 1L
-        val countRevision = bumpVideoCountRevision(videoId)
+        // Retain the item even when this is the only list containing the video.
+        val originalVideo = current.savedVideos.firstOrNull { it.id == videoId }
+            ?: displayedVideo
+            ?: current.videos.firstOrNull { it.id == videoId }
+            ?: current.profileVideos.firstOrNull { it.id == videoId }
+        val write = videoInteractions.begin(videoId, userId, membership = true)
         _uiState.update { state ->
             state.copy(
                 savedVideoIds = if (shouldSave) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
@@ -451,11 +452,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             ).withAdjustedVideoCounts(
                 videoId = videoId,
                 savesDelta = if (shouldSave) 1 else -1,
-            ).withSavedVideoMembership(videoId, shouldSave)
+                displayedVideo = originalVideo,
+            ).withSavedVideoMembership(videoId, shouldSave, originalVideo)
         }
 
         viewModelScope.launch {
-            repository.setVideoSave(userId, videoId, shouldSave)
+            val result = repository.setVideoSave(userId, videoId, shouldSave)
+            if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
+            result
                 .onSuccess { confirmedSaved ->
                     _uiState.update { state ->
                         val corrected = state.copy(
@@ -465,7 +469,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                                 state.savedVideoIds - videoId
                             },
                             pendingVideoSaveIds = state.pendingVideoSaveIds - videoId,
-                        ).withSavedVideoMembership(videoId, confirmedSaved)
+                        ).withSavedVideoMembership(videoId, confirmedSaved, originalVideo)
                         if (confirmedSaved == shouldSave) {
                             corrected
                         } else {
@@ -475,7 +479,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             )
                         }
                     }
-                    refreshVideoCounts(videoId, countRevision)
                 }
                 .onFailure { error ->
                     _uiState.update { state ->
@@ -487,15 +490,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         ).withAdjustedVideoCounts(
                             videoId = videoId,
                             savesDelta = if (shouldSave) -1 else 1,
-                        ).withSavedVideoMembership(videoId, wasSaved)
+                        ).withSavedVideoMembership(videoId, wasSaved, originalVideo)
                     }
                 }
+            refreshVideoCounts(videoId)
+            if (videoInteractions.isCurrent(write.session, _uiState.value.user?.id)) loadVideoInteractions()
         }
     }
 
     fun loadVideoInteractions() {
         val userId = _uiState.value.user?.id ?: return
-        val snapshotRevision = videoInteractionSnapshotRevision
+        val snapshot = videoInteractions.snapshot(userId)
         _uiState.update { it.copy(isSavedVideosLoading = true) }
         viewModelScope.launch {
             val snapshots = coroutineScope {
@@ -505,13 +510,18 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 Triple(liked.await(), saved.await(), savedVideos.await())
             }
             _uiState.update { state ->
-                if (state.user?.id != userId || snapshotRevision != videoInteractionSnapshotRevision) {
+                if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
+                    state
+                } else if (!videoInteractions.canApply(snapshot, state.user?.id)) {
                     state.copy(isSavedVideosLoading = false)
                 } else {
                     state.copy(
                         likedVideoIds = snapshots.first ?: state.likedVideoIds,
                         savedVideoIds = snapshots.second ?: state.savedVideoIds,
                         savedVideos = snapshots.third ?: state.savedVideos,
+                        savedVideosError = if (snapshots.second == null || snapshots.third == null) {
+                            "Não foi possível atualizar os vídeos salvos. Tente novamente."
+                        } else null,
                         isSavedVideosLoading = false,
                     )
                 }
@@ -521,18 +531,23 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadSavedVideos() {
         val userId = _uiState.value.user?.id ?: return
-        val snapshotRevision = videoInteractionSnapshotRevision
+        val snapshot = videoInteractions.snapshot(userId)
         _uiState.update { it.copy(isSavedVideosLoading = true) }
         viewModelScope.launch {
             val ids = repository.loadSavedVideoIdsSnapshot(userId)
             val videos = repository.loadSavedVideosSnapshot(userId)
             _uiState.update { state ->
-                if (state.user?.id != userId || snapshotRevision != videoInteractionSnapshotRevision) {
+                if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
+                    state
+                } else if (!videoInteractions.canApply(snapshot, state.user?.id)) {
                     state.copy(isSavedVideosLoading = false)
                 } else {
                     state.copy(
                         savedVideoIds = ids ?: state.savedVideoIds,
                         savedVideos = videos ?: state.savedVideos,
+                        savedVideosError = if (ids == null || videos == null) {
+                            "Não foi possível atualizar os vídeos salvos. Tente novamente."
+                        } else null,
                         isSavedVideosLoading = false,
                     )
                 }
@@ -542,51 +557,55 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun refreshVideoInteractionCounts(videoId: String) {
         if (videoId.isBlank()) return
-        val expectedRevision = videoCountRevisions[videoId] ?: 0L
-        viewModelScope.launch { refreshVideoCounts(videoId, expectedRevision) }
+        viewModelScope.launch { refreshVideoCounts(videoId) }
     }
 
     /** Traz do banco os números reais do vídeo para o app nunca voltar a zero. */
-    private suspend fun refreshVideoCounts(
-        videoId: String,
-        expectedRevision: Long = videoCountRevisions[videoId] ?: 0L,
-    ) {
+    private suspend fun refreshVideoCounts(videoId: String) {
+        val snapshot = videoInteractions.counts(videoId, _uiState.value.user?.id)
+        if (!videoInteractions.canApply(snapshot, _uiState.value.user?.id)) return
         val counts = repository.loadVideoCounts(videoId) ?: return
-        if ((videoCountRevisions[videoId] ?: 0L) != expectedRevision) return
-        _uiState.update { state -> state.withVideoCounts(counts) }
+        _uiState.update { state ->
+            if (videoInteractions.canApply(snapshot, state.user?.id)) state.withVideoCounts(counts)
+            else state
+        }
     }
 
-    fun recordVideoShare(videoId: String) {
+    fun recordVideoShare(videoId: String, displayedVideo: SocialVideo? = null) {
         // Compartilhar continua disponível sem login, mas a tabela de métricas
         // aceita somente eventos autenticados. Evita exibir um falso erro após o chooser.
         if (videoId.isBlank() || _uiState.value.user == null) return
-        val countRevision = bumpVideoCountRevision(videoId)
+        val write = videoInteractions.begin(videoId, _uiState.value.user?.id, membership = false)
         _uiState.update { state ->
             state.copy(videoActionMessage = null)
-                .withAdjustedVideoCounts(videoId = videoId, sharesDelta = 1)
+                .withAdjustedVideoCounts(videoId = videoId, sharesDelta = 1, displayedVideo = displayedVideo)
         }
         viewModelScope.launch {
-            if (repository.recordVideoShare(videoId)) {
-                refreshVideoCounts(videoId, countRevision)
-            } else {
+            val recorded = repository.recordVideoShare(videoId)
+            if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
+            if (!recorded) {
                 _uiState.update { state ->
                     state.copy(videoActionMessage = "Não foi possível registrar o compartilhamento.")
                         .withAdjustedVideoCounts(videoId = videoId, sharesDelta = -1)
                 }
             }
+            refreshVideoCounts(videoId)
         }
     }
 
-    fun recordVideoView(videoId: String) {
+    fun recordVideoView(videoId: String, displayedVideo: SocialVideo? = null) {
         if (videoId.isBlank()) return
-        val countRevision = bumpVideoCountRevision(videoId)
-        _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = 1) }
+        val write = videoInteractions.begin(videoId, _uiState.value.user?.id, membership = false)
+        _uiState.update { state ->
+            state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = 1, displayedVideo = displayedVideo)
+        }
         viewModelScope.launch {
-            if (repository.recordVideoView(videoId)) {
-                refreshVideoCounts(videoId, countRevision)
-            } else {
+            val recorded = repository.recordVideoView(videoId)
+            if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
+            if (!recorded) {
                 _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = -1) }
             }
+            refreshVideoCounts(videoId)
         }
     }
 
@@ -1042,7 +1061,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
-        val snapshotRevision = videoInteractionSnapshotRevision
+        val snapshot = videoInteractions.snapshot(userId)
         _uiState.update { it.copy(isSavedVideosLoading = true) }
         viewModelScope.launch {
             val account = coroutineScope {
@@ -1078,10 +1097,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 )
             }
             _uiState.update { state ->
-                if (state.user?.id != userId) {
+                if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
                     state
                 } else {
-                    val interactionsAreCurrent = snapshotRevision == videoInteractionSnapshotRevision
+                    val interactionsAreCurrent = videoInteractions.canApply(snapshot, state.user?.id)
                     state.copy(
                         likedVideoIds = if (interactionsAreCurrent) {
                             account.likedVideoIds ?: state.likedVideoIds
@@ -1338,8 +1357,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun signOut() {
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
-        videoInteractionSnapshotRevision += 1L
-        videoCountRevisions.clear()
+        videoInteractions.reset()
         viewModelScope.launch {
             repository.signOut()
             _uiState.update {
@@ -1355,6 +1373,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     likedVideoIds = emptySet(),
                     savedVideoIds = emptySet(),
                     savedVideos = emptyList(),
+                    savedVideosError = null,
                     isSavedVideosLoading = false,
                     pendingVideoLikeIds = emptySet(),
                     pendingVideoSaveIds = emptySet(),
@@ -1431,8 +1450,10 @@ internal fun AfiliShopUiState.withAdjustedVideoCounts(
     savesDelta: Int = 0,
     sharesDelta: Int = 0,
     viewsDelta: Int = 0,
+    displayedVideo: SocialVideo? = null,
 ): AfiliShopUiState {
-    val sourceVideo = savedVideos.firstOrNull { it.id == videoId }
+    val sourceVideo = displayedVideo?.takeIf { it.id == videoId }
+        ?: savedVideos.firstOrNull { it.id == videoId }
         ?: videos.firstOrNull { it.id == videoId }
         ?: profileVideos.firstOrNull { it.id == videoId }
     val current = videoCountOverrides[videoId] ?: VideoCountsRow(
@@ -1478,11 +1499,14 @@ internal fun AfiliShopUiState.withVideoCounts(counts: VideoCountsRow): AfiliShop
 internal fun AfiliShopUiState.withSavedVideoMembership(
     videoId: String,
     saved: Boolean,
+    retainedVideo: SocialVideo? = null,
 ): AfiliShopUiState {
     if (!saved) return copy(savedVideos = savedVideos.filterNot { it.id == videoId })
     if (savedVideos.any { it.id == videoId }) return this
-    val video = videos.firstOrNull { it.id == videoId }
+    val video = retainedVideo?.takeIf { it.id == videoId }
+        ?: videos.firstOrNull { it.id == videoId }
         ?: profileVideos.firstOrNull { it.id == videoId }
         ?: return this
-    return copy(savedVideos = listOf(video) + savedVideos)
+    val updated = copy(savedVideos = listOf(video) + savedVideos)
+    return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }

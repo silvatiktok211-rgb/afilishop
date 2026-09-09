@@ -38,7 +38,14 @@ class VideoFeedRepository {
         expectSuccess = false
     }
 
-    suspend fun loadVideos(limit: Int = 40, creatorUserId: String? = null): List<SocialVideo> {
+    suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
+        if (videoId.isBlank()) null else loadVideos(1, creatorUserId, videoId).firstOrNull()
+
+    suspend fun loadVideos(
+        limit: Int = 40,
+        creatorUserId: String? = null,
+        videoId: String? = null,
+    ): List<SocialVideo> {
         if (!configured) return emptyList()
 
         return runCatching {
@@ -50,6 +57,7 @@ class VideoFeedRepository {
                     "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 )
                 url.parameters.append("is_active", "eq.true")
+                videoId?.let { url.parameters.append("id", "eq.$it") }
                 creatorUserId?.takeIf { it.isNotBlank() }?.let {
                     url.parameters.append("user_id", "eq.$it")
                 }
