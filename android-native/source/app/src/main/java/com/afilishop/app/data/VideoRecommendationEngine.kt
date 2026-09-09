@@ -13,6 +13,9 @@ import kotlin.math.absoluteValue
  * - interesse continua pesando mais do que aleatoriedade;
  * - vídeos vistos recentemente recebem penalidade para não repetir a abertura;
  * - cada nova sessão ganha uma rotação leve e estável, sem ficar pulando enquanto a pessoa rola;
+ * - campanhas pagas entram em posições controladas e nunca substituem o feed inteiro;
+ * - empresa pode ganhar presença entre os primeiros vídeos, sem ficar sempre em primeiro;
+ * - impulsionamento pessoal entra em intervalos de conteúdo orgânico;
  * - o vídeo atual nunca é movido; a tela reordena apenas os próximos itens.
  */
 class VideoRecommendationEngine(
@@ -30,7 +33,9 @@ class VideoRecommendationEngine(
         preferences.edit()
             .putLong(recentWatchKey(video.id), System.currentTimeMillis())
             .apply()
-        addSignals(video, multiplier = 1f)
+        // Uma impressão paga, sozinha, não deve ensinar ao algoritmo que aquele
+        // nicho é preferência do usuário. Curtida continua sendo sinal explícito.
+        if (!video.isPromoted) addSignals(video, multiplier = 1f)
     }
 
     fun recordLike(video: SocialVideo) {
@@ -40,6 +45,16 @@ class VideoRecommendationEngine(
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
 
+        val promoted = videos.filter(SocialVideo::isPromoted).distinctBy(SocialVideo::id)
+        val organic = videos.filterNot(SocialVideo::isPromoted).distinctBy(SocialVideo::id)
+        val rankedOrganic = rankOrganic(organic)
+        if (promoted.isEmpty()) return rankedOrganic
+        if (rankedOrganic.isEmpty()) return promoted
+        return injectPromotions(rankedOrganic, promoted)
+    }
+
+    private fun rankOrganic(videos: List<SocialVideo>): List<SocialVideo> {
+        if (videos.size < 2) return videos
         val scored = videos.mapIndexed { index, video ->
             val interest = topics(video)
                 .sumOf { signalScore(it).toDouble() }
@@ -60,6 +75,52 @@ class VideoRecommendationEngine(
                     .thenBy { it.originalIndex },
             )
             .map(RankedVideo::video)
+    }
+
+    private fun injectPromotions(
+        organic: List<SocialVideo>,
+        promoted: List<SocialVideo>,
+    ): List<SocialVideo> {
+        val result = organic.toMutableList()
+        val ordered = promoted.sortedWith(
+            compareBy<SocialVideo> { recentWatchPenalty(it.id) }
+                .thenByDescending { explorationScore("boost:${it.boostCampaignId}:${it.id}") },
+        )
+        val business = ordered.filter { it.promotionType == "business" }
+        val creator = ordered.filter { it.promotionType == "creator" }
+
+        // Uma campanha empresarial pode aparecer cedo, mas varia entre a segunda
+        // e a terceira posição para não transformar toda abertura em propaganda.
+        business.firstOrNull()?.let { ad ->
+            val earlyWindow = minOf(2, result.size)
+            val position = 1 + (sessionHash(ad.id) % earlyWindow.coerceAtLeast(1))
+            insertPromotion(result, ad, position)
+        }
+
+        // Demais empresas aparecem com baixa frequência, mantendo pelo menos
+        // vários conteúdos orgânicos entre anúncios.
+        business.drop(1).take(2).forEachIndexed { index, ad ->
+            val base = 10 + index * 11 + (sessionHash(ad.id) % 3)
+            insertPromotion(result, ad, base)
+        }
+
+        // Usuário comum compra alcance amplo, não o topo permanente do feed.
+        // A posição varia entre aproximadamente 5 e 7 itens orgânicos.
+        creator.take(4).forEachIndexed { index, ad ->
+            val gap = 5 + (sessionHash(ad.id) % 3)
+            val base = gap + index * 7
+            insertPromotion(result, ad, base)
+        }
+
+        return result
+    }
+
+    private fun insertPromotion(result: MutableList<SocialVideo>, video: SocialVideo, requestedIndex: Int) {
+        if (result.any { it.id == video.id }) return
+        var index = requestedIndex.coerceIn(0, result.size)
+        if (index > 0 && result.getOrNull(index - 1)?.isPromoted == true) index++
+        if (result.getOrNull(index)?.isPromoted == true) index++
+        result.add(index.coerceAtMost(result.size), video)
     }
 
     private fun addSignals(video: SocialVideo, multiplier: Float) {
@@ -97,6 +158,9 @@ class VideoRecommendationEngine(
         val mixed = "$viewerKey:$videoId:$sessionSalt".hashCode().absoluteValue
         return (mixed % 1_000) / 1_000f * 8f
     }
+
+    private fun sessionHash(value: String): Int =
+        "$viewerKey:$value:$sessionSalt".hashCode().absoluteValue
 
     private fun topics(video: SocialVideo): Set<String> {
         val result = linkedSetOf<String>()
