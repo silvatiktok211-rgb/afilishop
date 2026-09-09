@@ -594,20 +594,41 @@ export async function resolveCatalog(catalogId: string, seed: Record<string, any
 export async function resolveCatalogByTitle(
   title: string,
   seed: Record<string, any> = {},
+  expectedItemId = "",
 ): Promise<VipResolvedProduct | null> {
   const query = String(title || "").trim().slice(0, 200);
   if (tokens(query).length < 2) return null;
+  const wanted = normalizeMLB(expectedItemId);
   const data = await mlJson(`/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=10`);
   const rows = Array.isArray(data?.results) ? data.results : [];
   const ranked = rows
     .map((row: any) => ({ row, score: relevance(String(row?.name || ""), query) }))
     .filter((x: any) => x.score >= 45)
     .sort((a: any, b: any) => b.score - a.score)
-    .slice(0, 3);
+    .slice(0, wanted ? 6 : 3);
 
   for (const { row } of ranked) {
     const catalogId = normalizeMLB(row?.id || row?.catalog_product_id);
     if (!catalogId) continue;
+
+    if (wanted) {
+      // Só aceita o catálogo que realmente contém o anúncio do link do usuário,
+      // para nunca mostrar preço de outro produto.
+      const [product, offersPayload] = await Promise.all([
+        mlJson(`/products/${catalogId}`),
+        mlJson(`/products/${catalogId}/items?limit=50`),
+      ]);
+      const list = Array.isArray(offersPayload?.results) ? offersPayload.results : [];
+      const offer = list.find((row: any) => normalizeMLB(row?.item_id || row?.id) === wanted);
+      if (!offer) continue;
+      const built = productFromCatalogOffer(product, offer, catalogId, {
+        ...seed,
+        images: Array.isArray(product?.pictures) ? product.pictures.map((p: any) => p?.secure_url || p?.url).filter(Boolean) : seed?.images,
+      });
+      if (built) return built;
+      continue;
+    }
+
     const product = await resolveCatalog(catalogId, seed);
     if (product) return product;
   }
