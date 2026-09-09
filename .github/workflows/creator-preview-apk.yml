@@ -18,19 +18,73 @@ jobs:
       run:
         working-directory: android-native/source
     steps:
-      - name: Checkout
+      - name: Checkout exact feature branch
         uses: actions/checkout@v4
+
+      - name: Configure same public backend as the site
+        run: |
+          set -euo pipefail
+          read_env_value() {
+            local value
+            value="$(sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"
+            value="${value%\"}"
+            value="${value#\'}"
+            value="${value%\'}"
+            printf '%s' "$value"
+          }
+
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          if [ -z "$supabase_url" ]; then supabase_url="$(read_env_value VITE_SUPABASE_URL)"; fi
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          if [ -z "$supabase_key" ]; then supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"; fi
+          if [ -z "$supabase_key" ]; then supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"; fi
+
+          test -n "$supabase_url"
+          test -n "$supabase_key"
+          [[ "$supabase_url" == https://* ]]
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+
       - name: Make Gradle executable
         run: chmod +x ./gradlew
-      - name: Build preview APK
-        run: ./gradlew assembleDebug --stacktrace
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AfiliShop-latest-test
-          path: android-native/source/app/build/outputs/apk/debug/*.apk
+
+      - name: Compile and test current Android app
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Verify APK and prepare direct install package
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/debug -type f -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          test -s "$apk"
+          unzip -t "$apk" >/dev/null
+          cp "$apk" ../../AfiliShop-Atualizado-v1.4.12.apk
+          sha256sum ../../AfiliShop-Atualizado-v1.4.12.apk
+          ls -lh ../../AfiliShop-Atualizado-v1.4.12.apk
+
+      - name: Publish stable test download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          tag="afilishop-test-v1.4.12-current"
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$tag" \
+            "AfiliShop-Atualizado-v1.4.12.apk#AfiliShop Android 1.4.12 teste" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AfiliShop Android 1.4.12 - teste atualizado" \
+            --notes "APK de teste gerado diretamente do commit atual da branch feat/creator-analytics-dashboard, com câmera/prévia, separação de conta, verificação social e painéis de criador/empresa atualmente implementados." \
+            --prerelease
