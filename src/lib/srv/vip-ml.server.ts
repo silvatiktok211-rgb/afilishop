@@ -811,8 +811,15 @@ export async function searchMercadoLivreByName(query: string): Promise<VipResolv
       rating: row?.reviews?.rating_average,
       rating_count: row?.reviews?.total,
     };
-    if (itemId) return resolveItem(itemId, seed);
-    if (catalogId) return resolveCatalog(catalogId, seed);
+    if (itemId) {
+      const direct = await resolveItem(itemId, seed);
+      if (direct) return direct;
+    }
+    if (catalogId) {
+      const fromCatalog = await resolveCatalog(catalogId, seed);
+      if (fromCatalog) return fromCatalog;
+    }
+    if (seed.title) return resolveCatalogByTitle(String(seed.title), seed);
     return null;
   }));
 
