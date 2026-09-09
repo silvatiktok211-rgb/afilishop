@@ -40,6 +40,7 @@ import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.model.VideoCommentInsert
 import com.afilishop.app.model.VideoLikeRow
+import com.afilishop.app.model.VideoCountsRow
 import com.afilishop.app.model.PlayBillingActivationRequest
 import com.afilishop.app.model.ProfileUpdatePayload
 import com.afilishop.app.model.RefreshTokenRequest
