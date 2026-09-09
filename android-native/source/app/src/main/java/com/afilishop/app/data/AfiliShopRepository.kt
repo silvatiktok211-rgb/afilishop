@@ -162,6 +162,8 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(BundledContentSnapshot())
     }
 
+    private val videoMembershipRequests = VideoMembershipRequests(client, supabaseUrl, anonKey)
+
     var session: AuthSession? = null
         private set
 
@@ -706,18 +708,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun setVideoSave(userId: String, videoId: String, saved: Boolean): Result<Boolean> = runCatching {
         require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para salvar o vídeo." }
         require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
-        val filters = mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")
-        val exists = getTable<VideoLikeRow>(
-            "video_saves",
-            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
-        ).isNotEmpty()
-        val changed = when {
-            saved && !exists -> postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
-            !saved && exists -> deleteTable("video_saves", filters)
-            else -> true
-        }
-        if (!changed) error("Não foi possível atualizar os vídeos salvos.")
-        saved
+        videoMembershipRequests.set("video_saves", userId, videoId, saved, session!!.accessToken)
     }
 
     suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
@@ -746,18 +737,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun setVideoLike(userId: String, videoId: String, liked: Boolean): Result<Boolean> = runCatching {
         require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para curtir o vídeo." }
         require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
-        val filters = mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")
-        val exists = getTable<VideoLikeRow>(
-            "video_likes",
-            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
-        ).isNotEmpty()
-        val changed = when {
-            liked && !exists -> postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
-            !liked && exists -> deleteTable("video_likes", filters)
-            else -> true
-        }
-        if (!changed) error("Não foi possível atualizar a curtida.")
-        liked
+        videoMembershipRequests.set("video_likes", userId, videoId, liked, session!!.accessToken)
     }
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {

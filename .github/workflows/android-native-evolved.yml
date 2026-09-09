@@ -234,7 +234,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.9"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.10"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -568,8 +568,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 20",
-              'versionName "1.4.9"',
+              "versionCode 21",
+              'versionName "1.4.10"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -822,26 +822,28 @@ jobs:
           PY
 
       - name: Publish installable APK as a private prerelease asset
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.9.apk"
-          tag="android-native-v1.4.9"
+          asset="AfiliShop-Final-v1.4.10.apk"
+          tag="android-native-v1.4.10"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.9 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v1.4.10 preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.9 preview" \
-              --title "AfiliShop Android v1.4.9" \
-              --notes "Correção controlada do feed nativo: curtida e salvamento persistentes, contadores reconciliados, compartilhamentos registrados e lista de vídeos salvos com abertura exata. O pacote oficial com.afilishop.app só é assinado pela chave protegida de upload." \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.10 preview" \
+              --title "AfiliShop Android v1.4.10" \
+              --target "$GITHUB_SHA" \
+              --notes "Cliente Android com gravações idempotentes e confirmação de curtidas e salvos no servidor. A falha SQL das notificações depende da aplicação de 20260909180000_fix_video_engagement_notification_columns.sql no backend existente; este APK não aplica migrações. Pacote de teste com.afilishop.app.debug, versão 1.4.10." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.9.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.10.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -857,7 +859,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.9-preview
+          name: afilishop-native-v1.4.10-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

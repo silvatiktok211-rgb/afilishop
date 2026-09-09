@@ -53,8 +53,8 @@ android {
         applicationId "com.afilishop.app"
         minSdk 26
         targetSdk 36
-        versionCode 20
-        versionName "1.4.9"
+        versionCode 21
+        versionName "1.4.10"
 
         def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
         def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
@@ -186,5 +186,6 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
     testImplementation "junit:junit:4.13.2"
+    testImplementation "io.ktor:ktor-client-mock:3.1.2"
     testImplementation "org.jetbrains.kotlin:kotlin-test:2.0.21"
 }
