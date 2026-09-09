@@ -48,7 +48,7 @@ def main():
           id uuid PRIMARY KEY, user_id uuid NOT NULL, likes_count integer DEFAULT 0,
           saves_count integer DEFAULT 0, updated_at timestamptz DEFAULT now()
         );
-        CREATE TYPE public.notification_type AS ENUM ('video_like', 'video_comment', 'video_reply', 'video_save');
+        CREATE TYPE public.notification_type AS ENUM ('admin', 'video_like', 'video_comment', 'video_reply', 'video_save');
     """)
     notifications = migration("20260506174855")
     sql("CREATE TABLE public.notifications (" + notifications.split("CREATE TABLE public.notifications (")[1].split("CREATE INDEX idx_notifications_user")[0])

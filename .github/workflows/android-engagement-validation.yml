@@ -2,7 +2,7 @@ name: Android engagement validation
 
 on:
   push:
-    branches: [codex/fix-video-engagement-concurrency]
+    branches: [codex/fix-video-engagement-concurrency, codex/video-persistence-and-publishing]
   workflow_dispatch:
 
 permissions:
