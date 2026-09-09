@@ -4,10 +4,16 @@ import android.content.Context
 import com.afilishop.app.model.SocialVideo
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.absoluteValue
 
 /**
  * Ordena somente o feed "Para você" usando sinais leves mantidos por conta.
- * O vídeo atual nunca é movido; a tela reordena apenas os próximos itens.
+ *
+ * Regras principais:
+ * - interesse continua pesando mais do que aleatoriedade;
+ * - vídeos vistos recentemente recebem penalidade para não repetir a abertura;
+ * - cada nova sessão ganha uma rotação leve e estável, sem ficar pulando enquanto a pessoa rola;
+ * - o vídeo atual nunca é movido; a tela reordena apenas os próximos itens.
  */
 class VideoRecommendationEngine(
     context: Context,
@@ -18,8 +24,12 @@ class VideoRecommendationEngine(
         Context.MODE_PRIVATE,
     )
     private val viewerKey = viewerId?.takeIf { it.isNotBlank() } ?: "guest"
+    private val sessionSalt = System.nanoTime()
 
     fun recordWatch(video: SocialVideo) {
+        preferences.edit()
+            .putLong(recentWatchKey(video.id), System.currentTimeMillis())
+            .apply()
         addSignals(video, multiplier = 1f)
     }
 
@@ -29,12 +39,26 @@ class VideoRecommendationEngine(
 
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
+
         val scored = videos.mapIndexed { index, video ->
-            RankedVideo(index, video, topics(video).sumOf { signalScore(it).toDouble() }.toFloat())
+            val interest = topics(video)
+                .sumOf { signalScore(it).toDouble() }
+                .toFloat()
+            val recentPenalty = recentWatchPenalty(video.id)
+            val exploration = explorationScore(video.id)
+            val freshness = ((videos.size - index).coerceAtLeast(0) / videos.size.toFloat()) * 2.5f
+            RankedVideo(
+                originalIndex = index,
+                video = video,
+                score = interest + exploration + freshness - recentPenalty,
+            )
         }
-        if (scored.none { it.score > 0f }) return videos
+
         return scored
-            .sortedWith(compareByDescending<RankedVideo> { it.score }.thenBy { it.originalIndex })
+            .sortedWith(
+                compareByDescending<RankedVideo> { it.score }
+                    .thenBy { it.originalIndex },
+            )
             .map(RankedVideo::video)
     }
 
@@ -50,6 +74,28 @@ class VideoRecommendationEngine(
             editor.putFloat(preferenceKey(topic), next)
         }
         editor.apply()
+    }
+
+    private fun recentWatchPenalty(videoId: String): Float {
+        val watchedAt = preferences.getLong(recentWatchKey(videoId), 0L)
+        if (watchedAt <= 0L) return 0f
+        val ageMillis = (System.currentTimeMillis() - watchedAt).coerceAtLeast(0L)
+        return when {
+            ageMillis < TWO_HOURS_MS -> 140f
+            ageMillis < ONE_DAY_MS -> 70f
+            ageMillis < THREE_DAYS_MS -> 22f
+            ageMillis < SEVEN_DAYS_MS -> 7f
+            else -> 0f
+        }
+    }
+
+    /**
+     * Pequena exploração por sessão. O mesmo vídeo mantém a pontuação durante a sessão,
+     * mas uma nova abertura do feed recebe outra rotação.
+     */
+    private fun explorationScore(videoId: String): Float {
+        val mixed = "$viewerKey:$videoId:$sessionSalt".hashCode().absoluteValue
+        return (mixed % 1_000) / 1_000f * 8f
     }
 
     private fun topics(video: SocialVideo): Set<String> {
@@ -78,6 +124,8 @@ class VideoRecommendationEngine(
 
     private fun preferenceKey(topic: String): String = "$viewerKey:$topic"
 
+    private fun recentWatchKey(videoId: String): String = "$viewerKey:recent_video:$videoId"
+
     private fun normalize(value: String): String = Normalizer
         .normalize(value.lowercase(Locale("pt", "BR")), Normalizer.Form.NFD)
         .replace(Regex("\\p{Mn}+"), "")
@@ -89,6 +137,11 @@ class VideoRecommendationEngine(
     )
 
     private companion object {
+        const val TWO_HOURS_MS = 2L * 60L * 60L * 1_000L
+        const val ONE_DAY_MS = 24L * 60L * 60L * 1_000L
+        const val THREE_DAYS_MS = 3L * ONE_DAY_MS
+        const val SEVEN_DAYS_MS = 7L * ONE_DAY_MS
+
         val STOP_WORDS = setOf(
             "para", "com", "uma", "esse", "essa", "este", "esta", "mais", "muito",
             "video", "produto", "oferta", "afili", "shop", "aqui", "voce", "sobre",
