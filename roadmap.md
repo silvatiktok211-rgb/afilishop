@@ -1,7 +1,8 @@
 # Roadmap AfiliShop
 
 ## Em andamento
-- [ ] IA VIP: puxar dados do produto por link de compartilhamento, código MLB/MLBU e nome exato (preço, fotos, descrição corretos).
+- [ ] IA VIP: trazer preço/fotos/descrição automáticos. BLOQUEIO EXTERNO: o Mercado Livre responde "acesso negado" para leitura de anúncios (preço) com a conta/aplicativo conectado. Precisa liberar a permissão de leitura de anúncios no painel de desenvolvedor do Mercado Livre e reconectar.
+- [x] Conexão com o Mercado Livre renovada (o acesso estava vencido desde 05/09).
 
 ## Concluído
 - [x] Corrigir curtir / compartilhar / salvar vídeo (salvar agora fica na conta do usuário, sincronizado entre site e app).
