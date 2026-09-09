@@ -43,7 +43,9 @@ import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.CompanyAnalyticsScreen
 import com.afilishop.app.ui.screens.ConversationScreen
+import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
 import com.afilishop.app.ui.screens.ExploreScreen
 import com.afilishop.app.ui.screens.EditProfileSettingsScreen
 import com.afilishop.app.ui.screens.FavoritesScreen
@@ -82,7 +84,6 @@ fun AfiliShopApp(
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
     val loginRequiredBottomRoutes = setOf("upload", "vip")
-    // A mesma função effective_tier do site decide VIP, expiração e papéis.
     val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
@@ -345,6 +346,8 @@ fun AfiliShopApp(
                         navController.navigate("login")
                     },
                     onProfile = { navController.navigate("profile") },
+                    onCreatorAnalytics = { navController.navigate("creator-analytics") },
+                    onCompanyAnalytics = { navController.navigate("company-analytics") },
                     onNotifications = { navController.navigate("notifications") },
                     onCommunity = { navController.navigate("community") },
                     onLives = { navController.navigate("lives") },
@@ -353,6 +356,37 @@ fun AfiliShopApp(
                     onPoints = { navController.navigate("points") },
                     onSettings = { navController.navigate("settings") },
                 )
+            }
+            composable("creator-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("creator-analytics-login-required") {
+                        pendingPrivateRoute = "creator-analytics"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CreatorAnalyticsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onVideo = { userId, videoId ->
+                            navController.navigate("creator-videos/$userId/$videoId")
+                        },
+                    )
+                }
+            }
+            composable("company-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("company-analytics-login-required") {
+                        pendingPrivateRoute = "company-analytics"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CompanyAnalyticsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
             composable("settings") {
                 if (state.user == null) {
