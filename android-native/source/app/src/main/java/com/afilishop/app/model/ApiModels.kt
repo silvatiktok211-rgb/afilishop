@@ -77,8 +77,18 @@ data class SocialVideo(
     @SerialName("saves_count") val savesCount: Int? = 0,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
-    val product: Product? = null
-)
+    val product: Product? = null,
+    @Transient val boostCampaignId: String? = null,
+    @Transient val promotionType: String? = null,
+) {
+    val isPromoted: Boolean get() = !boostCampaignId.isNullOrBlank()
+    val promotionLabel: String?
+        get() = when (promotionType) {
+            "business" -> "Patrocinado"
+            "creator" -> "Impulsionado"
+            else -> null
+        }
+}
 
 @Serializable
 data class AuthSession(
