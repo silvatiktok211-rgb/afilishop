@@ -10,51 +10,52 @@ import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.VideoCameraBack
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,12 +64,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -78,9 +81,6 @@ import kotlinx.coroutines.delay
 
 private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
 
-private enum class CaptureKind { VIDEO, PHOTO }
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UploadScreen(
     viewModel: AfiliShopViewModel,
@@ -91,18 +91,31 @@ fun UploadScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var description by remember { mutableStateOf("") }
-    var localMessage by remember { mutableStateOf<String?>(null) }
-    var pendingCapture by remember { mutableStateOf<CaptureKind?>(null) }
-    var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var acceptedGuidelines by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    fun upload(uri: Uri, mediaType: String) {
+    var description by remember { mutableStateOf("") }
+    var acceptedGuidelines by remember { mutableStateOf(false) }
+    var localMessage by remember { mutableStateOf<String?>(null) }
+    var cameraGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var audioGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+
+    fun upload(uri: Uri) {
         localMessage = prepareUpload(
             resolver = context.contentResolver,
             uri = uri,
-            mediaType = mediaType,
             userId = state.user?.id,
             viewModel = viewModel,
         )
@@ -111,308 +124,306 @@ fun UploadScreen(
     val galleryVideo = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        uri?.let { upload(it, "video") }
-    }
-    val galleryImage = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        uri?.let { upload(it, "image") }
-    }
-    val recordVideo = rememberLauncherForActivityResult(
-        ActivityResultContracts.CaptureVideo(),
-    ) { recorded ->
-        val uri = pendingVideoUri
-        pendingVideoUri = null
-        if (recorded && uri != null) upload(uri, "video")
-    }
-    val takePhoto = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { captured ->
-        val uri = pendingPhotoUri
-        pendingPhotoUri = null
-        if (captured && uri != null) upload(uri, "image")
+        uri?.let(::upload)
     }
 
-    fun openCamera(kind: CaptureKind) {
-        localMessage = null
-        when (kind) {
-            CaptureKind.VIDEO -> {
-                val uri = createCaptureUri(context, "video", "mp4")
-                pendingVideoUri = uri
-                recordVideo.launch(uri)
-            }
-            CaptureKind.PHOTO -> {
-                val uri = createCaptureUri(context, "photo", "jpg")
-                pendingPhotoUri = uri
-                takePhoto.launch(uri)
-            }
-        }
-    }
-
-    val cameraPermission = rememberLauncherForActivityResult(
+    val permissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { permissions ->
-        val kind = pendingCapture
-        pendingCapture = null
-        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
-        val audioGranted = kind != CaptureKind.VIDEO ||
-            permissions[Manifest.permission.RECORD_AUDIO] == true
-        if (cameraGranted && audioGranted && kind != null) {
-            openCamera(kind)
-        } else {
-            localMessage = if (kind == CaptureKind.VIDEO && !audioGranted) {
-                "Permita câmera e microfone para gravar um vídeo."
-            } else {
-                "Permita o acesso à câmera para gravar ou tirar uma foto."
-            }
+    ) { result ->
+        cameraGranted = result[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        audioGranted = result[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!cameraGranted) {
+            localMessage = "Permita o acesso à câmera para gravar um vídeo."
         }
     }
 
-    fun requestCamera(kind: CaptureKind) {
-        val cameraGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CAMERA,
-        ) == PackageManager.PERMISSION_GRANTED
-        val audioGranted = kind != CaptureKind.VIDEO || ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(Unit) {
+        if (!cameraGranted || !audioGranted) {
+            permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
+    }
 
-        if (cameraGranted && audioGranted) {
-            openCamera(kind)
-        } else {
-            pendingCapture = kind
-            val permissions = if (kind == CaptureKind.VIDEO) {
-                arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-            } else {
-                arrayOf(Manifest.permission.CAMERA)
-            }
-            cameraPermission.launch(permissions)
+    LaunchedEffect(cameraGranted, lensFacing, previewView) {
+        val view = previewView ?: return@LaunchedEffect
+        if (!cameraGranted) return@LaunchedEffect
+
+        val provider = ProcessCameraProvider.getInstance(context).get()
+        val preview = Preview.Builder().build().also {
+            it.surfaceProvider = view.surfaceProvider
+        }
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(Quality.HD))
+            .build()
+        val capture = VideoCapture.withOutput(recorder)
+        val selector = CameraSelector.Builder()
+            .requireLensFacing(lensFacing)
+            .build()
+
+        runCatching {
+            provider.unbindAll()
+            provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+            videoCapture = capture
+        }.onFailure {
+            localMessage = "Não foi possível iniciar a câmera neste aparelho."
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeRecording?.stop() }
+            activeRecording = null
         }
     }
 
     LaunchedEffect(state.publishMessage) {
         if (state.publishMessage == "Publicação criada.") {
-            delay(650)
+            delay(450)
             onPublished()
         }
     }
 
     val videoReady = state.uploadedVideoUrl != null
-    val coverReady = state.uploadedImageUrl != null
 
-    Scaffold(
-        modifier = Modifier.padding(padding),
-        topBar = {
-            TopAppBar(
-                title = { Text("Postar vídeo", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Voltar")
-                    }
-                },
-            )
-        },
-    ) { inner ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                ),
+    if (!videoReady) {
+        Scaffold(modifier = Modifier.padding(padding)) { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+                    .background(Color.Black),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        "Crie algo que chama atenção",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black,
+                if (cameraGranted) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PreviewView(ctx).apply {
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                                previewView = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    Text(
-                        "Grave, escolha a capa e publique. O vídeo aparece no mesmo feed da AfiliShop e no seu perfil.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                } else {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        PostStep("1", "Vídeo", active = !videoReady, complete = videoReady, modifier = Modifier.weight(1f))
-                        PostStep("2", "Capa", active = videoReady && !coverReady, complete = coverReady, modifier = Modifier.weight(1f))
-                        PostStep("3", "Publicar", active = videoReady, complete = false, modifier = Modifier.weight(1f))
+                        Text(
+                            "A câmera precisa de permissão para gravar.",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Button(
+                            onClick = {
+                                permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                            },
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Text("Permitir câmera")
+                        }
                     }
                 }
-            }
 
-            Card(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-                ),
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Default.VideoCameraBack, null, tint = MaterialTheme.colorScheme.onPrimary)
-                        }
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text("Escolha seu vídeo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Etapa 1 de 3", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.Close, "Fechar", tint = Color.White)
                     }
                     Text(
-                        "Escolha um vídeo da galeria ou grave agora. O envio acontece sem travar a memória do aparelho.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (isRecording) "GRAVANDO" else "PUBLICAR",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    IconButton(
+                        onClick = {
+                            if (!isRecording) {
+                                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                                    CameraSelector.LENS_FACING_FRONT
+                                } else {
+                                    CameraSelector.LENS_FACING_BACK
+                                }
+                            }
+                        },
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                localMessage = null
+                        Icon(Icons.Default.Cameraswitch, "Trocar câmera", tint = Color.White)
+                    }
+                }
+
+                localMessage?.let { message ->
+                    Text(
+                        message,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 28.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .clickable(enabled = !isRecording && !state.isUploading) {
                                 galleryVideo.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
                                 )
                             },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.VideoLibrary, null, Modifier.size(19.dp))
-                            Text("Galeria", Modifier.padding(start = 7.dp))
-                        }
-                        OutlinedButton(
-                            onClick = { requestCamera(CaptureKind.VIDEO) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.VideoCameraBack, null, Modifier.size(19.dp))
-                            Text("Gravar", Modifier.padding(start = 7.dp))
-                        }
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Collections, "Galeria", tint = Color.White)
                     }
-                    AnimatedVisibility(state.isUploading) {
-                        OutlinedButton(
-                            onClick = {
-                                localMessage = null
-                                viewModel.cancelMediaUpload()
+
+                    Box(
+                        modifier = Modifier
+                            .size(86.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(enabled = cameraGranted && !state.isUploading) {
+                                if (isRecording) {
+                                    activeRecording?.stop()
+                                    activeRecording = null
+                                    isRecording = false
+                                } else {
+                                    val capture = videoCapture ?: return@clickable
+                                    val file = File(
+                                        context.cacheDir,
+                                        "afilishop_record_${System.currentTimeMillis()}.mp4",
+                                    )
+                                    var prepared = capture.output.prepareRecording(
+                                        context,
+                                        FileOutputOptions.Builder(file).build(),
+                                    )
+                                    if (audioGranted) prepared = prepared.withAudioEnabled()
+                                    activeRecording = prepared.start(
+                                        ContextCompat.getMainExecutor(context),
+                                    ) { event ->
+                                        when (event) {
+                                            is VideoRecordEvent.Start -> isRecording = true
+                                            is VideoRecordEvent.Finalize -> {
+                                                activeRecording = null
+                                                isRecording = false
+                                                if (!event.hasError()) {
+                                                    upload(Uri.fromFile(file))
+                                                } else {
+                                                    localMessage = "A gravação não pôde ser concluída. Tente novamente."
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Icon(Icons.Default.Close, null, Modifier.size(19.dp))
-                            Text("Cancelar envio", Modifier.padding(start = 7.dp), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (videoReady) {
-                        ReadyRow("Vídeo pronto para publicar")
-                        AsyncImage(
-                            model = state.uploadedImageUrl ?: state.uploadedVideoUrl,
-                            contentDescription = "Prévia da publicação",
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(9f / 16f)
-                                .clip(RoundedCornerShape(22.dp)),
-                            contentScale = ContentScale.Crop,
+                                .size(if (isRecording) 34.dp else 66.dp)
+                                .clip(if (isRecording) RoundedCornerShape(9.dp) else CircleShape)
+                                .background(Color(0xFFFF2D55)),
                         )
-                        OutlinedButton(
-                            onClick = {
-                                acceptedGuidelines = false
-                                localMessage = null
-                                viewModel.removeDraftVideo()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(19.dp))
-                            Text("Remover vídeo", Modifier.padding(start = 7.dp), fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(Modifier.size(54.dp))
+                }
+
+                Text(
+                    if (isRecording) "Toque para parar" else "Toque para gravar",
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+
+                if (state.isUploading) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color.White)
+                            Text(
+                                "Preparando vídeo…",
+                                color = Color.White,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
                         }
                     }
                 }
             }
+        }
+        return
+    }
 
-            Card(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                shape = RoundedCornerShape(24.dp),
+    Scaffold(modifier = Modifier.padding(padding)) { inner ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                IconButton(
+                    onClick = {
+                        acceptedGuidelines = false
+                        viewModel.removeDraftVideo()
+                    },
+                ) {
+                    Icon(Icons.Default.ArrowBack, "Voltar para câmera")
+                }
+                Text("Prévia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                IconButton(onClick = { viewModel.removeDraftVideo() }) {
+                    Icon(Icons.Default.DeleteOutline, "Descartar")
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.Black),
+            ) {
+                AsyncImage(
+                    model = state.uploadedImageUrl ?: state.uploadedVideoUrl,
+                    contentDescription = "Prévia do vídeo",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text("Capa do vídeo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Opcional • melhora o seu perfil", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                localMessage = null
-                                galleryImage.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.Image, null, Modifier.size(19.dp))
-                            Text("Galeria", Modifier.padding(start = 7.dp))
-                        }
-                        OutlinedButton(
-                            onClick = { requestCamera(CaptureKind.PHOTO) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp),
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.PhotoCamera, null, Modifier.size(19.dp))
-                            Text("Tirar foto", Modifier.padding(start = 7.dp))
-                        }
-                    }
-                    if (state.uploadedImageUrl != null) {
-                        ReadyRow("Capa adicionada")
-                        TextButton(
-                            onClick = {
-                                localMessage = null
-                                viewModel.removeDraftCover()
-                            },
-                            enabled = !state.isUploading,
-                        ) {
-                            Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
-                            Text("Remover capa", Modifier.padding(start = 6.dp))
-                        }
+                        Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Vídeo pronto", color = Color.White, modifier = Modifier.padding(start = 5.dp))
                     }
                 }
             }
@@ -422,168 +433,82 @@ fun UploadScreen(
                 onValueChange = { description = it.take(500) },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Descrição") },
+                placeholder = { Text("Conte algo sobre este vídeo…") },
                 supportingText = { Text("${description.length}/500") },
-                maxLines = 4,
-                shape = RoundedCornerShape(20.dp),
+                maxLines = 3,
+                shape = RoundedCornerShape(18.dp),
                 enabled = !state.isUploading,
             )
 
-            AnimatedVisibility(state.isUploading) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                        Text("Preparando sua publicação…", Modifier.padding(start = 10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = acceptedGuidelines,
+                    onCheckedChange = { acceptedGuidelines = it },
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("Posso publicar este conteúdo.")
+                    TextButton(onClick = onTerms, contentPadding = PaddingValues(0.dp)) {
+                        Text("Regras da comunidade e termos")
                     }
                 }
-            }
-            (localMessage ?: state.publishMessage)?.let { message ->
-                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = acceptedGuidelines,
-                        onCheckedChange = { acceptedGuidelines = it },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text("Confirmo que posso publicar este conteúdo.")
-                        TextButton(onClick = onTerms, contentPadding = PaddingValues(0.dp)) {
-                            Text("Ver regras da comunidade e termos")
-                        }
-                    }
-                }
+            (localMessage ?: state.publishMessage)?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Button(
-                onClick = { viewModel.publishVideo(description) },
+                onClick = { viewModel.publishVideo(description.trim()) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(18.dp),
-                enabled = videoReady && acceptedGuidelines && !state.isUploading,
+                enabled = acceptedGuidelines && !state.isUploading,
             ) {
-                Icon(Icons.Default.RocketLaunch, null)
+                if (state.isUploading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Icons.Default.Send, null)
+                }
                 Text(
-                    if (state.isUploading) "Publicando…" else "Publicar no feed",
-                    Modifier.padding(start = 8.dp),
+                    if (state.isUploading) "Publicando…" else "Publicar",
+                    modifier = Modifier.padding(start = 8.dp),
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Text(
-                "Vídeos de até 500 MB. A publicação aparece no mesmo feed do site.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-    }
-}
-
-@Composable
-private fun PostStep(
-    number: String,
-    label: String,
-    active: Boolean,
-    complete: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val color = when {
-        complete -> MaterialTheme.colorScheme.primary
-        active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-    }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier.size(26.dp).background(color, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (complete) "✓" else number,
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Black,
-            )
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun ReadyRow(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Default.CheckCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(19.dp),
-        )
-        Text(
-            label,
-            modifier = Modifier.padding(start = 7.dp),
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 
 private fun prepareUpload(
     resolver: ContentResolver,
     uri: Uri,
-    mediaType: String,
     userId: String?,
     viewModel: AfiliShopViewModel,
 ): String? {
     if (userId.isNullOrBlank()) return "Entre na sua conta para publicar."
 
-    val fallbackType = if (mediaType == "video") "video/mp4" else "image/jpeg"
-    val contentType = resolver.getType(uri)?.lowercase() ?: fallbackType
-    if (mediaType == "video" && !contentType.startsWith("video/")) {
+    val contentType = resolver.getType(uri)?.lowercase() ?: "video/mp4"
+    if (!contentType.startsWith("video/")) {
         return "Selecione um arquivo de vídeo válido."
-    }
-    if (mediaType == "image" && !contentType.startsWith("image/")) {
-        return "Selecione uma imagem válida para a capa."
     }
 
     val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
         if (sizeIndex >= 0 && cursor.moveToFirst() && !cursor.isNull(sizeIndex)) {
             cursor.getLong(sizeIndex)
-        } else {
-            null
-        }
+        } else null
     }
-    if (mediaType == "video" && size != null && size > MAX_VIDEO_BYTES) {
+    if (size != null && size > MAX_VIDEO_BYTES) {
         return "O vídeo ultrapassa o limite de 500 MB."
     }
 
     val extension = MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(contentType)
         ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
-        ?: if (mediaType == "video") "mp4" else "jpg"
-    val folder = if (mediaType == "video") "posts" else "covers"
-    val path = "$userId/$folder/${UUID.randomUUID()}.$extension"
-    viewModel.uploadMedia("videos", path, uri, contentType, mediaType)
+        ?: "mp4"
+    val path = "$userId/posts/${UUID.randomUUID()}.$extension"
+    viewModel.uploadMedia("videos", path, uri, contentType, "video")
     return null
-}
-
-private fun createCaptureUri(context: Context, prefix: String, extension: String): Uri {
-    val directory = File(context.cacheDir, "captures").apply { mkdirs() }
-    val file = File.createTempFile("afilishop_${prefix}_", ".$extension", directory)
-    return FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        file,
-    )
 }

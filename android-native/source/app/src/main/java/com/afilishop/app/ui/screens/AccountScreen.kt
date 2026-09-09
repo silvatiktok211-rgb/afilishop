@@ -23,6 +23,9 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.ui.AfiliShopViewModel
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,14 +72,17 @@ fun AccountScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(state.user?.id) {
-        if (state.user != null) viewModel.loadAccountData()
+        if (state.user != null) {
+            viewModel.loadAccountData()
+            state.user?.id?.let(viewModel::loadSocialProfile)
+        }
     }
 
     Scaffold(
         modifier = Modifier.padding(padding),
         topBar = {
             TopAppBar(
-                title = { Text("Conta", fontWeight = FontWeight.Bold) },
+                title = { Text("Sua conta", fontWeight = FontWeight.Bold) },
             )
         },
     ) { inner ->
@@ -100,7 +107,7 @@ fun AccountScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Salve produtos, siga criadores, participe da comunidade e use seus benefícios VIP.",
+                            "Salve produtos, siga criadores, publique seus vídeos e acompanhe seu desempenho em um só lugar.",
                             modifier = Modifier.padding(top = 7.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -218,11 +225,93 @@ fun AccountScreen(
                 }
             }
 
-            // Dados pessoais, configurações e atalhos privados só existem na
-            // árvore visual depois que a sessão foi validada.
             if (state.user != null) {
+                val creatorVideos = state.profileVideos
+                val totalViews = creatorVideos.sumOf { it.viewsCount }
+                val totalLikes = creatorVideos.sumOf { it.likesCount ?: 0 }
+                val totalComments = creatorVideos.sumOf { it.commentsCount ?: 0 }
+                val engagement = if (totalViews > 0) {
+                    ((totalLikes + totalComments).toDouble() / totalViews.toDouble()) * 100.0
+                } else 0.0
+
                 Text(
-                    "Sua AfiliShop",
+                    "Desempenho do criador",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                )
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            CreatorMetric(
+                                icon = Icons.Default.VideoLibrary,
+                                label = "Vídeos",
+                                value = creatorVideos.size.toString(),
+                            )
+                            CreatorMetric(
+                                icon = Icons.Default.Visibility,
+                                label = "Visualizações",
+                                value = compactNumber(totalViews),
+                            )
+                            CreatorMetric(
+                                icon = Icons.Default.FavoriteBorder,
+                                label = "Curtidas",
+                                value = compactNumber(totalLikes),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.TrendingUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column {
+                                Text(
+                                    "Engajamento estimado",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    String.format(Locale.US, "%.1f%%", engagement),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+
+                        Text(
+                            if (creatorVideos.isEmpty()) {
+                                "Publique seu primeiro vídeo para começar a acompanhar alcance e interação."
+                            } else {
+                                "Os números acima usam seus vídeos publicados e ajudam a separar sua experiência de criador da área de compras."
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                Text(
+                    "Sua experiência",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 4.dp, start = 4.dp),
@@ -267,6 +356,31 @@ private fun AccountMetric(label: String, value: String) {
 }
 
 @Composable
+private fun CreatorMetric(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun AccountMenuItem(
     title: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -281,4 +395,10 @@ private fun AccountMenuItem(
         },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     )
+}
+
+private fun compactNumber(value: Int): String = when {
+    value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0).replace(".0", "")
+    value >= 1_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
+    else -> value.toString()
 }
