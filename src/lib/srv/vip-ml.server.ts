@@ -468,6 +468,69 @@ export async function resolveItem(itemId: string, seed: Record<string, any> = {}
   };
 }
 
+/**
+ * Constrói o produto usando apenas dados do catálogo (`/products/{id}` +
+ * `/products/{id}/items`). Necessário porque `/items/{id}` pode ser bloqueado
+ * (403 access_denied) pela aplicação conectada ao Mercado Livre.
+ */
+function productFromCatalogOffer(
+  product: any,
+  offer: any,
+  catalogId: string,
+  seed: Record<string, any>,
+): VipResolvedProduct | null {
+  const itemId = normalizeMLB(offer?.item_id || offer?.id);
+  const price = positive(offer?.price);
+  const title = String(product?.name || seed?.title || "").trim();
+  const images = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(product?.pictures) ? product.pictures.map((p: any) => p?.secure_url || p?.url) : []),
+        ...(Array.isArray(seed?.images) ? seed.images : []),
+        seed?.thumbnail,
+      ]
+        .map((x) => String(x || "").replace("http://", "https://"))
+        .filter(Boolean),
+    ),
+  ).slice(0, 12);
+
+  if (!itemId || !title || price <= 0 || images.length === 0) return null;
+
+  const attrs = attributeList(product);
+  const original = positive(offer?.original_price);
+  const description = String(
+    product?.short_description?.content || seed?.description || descriptionFromAttributes(attrs) || "",
+  ).slice(0, 5000);
+
+  return {
+    itemId,
+    catalogProductId: catalogId,
+    userProductId: normalizeMLBU(offer?.user_product_id) || null,
+    title,
+    description,
+    price,
+    originalPrice: original > price ? original : null,
+    currency: String(offer?.currency_id || "BRL"),
+    thumbnail: images[0],
+    images,
+    sourceUrl: String(
+      seed?.permalink || product?.permalink || `https://produto.mercadolivre.com.br/${itemId.replace(/^MLB/, "MLB-")}`,
+    ).replace("http://", "https://"),
+    categoryId: offer?.category_id ? String(offer.category_id) : seed?.category_id ? String(seed.category_id) : null,
+    available: true,
+    availableQuantity: Math.max(1, Number(offer?.available_quantity ?? 1)),
+    freeShipping: Boolean(offer?.shipping?.free_shipping),
+    soldQuantity: Math.max(0, Number(offer?.sold_quantity ?? seed?.sold_quantity ?? 0)),
+    seller: seed?.seller?.nickname || seed?.seller || null,
+    sellerId: offer?.seller_id ?? seed?.seller_id ?? null,
+    attributes: attrs,
+    ratingAverage: positive(seed?.rating) || null,
+    ratingCount: positive(seed?.rating_count) || null,
+    priceVerified: true,
+    resolvedAt: new Date().toISOString(),
+  };
+}
+
 export async function resolveCatalog(catalogId: string, seed: Record<string, any> = {}): Promise<VipResolvedProduct | null> {
   const id = normalizeMLB(catalogId);
   if (!id) return null;
@@ -510,7 +573,62 @@ export async function resolveCatalog(catalogId: string, seed: Record<string, any
     if (a.priceVerified !== b.priceVerified) return a.priceVerified ? -1 : 1;
     return a.price - b.price;
   });
-  return valid[0] || null;
+  if (valid[0]) return valid[0];
+
+  // Fallback sem /items: usa as ofertas do próprio catálogo.
+  const offers = list
+    .filter((offer: any) => typeof offer === "object" && positive(offer?.price) > 0)
+    .sort((a: any, b: any) => {
+      const shipping = Number(Boolean(b?.shipping?.free_shipping)) - Number(Boolean(a?.shipping?.free_shipping));
+      if (shipping !== 0) return shipping;
+      return positive(a?.price) - positive(b?.price);
+    });
+  const preferred = winner
+    ? offers.find((offer: any) => normalizeMLB(offer?.item_id || offer?.id) === winner) || offers[0]
+    : offers[0];
+  if (!preferred) return null;
+  return productFromCatalogOffer(product, preferred, id, baseSeed);
+}
+
+/** Encontra o catálogo correspondente a um título de anúncio (usado quando `/items` é bloqueado). */
+export async function resolveCatalogByTitle(
+  title: string,
+  seed: Record<string, any> = {},
+): Promise<VipResolvedProduct | null> {
+  const query = String(title || "").trim().slice(0, 200);
+  if (tokens(query).length < 2) return null;
+  const data = await mlJson(`/products/search?status=active&site_id=MLB&q=${encodeURIComponent(query)}&limit=10`);
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  const ranked = rows
+    .map((row: any) => ({ row, score: relevance(String(row?.name || ""), query) }))
+    .filter((x: any) => x.score >= 45)
+    .sort((a: any, b: any) => b.score - a.score)
+    .slice(0, 3);
+
+  for (const { row } of ranked) {
+    const catalogId = normalizeMLB(row?.id || row?.catalog_product_id);
+    if (!catalogId) continue;
+    const product = await resolveCatalog(catalogId, seed);
+    if (product) return product;
+  }
+  return null;
+}
+
+/** Título aproximado a partir do slug da URL (`/MLB-123-fone-bluetooth-_JM`). */
+function titleFromUrl(url: string): string {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname);
+    const slug = path
+      .replace(/_JM.*$/i, "")
+      .replace(/\/p\/MLB-?\d+/i, "")
+      .replace(/MLB-?\d{6,15}/gi, "")
+      .split("/")
+      .filter(Boolean)
+      .pop() || "";
+    return slug.replace(/[-_]+/g, " ").trim();
+  } catch {
+    return "";
+  }
 }
 
 export async function resolveUserProduct(userProductId: string, seed: Record<string, any> = {}): Promise<VipResolvedProduct | null> {
