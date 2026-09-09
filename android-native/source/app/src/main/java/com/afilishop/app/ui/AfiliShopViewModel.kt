@@ -557,7 +557,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun recordVideoShare(videoId: String) {
-        if (videoId.isBlank()) return
+        // Compartilhar continua disponível sem login, mas a tabela de métricas
+        // aceita somente eventos autenticados. Evita exibir um falso erro após o chooser.
+        if (videoId.isBlank() || _uiState.value.user == null) return
         val countRevision = bumpVideoCountRevision(videoId)
         _uiState.update { state ->
             state.copy(videoActionMessage = null)
