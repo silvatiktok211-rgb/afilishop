@@ -28,7 +28,7 @@ class CompanyAnalyticsRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val sessionStore = SessionStore(appContext)
-    private val json = Json {
+    private val wireJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
         explicitNulls = false
@@ -39,7 +39,7 @@ class CompanyAnalyticsRepository(context: Context) {
             connectTimeoutMillis = 10_000
             socketTimeoutMillis = 15_000
         }
-        install(ContentNegotiation) { json(json) }
+        install(ContentNegotiation) { json(wireJson) }
         expectSuccess = false
     }
 
@@ -65,6 +65,6 @@ class CompanyAnalyticsRepository(context: Context) {
             }
             error(friendly)
         }
-        json.decodeFromString<CompanyAnalytics>(body)
+        wireJson.decodeFromString<CompanyAnalytics>(body)
     }
 }
