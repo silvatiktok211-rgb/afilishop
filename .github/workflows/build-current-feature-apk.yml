@@ -25,15 +25,6 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          def replace_once(path, old, new):
-              p = Path(path)
-              text = p.read_text(encoding="utf-8")
-              if new in text:
-                  return
-              if old not in text:
-                  raise SystemExit(f"Marker not found in {path}: {old[:120]!r}")
-              p.write_text(text.replace(old, new, 1), encoding="utf-8")
-
           app = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt")
           text = app.read_text(encoding="utf-8")
           text = text.replace(
@@ -93,7 +84,10 @@ jobs:
                         )
                     }
 '''
-          creator_boost = creator_button + '''
+          if '"Impulsionar um vídeo"' not in text:
+              if creator_button not in text:
+                  raise SystemExit("creator analytics button marker not found")
+              text = text.replace(creator_button, creator_button + '''
                     OutlinedButton(
                         onClick = onBoost,
                         modifier = Modifier.fillMaxWidth(),
@@ -106,12 +100,7 @@ jobs:
                             fontWeight = FontWeight.Bold,
                         )
                     }
-'''
-          if '"Impulsionar um vídeo"' not in text:
-              if creator_button not in text:
-                  raise SystemExit("creator analytics button marker not found")
-              text = text.replace(creator_button, creator_boost, 1)
-
+''', 1)
           company_profile_button = '''                    OutlinedButton(
                         onClick = onProfile,
                         modifier = Modifier.fillMaxWidth(),
@@ -120,7 +109,10 @@ jobs:
                         Text("Ver vitrine e perfil", modifier = Modifier.padding(start = 8.dp))
                     }
 '''
-          company_boost = '''                    OutlinedButton(
+          if '"Criar campanha patrocinada"' not in text:
+              if company_profile_button not in text:
+                  raise SystemExit("company profile button marker not found")
+              text = text.replace(company_profile_button, '''                    OutlinedButton(
                         onClick = onBoost,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -133,22 +125,17 @@ jobs:
                         )
                     }
 
-''' + company_profile_button
-          if '"Criar campanha patrocinada"' not in text:
-              if company_profile_button not in text:
-                  raise SystemExit("company profile button marker not found")
-              text = text.replace(company_profile_button, company_boost, 1)
+''' + company_profile_button, 1)
           account.write_text(text, encoding="utf-8")
 
-          # Guard rails: fail before compiling if the feature is still hidden.
           app_text = app.read_text(encoding="utf-8")
           account_text = account.read_text(encoding="utf-8")
-          for marker in ('VideoBoostScreen', 'composable("video-boost")', 'onBoost = { navController.navigate("video-boost") }'):
-              if marker not in app_text:
-                  raise SystemExit(f"Boost navigation missing {marker}")
-          for marker in ('"Impulsionar um vídeo"', '"Criar campanha patrocinada"'):
-              if marker not in account_text:
-                  raise SystemExit(f"Boost CTA missing {marker}")
+          for required in ('VideoBoostScreen', 'composable("video-boost")', 'onBoost = { navController.navigate("video-boost") }'):
+              if required not in app_text:
+                  raise SystemExit(f"Boost navigation missing {required}")
+          for required in ('"Impulsionar um vídeo"', '"Criar campanha patrocinada"'):
+              if required not in account_text:
+                  raise SystemExit(f"Boost CTA missing {required}")
           PY
 
       - name: Configure AfiliShop backend
