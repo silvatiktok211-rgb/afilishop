@@ -18,6 +18,7 @@ import com.afilishop.app.model.Store
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.VideoComment
+import com.afilishop.app.model.VideoCountsRow
 import com.afilishop.app.model.AdminActionRequest
 import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUser
@@ -65,6 +66,12 @@ data class AfiliShopUiState(
     val favoriteIds: Set<String> = emptySet(),
     val likedVideoIds: Set<String> = emptySet(),
     val savedVideoIds: Set<String> = emptySet(),
+    val savedVideos: List<SocialVideo> = emptyList(),
+    val isSavedVideosLoading: Boolean = false,
+    val pendingVideoLikeIds: Set<String> = emptySet(),
+    val pendingVideoSaveIds: Set<String> = emptySet(),
+    val videoCountOverrides: Map<String, VideoCountsRow> = emptyMap(),
+    val videoActionMessage: String? = null,
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
     val store: Store? = null,
@@ -111,6 +118,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val siteSyncMutex = Mutex()
     private var mediaUploadJob: Job? = null
     private var socialProfileLoadJob: Job? = null
+    private var videoInteractionSnapshotRevision: Long = 0L
+    private val videoCountRevisions = mutableMapOf<String, Long>()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
@@ -360,61 +369,222 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
     }
 
+    private fun bumpVideoCountRevision(videoId: String): Long {
+        val next = (videoCountRevisions[videoId] ?: 0L) + 1L
+        videoCountRevisions[videoId] = next
+        return next
+    }
+
     fun toggleVideoLike(videoId: String) {
-        val userId = _uiState.value.user?.id ?: return
+        val current = _uiState.value
+        val userId = current.user?.id ?: return
+        if (videoId.isBlank() || videoId in current.pendingVideoLikeIds) return
+
+        val wasLiked = videoId in current.likedVideoIds
+        val shouldLike = !wasLiked
+        videoInteractionSnapshotRevision += 1L
+        val countRevision = bumpVideoCountRevision(videoId)
+        _uiState.update { state ->
+            state.copy(
+                likedVideoIds = if (shouldLike) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
+                pendingVideoLikeIds = state.pendingVideoLikeIds + videoId,
+                videoActionMessage = null,
+            ).withAdjustedVideoCounts(
+                videoId = videoId,
+                likesDelta = if (shouldLike) 1 else -1,
+            )
+        }
+
         viewModelScope.launch {
-            repository.toggleVideoLike(userId, videoId).onSuccess { liked ->
-                _uiState.update { state ->
-                    state.copy(
-                        likedVideoIds = if (liked) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
-                    )
+            repository.setVideoLike(userId, videoId, shouldLike)
+                .onSuccess { confirmedLiked ->
+                    _uiState.update { state ->
+                        val corrected = state.copy(
+                            likedVideoIds = if (confirmedLiked) {
+                                state.likedVideoIds + videoId
+                            } else {
+                                state.likedVideoIds - videoId
+                            },
+                            pendingVideoLikeIds = state.pendingVideoLikeIds - videoId,
+                        )
+                        if (confirmedLiked == shouldLike) {
+                            corrected
+                        } else {
+                            corrected.withAdjustedVideoCounts(
+                                videoId = videoId,
+                                likesDelta = if (confirmedLiked) 1 else -1,
+                            )
+                        }
+                    }
+                    refreshVideoCounts(videoId, countRevision)
                 }
-                refreshVideoCounts(videoId)
-            }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        state.copy(
+                            likedVideoIds = if (wasLiked) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
+                            pendingVideoLikeIds = state.pendingVideoLikeIds - videoId,
+                            videoActionMessage = error.message
+                                ?: "Não foi possível registrar a curtida. Tente novamente.",
+                        ).withAdjustedVideoCounts(
+                            videoId = videoId,
+                            likesDelta = if (shouldLike) -1 else 1,
+                        )
+                    }
+                }
         }
     }
 
     fun toggleVideoSave(videoId: String) {
-        val userId = _uiState.value.user?.id ?: return
+        val current = _uiState.value
+        val userId = current.user?.id ?: return
+        if (videoId.isBlank() || videoId in current.pendingVideoSaveIds) return
+
+        val wasSaved = videoId in current.savedVideoIds
+        val shouldSave = !wasSaved
+        videoInteractionSnapshotRevision += 1L
+        val countRevision = bumpVideoCountRevision(videoId)
+        _uiState.update { state ->
+            state.copy(
+                savedVideoIds = if (shouldSave) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
+                pendingVideoSaveIds = state.pendingVideoSaveIds + videoId,
+                videoActionMessage = null,
+            ).withAdjustedVideoCounts(
+                videoId = videoId,
+                savesDelta = if (shouldSave) 1 else -1,
+            ).withSavedVideoMembership(videoId, shouldSave)
+        }
+
         viewModelScope.launch {
-            repository.toggleVideoSave(userId, videoId).onSuccess { saved ->
-                _uiState.update { state ->
-                    state.copy(
-                        savedVideoIds = if (saved) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
-                    )
+            repository.setVideoSave(userId, videoId, shouldSave)
+                .onSuccess { confirmedSaved ->
+                    _uiState.update { state ->
+                        val corrected = state.copy(
+                            savedVideoIds = if (confirmedSaved) {
+                                state.savedVideoIds + videoId
+                            } else {
+                                state.savedVideoIds - videoId
+                            },
+                            pendingVideoSaveIds = state.pendingVideoSaveIds - videoId,
+                        ).withSavedVideoMembership(videoId, confirmedSaved)
+                        if (confirmedSaved == shouldSave) {
+                            corrected
+                        } else {
+                            corrected.withAdjustedVideoCounts(
+                                videoId = videoId,
+                                savesDelta = if (confirmedSaved) 1 else -1,
+                            )
+                        }
+                    }
+                    refreshVideoCounts(videoId, countRevision)
                 }
-                refreshVideoCounts(videoId)
-            }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        state.copy(
+                            savedVideoIds = if (wasSaved) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
+                            pendingVideoSaveIds = state.pendingVideoSaveIds - videoId,
+                            videoActionMessage = error.message
+                                ?: "Não foi possível salvar o vídeo. Tente novamente.",
+                        ).withAdjustedVideoCounts(
+                            videoId = videoId,
+                            savesDelta = if (shouldSave) -1 else 1,
+                        ).withSavedVideoMembership(videoId, wasSaved)
+                    }
+                }
         }
     }
 
     fun loadVideoInteractions() {
         val userId = _uiState.value.user?.id ?: return
+        val snapshotRevision = videoInteractionSnapshotRevision
+        _uiState.update { it.copy(isSavedVideosLoading = true) }
         viewModelScope.launch {
-            val liked = repository.loadLikedVideoIds(userId)
-            val saved = repository.loadSavedVideoIds(userId)
-            _uiState.update { it.copy(likedVideoIds = liked, savedVideoIds = saved) }
+            val snapshots = coroutineScope {
+                val liked = async { repository.loadLikedVideoIdsSnapshot(userId) }
+                val saved = async { repository.loadSavedVideoIdsSnapshot(userId) }
+                val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
+                Triple(liked.await(), saved.await(), savedVideos.await())
+            }
+            _uiState.update { state ->
+                if (state.user?.id != userId || snapshotRevision != videoInteractionSnapshotRevision) {
+                    state.copy(isSavedVideosLoading = false)
+                } else {
+                    state.copy(
+                        likedVideoIds = snapshots.first ?: state.likedVideoIds,
+                        savedVideoIds = snapshots.second ?: state.savedVideoIds,
+                        savedVideos = snapshots.third ?: state.savedVideos,
+                        isSavedVideosLoading = false,
+                    )
+                }
+            }
         }
     }
 
-    /** Traz do banco os números reais do vídeo para o app nunca voltar a zero. */
-    private suspend fun refreshVideoCounts(videoId: String) {
-        val counts = repository.loadVideoCounts(videoId) ?: return
-        fun apply(video: SocialVideo) = if (video.id == counts.id) {
-            video.copy(
-                likesCount = counts.likesCount ?: video.likesCount,
-                commentsCount = counts.commentsCount ?: video.commentsCount,
-                savesCount = counts.savesCount ?: video.savesCount,
-                sharesCount = counts.sharesCount ?: video.sharesCount,
-            )
-        } else {
-            video
+    fun loadSavedVideos() {
+        val userId = _uiState.value.user?.id ?: return
+        val snapshotRevision = videoInteractionSnapshotRevision
+        _uiState.update { it.copy(isSavedVideosLoading = true) }
+        viewModelScope.launch {
+            val ids = repository.loadSavedVideoIdsSnapshot(userId)
+            val videos = repository.loadSavedVideosSnapshot(userId)
+            _uiState.update { state ->
+                if (state.user?.id != userId || snapshotRevision != videoInteractionSnapshotRevision) {
+                    state.copy(isSavedVideosLoading = false)
+                } else {
+                    state.copy(
+                        savedVideoIds = ids ?: state.savedVideoIds,
+                        savedVideos = videos ?: state.savedVideos,
+                        isSavedVideosLoading = false,
+                    )
+                }
+            }
         }
+    }
+
+    fun refreshVideoInteractionCounts(videoId: String) {
+        if (videoId.isBlank()) return
+        val expectedRevision = videoCountRevisions[videoId] ?: 0L
+        viewModelScope.launch { refreshVideoCounts(videoId, expectedRevision) }
+    }
+
+    /** Traz do banco os números reais do vídeo para o app nunca voltar a zero. */
+    private suspend fun refreshVideoCounts(
+        videoId: String,
+        expectedRevision: Long = videoCountRevisions[videoId] ?: 0L,
+    ) {
+        val counts = repository.loadVideoCounts(videoId) ?: return
+        if ((videoCountRevisions[videoId] ?: 0L) != expectedRevision) return
+        _uiState.update { state -> state.withVideoCounts(counts) }
+    }
+
+    fun recordVideoShare(videoId: String) {
+        if (videoId.isBlank()) return
+        val countRevision = bumpVideoCountRevision(videoId)
         _uiState.update { state ->
-            state.copy(
-                videos = state.videos.map(::apply),
-                profileVideos = state.profileVideos.map(::apply),
-            )
+            state.copy(videoActionMessage = null)
+                .withAdjustedVideoCounts(videoId = videoId, sharesDelta = 1)
+        }
+        viewModelScope.launch {
+            if (repository.recordVideoShare(videoId)) {
+                refreshVideoCounts(videoId, countRevision)
+            } else {
+                _uiState.update { state ->
+                    state.copy(videoActionMessage = "Não foi possível registrar o compartilhamento.")
+                        .withAdjustedVideoCounts(videoId = videoId, sharesDelta = -1)
+                }
+            }
+        }
+    }
+
+    fun recordVideoView(videoId: String) {
+        if (videoId.isBlank()) return
+        val countRevision = bumpVideoCountRevision(videoId)
+        _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = 1) }
+        viewModelScope.launch {
+            if (repository.recordVideoView(videoId)) {
+                refreshVideoCounts(videoId, countRevision)
+            } else {
+                _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = -1) }
+            }
         }
     }
 
@@ -444,7 +614,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     moderationMessage = if (ok) "Comentário excluído." else "Não foi possível excluir o comentário.",
                 )
             }
-            if (ok) loadVideoComments(videoId)
+            if (ok) {
+                loadVideoComments(videoId)
+                refreshVideoCounts(videoId)
+            }
         }
     }
 
@@ -867,8 +1040,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
+        val snapshotRevision = videoInteractionSnapshotRevision
+        _uiState.update { it.copy(isSavedVideosLoading = true) }
         viewModelScope.launch {
-            val accountBundle = coroutineScope {
+            val account = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {
                     repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
@@ -879,52 +1054,61 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val effectiveTier = async { repository.loadEffectiveTier(userId) }
                 val profile = async { repository.loadProfile(userId) }
                 val favoriteIds = async { repository.loadFavoriteIds(userId) }
-                val likedVideos = async { repository.loadLikedVideoIds(userId) }
-                val savedVideos = async { repository.loadSavedVideoIds(userId) }
+                val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
+                val savedVideoIds = async { repository.loadSavedVideoIdsSnapshot(userId) }
+                val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
-                val snapshot = AccountSnapshot(
-                    notifications.await(),
-                    notificationPreferences.await(),
-                    conversations.await(),
-                    subscription.await(),
-                    isAdmin.await(),
-                    effectiveTier.await(),
-                    profile.await(),
-                    favoriteIds.await(),
-                    points.await(),
-                    pointTransactions.await(),
+                AccountSnapshot(
+                    notifications = notifications.await(),
+                    notificationPreferences = notificationPreferences.await(),
+                    conversations = conversations.await(),
+                    subscription = subscription.await(),
+                    isAdmin = isAdmin.await(),
+                    effectiveTier = effectiveTier.await(),
+                    profile = profile.await(),
+                    favoriteIds = favoriteIds.await(),
+                    likedVideoIds = likedVideoIds.await(),
+                    savedVideoIds = savedVideoIds.await(),
+                    savedVideos = savedVideos.await(),
+                    points = points.await(),
+                    pointTransactions = pointTransactions.await(),
                 )
-                Triple(snapshot, likedVideos.await(), savedVideos.await())
             }
-            val account = accountBundle.first
-            val likedVideoIds = accountBundle.second
-            val savedVideoIds = accountBundle.third
-            val notifications = account.notifications
-            val notificationPreferences = account.notificationPreferences
-            val conversations = account.conversations
-            val subscription = account.subscription
-            val isAdmin = account.isAdmin
-            val effectiveTier = account.effectiveTier
-            val profile = account.profile
-            val favoriteIds = account.favoriteIds
-            val points = account.points
-            val pointTransactions = account.pointTransactions
-            _uiState.update {
-                it.copy(
-                    likedVideoIds = likedVideoIds,
-                    savedVideoIds = savedVideoIds,
-                    notifications = notifications,
-                    notificationPreferences = notificationPreferences,
-                    conversations = conversations,
-                    subscription = subscription,
-                    isAdmin = isAdmin,
-                    effectiveTier = effectiveTier,
-                    profile = profile,
-                    favoriteIds = favoriteIds,
-                    points = points,
-                    pointTransactions = pointTransactions,
-                )
+            _uiState.update { state ->
+                if (state.user?.id != userId) {
+                    state
+                } else {
+                    val interactionsAreCurrent = snapshotRevision == videoInteractionSnapshotRevision
+                    state.copy(
+                        likedVideoIds = if (interactionsAreCurrent) {
+                            account.likedVideoIds ?: state.likedVideoIds
+                        } else {
+                            state.likedVideoIds
+                        },
+                        savedVideoIds = if (interactionsAreCurrent) {
+                            account.savedVideoIds ?: state.savedVideoIds
+                        } else {
+                            state.savedVideoIds
+                        },
+                        savedVideos = if (interactionsAreCurrent) {
+                            account.savedVideos ?: state.savedVideos
+                        } else {
+                            state.savedVideos
+                        },
+                        isSavedVideosLoading = false,
+                        notifications = account.notifications,
+                        notificationPreferences = account.notificationPreferences,
+                        conversations = account.conversations,
+                        subscription = account.subscription,
+                        isAdmin = account.isAdmin,
+                        effectiveTier = account.effectiveTier,
+                        profile = account.profile,
+                        favoriteIds = account.favoriteIds,
+                        points = account.points,
+                        pointTransactions = account.pointTransactions,
+                    )
+                }
             }
         }
     }
@@ -1152,6 +1336,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun signOut() {
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
+        videoInteractionSnapshotRevision += 1L
+        videoCountRevisions.clear()
         viewModelScope.launch {
             repository.signOut()
             _uiState.update {
@@ -1166,6 +1352,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     favoriteIds = emptySet(),
                     likedVideoIds = emptySet(),
                     savedVideoIds = emptySet(),
+                    savedVideos = emptyList(),
+                    isSavedVideosLoading = false,
+                    pendingVideoLikeIds = emptySet(),
+                    pendingVideoSaveIds = emptySet(),
+                    videoCountOverrides = emptyMap(),
+                    videoActionMessage = null,
                     points = null,
                     pointTransactions = emptyList(),
                     authMessage = null,
@@ -1204,6 +1396,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(moderationMessage = null) }
     }
 
+    fun clearVideoActionMessage() {
+        _uiState.update { it.copy(videoActionMessage = null) }
+    }
+
     override fun onCleared() {
         repository.close()
         super.onCleared()
@@ -1219,6 +1415,72 @@ private data class AccountSnapshot(
     val effectiveTier: Int,
     val profile: Profile?,
     val favoriteIds: Set<String>,
+    val likedVideoIds: Set<String>?,
+    val savedVideoIds: Set<String>?,
+    val savedVideos: List<SocialVideo>?,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
 )
+
+internal fun AfiliShopUiState.withAdjustedVideoCounts(
+    videoId: String,
+    likesDelta: Int = 0,
+    commentsDelta: Int = 0,
+    savesDelta: Int = 0,
+    sharesDelta: Int = 0,
+    viewsDelta: Int = 0,
+): AfiliShopUiState {
+    val sourceVideo = savedVideos.firstOrNull { it.id == videoId }
+        ?: videos.firstOrNull { it.id == videoId }
+        ?: profileVideos.firstOrNull { it.id == videoId }
+    val current = videoCountOverrides[videoId] ?: VideoCountsRow(
+        id = videoId,
+        likesCount = sourceVideo?.likesCount ?: 0,
+        commentsCount = sourceVideo?.commentsCount ?: 0,
+        savesCount = sourceVideo?.savesCount ?: 0,
+        sharesCount = sourceVideo?.sharesCount ?: 0,
+        viewsCount = sourceVideo?.viewsCount ?: 0,
+    )
+    return withVideoCounts(
+        VideoCountsRow(
+            id = videoId,
+            likesCount = ((current.likesCount ?: 0) + likesDelta).coerceAtLeast(0),
+            commentsCount = ((current.commentsCount ?: 0) + commentsDelta).coerceAtLeast(0),
+            savesCount = ((current.savesCount ?: 0) + savesDelta).coerceAtLeast(0),
+            sharesCount = ((current.sharesCount ?: 0) + sharesDelta).coerceAtLeast(0),
+            viewsCount = ((current.viewsCount ?: 0) + viewsDelta).coerceAtLeast(0),
+        ),
+    )
+}
+
+internal fun AfiliShopUiState.withVideoCounts(counts: VideoCountsRow): AfiliShopUiState {
+    fun apply(video: SocialVideo): SocialVideo = if (video.id == counts.id) {
+        video.copy(
+            likesCount = counts.likesCount ?: video.likesCount,
+            commentsCount = counts.commentsCount ?: video.commentsCount,
+            savesCount = counts.savesCount ?: video.savesCount,
+            sharesCount = counts.sharesCount ?: video.sharesCount,
+            viewsCount = counts.viewsCount ?: video.viewsCount,
+        )
+    } else {
+        video
+    }
+    return copy(
+        videos = videos.map(::apply),
+        profileVideos = profileVideos.map(::apply),
+        savedVideos = savedVideos.map(::apply),
+        videoCountOverrides = videoCountOverrides + (counts.id to counts),
+    )
+}
+
+internal fun AfiliShopUiState.withSavedVideoMembership(
+    videoId: String,
+    saved: Boolean,
+): AfiliShopUiState {
+    if (!saved) return copy(savedVideos = savedVideos.filterNot { it.id == videoId })
+    if (savedVideos.any { it.id == videoId }) return this
+    val video = videos.firstOrNull { it.id == videoId }
+        ?: profileVideos.firstOrNull { it.id == videoId }
+        ?: return this
+    return copy(savedVideos = listOf(video) + savedVideos)
+}

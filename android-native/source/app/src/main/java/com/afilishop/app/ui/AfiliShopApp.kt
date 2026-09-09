@@ -401,10 +401,13 @@ fun AfiliShopApp(
             }
             composable("favorites") {
                 FavoritesScreen(
-                    viewModel,
-                    padding,
+                    viewModel = viewModel,
+                    padding = padding,
                     onBack = { navController.popBackStack() },
                     onProduct = { navController.navigate("product/$it") },
+                    onVideo = { userId, videoId ->
+                        navController.navigate("creator-videos/$userId/$videoId")
+                    },
                 )
             }
             composable("points") {

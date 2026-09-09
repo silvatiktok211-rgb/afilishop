@@ -90,6 +90,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -108,6 +109,21 @@ internal data class BundledContentSnapshot(
     val planFeatures: List<PlanFeature> = emptyList(),
     val siteSettings: List<JsonObject> = emptyList(),
     val contentSettings: List<JsonObject> = emptyList(),
+)
+
+@Serializable
+private data class VideoViewEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("progress_pct") val progressPercent: Int = 10,
+    val completed: Boolean = false,
+)
+
+@Serializable
+private data class VideoShareEventInsert(
+    @SerialName("video_id") val videoId: String,
+    @SerialName("user_id") val userId: String? = null,
+    val channel: String = "android",
 )
 
 class AfiliShopRepository(context: Context) {
@@ -435,6 +451,37 @@ class AfiliShopRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
+    suspend fun loadSavedVideosSnapshot(userId: String, limit: Int = 100): List<SocialVideo>? {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            val savedIds = getTable<VideoLikeRow>(
+                "video_saves",
+                mapOf(
+                    "select" to "video_id",
+                    "user_id" to "eq.$userId",
+                    "order" to "created_at.desc",
+                    "limit" to limit.coerceIn(1, 200).toString(),
+                ),
+            ).map(VideoLikeRow::videoId)
+            if (savedIds.isEmpty()) return@runCatching emptyList()
+
+            val videos = getTable<SocialVideo>(
+                "social_videos",
+                mapOf(
+                    "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                    "id" to "in.(${savedIds.joinToString(",")})",
+                    "is_active" to "eq.true",
+                    "limit" to savedIds.size.toString(),
+                ),
+            )
+            val videosById = attachVideoProfiles(videos).associateBy(SocialVideo::id)
+            savedIds.mapNotNull(videosById::get)
+        }.getOrNull()
+    }
+
+    suspend fun loadSavedVideos(userId: String, limit: Int = 100): List<SocialVideo> =
+        loadSavedVideosSnapshot(userId, limit).orEmpty()
+
     suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
@@ -626,26 +673,57 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun loadLikedVideoIds(userId: String): Set<String> {
+    suspend fun loadLikedVideoIdsSnapshot(userId: String): Set<String>? {
         if (!configured || userId.isBlank()) return emptySet()
         return runCatching {
-            getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "limit" to "500"))
-                .map { it.videoId }.toSet()
-        }.getOrDefault(emptySet())
+            getAllTable<VideoLikeRow>(
+                "video_likes",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrNull()
     }
 
-    suspend fun loadSavedVideoIds(userId: String): Set<String> {
+    suspend fun loadLikedVideoIds(userId: String): Set<String> =
+        loadLikedVideoIdsSnapshot(userId).orEmpty()
+
+    suspend fun loadSavedVideoIdsSnapshot(userId: String): Set<String>? {
         if (!configured || userId.isBlank()) return emptySet()
         return runCatching {
-            getTable<VideoLikeRow>("video_saves", mapOf("select" to "video_id", "user_id" to "eq.$userId", "limit" to "500"))
-                .map { it.videoId }.toSet()
-        }.getOrDefault(emptySet())
+            getAllTable<VideoLikeRow>(
+                "video_saves",
+                mapOf("select" to "video_id", "user_id" to "eq.$userId"),
+                pageSize = 500,
+            ).map(VideoLikeRow::videoId).toSet()
+        }.getOrNull()
+    }
+
+    suspend fun loadSavedVideoIds(userId: String): Set<String> =
+        loadSavedVideoIdsSnapshot(userId).orEmpty()
+
+    suspend fun setVideoSave(userId: String, videoId: String, saved: Boolean): Result<Boolean> = runCatching {
+        require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para salvar o vídeo." }
+        require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
+        val filters = mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")
+        val exists = getTable<VideoLikeRow>(
+            "video_saves",
+            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
+        ).isNotEmpty()
+        val changed = when {
+            saved && !exists -> postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
+            !saved && exists -> deleteTable("video_saves", filters)
+            else -> true
+        }
+        if (!changed) error("Não foi possível atualizar os vídeos salvos.")
+        saved
     }
 
     suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
-        val exists = getTable<VideoLikeRow>("video_saves", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
-        if (exists) deleteTable("video_saves", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_saves", mapOf("user_id" to userId, "video_id" to videoId))
-        !exists
+        val exists = getTable<VideoLikeRow>(
+            "video_saves",
+            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
+        ).isNotEmpty()
+        setVideoSave(userId, videoId, !exists).getOrThrow()
     }
 
     /** Contadores oficiais do site, usados para o app nunca exibir número desatualizado. */
@@ -655,7 +733,7 @@ class AfiliShopRepository(context: Context) {
             getTable<VideoCountsRow>(
                 "social_videos",
                 mapOf(
-                    "select" to "id,likes_count,comments_count,saves_count,shares_count",
+                    "select" to "id,likes_count,comments_count,saves_count,shares_count,views_count",
                     "id" to "eq.$videoId",
                     "limit" to "1",
                 ),
@@ -663,10 +741,45 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull()
     }
 
+    suspend fun setVideoLike(userId: String, videoId: String, liked: Boolean): Result<Boolean> = runCatching {
+        require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para curtir o vídeo." }
+        require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
+        val filters = mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")
+        val exists = getTable<VideoLikeRow>(
+            "video_likes",
+            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
+        ).isNotEmpty()
+        val changed = when {
+            liked && !exists -> postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
+            !liked && exists -> deleteTable("video_likes", filters)
+            else -> true
+        }
+        if (!changed) error("Não foi possível atualizar a curtida.")
+        liked
+    }
+
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
-        val exists = getTable<VideoLikeRow>("video_likes", mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1")).isNotEmpty()
-        if (exists) deleteTable("video_likes", mapOf("user_id" to "eq.$userId", "video_id" to "eq.$videoId")) else postTable("video_likes", mapOf("user_id" to userId, "video_id" to videoId))
-        !exists
+        val exists = getTable<VideoLikeRow>(
+            "video_likes",
+            mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
+        ).isNotEmpty()
+        setVideoLike(userId, videoId, !exists).getOrThrow()
+    }
+
+    suspend fun recordVideoView(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_view_events",
+            VideoViewEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
+    }
+
+    suspend fun recordVideoShare(videoId: String): Boolean {
+        if (!configured || videoId.isBlank()) return false
+        return postSocialEvent(
+            "video_shares",
+            VideoShareEventInsert(videoId = videoId, userId = session?.user?.id),
+        )
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
@@ -1073,6 +1186,17 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", if (onConflict == null) "return=minimal" else "resolution=merge-duplicates,return=minimal")
             onConflict?.let { url.parameters.append("on_conflict", it) }
+            setBody(wireJson.encodeToString(payload))
+        }
+        return response.status.value in 200..299
+    }
+
+    private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean {
+        val response = client.post("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            bearerAuth(session?.accessToken ?: anonKey)
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
             setBody(wireJson.encodeToString(payload))
         }
         return response.status.value in 200..299

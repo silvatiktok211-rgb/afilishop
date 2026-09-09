@@ -209,6 +209,10 @@ fun VideosScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(state.user?.id) {
+        if (state.user != null) viewModel.loadVideoInteractions()
+    }
+
     LaunchedEffect(creatorUserId) {
         if (videos.isEmpty()) loading = true
         val refreshedVideos = feedRepository.loadVideos(
@@ -291,11 +295,14 @@ fun VideosScreen(
                     videos = videos.filterNot { it.id == video.id }
                 },
                 onQualifiedView = {
-                    if (creatorUserId == null && viewedThisSession.add(video.id)) {
-                        recommendationEngine.recordWatch(video)
-                        val keepThrough = (page + 1).coerceAtMost(videos.size)
-                        videos = videos.take(keepThrough) +
-                            recommendationEngine.rank(videos.drop(keepThrough))
+                    if (viewedThisSession.add(video.id)) {
+                        viewModel.recordVideoView(video.id)
+                        if (creatorUserId == null) {
+                            recommendationEngine.recordWatch(video)
+                            val keepThrough = (page + 1).coerceAtMost(videos.size)
+                            videos = videos.take(keepThrough) +
+                                recommendationEngine.rank(videos.drop(keepThrough))
+                        }
                     }
                 },
                 onPositiveSignal = {
@@ -354,10 +361,14 @@ fun VideosScreen(
             }
         }
 
-        state.moderationMessage?.let { message ->
+        (state.videoActionMessage ?: state.moderationMessage)?.let { message ->
             LaunchedEffect(message) {
                 delay(3_200)
-                viewModel.clearModerationMessage()
+                if (state.videoActionMessage == message) {
+                    viewModel.clearVideoActionMessage()
+                } else {
+                    viewModel.clearModerationMessage()
+                }
             }
             Text(
                 message,
@@ -411,12 +422,18 @@ private fun VideoFeedItem(
         }
     }
 
-    val likedOnServer = state.likedVideoIds.contains(video.id)
-    val savedOnServer = state.savedVideoIds.contains(video.id)
-    var liked by remember(video.id) { mutableStateOf(likedOnServer) }
-    var likes by remember(video.id) { mutableIntStateOf(video.likesCount ?: 0) }
-    LaunchedEffect(video.id, likedOnServer) { liked = likedOnServer }
-    LaunchedEffect(video.id, video.likesCount) { likes = video.likesCount ?: 0 }
+    val currentVideo = state.videos.firstOrNull { it.id == video.id }
+        ?: state.profileVideos.firstOrNull { it.id == video.id }
+        ?: state.savedVideos.firstOrNull { it.id == video.id }
+    val countOverride = state.videoCountOverrides[video.id]
+    val liked = video.id in state.likedVideoIds
+    val saved = video.id in state.savedVideoIds
+    val likePending = video.id in state.pendingVideoLikeIds
+    val savePending = video.id in state.pendingVideoSaveIds
+    val likes = countOverride?.likesCount ?: currentVideo?.likesCount ?: video.likesCount ?: 0
+    val comments = countOverride?.commentsCount ?: currentVideo?.commentsCount ?: video.commentsCount ?: 0
+    val saves = countOverride?.savesCount ?: currentVideo?.savesCount ?: video.savesCount ?: 0
+    val shares = countOverride?.sharesCount ?: currentVideo?.sharesCount ?: video.sharesCount
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
@@ -441,6 +458,7 @@ private fun VideoFeedItem(
         if (isActive) {
             paused = false
             player.seekTo(0)
+            viewModel.refreshVideoInteractionCounts(video.id)
         } else player.pause()
     }
     LaunchedEffect(paused, isActive, isAppForeground) {
@@ -537,7 +555,11 @@ private fun VideoFeedItem(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareUrl)
         }
-        context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
+        }.onSuccess {
+            viewModel.recordVideoShare(video.id)
+        }
     }
 
     fun openProduct() {
@@ -560,9 +582,7 @@ private fun VideoFeedItem(
                     onTap = { paused = !paused },
                     onDoubleTap = {
                         if (state.user != null) {
-                            if (!liked) {
-                                liked = true
-                                likes += 1
+                            if (!liked && !likePending) {
                                 viewModel.toggleVideoLike(video.id)
                                 onPositiveSignal()
                             }
@@ -865,19 +885,18 @@ private fun VideoFeedItem(
                     Spacer(Modifier.height(10.dp))
                     IconButton(
                         onClick = {
-                            if (state.user != null) {
-                                liked = !liked
-                                likes = (likes + if (liked) 1 else -1).coerceAtLeast(0)
+                            if (state.user != null && !likePending) {
+                                val willLike = !liked
                                 viewModel.toggleVideoLike(video.id)
-                                if (liked) onPositiveSignal()
+                                if (willLike) onPositiveSignal()
                             }
                         },
-                        enabled = state.user != null,
+                        enabled = state.user != null && !likePending,
                         modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            "Curtir",
+                            if (liked) "Remover curtida" else "Curtir",
                             tint = if (liked) Color(0xFFFF6A00) else Color.White,
                             modifier = Modifier.size(24.dp),
                         )
@@ -890,7 +909,7 @@ private fun VideoFeedItem(
                     ) {
                         Icon(Icons.Default.ChatBubbleOutline, "Comentários", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
-                    Text(compactCount(video.commentsCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(compactCount(comments), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
                         onClick = ::shareVideo,
@@ -898,21 +917,25 @@ private fun VideoFeedItem(
                     ) {
                         Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
                     }
-                    Text(compactCount(video.sharesCount), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(compactCount(shares), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(8.dp))
                     IconButton(
-                        onClick = { if (state.user != null) viewModel.toggleVideoSave(video.id) },
-                        enabled = state.user != null,
+                        onClick = {
+                            if (state.user != null && !savePending) {
+                                viewModel.toggleVideoSave(video.id)
+                            }
+                        },
+                        enabled = state.user != null && !savePending,
                         modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
-                            if (savedOnServer) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            "Salvar",
-                            tint = if (savedOnServer) Color(0xFFFFC107) else Color.White,
+                            if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            if (saved) "Remover dos salvos" else "Salvar",
+                            tint = if (saved) Color(0xFFFFC107) else Color.White,
                             modifier = Modifier.size(24.dp),
                         )
                     }
-                    Text(compactCount(video.savesCount ?: 0), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text(compactCount(saves), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
