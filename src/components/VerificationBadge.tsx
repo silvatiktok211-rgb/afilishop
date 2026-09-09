@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { CheckCircle2, Sparkles, Crown } from "lucide-react";
+import { BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type VerificationType = "none" | "verified" | "partner" | "vip";
@@ -15,76 +15,64 @@ export function VerificationBadge({ type, className, showText = false }: Verific
 
   const config = {
     verified: {
-      icon: CheckCircle2,
-      color: "text-blue-500",
-      bg: "bg-blue-500/10",
-      border: "border-blue-500/20",
-      label: "Verificado",
-      animate: {
-        scale: [1, 1.1, 1],
-      }
+      color: "text-[#1D9BF0]",
+      bg: "bg-[#1D9BF0]/10",
+      border: "border-[#1D9BF0]/20",
+      label: "Conta verificada",
+      animate: { scale: [1, 1.08, 1] },
     },
     partner: {
-      icon: Sparkles,
-      color: "text-orange-500",
-      bg: "bg-orange-500/10",
-      border: "border-orange-500/20",
-      label: "Parceiro",
-      animate: {
-        opacity: [0.7, 1, 0.7],
-      }
+      color: "text-[#FFB000]",
+      bg: "bg-[#FFB000]/10",
+      border: "border-[#FFB000]/25",
+      label: "Empresa verificada",
+      animate: { scale: [1, 1.06, 1] },
     },
     vip: {
-      icon: Crown,
-      color: "text-yellow-500",
-      bg: "bg-gradient-to-r from-yellow-500/20 to-amber-500/20",
-      border: "border-yellow-500/30",
-      label: "VIP",
-      animate: {
-        y: [0, -2, 0],
-      }
-    }
+      color: "text-[#8B5CF6]",
+      bg: "bg-gradient-to-r from-[#8B5CF6]/15 to-[#A855F7]/15",
+      border: "border-[#8B5CF6]/25",
+      label: "Criador destaque",
+      animate: { y: [0, -1, 0] },
+    },
   }[type as Exclude<VerificationType, "none">];
 
   if (!config) return null;
 
-  const Icon = config.icon;
-
   return (
     <motion.span
-      initial={{ opacity: 0, scale: 0.8 }}
+      initial={{ opacity: 0, scale: 0.88 }}
       animate={{ opacity: 1, scale: 1 }}
+      title={config.label}
+      aria-label={config.label}
       className={cn(
-        "relative overflow-hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap",
+        "relative inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none whitespace-nowrap",
         config.bg,
         config.color,
         config.border,
-        className
+        className,
       )}
     >
-      <motion.div 
-        animate={config.animate} 
+      <motion.span
+        className="inline-flex"
+        animate={config.animate}
         transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
       >
-        <Icon className="h-3 w-3" />
-      </motion.div>
-
+        <BadgeCheck className="h-3.5 w-3.5" strokeWidth={2.4} />
+      </motion.span>
       {showText && <span>{config.label}</span>}
-      
       {type === "vip" && (
-        <motion.div
-          className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full"
-          animate={{
-            translateX: ["100%", "-100%"],
-          }}
-          transition={{
-            duration: 2,
-            repeat: Infinity,
-            ease: "easeInOut",
-            repeatDelay: 1
-          }}
-          style={{ skewX: -20 }}
-        />
+        <motion.span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+        >
+          <motion.span
+            className="absolute inset-y-0 w-5 -skew-x-12 bg-white/20"
+            initial={{ x: "-150%" }}
+            animate={{ x: "650%" }}
+            transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 1.2, ease: "easeInOut" }}
+          />
+        </motion.span>
       )}
     </motion.span>
   );

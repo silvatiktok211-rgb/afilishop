@@ -124,6 +124,7 @@ import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.VerificationBadge
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
@@ -758,16 +759,25 @@ private fun VideoFeedItem(
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        video.profile?.displayName ?: "Criador AfiliShop",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable(
                             enabled = !video.userId.isNullOrBlank(),
                             onClick = onProfile,
                         ),
-                    )
+                    ) {
+                        Text(
+                            video.profile?.displayName ?: "Criador AfiliShop",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        VerificationBadge(
+                            verificationType = video.profile?.verificationType,
+                            modifier = Modifier.padding(start = 5.dp),
+                            size = 16.dp,
+                        )
+                    }
 
                     if (!video.caption.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -1062,11 +1072,18 @@ private fun VideoCommentsSheet(
                                 } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
                             }
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(
-                                    item.profile?.displayName ?: "Usuário AfiliShop",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        item.profile?.displayName ?: "Usuário AfiliShop",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    VerificationBadge(
+                                        verificationType = item.profile?.verificationType,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                        size = 14.dp,
+                                    )
+                                }
                                 Text(item.content, style = MaterialTheme.typography.bodyMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(

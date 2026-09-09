@@ -1,0 +1,40 @@
+name: Temporary wire video boost
+
+on:
+  push:
+    branches:
+      - feat/verification-social-identity
+    paths:
+      - ".github/workflows/temp-wire-video-boost.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  wire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target analytics branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/creator-analytics-dashboard
+          fetch-depth: 0
+
+      - name: Apply wiring script
+        run: python3 scripts/wire_video_boost.py
+
+      - name: Commit target branch
+        run: |
+          set -euo pipefail
+          git diff --check
+          git config user.name "AfiliShop Automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt \
+                  android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt \
+                  android-native/source/app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          if git diff --cached --quiet; then
+            echo "Already wired"
+            exit 0
+          fi
+          git commit -m "feat(android): connect video boost across app"
+          git push origin HEAD:feat/creator-analytics-dashboard
