@@ -54,7 +54,13 @@ internal class AuthRequests(private val client: HttpClient, private val base: St
             }
             // A temporary outage must not erase the persisted session.
             if (refreshed.status.value !in 200..299) return current
-            return refreshed.body<AuthSession>().let { it.copy(refreshToken = it.refreshToken ?: current.refreshToken) }
+            return refreshed.body<AuthSession>().let {
+                check(it.accessToken.isNotBlank()) { "A sessão renovada não trouxe um token válido." }
+                it.copy(
+                    refreshToken = it.refreshToken ?: current.refreshToken,
+                    user = it.user ?: current.user,
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

@@ -710,11 +710,14 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun setVideoSave(userId: String, videoId: String, saved: Boolean): Result<Boolean> = runCatching {
         require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para salvar o vídeo." }
-        require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
-        videoMembershipRequests.set("video_saves", userId, videoId, saved, session!!.accessToken)
+        val current = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        require(current.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
+        videoMembershipRequests.set("video_saves", userId, videoId, saved, current.accessToken)
     }
 
     suspend fun toggleVideoSave(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val current = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        require(current.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
         val exists = getTable<VideoLikeRow>(
             "video_saves",
             mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
@@ -739,11 +742,14 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun setVideoLike(userId: String, videoId: String, liked: Boolean): Result<Boolean> = runCatching {
         require(configured && userId.isNotBlank() && videoId.isNotBlank()) { "Dados inválidos para curtir o vídeo." }
-        require(session?.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
-        videoMembershipRequests.set("video_likes", userId, videoId, liked, session!!.accessToken)
+        val current = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        require(current.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
+        videoMembershipRequests.set("video_likes", userId, videoId, liked, current.accessToken)
     }
 
     suspend fun toggleVideoLike(userId: String, videoId: String): Result<Boolean> = runCatching {
+        val current = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        require(current.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
         val exists = getTable<VideoLikeRow>(
             "video_likes",
             mapOf("select" to "video_id", "user_id" to "eq.$userId", "video_id" to "eq.$videoId", "limit" to "1"),
