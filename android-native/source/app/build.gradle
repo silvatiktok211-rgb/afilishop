@@ -45,6 +45,29 @@ def firebasePreviewAppId = project.findProperty("FIREBASE_PREVIEW_APP_ID") ?:
     firebasePreviewClient?.client_info?.mobilesdk_app_id ?:
     firebaseProductionAppId
 
+def siteEnv = [:]
+def siteEnvFile = rootProject.file("../../.env")
+if (siteEnvFile.exists()) {
+    siteEnvFile.eachLine { line ->
+        def match = line =~ /^([A-Z0-9_]+)=(.*)$/
+        if (match.matches()) siteEnv[match[0][1]] = match[0][2].trim().replaceAll(/^['"]|['"]$/, "")
+    }
+}
+def backendUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: siteEnv["SUPABASE_URL"] ?: siteEnv["VITE_SUPABASE_URL"] ?: ""
+def backendKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: siteEnv["SUPABASE_ANON_KEY"] ?: siteEnv["SUPABASE_PUBLISHABLE_KEY"] ?: siteEnv["VITE_SUPABASE_PUBLISHABLE_KEY"] ?: ""
+
+tasks.register("verifyAfiliShopBackend") {
+    doLast {
+        if (backendUrl != "https://mdfmqslxlpwjczleyfjn.supabase.co" || backendKey.toString().trim().isEmpty()) {
+            throw new GradleException("APK bloqueado: configure o backend correto do AfiliShop (mdfmqslxlpwjczleyfjn).")
+        }
+    }
+}
+// Unit tests can run offline. Every installable APK must have the real client configuration.
+tasks.configureEach { task ->
+    if (task.name in ["packageDebug", "packagePreview", "packageRelease", "bundleRelease"]) task.dependsOn("verifyAfiliShopBackend")
+}
+
 android {
     namespace "com.afilishop.app"
     compileSdk 36
@@ -53,11 +76,12 @@ android {
         applicationId "com.afilishop.app"
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName "1.4.11"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionCode 24
+        versionName "1.4.13"
 
-        def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
-        def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
+        def supabaseUrl = backendUrl
+        def supabaseAnonKey = backendKey
         def apiBaseUrl = project.findProperty("API_BASE_URL") ?: System.getenv("API_BASE_URL") ?: "https://afilishop.lovable.app"
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
@@ -73,7 +97,11 @@ android {
         ndk {
             // APK de celular: mantém ARM moderno e compatibilidade ARM32, sem
             // carregar as bibliotecas x86/x86_64 usadas só por emuladores.
-            abiFilters "arm64-v8a", "armeabi-v7a"
+            if (project.hasProperty("androidEmulatorTests")) {
+                abiFilters "x86_64"
+            } else {
+                abiFilters "arm64-v8a", "armeabi-v7a"
+            }
         }
     }
 
@@ -194,6 +222,12 @@ dependencies {
     implementation "io.github.jan-tennert.supabase:realtime-kt:3.1.4"
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
+    androidTestImplementation platform("androidx.compose:compose-bom:2025.04.01")
+    androidTestImplementation "androidx.compose.ui:ui-test-junit4"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    debugImplementation "androidx.compose.ui:ui-test-manifest"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1"
     testImplementation "junit:junit:4.13.2"
     testImplementation "io.ktor:ktor-client-mock:3.1.2"
     testImplementation "org.jetbrains.kotlin:kotlin-test:2.0.21"

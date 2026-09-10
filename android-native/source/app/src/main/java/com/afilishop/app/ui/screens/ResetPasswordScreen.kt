@@ -34,7 +34,7 @@ fun ResetPasswordScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, o
             Text("Escolha uma nova senha para sua conta AfiliShop.")
             OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nova senha") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
             OutlinedTextField(value = confirmation, onValueChange = { confirmation = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Confirmar senha") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            Button(onClick = { viewModel.updatePassword(password, onDone) }, enabled = password.length >= 6 && password == confirmation && state.user != null, modifier = Modifier.fillMaxWidth()) { Text("Salvar nova senha") }
+            Button(onClick = { viewModel.updatePassword(password, onDone) }, enabled = password.length >= 6 && password == confirmation && state.user != null && !state.isAuthenticating, modifier = Modifier.fillMaxWidth()) { Text(if (state.isAuthenticating) "Salvando…" else "Salvar nova senha") }
             state.accountMessage?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
         }
     }

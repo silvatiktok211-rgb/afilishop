@@ -88,6 +88,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import io.ktor.client.plugins.onUpload
+import com.afilishop.app.ui.PublicationMedia
+import com.afilishop.app.model.CompanyAnalytics
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
@@ -161,6 +169,11 @@ class AfiliShopRepository(context: Context) {
             }
         }.getOrDefault(BundledContentSnapshot())
     }
+
+    private val authRequests = AuthRequests(client, supabaseUrl, anonKey)
+    private val publicationRequests = VideoPublicationRequests(client, supabaseUrl, anonKey)
+    private val sessionMutex = Mutex()
+    private var sessionGeneration = 0L
 
     private val videoMembershipRequests = VideoMembershipRequests(client, supabaseUrl, anonKey)
 
@@ -245,27 +258,17 @@ class AfiliShopRepository(context: Context) {
      * Valida a sessão nativa contra o mesmo Supabase usado pelo site.
      * Se o access token expirou, usa o refresh token antes de sincronizar dados.
      */
-    suspend fun synchronizeSession(): AuthSession? {
-        val current = session ?: restoreSession() ?: return null
-        if (!configured) return current
-
-        val verifiedUser = runCatching {
-            val response = client.get("$supabaseUrl/auth/v1/user") {
-                header("apikey", anonKey)
-                bearerAuth(current.accessToken)
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<AuthUser>()
-        }.getOrNull()
-
-        if (verifiedUser != null) {
-            return current.copy(user = verifiedUser).also {
-                session = it
-                sessionStore.write(it)
-            }
+    suspend fun synchronizeSession(): AuthSession? = sessionMutex.withLock {
+        val generation = sessionGeneration
+        val current = session ?: restoreSession() ?: return@withLock null
+        if (!configured) return@withLock current
+        val verified = authRequests.synchronize(current)
+        if (sessionGeneration != generation) return@withLock session
+        if (verified != current) {
+            session = verified
+            sessionStore.write(verified)
         }
-
-        return refreshSession().getOrNull()
+        verified
     }
 
     suspend fun refreshSession(): Result<AuthSession> = runCatching {
@@ -320,7 +323,7 @@ class AfiliShopRepository(context: Context) {
                     } else {
                         runCatching {
                             getAllTable<Profile>("profiles_public", mapOf(
-                                "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                                "select" to "id,display_name,avatar_url,bio,verification_type,followers_count,following_count",
                                 "id" to "in.(${creatorIds.joinToString(",")})",
                             ), pageSize = 1_000)
                         }.getOrElse { emptyList() }
@@ -512,25 +515,25 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
-        require(configured) { "Configure SUPABASE_URL e SUPABASE_ANON_KEY para autenticar." }
-        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=password") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(SignInRequest(email, password))
+        require(configured) { "Não foi possível carregar a configuração do aplicativo." }
+        sessionMutex.withLock {
+            authRequests.signIn(email, password).also {
+                sessionGeneration++
+                session = it
+                sessionStore.write(it)
+            }
         }
-        if (response.status != HttpStatusCode.OK) error("Não foi possível entrar (${response.status.value}).")
-        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
     suspend fun signUp(email: String, password: String, displayName: String): Result<AuthSession?> = runCatching {
-        require(configured) { "Configure SUPABASE_URL e SUPABASE_ANON_KEY para cadastrar." }
-        val response = client.post("$supabaseUrl/auth/v1/signup") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(SignUpRequest(email, password, mapOf("display_name" to displayName)))
+        require(configured) { "Não foi possível carregar a configuração do aplicativo." }
+        sessionMutex.withLock {
+            authRequests.signUp(email, password, displayName)?.also {
+                sessionGeneration++
+                session = it
+                sessionStore.write(it)
+            }
         }
-        if (response.status.value !in 200..299) error("Não foi possível criar a conta (${response.status.value}).")
-        if (response.bodyAsText().isBlank()) null else response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
     suspend fun isFollowing(followerId: String, followingId: String): Boolean {
@@ -625,7 +628,7 @@ class AfiliShopRepository(context: Context) {
             val profiles = getTable<Profile>(
                 "profiles_public",
                 mapOf(
-                    "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
+                    "select" to "id,display_name,avatar_url,bio,verification_type,followers_count,following_count",
                     "id" to "in.(${userIds.joinToString(",")})",
                 ),
             ).associateBy(Profile::id)
@@ -764,7 +767,68 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+    suspend fun publishVideo(request: SocialVideoInsert): SocialVideo {
+        val current = synchronizeSession() ?: error("Entre novamente para publicar.")
+        check(current.user?.id == request.userId) { "A conta da publicação mudou." }
+        return publicationRequests.publish(request, current.accessToken)
+    }
+
+    suspend fun findVideoPublication(id: String, ownerId: String): SocialVideo? {
+        val current = synchronizeSession() ?: error("Entre novamente para verificar a publicação.")
+        check(current.user?.id == ownerId) { "A conta da publicação mudou." }
+        return publicationRequests.find(id, ownerId, current.accessToken)
+    }
+
+    suspend fun inspectPublicationMedia(uri: Uri, cover: Boolean): PublicationMedia = withContext(Dispatchers.IO) {
+        val resolver = appContext.contentResolver
+        val mime = resolver.getType(uri)?.lowercase()
+            ?: if (uri.scheme == "file" && uri.path?.endsWith(".mp4") == true) "video/mp4" else ""
+        require(mime.startsWith(if (cover) "image/" else "video/")) {
+            if (cover) "Selecione uma imagem para a capa." else "Selecione um vídeo válido."
+        }
+        val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        val maximum = if (cover) 10L * 1024 * 1024 else 500L * 1024 * 1024
+        require(size == null || (size > 0L && size <= maximum)) {
+            if (cover) "A capa deve ter até 10 MB." else "O vídeo deve ter até 500 MB."
+        }
+        val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: if (cover) "jpg" else "mp4"
+        runCatching { resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        PublicationMedia(uri.toString(), mime, extension)
+    }
+
+    suspend fun uploadPublication(ownerId: String, path: String, media: PublicationMedia, progress: (Float?) -> Unit): String {
+        check(synchronizeSession()?.user?.id == ownerId) { "Entre novamente para enviar o vídeo." }
+        return uploadObject("videos", path, Uri.parse(media.uri), media.contentType, progress)
+            ?: error("Não foi possível enviar a mídia. Verifique sua conexão e tente novamente.")
+    }
+
+    suspend fun loadProfessionalOverview(ownerId: String): com.afilishop.app.model.ProfessionalOverview = coroutineScope {
+        check(session?.user?.id == ownerId) { "Entre para ver seu desempenho." }
+        val videos = async { getAllTable<SocialVideo>("social_videos", mapOf(
+            "select" to "*", "user_id" to "eq.$ownerId", "is_active" to "eq.true", "order" to "created_at.desc,id.asc",
+        ), pageSize = 500) }
+        val products = async { getAllTable<Product>("products", mapOf(
+            "select" to "id,title,price,image_url", "created_by" to "eq.$ownerId", "order" to "created_at.desc,id.asc",
+        ), pageSize = 500) }
+        val profile = async { getTable<Profile>("profiles_public", mapOf("select" to "*", "id" to "eq.$ownerId", "limit" to "1")).firstOrNull() }
+        val stores = async { getTable<Store>("stores", mapOf("select" to "*", "owner_id" to "eq.$ownerId", "is_active" to "eq.true", "limit" to "1")).firstOrNull() }
+        com.afilishop.app.model.ProfessionalOverview(ownerId, videos.await(), products.await(), profile.await(), stores.await())
+    }
+
+    suspend fun loadCompanyAnalytics(days: Int): CompanyAnalytics {
+        require(days == 7 || days == 30)
+        val current = synchronizeSession() ?: error("Entre para ver as métricas.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/get_creator_vip_analytics") {
+            header("apikey", anonKey); bearerAuth(current.accessToken); header("Content-Type", "application/json")
+            setBody(mapOf("_since" to Instant.now().minusSeconds(days * 86_400L).toString()))
+        }
+        if (response.status.value !in 200..299) error(
+            if (response.status.value in setOf(400, 403)) "Métricas do período indisponíveis para esta conta ou plano."
+            else "Não foi possível carregar as métricas do período. Tente novamente.",
+        )
+        return response.body<CompanyAnalytics>()
+    }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
@@ -837,14 +901,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun updatePassword(password: String): Boolean {
-        val token = session?.accessToken ?: return false
-        val response = client.post("$supabaseUrl/auth/v1/user") {
-            header("apikey", anonKey)
-            bearerAuth(token)
-            header("Content-Type", "application/json")
-            setBody(AuthUserUpdateRequest(password = password))
-        }
-        return response.status.value in 200..299
+        val token = synchronizeSession()?.accessToken ?: return false
+        return authRequests.updatePassword(token, password)
     }
 
     suspend fun updateProfile(userId: String, profile: ProfileUpdatePayload): Boolean {
@@ -1031,7 +1089,7 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
+    suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String, progress: ((Float?) -> Unit)? = null): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
@@ -1039,9 +1097,11 @@ class AfiliShopRepository(context: Context) {
             appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
                 ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
         }.getOrNull()
+        val token = session?.accessToken
         val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
+            onUpload { sent, length -> progress?.invoke(length?.takeIf { it > 0 }?.let { (sent.toDouble() / it).toFloat().coerceIn(0f, 1f) }) }
             header("apikey", anonKey)
-            session?.accessToken?.let { bearerAuth(it) }
+            token?.let { bearerAuth(it) }
             header("x-upsert", "false")
             timeout {
                 requestTimeoutMillis = 5 * 60_000
@@ -1311,15 +1371,24 @@ class AfiliShopRepository(context: Context) {
         (this as? JsonPrimitive)?.contentOrNull
 
     suspend fun signOut() {
-        val userId = session?.user?.id
-        val pushToken = PushTokenStore.current(appContext) ?: PushTokenStore.pending(appContext)
-        if (!userId.isNullOrBlank() && !pushToken.isNullOrBlank()) {
-            runCatching { deletePushToken(userId, pushToken) }
+        sessionGeneration++
+        sessionMutex.withLock {
+            val oldSession = session
+            val userId = oldSession?.user?.id
+            val pushToken = PushTokenStore.current(appContext) ?: PushTokenStore.pending(appContext)
+            session = null
+            sessionStore.clear()
+            PushTokenStore.clear(appContext)
+            oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
+            if (userId != null && pushToken != null) runCatching {
+                client.delete("$supabaseUrl/rest/v1/user_push_tokens") {
+                    header("apikey", anonKey)
+                    bearerAuth(oldSession.accessToken)
+                    url.parameters.append("user_id", "eq.$userId")
+                    url.parameters.append("token", "eq.$pushToken")
+                }
+            }
         }
-        session = null
-        sessionStore.clear()
-        PushTokenStore.clear(appContext)
-        oauthPreferences.edit().remove(PENDING_GOOGLE_STATE).apply()
     }
 
     fun close() {

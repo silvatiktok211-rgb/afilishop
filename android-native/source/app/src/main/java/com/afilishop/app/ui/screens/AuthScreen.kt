@@ -206,14 +206,14 @@ fun AuthScreen(
     val googleInteraction = remember { MutableInteractionSource() }
     val googlePressed by googleInteraction.collectIsPressedAsState()
     val googleScale by animateFloatAsState(
-        targetValue = if (googlePressed && !state.isLoading) 0.97f else 1f,
+        targetValue = if (googlePressed && !state.isAuthenticating) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
         label = "google-press",
     )
     val primaryInteraction = remember { MutableInteractionSource() }
     val primaryPressed by primaryInteraction.collectIsPressedAsState()
     val primaryScale by animateFloatAsState(
-        targetValue = if (primaryPressed && !state.isLoading) 0.97f else 1f,
+        targetValue = if (primaryPressed && !state.isAuthenticating) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
         label = "auth-primary-press",
     )
@@ -408,7 +408,7 @@ fun AuthScreen(
                                         scaleX = googleScale
                                         scaleY = googleScale
                                     },
-                                enabled = !state.isLoading,
+                                enabled = !state.isAuthenticating,
                                 interactionSource = googleInteraction,
                             ) {
                                 Icon(
@@ -497,13 +497,13 @@ fun AuthScreen(
                                     scaleX = primaryScale
                                     scaleY = primaryScale
                                 },
-                            enabled = !state.isLoading &&
+                            enabled = !state.isAuthenticating &&
                                 email.contains("@") &&
                                 (mode == AuthMode.RECOVER || password.length >= 6) &&
                                 (mode != AuthMode.SIGN_UP || name.trim().length >= 2),
                             interactionSource = primaryInteraction,
                         ) {
-                            if (state.isLoading) {
+                            if (state.isAuthenticating) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp,
