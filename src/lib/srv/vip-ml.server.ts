@@ -621,6 +621,7 @@ export async function resolveCatalogByTitle(
         return offer ? { catalogId, offer } : null;
       }),
     );
+    console.log("DBG cands",JSON.stringify(candidates.map(c=>c&&c.catalogId)));
     const hit = candidates.find(Boolean) as { catalogId: string; offer: any } | undefined;
     if (!hit) return null;
     const product = await mlJson(`/products/${hit.catalogId}`);
