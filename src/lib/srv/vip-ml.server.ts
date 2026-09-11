@@ -605,9 +605,8 @@ export async function resolveCatalogByTitle(
     .map((row: any) => ({ row, score: relevance(String(row?.name || ""), query) }))
     .filter((x: any) => x.score >= (wanted ? 35 : 45))
     .sort((a: any, b: any) => b.score - a.score)
-    .slice(0, wanted ? 14 : 3);
+    .slice(0, wanted ? 20 : 3);
 
-  console.log("DBG ranked",JSON.stringify(ranked.map((x:any)=>[x.row?.id,x.score])));
   if (wanted) {
     // Só aceita o catálogo que realmente contém o anúncio do link do usuário,
     // para nunca mostrar preço de outro produto.
@@ -617,12 +616,10 @@ export async function resolveCatalogByTitle(
         if (!catalogId) return null;
         const offersPayload = await mlJson(`/products/${catalogId}/items?limit=50`);
         const list = Array.isArray(offersPayload?.results) ? offersPayload.results : [];
-        console.log("DBG off",catalogId,list.length);
         const offer = list.find((entry: any) => normalizeMLB(entry?.item_id || entry?.id) === wanted);
         return offer ? { catalogId, offer } : null;
       }),
     );
-    console.log("DBG cands",JSON.stringify(candidates.map(c=>c&&c.catalogId)));
     const hit = candidates.find(Boolean) as { catalogId: string; offer: any } | undefined;
     if (!hit) return null;
     const product = await mlJson(`/products/${hit.catalogId}`);
