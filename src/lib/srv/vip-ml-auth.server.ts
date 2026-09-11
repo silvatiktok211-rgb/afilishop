@@ -327,6 +327,15 @@ export async function resolveDirectInputAuthenticated(db: SupabaseLike, input: s
       const direct = await resolveItem(parsed.itemId, { permalink: sourceUrl });
       if (direct) return [direct];
     } catch {}
+
+    // `/items` bloqueado: procura o catálogo que contém exatamente este anúncio,
+    // garantindo o preço real da oferta enviada pelo usuário.
+    if (parsed.queryHint) {
+      try {
+        const exact = await resolveCatalogByTitle(parsed.queryHint, { permalink: sourceUrl }, parsed.itemId);
+        if (exact) return [exact];
+      } catch {}
+    }
   }
 
   // Último recurso: o slug do link costuma conter o título do anúncio.
