@@ -731,8 +731,15 @@ export async function resolveDirectInput(input: string): Promise<VipResolvedProd
   // `/items` bloqueado: recupera pelo título (página ou slug) via catálogo.
   const guessedTitle = String(link.seed?.title || "").trim() || titleFromUrl(link.finalUrl) || titleFromUrl(value);
   if (guessedTitle) {
-    const product = await resolveCatalogByTitle(guessedTitle, { ...link.seed, permalink: link.finalUrl });
-    if (product) return [product];
+    const seed = { ...link.seed, permalink: link.finalUrl };
+    const exact = link.itemId
+      ? await resolveCatalogByTitle(guessedTitle, seed, link.itemId)
+      : null;
+    if (exact) return [exact];
+    if (!link.itemId) {
+      const product = await resolveCatalogByTitle(guessedTitle, seed);
+      if (product) return [product];
+    }
   }
 
 
