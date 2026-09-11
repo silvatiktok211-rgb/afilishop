@@ -3,6 +3,7 @@ import {
   isSafeMercadoLivreUrl,
   normalizeMLB,
   normalizeMLBU,
+  resolveCatalogByTitle,
   resolveDirectInput,
   resolveItem,
   resolveShareUrl,
