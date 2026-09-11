@@ -124,67 +124,16 @@ fun CompanyAnalyticsScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                ),
-            ) {
-                Column(Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                if (store != null) Icons.Default.Storefront else Icons.Default.BusinessCenter,
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    store?.name ?: "Seu espaço profissional",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                com.afilishop.app.ui.components.VerificationBadge(
-                                    verificationType = overview.profile?.verificationType,
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
-                            }
-                            Text(
-                                if (store == null) {
-                                    "Acompanhe seu catálogo e prepare sua presença comercial no AfiliShop."
-                                } else {
-                                    "Seu negócio separado da conta pessoal e do painel de criador."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+            AnalyticsHero(
+                eyebrow = "EMPRESA • VISÃO GERAL",
+                title = store?.name ?: "Seu painel comercial",
+                value = analyticsNumber(localProductCount) + " produtos",
+                description = "Catálogo e desempenho comercial. ${analyticsNumber(localVideoCount)} vídeos e ${analyticsNumber(lifetimeViews)} visualizações acumuladas.",
+            )
 
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        BusinessHeroMetric("Produtos", compact(localProductCount))
-                        BusinessHeroMetric("Vídeos", compact(localVideoCount))
-                        BusinessHeroMetric("Views totais", compact(lifetimeViews))
-                    }
-                }
-            }
-
+            com.afilishop.app.ui.components.VerificationBadge(
+                verificationType = overview.profile?.verificationType, showText = true,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = days == 7,
@@ -208,40 +157,18 @@ fun CompanyAnalyticsScreen(
                 fontWeight = FontWeight.ExtraBold,
             )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        CompanyMetric(
-                            icon = Icons.Default.Visibility,
-                            label = "Views de produto",
-                            value = analytics?.productViews?.let(::compact) ?: "—",
-                        )
-                        CompanyMetric(
-                            icon = Icons.Default.Mouse,
-                            label = "Cliques",
-                            value = analytics?.productClicks?.let(::compact) ?: "—",
-                        )
-                        CompanyMetric(
-                            icon = Icons.Default.TrendingUp,
-                            label = "CTR",
-                            value = analytics?.productCtrPercent?.let(::percent) ?: "—",
-                        )
-                    }
-                    Text(
-                        "CTR mostra quantas visualizações de produto viraram clique. Venda só entra aqui quando houver rastreamento real de compra.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            AnalyticsMetricGrid(listOf(
+                "Visualizações de produtos" to (analytics?.productViews?.let(::analyticsNumber) ?: "—"),
+                "Cliques nos produtos" to (analytics?.productClicks?.let(::analyticsNumber) ?: "—"),
+                "Taxa de cliques (CTR)" to (analytics?.productCtrPercent?.let(::percent) ?: "—"),
+                "Visualizações de vídeos" to (analytics?.videoViews?.let(::analyticsNumber) ?: "—"),
+            ))
+            analytics?.let { current ->
+                AnalyticsBars(
+                    title = "Da visualização ao clique",
+                    description = "Últimos $days dias. Cliques indicam interesse; não representam compras confirmadas.",
+                    values = listOf("Visualizações de produtos" to current.productViews, "Cliques nos produtos" to current.productClicks),
+                )
             }
 
             if (!analyticsError.isNullOrBlank()) {
@@ -465,4 +392,5 @@ private fun compact(value: Long): String = when {
     else -> value.toString()
 }
 
-private fun percent(value: Double): String = String.format(Locale.US, "%.1f%%", value)
+private fun percent(value: Double): String = String.format(Locale.forLanguageTag("pt-BR"), "%.1f%%", value)
+

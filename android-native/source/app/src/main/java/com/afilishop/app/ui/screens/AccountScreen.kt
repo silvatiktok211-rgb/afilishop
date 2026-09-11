@@ -51,7 +51,7 @@ fun AccountScreen(
                         Text(state.user?.email.orEmpty(), style = MaterialTheme.typography.bodySmall)
                     }
                 } }
-                Text("Perfil e preferências", fontWeight = FontWeight.Bold)
+                Text("Minha conta", fontWeight = FontWeight.Bold)
                 Card {
                     AccountRow("Meu perfil", Icons.Default.Person, onProfile)
                     AccountRow("Editar perfil", Icons.Default.Edit, onEditProfile)
@@ -59,8 +59,11 @@ fun AccountScreen(
                     AccountRow("Configurações e privacidade", Icons.Default.Settings, onSettings)
                     AccountRow("Meu plano e assinatura", Icons.Default.WorkspacePremium, onSubscription)
                 }
-                Text("Área profissional", fontWeight = FontWeight.Bold)
-                Card { AccountRow("Criador e Empresa", Icons.Default.BusinessCenter, onProfessional, "Central de desempenho e painel da empresa") }
+                AnalyticsEntryCard(
+                    title = "Estatísticas e desempenho",
+                    description = "Seu conteúdo e o seu negócio, cada um com seu próprio painel.",
+                    onClick = onProfessional,
+                )
                 Text("Sua atividade", fontWeight = FontWeight.Bold)
                 Card {
                     AccountRow("Favoritos e vídeos salvos", Icons.Default.BookmarkBorder, onFavorites)
@@ -85,9 +88,15 @@ private fun AccountRow(title: String, icon: ImageVector, action: () -> Unit, sub
 @Composable
 fun ProfessionalAreaScreen(padding: PaddingValues, onBack: () -> Unit, onCreator: () -> Unit, onCompany: () -> Unit) {
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Área profissional") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }) }) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Card { AccountRow("Central de desempenho", Icons.Default.TrendingUp, onCreator, "Visualizações, interações e ranking dos seus vídeos") }
-            Card { AccountRow("Empresa • Painel da empresa", Icons.Default.BusinessCenter, onCompany, "Produtos, visualizações, cliques e interesse comercial") }
+        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Escolha o que acompanhar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("As estatísticas são privadas e mostram apenas os dados da sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnalyticsEntryCard("Meu desempenho", "Conta pessoal: vídeos, curtidas, comentários, compartilhamentos e seguidores.", onCreator)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                AccountRow("Painel da empresa", Icons.Default.BusinessCenter, onCompany,
+                    "Negócio: catálogo, visualizações de produtos, cliques e taxa de cliques nos últimos 7 ou 30 dias")
+            }
         }
     }
 }
+

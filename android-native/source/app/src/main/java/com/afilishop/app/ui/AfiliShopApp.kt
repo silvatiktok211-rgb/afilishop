@@ -406,6 +406,7 @@ fun AfiliShopApp(
                         },
                         themeMode = themeMode,
                         onThemeModeChange = onThemeModeChange,
+                        onAnalytics = { navController.navigate("professional") },
                     )
                 }
             }
@@ -487,6 +488,7 @@ fun AfiliShopApp(
                     onProduct = { navController.navigate("product/$it") },
                     onSettings = { navController.navigate("settings") },
                     onNotifications = { navController.navigate("notifications") },
+                    onAnalytics = { navController.navigate("professional") },
                 )
             }
             composable(
@@ -635,3 +637,4 @@ fun AfiliShopApp(
         }
     }
 }
+

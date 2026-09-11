@@ -91,6 +91,7 @@ fun ProfileScreen(
     onNotifications: (() -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
+    onAnalytics: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -389,6 +390,18 @@ fun ProfileScreen(
                 }
             }
 
+            if (isOwn && state.user != null && onAnalytics != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        AnalyticsEntryCard(
+                            title = "Seu painel de estatísticas",
+                            description = "Acompanhe o desempenho pessoal e acesse a área da sua empresa.",
+                            onClick = onAnalytics,
+                        )
+                    }
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
@@ -631,3 +644,4 @@ private fun formatMetric(value: Int): String = when {
     value >= 1_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
     else -> value.toString()
 }
+

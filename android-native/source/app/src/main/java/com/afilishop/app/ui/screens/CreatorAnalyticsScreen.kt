@@ -34,19 +34,32 @@ fun CreatorAnalyticsScreen(viewModel: AfiliShopViewModel, padding: PaddingValues
     val saves = videos.sumOf { (it.savesCount ?: 0).toLong() }
     val ranked = videos.sortedByDescending { it.viewsCount }
     Scaffold(modifier = Modifier.padding(padding), topBar = {
-        TopAppBar(title = { Text("Central de desempenho", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } })
+        TopAppBar(title = { Text("Meu desempenho", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } })
     }) { inner ->
         Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Total • seus vídeos ativos", style = MaterialTheme.typography.titleMedium)
+            AnalyticsHero(
+                eyebrow = "CONTA PESSOAL • TOTAL ACUMULADO",
+                title = "Visualizações dos seus vídeos",
+                value = analyticsNumber(views),
+                description = "Acompanhe suas publicações, interações e comunidade. Dados dos seus vídeos ativos.",
+            )
             if (state.professionalLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.professionalError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             TextButton(onClick = viewModel::loadProfessionalOverview) { Text("Atualizar desempenho") }
-            val metrics = listOf("Visualizações" to views.toString(), "Curtidas" to likes.toString(), "Comentários" to comments.toString(), "Compartilhamentos" to shares.toString(), "Salvamentos" to saves.toString(), "Seguidores" to (overview.profile?.followersCount?.toString() ?: "—"))
-            metrics.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEach { (label, value) -> Card(Modifier.weight(1f)) { Column(Modifier.padding(16.dp)) { Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(label) } } }
-                }
-            }
+            AnalyticsMetricGrid(listOf(
+                "Curtidas" to analyticsNumber(likes),
+                "Comentários" to analyticsNumber(comments),
+                "Compartilhamentos" to analyticsNumber(shares),
+                "Salvamentos" to analyticsNumber(saves),
+                "Seguidores" to (overview.profile?.followersCount?.toLong()?.let(::analyticsNumber) ?: "—"),
+                "Vídeos ativos" to analyticsNumber(videos.size.toLong()),
+            ))
+            AnalyticsBars(
+                title = "Como as pessoas interagem",
+                description = "Comparação dos totais de cada interação nos seus vídeos.",
+                values = listOf("Curtidas" to likes, "Comentários" to comments,
+                    "Compartilhamentos" to shares, "Salvamentos" to saves),
+            )
             Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("Engajamento", fontWeight = FontWeight.Bold)
                 Text(if (views > 0) String.format(Locale.forLanguageTag("pt-BR"), "%.1f%%", (likes + comments + shares + saves) * 100.0 / views) else "—", style = MaterialTheme.typography.headlineMedium)
@@ -77,3 +90,4 @@ internal fun ProfessionalLoading(padding: PaddingValues, loading: Boolean, error
         }
     }
 }
+
