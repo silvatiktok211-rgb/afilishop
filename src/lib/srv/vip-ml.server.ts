@@ -607,6 +607,7 @@ export async function resolveCatalogByTitle(
     .sort((a: any, b: any) => b.score - a.score)
     .slice(0, wanted ? 14 : 3);
 
+  console.log("DBG ranked",ranked.length,rows.length,ranked.map((x:any)=>x.row?.id));
   if (wanted) {
     // Só aceita o catálogo que realmente contém o anúncio do link do usuário,
     // para nunca mostrar preço de outro produto.
