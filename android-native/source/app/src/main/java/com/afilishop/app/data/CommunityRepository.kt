@@ -94,9 +94,7 @@ class CommunityRepository(context: Context) {
     private val sessionStore = SessionStore(context.applicationContext)
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val client = HttpClient(Android) {
-        install(ContentNegotiation) {
-            json(wireJson)
-        }
+        install(ContentNegotiation) { json(wireJson) }
         expectSuccess = false
     }
 
@@ -154,7 +152,9 @@ class CommunityRepository(context: Context) {
 
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
         val userId = currentUserId() ?: return null
-        return loadConversations().firstOrNull { it.id == conversationId && (it.userA == userId || it.userB == userId) }
+        return loadConversations().firstOrNull {
+            it.id == conversationId && (it.userA == userId || it.userB == userId)
+        }
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
@@ -170,9 +170,7 @@ class CommunityRepository(context: Context) {
                 )
                 url.parameters.append("id", "neq.$userId")
                 val term = query.trim()
-                if (term.isNotBlank()) {
-                    url.parameters.append("display_name", "ilike.%$term%")
-                }
+                if (term.isNotBlank()) url.parameters.append("display_name", "ilike.%$term%")
                 url.parameters.append("order", "display_name.asc")
                 url.parameters.append("limit", limit.coerceIn(1, 50).toString())
             }
@@ -277,15 +275,43 @@ class CommunityRepository(context: Context) {
 
     private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
-        val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
-            commonHeaders(token)
-            url.parameters.append(
-                "select",
-                "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
+
+        val publicProfiles = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                commonHeaders(token)
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
+        }.getOrElse { emptyList() }
+
+        val chatProfiles = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
+                commonHeaders(token)
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
+        }.getOrElse { emptyList() }.associateBy(CommunityProfile::id)
+
+        if (publicProfiles.isEmpty()) return chatProfiles.values.toList()
+        return publicProfiles.map { base ->
+            val chat = chatProfiles[base.id]
+            if (chat == null) base else base.copy(
+                displayName = base.displayName ?: chat.displayName,
+                avatarUrl = base.avatarUrl ?: chat.avatarUrl,
+                bio = base.bio ?: chat.bio,
+                verificationType = base.verificationType ?: chat.verificationType,
+                isAdmin = base.isAdmin || chat.isAdmin,
+                lastSeenAt = chat.lastSeenAt,
             )
-            url.parameters.append("id", "in.(${ids.joinToString(",")})")
         }
-        return if (response.status.value in 200..299) response.body() else emptyList()
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
