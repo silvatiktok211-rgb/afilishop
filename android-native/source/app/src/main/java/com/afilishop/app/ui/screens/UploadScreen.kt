@@ -2,7 +2,6 @@ package com.afilishop.app.ui.screens
 
 import android.Manifest
 import android.content.ContentResolver
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -40,9 +39,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -50,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
@@ -96,6 +101,9 @@ fun UploadScreen(
     var description by remember { mutableStateOf("") }
     var acceptedGuidelines by remember { mutableStateOf(false) }
     var localMessage by remember { mutableStateOf<String?>(null) }
+    var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPublish by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
     var cameraGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
@@ -112,8 +120,21 @@ fun UploadScreen(
     var isRecording by remember { mutableStateOf(false) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    fun upload(uri: Uri) {
-        localMessage = prepareUpload(
+    fun chooseVideo(uri: Uri) {
+        val validation = validateVideo(context.contentResolver, uri, state.user?.id)
+        if (validation != null) {
+            localMessage = validation
+            return
+        }
+        if (state.uploadedVideoUrl != null) viewModel.removeDraftVideo()
+        pendingVideoUri = uri
+        pendingPublish = false
+        localMessage = null
+    }
+
+    fun uploadSelectedVideo(): String? {
+        val uri = pendingVideoUri ?: return "Grave ou escolha um vídeo antes de publicar."
+        return prepareVideoUpload(
             resolver = context.contentResolver,
             uri = uri,
             userId = state.user?.id,
@@ -121,10 +142,42 @@ fun UploadScreen(
         )
     }
 
+    fun uploadCover(uri: Uri) {
+        val userId = state.user?.id
+        if (userId.isNullOrBlank()) {
+            localMessage = "Entre na sua conta para adicionar uma capa."
+            return
+        }
+        val resolver = context.contentResolver
+        val contentType = resolver.getType(uri)?.lowercase() ?: "image/jpeg"
+        if (!contentType.startsWith("image/")) {
+            localMessage = "Selecione uma imagem válida para a capa."
+            return
+        }
+        val extension = MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(contentType)
+            ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
+            ?: "jpg"
+        viewModel.uploadMedia(
+            bucket = "videos",
+            path = "$userId/posts/${UUID.randomUUID()}-cover.$extension",
+            uri = uri,
+            contentType = contentType,
+            mediaType = "image",
+        )
+        localMessage = null
+    }
+
     val galleryVideo = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        uri?.let(::upload)
+        uri?.let(::chooseVideo)
+    }
+
+    val galleryCover = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        uri?.let(::uploadCover)
     }
 
     val permissions = rememberLauncherForActivityResult(
@@ -145,11 +198,16 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(cameraGranted, lensFacing, previewView) {
-        val view = previewView ?: return@LaunchedEffect
-        if (!cameraGranted) return@LaunchedEffect
+    val videoReady = pendingVideoUri != null || state.uploadedVideoUrl != null
 
+    LaunchedEffect(cameraGranted, lensFacing, previewView, videoReady) {
         val provider = ProcessCameraProvider.getInstance(context).get()
+        if (videoReady || !cameraGranted) {
+            provider.unbindAll()
+            videoCapture = null
+            return@LaunchedEffect
+        }
+        val view = previewView ?: return@LaunchedEffect
         val preview = Preview.Builder().build().also {
             it.surfaceProvider = view.surfaceProvider
         }
@@ -170,6 +228,24 @@ fun UploadScreen(
         }
     }
 
+    LaunchedEffect(isRecording) {
+        if (!isRecording) {
+            recordingSeconds = 0
+            return@LaunchedEffect
+        }
+        while (isRecording) {
+            delay(1_000)
+            recordingSeconds += 1
+        }
+    }
+
+    LaunchedEffect(state.uploadedVideoUrl, state.isUploading, pendingPublish) {
+        if (pendingPublish && !state.isUploading && state.uploadedVideoUrl != null) {
+            pendingPublish = false
+            viewModel.publishVideo(description.trim())
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             runCatching { activeRecording?.stop() }
@@ -183,8 +259,6 @@ fun UploadScreen(
             onPublished()
         }
     }
-
-    val videoReady = state.uploadedVideoUrl != null
 
     if (!videoReady) {
         Scaffold(modifier = Modifier.padding(padding)) { inner ->
@@ -238,7 +312,7 @@ fun UploadScreen(
                         Icon(Icons.Default.Close, "Fechar", tint = Color.White)
                     }
                     Text(
-                        if (isRecording) "GRAVANDO" else "PUBLICAR",
+                        if (isRecording) formatDuration(recordingSeconds) else "CRIAR",
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -322,7 +396,7 @@ fun UploadScreen(
                                                 activeRecording = null
                                                 isRecording = false
                                                 if (!event.hasError()) {
-                                                    upload(Uri.fromFile(file))
+                                                    chooseVideo(Uri.fromFile(file))
                                                 } else {
                                                     localMessage = "A gravação não pôde ser concluída. Tente novamente."
                                                 }
@@ -352,26 +426,12 @@ fun UploadScreen(
                         .padding(bottom = 8.dp),
                     style = MaterialTheme.typography.labelMedium,
                 )
-
-                if (state.isUploading) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color.White)
-                            Text(
-                                "Preparando vídeo…",
-                                color = Color.White,
-                                modifier = Modifier.padding(top = 12.dp),
-                            )
-                        }
-                    }
-                }
             }
         }
         return
     }
+
+    val previewUri = pendingVideoUri ?: state.uploadedVideoUrl?.let(Uri::parse)
 
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
         Column(
@@ -389,14 +449,26 @@ fun UploadScreen(
             ) {
                 IconButton(
                     onClick = {
+                        pendingPublish = false
+                        pendingVideoUri = null
                         acceptedGuidelines = false
-                        viewModel.removeDraftVideo()
+                        if (state.uploadedVideoUrl != null) viewModel.removeDraftVideo()
+                        if (state.uploadedImageUrl != null) viewModel.removeDraftCover()
                     },
                 ) {
                     Icon(Icons.Default.ArrowBack, "Voltar para câmera")
                 }
-                Text("Prévia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = { viewModel.removeDraftVideo() }) {
+                Text("Pré-visualização", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                IconButton(
+                    onClick = {
+                        pendingPublish = false
+                        pendingVideoUri = null
+                        description = ""
+                        acceptedGuidelines = false
+                        if (state.uploadedVideoUrl != null) viewModel.removeDraftVideo()
+                        if (state.uploadedImageUrl != null) viewModel.removeDraftCover()
+                    },
+                ) {
                     Icon(Icons.Default.DeleteOutline, "Descartar")
                 }
             }
@@ -408,12 +480,12 @@ fun UploadScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .background(Color.Black),
             ) {
-                AsyncImage(
-                    model = state.uploadedImageUrl ?: state.uploadedVideoUrl,
-                    contentDescription = "Prévia do vídeo",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                if (previewUri != null) {
+                    VideoPreview(
+                        uri = previewUri,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -425,6 +497,45 @@ fun UploadScreen(
                         Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Text("Vídeo pronto", color = Color.White, modifier = Modifier.padding(start = 5.dp))
                     }
+                }
+            }
+
+            if (state.uploadedImageUrl != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AsyncImage(
+                        model = state.uploadedImageUrl,
+                        contentDescription = "Capa do vídeo",
+                        modifier = Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Capa personalizada", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Essa imagem aparece como capa do vídeo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = viewModel::removeDraftCover) {
+                        Text("Remover")
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        galleryCover.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.isUploading,
+                ) {
+                    Icon(Icons.Default.Image, null)
+                    Text("Adicionar capa", modifier = Modifier.padding(start = 8.dp))
                 }
             }
 
@@ -444,6 +555,7 @@ fun UploadScreen(
                 Checkbox(
                     checked = acceptedGuidelines,
                     onCheckedChange = { acceptedGuidelines = it },
+                    enabled = !state.isUploading,
                 )
                 Column(Modifier.weight(1f)) {
                     Text("Posso publicar este conteúdo.")
@@ -458,12 +570,25 @@ fun UploadScreen(
             }
 
             Button(
-                onClick = { viewModel.publishVideo(description.trim()) },
+                onClick = {
+                    localMessage = null
+                    if (state.uploadedVideoUrl != null) {
+                        viewModel.publishVideo(description.trim())
+                    } else {
+                        val message = uploadSelectedVideo()
+                        if (message == null) {
+                            pendingPublish = true
+                        } else {
+                            pendingPublish = false
+                            localMessage = message
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(18.dp),
-                enabled = acceptedGuidelines && !state.isUploading,
+                enabled = acceptedGuidelines && !state.isUploading && !pendingPublish,
             ) {
-                if (state.isUploading) {
+                if (state.isUploading || pendingPublish) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
@@ -472,7 +597,7 @@ fun UploadScreen(
                     Icon(Icons.Default.Send, null)
                 }
                 Text(
-                    if (state.isUploading) "Publicando…" else "Publicar",
+                    if (state.isUploading || pendingPublish) "Publicando…" else "Publicar",
                     modifier = Modifier.padding(start = 8.dp),
                     fontWeight = FontWeight.Bold,
                 )
@@ -481,11 +606,42 @@ fun UploadScreen(
     }
 }
 
-private fun prepareUpload(
+@Composable
+private fun VideoPreview(
+    uri: Uri,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val player = remember(uri) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
+    }
+
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = true
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.player = player
+            }
+        },
+        update = { it.player = player },
+        modifier = modifier,
+    )
+}
+
+private fun validateVideo(
     resolver: ContentResolver,
     uri: Uri,
     userId: String?,
-    viewModel: AfiliShopViewModel,
 ): String? {
     if (userId.isNullOrBlank()) return "Entre na sua conta para publicar."
 
@@ -494,21 +650,43 @@ private fun prepareUpload(
         return "Selecione um arquivo de vídeo válido."
     }
 
-    val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (sizeIndex >= 0 && cursor.moveToFirst() && !cursor.isNull(sizeIndex)) {
-            cursor.getLong(sizeIndex)
-        } else null
-    }
+    val size = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIndex >= 0 && cursor.moveToFirst() && !cursor.isNull(sizeIndex)) {
+                cursor.getLong(sizeIndex)
+            } else null
+        }
+    }.getOrNull()
+
     if (size != null && size > MAX_VIDEO_BYTES) {
         return "O vídeo ultrapassa o limite de 500 MB."
     }
+    return null
+}
 
+private fun prepareVideoUpload(
+    resolver: ContentResolver,
+    uri: Uri,
+    userId: String?,
+    viewModel: AfiliShopViewModel,
+): String? {
+    val validation = validateVideo(resolver, uri, userId)
+    if (validation != null) return validation
+
+    val resolvedUserId = userId ?: return "Entre na sua conta para publicar."
+    val contentType = resolver.getType(uri)?.lowercase() ?: "video/mp4"
     val extension = MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(contentType)
         ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
         ?: "mp4"
-    val path = "$userId/posts/${UUID.randomUUID()}.$extension"
+    val path = "$resolvedUserId/posts/${UUID.randomUUID()}.$extension"
     viewModel.uploadMedia("videos", path, uri, contentType, "video")
     return null
+}
+
+private fun formatDuration(totalSeconds: Int): String {
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%02d:%02d".format(minutes, seconds)
 }
