@@ -30,6 +30,14 @@ data class VipAiUsage(
 )
 
 @Serializable
+data class VipAssistantConfig(
+    val name: String = "Assistente VIP",
+    val avatarUrl: String = "",
+    val enabled: Boolean = true,
+    val statusMessage: String = "Online agora",
+)
+
+@Serializable
 data class VipAiProduct(
     val id: String,
     val title: String,
@@ -93,6 +101,7 @@ data class VipAiActionResponse(
     val message: String? = null,
     val pendingId: String? = null,
     val usage: VipAiUsage? = null,
+    val config: VipAssistantConfig? = null,
     val verified: Boolean? = null,
     val productId: String? = null,
     val title: String? = null,
@@ -135,6 +144,9 @@ class VipAssistantRepository(context: Context) {
         }
         body
     }
+
+    suspend fun config(): Result<VipAiActionResponse> =
+        action(VipAiActionRequest(action = "config"))
 
     suspend fun usage(): Result<VipAiActionResponse> =
         action(VipAiActionRequest(action = "usage"))
