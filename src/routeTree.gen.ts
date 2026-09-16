@@ -64,6 +64,7 @@ import { Route as AppAdminAnatomyRouteImport } from './routes/_app/admin/anatomy
 import { Route as AppAdminAiStrategyRouteImport } from './routes/_app/admin/ai-strategy'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
+import { Route as ApiPublicHooksPurgeChatStoriesRouteImport } from './routes/api/public/hooks/purge-chat-stories'
 import { Route as ApiPublicHooksMlRefreshRouteImport } from './routes/api/public/hooks/ml-refresh'
 import { Route as ApiPublicHooksExpireSubscriptionsRouteImport } from './routes/api/public/hooks/expire-subscriptions'
 import { Route as ApiMobileVipSearchRouteImport } from './routes/api/mobile/vip/search'
@@ -351,6 +352,12 @@ const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   path: '/.lovable/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicHooksPurgeChatStoriesRoute =
+  ApiPublicHooksPurgeChatStoriesRouteImport.update({
+    id: '/api/public/hooks/purge-chat-stories',
+    path: '/api/public/hooks/purge-chat-stories',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksMlRefreshRoute = ApiPublicHooksMlRefreshRouteImport.update({
   id: '/api/public/hooks/ml-refresh',
   path: '/api/public/hooks/ml-refresh',
@@ -458,6 +465,7 @@ export interface FileRoutesByFullPath {
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
+  '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
 }
 export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
@@ -521,6 +529,7 @@ export interface FileRoutesByTo {
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
+  '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -587,6 +596,7 @@ export interface FileRoutesById {
   '/api/mobile/vip/search': typeof ApiMobileVipSearchRoute
   '/api/public/hooks/expire-subscriptions': typeof ApiPublicHooksExpireSubscriptionsRoute
   '/api/public/hooks/ml-refresh': typeof ApiPublicHooksMlRefreshRoute
+  '/api/public/hooks/purge-chat-stories': typeof ApiPublicHooksPurgeChatStoriesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -653,6 +663,7 @@ export interface FileRouteTypes {
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
+    | '/api/public/hooks/purge-chat-stories'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/cadastro'
@@ -716,6 +727,7 @@ export interface FileRouteTypes {
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
+    | '/api/public/hooks/purge-chat-stories'
   id:
     | '__root__'
     | '/_app'
@@ -781,6 +793,7 @@ export interface FileRouteTypes {
     | '/api/mobile/vip/search'
     | '/api/public/hooks/expire-subscriptions'
     | '/api/public/hooks/ml-refresh'
+    | '/api/public/hooks/purge-chat-stories'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -806,6 +819,7 @@ export interface RootRouteChildren {
   ApiMobileVipSearchRoute: typeof ApiMobileVipSearchRoute
   ApiPublicHooksExpireSubscriptionsRoute: typeof ApiPublicHooksExpireSubscriptionsRoute
   ApiPublicHooksMlRefreshRoute: typeof ApiPublicHooksMlRefreshRoute
+  ApiPublicHooksPurgeChatStoriesRoute: typeof ApiPublicHooksPurgeChatStoriesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1195,6 +1209,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DotlovableOauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/purge-chat-stories': {
+      id: '/api/public/hooks/purge-chat-stories'
+      path: '/api/public/hooks/purge-chat-stories'
+      fullPath: '/api/public/hooks/purge-chat-stories'
+      preLoaderRoute: typeof ApiPublicHooksPurgeChatStoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/ml-refresh': {
       id: '/api/public/hooks/ml-refresh'
       path: '/api/public/hooks/ml-refresh'
@@ -1399,6 +1420,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksExpireSubscriptionsRoute:
     ApiPublicHooksExpireSubscriptionsRoute,
   ApiPublicHooksMlRefreshRoute: ApiPublicHooksMlRefreshRoute,
+  ApiPublicHooksPurgeChatStoriesRoute: ApiPublicHooksPurgeChatStoriesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
