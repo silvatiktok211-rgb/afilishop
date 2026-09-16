@@ -42,15 +42,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -102,7 +99,6 @@ import kotlinx.coroutines.delay
 
 private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
 private val PublishOrange = Color(0xFFFF6A00)
-private val PublishBlack = Color(0xFF050505)
 private val PublishSurface = Color(0xFF16181D)
 
 private enum class PublishStage { CAPTURE, PREVIEW, DETAILS }
@@ -151,14 +147,32 @@ fun UploadScreen(
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    val availableSounds = remember(state.videos, state.user?.id) {
-        state.videos
-            .filter { it.videoUrl.isNotBlank() }
-            .distinctBy { it.id }
-            .take(20)
+    val availableSounds = remember(state.videos) {
+        state.videos.filter { it.videoUrl.isNotBlank() }.distinctBy { it.id }.take(20)
     }
-    val linkableProducts = remember(state.home.products, state.home.premiumProducts) {
-        (state.home.premiumProducts + state.home.products).distinctBy { it.id }.take(20)
+    val linkableProducts = remember(
+        state.home.products,
+        state.home.premiumProducts,
+        state.profileProducts,
+        state.selectedProduct,
+    ) {
+        buildList {
+            state.selectedProduct?.let(::add)
+            addAll(state.profileProducts)
+            addAll(state.home.premiumProducts)
+            addAll(state.home.products)
+        }.distinctBy { it.id }.take(40)
+    }
+
+    // Quando o usuário entra por Perfil > Produto, AfiliShopApp seleciona o produto
+    // antes de abrir esta tela. O carregamento pode terminar alguns ms depois da navegação,
+    // por isso sincronizamos o produto local assim que ele chega do repositório.
+    LaunchedEffect(state.selectedProduct?.id) {
+        state.selectedProduct?.let { product ->
+            if (selectedProduct == null || selectedProduct?.id == product.id) {
+                selectedProduct = product
+            }
+        }
     }
 
     fun clearLocalDraft() {
@@ -168,7 +182,9 @@ fun UploadScreen(
         selectedUri = null
         selectedMimeType = "video/mp4"
         selectedSound = null
-        selectedProduct = null
+        // Se a publicação começou a partir de um produto do perfil, mantém esse produto
+        // ao refazer a gravação. No fluxo normal state.selectedProduct é limpo antes de abrir.
+        selectedProduct = state.selectedProduct
         showSounds = false
         description = ""
         acceptedGuidelines = false
@@ -222,8 +238,6 @@ fun UploadScreen(
         }
     }
 
-    // CameraX substitui os launchers externos CaptureVideo e TakePicture:
-    // foto e vídeo são capturados dentro da própria tela, como no TikTok.
     LaunchedEffect(cameraGranted, lensFacing, previewView, stage) {
         val view = previewView ?: return@LaunchedEffect
         if (!cameraGranted || stage != PublishStage.CAPTURE) return@LaunchedEffect
@@ -279,93 +293,92 @@ fun UploadScreen(
     }
 
     when (stage) {
-        PublishStage.CAPTURE -> {
-            CaptureStage(
-                padding = padding,
-                cameraGranted = cameraGranted,
-                previewViewChanged = { previewView = it },
-                captureMode = captureMode,
-                onCaptureMode = { captureMode = it },
-                isRecording = isRecording,
-                recordingSeconds = recordingSeconds,
-                localMessage = localMessage,
-                selectedSound = selectedSound,
-                sounds = availableSounds,
-                showSounds = showSounds,
-                onToggleSounds = { showSounds = !showSounds },
-                onSound = {
-                    selectedSound = it
-                    showSounds = false
-                },
-                onClose = {
-                    if (isRecording) activeRecording?.stop() else onBack()
-                },
-                onSwitchCamera = {
-                    if (!isRecording) {
-                        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                            CameraSelector.LENS_FACING_FRONT
-                        } else CameraSelector.LENS_FACING_BACK
-                    }
-                },
-                onGallery = {
-                    if (!isRecording) {
-                        galleryPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                        )
-                    }
-                },
-                onCapture = {
-                    if (!cameraGranted) {
-                        permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-                        return@CaptureStage
-                    }
-                    if (captureMode == CaptureMode.PHOTO) {
-                        val capture = imageCapture ?: return@CaptureStage
-                        val file = File(context.cacheDir, "afilishop_photo_${System.currentTimeMillis()}.jpg")
-                        val output = ImageCapture.OutputFileOptions.Builder(file).build()
-                        capture.takePicture(
-                            output,
-                            ContextCompat.getMainExecutor(context),
-                            object : ImageCapture.OnImageSavedCallback {
-                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    useDraft(Uri.fromFile(file), "image/jpeg")
-                                }
+        PublishStage.CAPTURE -> CaptureStage(
+            padding = padding,
+            cameraGranted = cameraGranted,
+            previewViewChanged = { previewView = it },
+            captureMode = captureMode,
+            onCaptureMode = { captureMode = it },
+            isRecording = isRecording,
+            recordingSeconds = recordingSeconds,
+            localMessage = localMessage,
+            selectedSound = selectedSound,
+            selectedProduct = selectedProduct,
+            sounds = availableSounds,
+            showSounds = showSounds,
+            onToggleSounds = { showSounds = !showSounds },
+            onSound = {
+                selectedSound = it
+                showSounds = false
+            },
+            onClose = {
+                if (isRecording) activeRecording?.stop() else onBack()
+            },
+            onSwitchCamera = {
+                if (!isRecording) {
+                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                        CameraSelector.LENS_FACING_FRONT
+                    } else CameraSelector.LENS_FACING_BACK
+                }
+            },
+            onGallery = {
+                if (!isRecording) {
+                    galleryPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                    )
+                }
+            },
+            onCapture = {
+                if (!cameraGranted) {
+                    permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                    return@CaptureStage
+                }
+                if (captureMode == CaptureMode.PHOTO) {
+                    val capture = imageCapture ?: return@CaptureStage
+                    val file = File(context.cacheDir, "afilishop_photo_${System.currentTimeMillis()}.jpg")
+                    val output = ImageCapture.OutputFileOptions.Builder(file).build()
+                    capture.takePicture(
+                        output,
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                useDraft(Uri.fromFile(file), "image/jpeg")
+                            }
 
-                                override fun onError(exception: ImageCaptureException) {
-                                    localMessage = "Não foi possível tirar a foto. Tente novamente."
-                                }
-                            },
-                        )
-                    } else if (isRecording) {
-                        activeRecording?.stop()
-                        activeRecording = null
-                        isRecording = false
-                    } else {
-                        val capture = videoCapture ?: return@CaptureStage
-                        val file = File(context.cacheDir, "afilishop_record_${System.currentTimeMillis()}.mp4")
-                        var prepared = capture.output.prepareRecording(
-                            context,
-                            FileOutputOptions.Builder(file).build(),
-                        )
-                        if (audioGranted) prepared = prepared.withAudioEnabled()
-                        activeRecording = prepared.start(ContextCompat.getMainExecutor(context)) { event ->
-                            when (event) {
-                                is VideoRecordEvent.Start -> isRecording = true
-                                is VideoRecordEvent.Finalize -> {
-                                    activeRecording = null
-                                    isRecording = false
-                                    if (!event.hasError()) {
-                                        useDraft(Uri.fromFile(file), "video/mp4")
-                                    } else {
-                                        localMessage = "A gravação não pôde ser concluída. Tente novamente."
-                                    }
+                            override fun onError(exception: ImageCaptureException) {
+                                localMessage = "Não foi possível tirar a foto. Tente novamente."
+                            }
+                        },
+                    )
+                } else if (isRecording) {
+                    activeRecording?.stop()
+                    activeRecording = null
+                    isRecording = false
+                } else {
+                    val capture = videoCapture ?: return@CaptureStage
+                    val file = File(context.cacheDir, "afilishop_record_${System.currentTimeMillis()}.mp4")
+                    var prepared = capture.output.prepareRecording(
+                        context,
+                        FileOutputOptions.Builder(file).build(),
+                    )
+                    if (audioGranted) prepared = prepared.withAudioEnabled()
+                    activeRecording = prepared.start(ContextCompat.getMainExecutor(context)) { event ->
+                        when (event) {
+                            is VideoRecordEvent.Start -> isRecording = true
+                            is VideoRecordEvent.Finalize -> {
+                                activeRecording = null
+                                isRecording = false
+                                if (!event.hasError()) {
+                                    useDraft(Uri.fromFile(file), "video/mp4")
+                                } else {
+                                    localMessage = "A gravação não pôde ser concluída. Tente novamente."
                                 }
                             }
                         }
                     }
-                },
-            )
-        }
+                }
+            },
+        )
 
         PublishStage.PREVIEW -> {
             val uri = selectedUri
@@ -378,6 +391,7 @@ fun UploadScreen(
                 uri = uri,
                 mimeType = selectedMimeType,
                 selectedSound = selectedSound,
+                selectedProduct = selectedProduct,
                 sounds = availableSounds,
                 showSounds = showSounds,
                 onToggleSounds = { showSounds = !showSounds },
@@ -427,11 +441,11 @@ fun UploadScreen(
                         return@DetailsStage
                     }
                     processingMedia = true
-                    localMessage = if (selectedSound != null) {
-                        "Preparando vídeo com o som escolhido…"
-                    } else if (selectedMimeType.startsWith("image/")) {
-                        "Preparando sua foto…"
-                    } else "Preparando publicação…"
+                    localMessage = when {
+                        selectedSound != null -> "Preparando vídeo com o som escolhido…"
+                        selectedMimeType.startsWith("image/") -> "Preparando sua foto…"
+                        else -> "Preparando publicação…"
+                    }
 
                     PublishMediaComposer.prepare(
                         context = context,
@@ -475,6 +489,7 @@ private fun CaptureStage(
     recordingSeconds: Int,
     localMessage: String?,
     selectedSound: SocialVideo?,
+    selectedProduct: Product?,
     sounds: List<SocialVideo>,
     showSounds: Boolean,
     onToggleSounds: () -> Unit,
@@ -532,6 +547,13 @@ private fun CaptureStage(
                 }
             }
 
+            selectedProduct?.let { product ->
+                ProductComposerPill(
+                    product = product,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 58.dp),
+                )
+            }
+
             if (isRecording) {
                 Text(
                     formatRecordingTime(recordingSeconds),
@@ -539,7 +561,7 @@ private fun CaptureStage(
                     fontWeight = FontWeight.Black,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 58.dp)
+                        .padding(top = if (selectedProduct == null) 58.dp else 102.dp)
                         .background(Color(0xFFD91C3F), RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -576,7 +598,6 @@ private fun CaptureStage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     CaptureSideButton(Icons.Default.Collections, "Galeria", onGallery)
-
                     Box(
                         modifier = Modifier
                             .size(88.dp)
@@ -596,7 +617,6 @@ private fun CaptureStage(
                             )
                         }
                     }
-
                     Spacer(Modifier.size(52.dp))
                 }
 
@@ -620,7 +640,35 @@ private fun CaptureStage(
 }
 
 @Composable
-private fun CaptureSideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun ProductComposerPill(product: Product, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = Color.Black.copy(alpha = 0.72f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.ShoppingBag, null, tint = PublishOrange, modifier = Modifier.size(17.dp))
+            Text(
+                product.title,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CaptureSideButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
@@ -705,6 +753,7 @@ private fun PreviewStage(
     uri: Uri,
     mimeType: String,
     selectedSound: SocialVideo?,
+    selectedProduct: Product?,
     sounds: List<SocialVideo>,
     showSounds: Boolean,
     onToggleSounds: () -> Unit,
@@ -728,7 +777,10 @@ private fun PreviewStage(
                     color = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier.clickable(onClick = onToggleSounds),
                 ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Text(
                             selectedSound?.profile?.displayName?.let { "Som de $it" } ?: "Adicionar som",
@@ -738,7 +790,16 @@ private fun PreviewStage(
                         )
                     }
                 }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Remover vídeo", tint = Color.White) }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.DeleteOutline, "Remover vídeo", tint = Color.White)
+                }
+            }
+
+            selectedProduct?.let {
+                ProductComposerPill(
+                    product = it,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 58.dp),
+                )
             }
 
             if (showSounds && sounds.isNotEmpty()) {
@@ -857,7 +918,9 @@ private fun DetailsStage(
             ) {
                 IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.Default.ArrowBack, "Voltar") }
                 Text("Nova publicação", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                IconButton(onClick = onRemove, enabled = !busy) { Icon(Icons.Default.DeleteOutline, "Remover vídeo") }
+                IconButton(onClick = onRemove, enabled = !busy) {
+                    Icon(Icons.Default.DeleteOutline, "Remover vídeo")
+                }
             }
 
             Card(
@@ -872,7 +935,10 @@ private fun DetailsStage(
                             color = Color.Black.copy(alpha = 0.65f),
                             shape = RoundedCornerShape(50),
                         ) {
-                            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(15.dp))
                                 Text(
                                     "Som de ${it.profile?.displayName ?: "criador"}",
@@ -911,17 +977,56 @@ private fun DetailsStage(
                         TextButton(onClick = { onProduct(null) }, enabled = !busy) { Text("Remover") }
                     }
                 }
+                selectedProduct?.let { selected ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!selected.imageUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = selected.imageUrl,
+                                    contentDescription = selected.title,
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else {
+                                Box(
+                                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Default.ShoppingBag, null)
+                                }
+                            }
+                            Text(
+                                selected.title,
+                                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                                fontWeight = FontWeight.Black,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(products, key = { it.id }) { product ->
                         val selected = selectedProduct?.id == product.id
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.clickable(enabled = !busy) { onProduct(product) },
                         ) {
                             Text(
                                 product.title,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp).size(width = 130.dp, height = 20.dp),
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                    .size(width = 130.dp, height = 20.dp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
@@ -932,7 +1037,11 @@ private fun DetailsStage(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = acceptedGuidelines, onCheckedChange = onAcceptedGuidelines, enabled = !busy)
+                Checkbox(
+                    checked = acceptedGuidelines,
+                    onCheckedChange = onAcceptedGuidelines,
+                    enabled = !busy,
+                )
                 Column(Modifier.weight(1f)) {
                     Text("Posso publicar este conteúdo.")
                     TextButton(onClick = onTerms, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
@@ -942,7 +1051,6 @@ private fun DetailsStage(
             }
 
             message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-
             Spacer(Modifier.weight(1f))
 
             if (busy) {
@@ -963,7 +1071,11 @@ private fun DetailsStage(
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
             ) {
                 if (busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White,
+                    )
                 } else {
                     Icon(Icons.Default.Send, null)
                 }
