@@ -38,12 +38,13 @@ import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
-import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
 import com.afilishop.app.ui.screens.ConversationScreen
+import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
+import com.afilishop.app.ui.screens.CreatorWalletScreen
 import com.afilishop.app.ui.screens.ExploreScreen
 import com.afilishop.app.ui.screens.EditProfileSettingsScreen
 import com.afilishop.app.ui.screens.FavoritesScreen
@@ -81,7 +82,7 @@ fun AfiliShopApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
-    val loginRequiredBottomRoutes = setOf("upload", "community")
+    val loginRequiredBottomRoutes = setOf("upload", "community", "account")
     val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
@@ -209,6 +210,7 @@ fun AfiliShopApp(
                 currentRoute in bottomRoutes &&
                 currentRoute != "videos" &&
                 currentRoute != "community" &&
+                currentRoute != "account" &&
                 (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
             ) {
                 AfiliFloatingActions(
@@ -344,22 +346,65 @@ fun AfiliShopApp(
                 }
             }
             composable("account") {
-                AccountScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onLogin = {
+                if (state.user == null) {
+                    LaunchedEffect("profile-login-required") {
                         pendingPrivateRoute = "account"
-                        navController.navigate("login")
-                    },
-                    onProfile = { navController.navigate("profile") },
-                    onNotifications = { navController.navigate("notifications") },
-                    onCommunity = { navController.navigate("community") },
-                    onLives = { navController.navigate("lives") },
-                    onAdmin = { navController.navigate("admin") },
-                    onFavorites = { navController.navigate("favorites") },
-                    onPoints = { navController.navigate("points") },
-                    onSettings = { navController.navigate("settings") },
-                )
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    ProfileScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.navigate("home") { launchSingleTop = true } },
+                        onUpload = {
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                        onVideo = { userId, videoId ->
+                            navController.navigate("creator-videos/$userId/$videoId")
+                        },
+                        onProduct = { productId ->
+                            viewModel.clearSelectedProduct()
+                            viewModel.selectProduct(productId)
+                            navController.navigate("upload")
+                        },
+                        onWallet = { navController.navigate("creator-wallet") },
+                        onAnalytics = { navController.navigate("creator-analytics") },
+                        onSettings = { navController.navigate("settings") },
+                        showBack = false,
+                    )
+                }
+            }
+            composable("creator-wallet") {
+                if (state.user == null) {
+                    LaunchedEffect("wallet-login-required") {
+                        pendingPrivateRoute = "creator-wallet"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CreatorWalletScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable("creator-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("analytics-login-required") {
+                        pendingPrivateRoute = "creator-analytics"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CreatorAnalyticsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onVideo = { userId, videoId ->
+                            navController.navigate("creator-videos/$userId/$videoId")
+                        },
+                    )
+                }
             }
             composable("settings") {
                 if (state.user == null) {
@@ -467,27 +512,12 @@ fun AfiliShopApp(
                 )
             }
             composable("profile") {
-                ProfileScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onUpload = {
-                        viewModel.clearSelectedProduct()
-                        navController.navigate("upload")
-                    },
-                    onVideo = { userId, videoId ->
-                        navController.navigate("creator-videos/$userId/$videoId")
-                    },
-                    onProduct = { productId ->
-                        // Produto do próprio perfil: abre a câmera já com o produto
-                        // pré-selecionado, equivalente ao fluxo Produto > Criar vídeo.
-                        viewModel.clearSelectedProduct()
-                        viewModel.selectProduct(productId)
-                        navController.navigate("upload")
-                    },
-                    onSettings = { navController.navigate("settings") },
-                    onNotifications = { navController.navigate("notifications") },
-                )
+                LaunchedEffect("legacy-own-profile") {
+                    navController.navigate("account") {
+                        popUpTo("profile") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
             }
             composable(
                 "profile/{userId}",
@@ -627,7 +657,7 @@ fun AfiliShopApp(
                 )
             }
             composable("reset-password") {
-                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("profile") })
+                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") })
             }
             composable(
                 route = "product/{id}",
