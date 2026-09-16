@@ -188,6 +188,7 @@ fun AfiliShopApp(
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
+                        if (route == "upload") viewModel.clearSelectedProduct()
                         val destination = if (
                             state.user == null && route in loginRequiredBottomRoutes
                         ) {
@@ -214,7 +215,10 @@ fun AfiliShopApp(
                     showMenu = state.user != null,
                     showAdmin = state.isAdmin,
                     onAdmin = { navController.navigate("admin") },
-                    onPostVideo = { navController.navigate("upload") },
+                    onPostVideo = {
+                        viewModel.clearSelectedProduct()
+                        navController.navigate("upload")
+                    },
                     onLive = { navController.navigate("lives") },
                     onCommunity = { navController.navigate("community") },
                     onSupport = { navController.navigate("settings") },
@@ -467,11 +471,20 @@ fun AfiliShopApp(
                     viewModel = viewModel,
                     padding = padding,
                     onBack = { navController.popBackStack() },
-                    onUpload = { navController.navigate("upload") },
+                    onUpload = {
+                        viewModel.clearSelectedProduct()
+                        navController.navigate("upload")
+                    },
                     onVideo = { userId, videoId ->
                         navController.navigate("creator-videos/$userId/$videoId")
                     },
-                    onProduct = { navController.navigate("product/$it") },
+                    onProduct = { productId ->
+                        // Produto do próprio perfil: abre a câmera já com o produto
+                        // pré-selecionado, equivalente ao fluxo Produto > Criar vídeo.
+                        viewModel.clearSelectedProduct()
+                        viewModel.selectProduct(productId)
+                        navController.navigate("upload")
+                    },
                     onSettings = { navController.navigate("settings") },
                     onNotifications = { navController.navigate("notifications") },
                 )
@@ -580,8 +593,12 @@ fun AfiliShopApp(
                     UploadScreen(
                         viewModel = viewModel,
                         padding = padding,
-                        onBack = { navController.popBackStack() },
+                        onBack = {
+                            viewModel.clearSelectedProduct()
+                            navController.popBackStack()
+                        },
                         onPublished = {
+                            viewModel.clearSelectedProduct()
                             navController.navigate("videos") {
                                 popUpTo("upload") { inclusive = true }
                                 launchSingleTop = true
