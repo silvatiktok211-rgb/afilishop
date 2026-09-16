@@ -19,12 +19,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,25 +51,30 @@ private data class BottomDestination(
     val featured: Boolean = false,
 )
 
-/** Barra inferior do APK canônico com toque elástico, elevação e ícones vivos. */
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     val videoMode = selectedRoute == "videos"
     val items = listOf(
         BottomDestination("home", "Início", Icons.Filled.Home),
-        BottomDestination("videos", "Vídeos", Icons.Filled.VideoLibrary),
+        BottomDestination("videos", "Vídeos", Icons.Filled.PlayCircle),
         BottomDestination("upload", "Postar", Icons.Filled.Add, featured = true),
-        BottomDestination("vip", "VIP", Icons.Outlined.WorkspacePremium),
+        BottomDestination("community", "Mensagens", Icons.Filled.ChatBubble),
         BottomDestination("account", "Conta", Icons.Outlined.AccountCircle),
     )
 
     Surface(
-        color = if (videoMode) Color.Black else MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        color = if (videoMode) Color.Black else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = if (videoMode) 0.dp else 14.dp,
+        shadowElevation = if (videoMode) 0.dp else 10.dp,
+        border = if (videoMode) null else BorderStroke(
+            0.5.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+        ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(if (videoMode) 64.dp else 72.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (videoMode) 64.dp else 70.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             items.forEach { item ->
@@ -104,37 +110,24 @@ private fun BottomItem(
     )
     val scale by animateFloatAsState(
         targetValue = when {
-            pressed -> 0.86f
-            selected -> if (videoMode) 1.02f else 1.09f
+            pressed -> 0.9f
+            selected -> 1.08f
             else -> 1f
         },
         animationSpec = spring(
             dampingRatio = if (pressed) Spring.DampingRatioNoBouncy else Spring.DampingRatioMediumBouncy,
-            stiffness = if (pressed) 780f else 420f,
+            stiffness = if (pressed) 760f else 420f,
         ),
         label = "bottom-scale-${item.route}",
     )
     val lift by animateFloatAsState(
         targetValue = when {
-            pressed -> 1.5f
-            selected -> if (videoMode) 0f else -3.5f
+            pressed -> 1f
+            selected && !videoMode -> -2.5f
             else -> 0f
         },
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
         label = "bottom-lift-${item.route}",
-    )
-    val rotation by animateFloatAsState(
-        targetValue = when {
-            pressed && item.featured -> if (videoMode) 8f else 22f
-            pressed -> -7f
-            selected && item.featured -> if (videoMode) 0f else 90f
-            else -> 0f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = 520f,
-        ),
-        label = "bottom-rotation-${item.route}",
     )
     val contentColor by animateColorAsState(
         targetValue = if (videoMode) {
@@ -144,14 +137,13 @@ private fun BottomItem(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 520f),
         label = "bottom-color-${item.route}",
     )
 
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -163,28 +155,26 @@ private fun BottomItem(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = if (videoMode) 1.dp else (-14).dp)
-                    .size(if (videoMode) 46.dp else 58.dp)
+                    .offset(y = if (videoMode) 2.dp else (-12).dp)
+                    .size(if (videoMode) 44.dp else 56.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationY = lift
                     },
-                shape = CircleShape,
+                shape = RoundedCornerShape(if (videoMode) 14.dp else 18.dp),
                 color = MaterialTheme.colorScheme.primary,
-                shadowElevation = if (videoMode) 2.dp else 9.dp,
+                shadowElevation = if (videoMode) 1.dp else 7.dp,
                 border = BorderStroke(
-                    if (videoMode) 2.dp else 4.dp,
-                    if (videoMode) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface,
+                    if (videoMode) 1.5.dp else 3.dp,
+                    if (videoMode) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.surface,
                 ),
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = item.label,
                     tint = Color.White,
-                    modifier = Modifier
-                        .padding(if (videoMode) 11.dp else 14.dp)
-                        .graphicsLayer { rotationZ = rotation },
+                    modifier = Modifier.padding(if (videoMode) 10.dp else 14.dp),
                 )
             }
             BottomLabel(
@@ -195,7 +185,7 @@ private fun BottomItem(
                 videoMode = videoMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (videoMode) 2.dp else 7.dp),
+                    .padding(bottom = if (videoMode) 2.dp else 6.dp),
             )
         } else {
             Column(
@@ -208,12 +198,12 @@ private fun BottomItem(
                     modifier = Modifier
                         .size(
                             width = if (videoMode) 40.dp else 44.dp,
-                            height = if (videoMode) 28.dp else 31.dp,
+                            height = if (videoMode) 28.dp else 30.dp,
                         )
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(
                             if (videoMode) Color.Transparent
-                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = selectedProgress),
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f * selectedProgress),
                         )
                         .graphicsLayer {
                             scaleX = scale
@@ -226,12 +216,7 @@ private fun BottomItem(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = contentColor,
-                        modifier = Modifier
-                            .size(if (videoMode) 22.dp else 23.dp)
-                            .graphicsLayer {
-                                rotationZ = rotation
-                                alpha = 0.82f + (selectedProgress * 0.18f)
-                            },
+                        modifier = Modifier.size(if (videoMode) 22.dp else 24.dp),
                     )
                 }
                 BottomLabel(
@@ -243,18 +228,14 @@ private fun BottomItem(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            if (!videoMode) {
+            if (!videoMode && selected) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 4.dp)
-                        .size(
-                            width = (4f + 14f * selectedProgress).dp,
-                            height = 3.dp,
-                        )
+                        .padding(top = 3.dp)
+                        .size(width = 18.dp, height = 3.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .graphicsLayer { alpha = selectedProgress },
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
         }
@@ -274,8 +255,8 @@ private fun BottomLabel(
         text = text,
         modifier = modifier.graphicsLayer {
             alpha = 0.72f + (progress * 0.28f)
-            scaleX = 0.96f + (progress * 0.04f)
-            scaleY = 0.96f + (progress * 0.04f)
+            scaleX = 0.97f + (progress * 0.03f)
+            scaleY = 0.97f + (progress * 0.03f)
         },
         color = color,
         fontSize = if (videoMode) 9.sp else 10.sp,
