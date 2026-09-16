@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,8 +81,20 @@ fun CommunityScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onConversation: (String) -> Unit,
-    onNewMessage: () -> Unit = {},
 ) {
+    var showNewMessage by remember { mutableStateOf(false) }
+    if (showNewMessage) {
+        NewMessageScreen(
+            padding = padding,
+            onBack = { showNewMessage = false },
+            onConversation = { conversationId ->
+                showNewMessage = false
+                onConversation(conversationId)
+            },
+        )
+        return
+    }
+
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val repository = remember { CommunityRepository(context) }
@@ -140,7 +150,7 @@ fun CommunityScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = onNewMessage) {
+                    IconButton(onClick = { showNewMessage = true }) {
                         Icon(
                             Icons.Default.AddComment,
                             contentDescription = "Nova mensagem",
