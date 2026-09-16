@@ -9,6 +9,7 @@ const searchSchema = z.object({
 });
 
 const payloadSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("config") }),
   z.object({ action: z.literal("usage") }),
   z.object({
     action: z.literal("select"),
@@ -38,6 +39,41 @@ const payloadSchema = z.discriminatedUnion("action", [
     slotNumber: z.number().int().min(1).max(100),
   }),
 ]);
+
+function stringSetting(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function booleanSetting(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    if (value.toLowerCase() === "true") return true;
+    if (value.toLowerCase() === "false") return false;
+  }
+  return fallback;
+}
+
+async function readAssistantConfig(supabase: ReturnType<typeof createClient>) {
+  const keys = [
+    "ai_assistant_avatar_url",
+    "ai_assistant_name",
+    "ai_assistant_enabled",
+    "ai_assistant_status_message",
+  ];
+  const { data } = await supabase.from("site_settings").select("key,value").in("key", keys);
+  const values = new Map((data || []).map((row: any) => [String(row.key), row.value]));
+  const enabled = booleanSetting(values.get("ai_assistant_enabled"), true);
+
+  return {
+    name: stringSetting(values.get("ai_assistant_name"), "Assistente VIP"),
+    avatarUrl: stringSetting(values.get("ai_assistant_avatar_url"), ""),
+    enabled,
+    statusMessage: stringSetting(
+      values.get("ai_assistant_status_message"),
+      enabled ? "Online agora" : "Em manutenção",
+    ),
+  };
+}
 
 export const Route = createFileRoute("/api/mobile/vip/search")({
   server: {
@@ -98,7 +134,9 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
           } else if (actionPayload.success) {
             const data = actionPayload.data;
             switch (data.action) {
-
+              case "config":
+                result = { ok: true, config: await readAssistantConfig(supabase) };
+                break;
               case "usage":
                 result = { ok: true, usage: await assistantGetUsage() };
                 break;
