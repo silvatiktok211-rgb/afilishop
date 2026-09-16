@@ -47,14 +47,23 @@ data class Banner(
 data class Profile(
     val id: String,
     val username: String? = null,
-    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("display_name") var displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     val bio: String? = null,
     @SerialName("verification_type") val verificationType: String? = null,
     @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("followers_count") val followersCount: Int? = 0,
     @SerialName("following_count") val followingCount: Int? = 0
-)
+) {
+    val isVerified: Boolean
+        get() = verificationType?.lowercase() in setOf("verified", "partner", "vip")
+
+    init {
+        if (isVerified && !displayName.isNullOrBlank() && !displayName.orEmpty().endsWith(" ✓")) {
+            displayName = "${displayName.orEmpty()} ✓"
+        }
+    }
+}
 
 @Serializable
 data class SocialVideo(
