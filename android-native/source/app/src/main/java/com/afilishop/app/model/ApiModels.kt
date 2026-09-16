@@ -66,6 +66,20 @@ data class Profile(
 }
 
 @Serializable
+data class VideoSound(
+    val id: String,
+    @SerialName("owner_user_id") val ownerUserId: String? = null,
+    @SerialName("owner_name_snapshot") val ownerName: String = "Criador AfiliShop",
+    @SerialName("owner_avatar_snapshot") val ownerAvatarUrl: String? = null,
+    @SerialName("source_video_id") val sourceVideoId: String? = null,
+    @SerialName("source_video_url") val sourceVideoUrl: String,
+    val title: String,
+    @SerialName("uses_count") val usesCount: Int = 0,
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
 data class SocialVideo(
     val id: String,
     @SerialName("video_url") val videoUrl: String,
@@ -80,13 +94,15 @@ data class SocialVideo(
     @SerialName("shares_count") val sharesCount: Int = 0,
     @SerialName("views_count") val viewsCount: Int = 0,
     @SerialName("product_id") val productId: String? = null,
+    @SerialName("sound_id") val soundId: String? = null,
     @SerialName("user_id") val userId: String? = null,
     @SerialName("likes_count") val likesCount: Int? = 0,
     @SerialName("comments_count") val commentsCount: Int? = 0,
     @SerialName("saves_count") val savesCount: Int? = 0,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
-    val product: Product? = null
+    val product: Product? = null,
+    @Transient val sound: VideoSound? = null,
 )
 
 @Serializable
