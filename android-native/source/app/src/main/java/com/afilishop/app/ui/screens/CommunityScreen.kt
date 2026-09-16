@@ -33,7 +33,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -168,15 +167,6 @@ fun CommunityScreen(
                 selectedTabIndex = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1,
                 containerColor = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.primary,
-                divider = {},
-                indicator = { tabPositions ->
-                    val index = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[index]),
-                        height = 3.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                },
             ) {
                 Tab(
                     selected = selectedTab == CommunityTab.CONVERSATIONS,
