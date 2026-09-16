@@ -12,6 +12,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -23,8 +24,14 @@ data class CommunityProfile(
     val id: String,
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    val bio: String? = null,
+    @SerialName("verification_type") val verificationType: String? = null,
+    @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
-)
+) {
+    val isVerified: Boolean
+        get() = verificationType != null && verificationType != "none"
+}
 
 @Serializable
 private data class CommunityConversationRow(
@@ -85,9 +92,10 @@ class CommunityRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(context.applicationContext)
+    private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
+            json(wireJson)
         }
         expectSuccess = false
     }
@@ -120,7 +128,7 @@ class CommunityRepository(context: Context) {
 
         if (rows.isEmpty()) return emptyList()
         val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-        val profiles = loadProfiles(otherIds, session.accessToken).associateBy { it.id }
+        val profiles = loadChatProfiles(otherIds, session.accessToken).associateBy { it.id }
 
         return rows.map { row ->
             val isA = row.userA == userId
@@ -147,6 +155,43 @@ class CommunityRepository(context: Context) {
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
         val userId = currentUserId() ?: return null
         return loadConversations().firstOrNull { it.id == conversationId && (it.userA == userId || it.userB == userId) }
+    }
+
+    suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
+        if (!configured) return emptyList()
+        val session = sessionStore.read() ?: return emptyList()
+        val userId = session.user?.id ?: return emptyList()
+        return runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                commonHeaders(session.accessToken)
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin",
+                )
+                url.parameters.append("id", "neq.$userId")
+                val term = query.trim()
+                if (term.isNotBlank()) {
+                    url.parameters.append("display_name", "ilike.%$term%")
+                }
+                url.parameters.append("order", "display_name.asc")
+                url.parameters.append("limit", limit.coerceIn(1, 50).toString())
+            }
+            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
+        require(configured && targetUserId.isNotBlank()) { "Usuário inválido." }
+        val session = sessionStore.read() ?: error("Faça login para iniciar uma conversa.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            setBody(mapOf("target_user_id" to targetUserId))
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Não foi possível iniciar a conversa." })
+        }
+        response.body<String>()
     }
 
     suspend fun acceptConversation(conversationId: String): Boolean {
@@ -230,11 +275,14 @@ class CommunityRepository(context: Context) {
         return if (response.status.value in 200..299) response.body() else emptyList()
     }
 
-    private suspend fun loadProfiles(ids: List<String>, token: String): List<CommunityProfile> {
+    private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
         val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
             commonHeaders(token)
-            url.parameters.append("select", "id,display_name,avatar_url,last_seen_at")
+            url.parameters.append(
+                "select",
+                "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
+            )
             url.parameters.append("id", "in.(${ids.joinToString(",")})")
         }
         return if (response.status.value in 200..299) response.body() else emptyList()
