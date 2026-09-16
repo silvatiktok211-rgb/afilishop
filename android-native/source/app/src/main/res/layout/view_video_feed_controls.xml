@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <androidx.media3.ui.DefaultTimeBar
+        android:id="@id/exo_progress"
+        android:layout_width="match_parent"
+        android:layout_height="28dp"
+        android:layout_gravity="bottom"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        app:bar_height="2dp"
+        app:buffered_color="#66FFFFFF"
+        app:played_color="#FFFFFFFF"
+        app:scrubber_color="#FFFFFFFF"
+        app:scrubber_disabled_size="0dp"
+        app:scrubber_dragged_size="16dp"
+        app:scrubber_enabled_size="8dp"
+        app:touch_target_height="28dp"
+        app:unplayed_color="#45FFFFFF" />
+
+</FrameLayout>
