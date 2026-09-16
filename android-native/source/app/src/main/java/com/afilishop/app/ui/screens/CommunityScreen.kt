@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,11 +18,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,9 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -42,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +68,13 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class CommunityTab { CONVERSATIONS, REQUESTS }
+private val ChatOrange = Color(0xFFFF6A00)
+private val ChatBlack = Color(0xFF050505)
+private val ChatSurface = Color(0xFF111317)
+private val ChatSurfaceSoft = Color(0xFF171A20)
+private val ChatMuted = Color(0xFFA7ABB3)
+
+private enum class CommunityTab { ALL, UNREAD, REQUESTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,19 +83,19 @@ fun CommunityScreen(
     padding: PaddingValues,
     onBack: () -> Unit,
     onConversation: (String) -> Unit,
+    onNewMessage: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val repository = remember { CommunityRepository(context) }
+    val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var conversations by remember { mutableStateOf<List<CommunityConversation>>(emptyList()) }
     var query by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf(CommunityTab.CONVERSATIONS) }
+    var selectedTab by remember { mutableStateOf(CommunityTab.ALL) }
     var acceptingId by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(repository) {
-        onDispose { repository.close() }
-    }
+    DisposableEffect(repository) { onDispose { repository.close() } }
 
     LaunchedEffect(Unit) {
         repository.touchLastSeen()
@@ -102,7 +111,14 @@ fun CommunityScreen(
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
     }
-    val source = if (selectedTab == CommunityTab.CONVERSATIONS) accepted else requests
+    val unreadConversations = accepted.filter {
+        it.unread > 0 && it.lastMessageSender != userId
+    }
+    val source = when (selectedTab) {
+        CommunityTab.ALL -> accepted
+        CommunityTab.UNREAD -> unreadConversations
+        CommunityTab.REQUESTS -> requests
+    }
     val filtered = source.filter { conversation ->
         val needle = query.trim().lowercase()
         needle.isBlank() ||
@@ -112,37 +128,35 @@ fun CommunityScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = ChatBlack,
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            "Mensagens",
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text(
-                            "Converse com a comunidade AfiliShop",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(
+                        "Mensagens",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                },
+                actions = {
+                    IconButton(onClick = onNewMessage) {
+                        Icon(
+                            Icons.Default.AddComment,
+                            contentDescription = "Nova mensagem",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Voltar")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChatBlack),
             )
         },
     ) { inner ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(ChatBlack)
                 .padding(inner),
         ) {
             OutlinedTextField(
@@ -150,57 +164,65 @@ fun CommunityScreen(
                 onValueChange = { query = it.take(80) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.Search,
-                        null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                placeholder = { Text("Buscar conversas") },
-                shape = RoundedCornerShape(18.dp),
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = ChatMuted) },
+                placeholder = { Text("Pesquisar conversas...", color = ChatMuted) },
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ChatSurfaceSoft,
+                    unfocusedContainerColor = ChatSurfaceSoft,
+                    focusedBorderColor = ChatOrange,
+                    unfocusedBorderColor = Color(0xFF30343C),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = ChatOrange,
+                ),
             )
 
-            TabRow(
-                selectedTabIndex = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.primary,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Tab(
-                    selected = selectedTab == CommunityTab.CONVERSATIONS,
-                    onClick = { selectedTab = CommunityTab.CONVERSATIONS },
-                    text = {
-                        Text(
-                            "Conversas ${if (accepted.isNotEmpty()) "(${accepted.size})" else ""}",
-                            fontWeight = if (selectedTab == CommunityTab.CONVERSATIONS) FontWeight.Black else FontWeight.SemiBold,
-                        )
-                    },
+                ChatFilterChip(
+                    text = "Todas",
+                    count = accepted.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
+                    selected = selectedTab == CommunityTab.ALL,
+                    onClick = { selectedTab = CommunityTab.ALL },
                 )
-                Tab(
+                ChatFilterChip(
+                    text = "Não lidas",
+                    count = unreadConversations.size,
+                    selected = selectedTab == CommunityTab.UNREAD,
+                    onClick = { selectedTab = CommunityTab.UNREAD },
+                )
+                ChatFilterChip(
+                    text = "Solicitações",
+                    count = requests.size,
                     selected = selectedTab == CommunityTab.REQUESTS,
                     onClick = { selectedTab = CommunityTab.REQUESTS },
-                    text = {
-                        Text(
-                            "Solicitações ${if (requests.isNotEmpty()) "(${requests.size})" else ""}",
-                            fontWeight = if (selectedTab == CommunityTab.REQUESTS) FontWeight.Black else FontWeight.SemiBold,
-                        )
-                    },
                 )
             }
+
+            Spacer(Modifier.height(4.dp))
 
             when {
                 loading -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    CircularProgressIndicator(Modifier.padding(top = 44.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier.padding(top = 48.dp),
+                        color = ChatOrange,
+                    )
                 }
 
                 filtered.isEmpty() -> CommunityEmptyState(
                     message = when {
                         query.isNotBlank() -> "Nenhuma conversa encontrada"
+                        selectedTab == CommunityTab.UNREAD -> "Você leu todas as mensagens"
                         selectedTab == CommunityTab.REQUESTS -> "Nenhuma solicitação pendente"
                         else -> "Suas conversas aparecerão aqui"
                     },
@@ -208,8 +230,7 @@ fun CommunityScreen(
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                 ) {
                     items(filtered, key = { it.id }) { conversation ->
                         ConversationRow(
@@ -220,10 +241,10 @@ fun CommunityScreen(
                             onOpen = { onConversation(conversation.id) },
                             onAccept = {
                                 acceptingId = conversation.id
-                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                scope.launch {
                                     if (repository.acceptConversation(conversation.id)) {
                                         conversations = repository.loadConversations()
-                                        selectedTab = CommunityTab.CONVERSATIONS
+                                        selectedTab = CommunityTab.ALL
                                     }
                                     acceptingId = null
                                 }
@@ -231,6 +252,47 @@ fun CommunityScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatFilterChip(
+    text: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) ChatOrange else ChatSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        if (count > 0) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Color.White else ChatOrange),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (count > 99) "99" else count.toString(),
+                    color = if (selected) ChatOrange else Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Black,
+                )
             }
         }
     }
@@ -250,137 +312,127 @@ private fun ConversationRow(
     val meSentLast = conversation.lastMessageSender == currentUserId
     val unread = conversation.unread > 0 && !meSentLast
 
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !requestMode) { onOpen() },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (unread) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            .clickable(enabled = !requestMode) { onOpen() }
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(modifier = Modifier.size(54.dp)) {
+        Box(modifier = Modifier.size(54.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(ChatSurfaceSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!profile?.avatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = profile?.avatarUrl,
+                        contentDescription = profile?.displayName,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Icon(Icons.Default.ChatBubbleOutline, null, tint = ChatOrange)
+                }
+            }
+            if (online) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .align(Alignment.BottomEnd)
+                        .size(14.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!profile?.avatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = profile?.avatarUrl,
-                            contentDescription = profile?.displayName,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Icon(
-                            Icons.Default.ChatBubbleOutline,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                        .background(ChatBlack)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF16C784)),
+                )
+            }
+        }
+
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (conversation.pinned) {
+                    Icon(
+                        Icons.Default.PushPin,
+                        null,
+                        tint = ChatOrange,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
-                if (online) {
+                Text(
+                    profile?.displayName ?: "Usuário AfiliShop",
+                    color = Color.White,
+                    fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (conversation.pinned) 5.dp else 0.dp),
+                )
+                if (profile?.isVerified == true) {
+                    Icon(
+                        Icons.Default.Verified,
+                        contentDescription = "Conta verificada",
+                        tint = ChatOrange,
+                        modifier = Modifier.padding(start = 5.dp).size(17.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    communityTimeAgo(conversation.lastMessageAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (unread) ChatOrange else ChatMuted,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text(
+                    text = if (requestMode) {
+                        "Quer conversar com você"
+                    } else if (meSentLast) {
+                        "Você: ${conversation.lastMessagePreview ?: "…"}"
+                    } else {
+                        conversation.lastMessagePreview ?: "Toque para abrir"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (unread) Color.White else ChatMuted,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (unread) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(14.dp)
+                            .padding(start = 8.dp)
+                            .size(23.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF22C55E)),
-                    )
+                            .background(ChatOrange),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (conversation.unread > 99) "99" else conversation.unread.toString(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
             }
 
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (conversation.pinned) {
-                        Icon(
-                            Icons.Default.PushPin,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                    Text(
-                        profile?.displayName ?: "Usuário AfiliShop",
-                        fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = if (conversation.pinned) 5.dp else 0.dp),
-                    )
-                    Text(
-                        communityTimeAgo(conversation.lastMessageAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 4.dp),
+            if (requestMode) {
+                Button(
+                    onClick = onAccept,
+                    enabled = !accepting,
+                    modifier = Modifier.padding(top = 8.dp),
                 ) {
-                    Text(
-                        text = if (requestMode) {
-                            "Quer conversar com você"
-                        } else if (meSentLast) {
-                            "Você: ${conversation.lastMessagePreview ?: "…"}"
-                        } else {
-                            conversation.lastMessagePreview ?: "Toque para abrir"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (unread) {
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                if (conversation.unread > 9) "9+" else conversation.unread.toString(),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                    }
-                }
-
-                if (requestMode) {
-                    Button(
-                        onClick = onAccept,
-                        enabled = !accepting,
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) {
-                        Text(if (accepting) "Aceitando…" else "Aceitar conversa")
-                    }
+                    Text(if (accepting) "Aceitando…" else "Aceitar conversa")
                 }
             }
         }
@@ -390,7 +442,7 @@ private fun ConversationRow(
 @Composable
 private fun CommunityEmptyState(message: String) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().background(ChatBlack),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -402,21 +454,12 @@ private fun CommunityEmptyState(message: String) {
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(ChatSurface),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Default.Inbox,
-                    null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp),
-                )
+                Icon(Icons.Default.Inbox, null, tint = ChatOrange, modifier = Modifier.size(34.dp))
             }
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Text(message, color = ChatMuted, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -437,7 +480,7 @@ private fun communityTimeAgo(value: String?): String {
         when {
             minutes < 1 -> "agora"
             minutes < 60 -> "${minutes}m"
-            minutes < 1_440 -> "${minutes / 60}h"
+            minutes < 1_440 -> DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(instant)
             minutes < 10_080 -> "${minutes / 1_440}d"
             else -> DateTimeFormatter.ofPattern("dd/MM").withZone(ZoneId.systemDefault()).format(instant)
         }
