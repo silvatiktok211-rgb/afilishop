@@ -299,7 +299,8 @@ data class SocialVideoInsert(
     @SerialName("product_price") val productPrice: Double? = null,
     @SerialName("product_image") val productImage: String? = null,
     @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
-    @SerialName("is_active") val isActive: Boolean = true
+    @SerialName("is_active") val isActive: Boolean = true,
+    val id: String? = null
 )
 
 @Serializable

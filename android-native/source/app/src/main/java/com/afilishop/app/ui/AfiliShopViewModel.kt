@@ -86,6 +86,15 @@ data class AfiliShopUiState(
     val isCommentsLoading: Boolean = false,
     val error: String? = null,
     val authMessage: String? = null,
+    val isAuthenticating: Boolean = false,
+    val isUploading: Boolean = false,
+    val professionalOverview: com.afilishop.app.model.ProfessionalOverview? = null,
+    val professionalLoading: Boolean = false,
+    val professionalError: String? = null,
+    val companyAnalytics: com.afilishop.app.model.CompanyAnalytics? = null,
+    val companyAnalyticsLoading: Boolean = false,
+    val companyAnalyticsError: String? = null,
+    val companyAnalyticsDays: Int = 7,
     val notifications: List<NotificationItem> = emptyList(),
     val notificationPreferences: NotificationPreferences = NotificationPreferences(),
     val conversations: List<Conversation> = emptyList(),
@@ -95,12 +104,6 @@ data class AfiliShopUiState(
     val activeLive: LiveActionResponse? = null,
     val liveMessage: String? = null,
     val subscription: UserSubscription? = null,
-    val uploadUrl: String? = null,
-    val uploadedVideoUrl: String? = null,
-    val uploadedVideoPath: String? = null,
-    val uploadedImageUrl: String? = null,
-    val uploadedImagePath: String? = null,
-    val isUploading: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
@@ -111,18 +114,78 @@ data class AfiliShopUiState(
     val isAdminBannerSaving: Boolean = false,
     val adminBannerMessage: String? = null,
     val accountMessage: String? = null,
-    val publishMessage: String? = null,
     val moderationMessage: String? = null,
 )
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
-    private var mediaUploadJob: Job? = null
     private var socialProfileLoadJob: Job? = null
     private val videoInteractions = VideoInteractionTracker()
-    private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
+
+    private var publicationSelectionJob: Job? = null
+    private var professionalJob: Job? = null
+    private var companyJob: Job? = null
+    val publication = PublicationController(
+        scope = viewModelScope,
+        currentUserId = { _uiState.value.user?.id },
+        backend = object : PublicationBackend {
+            override suspend fun upload(ownerId: String, path: String, media: PublicationMedia, progress: (Float?) -> Unit) =
+                repository.uploadPublication(ownerId, path, media, progress)
+            override suspend fun publish(request: SocialVideoInsert) = repository.publishVideo(request)
+            override suspend fun find(id: String, ownerId: String) = repository.findVideoPublication(id, ownerId)
+            override suspend fun delete(path: String) { repository.deleteStorageObject("videos", path) }
+        },
+        onPublished = { video ->
+            _uiState.update {
+                it.copy(videos = listOf(video.copy(profile = it.profile)) + it.videos.filterNot { old -> old.id == video.id },
+                    profileVideos = if (it.publicProfileId == video.userId) listOf(video) + it.profileVideos.filterNot { old -> old.id == video.id } else it.profileVideos)
+            }
+            syncWithSite()
+        },
+    )
+
+    fun selectPublicationMedia(uri: Uri, cover: Boolean = false) {
+        if (!publication.state.value.editable) return
+        val owner = _uiState.value.user?.id ?: return
+        val draftId = publication.state.value.id
+        publicationSelectionJob?.cancel()
+        publicationSelectionJob = viewModelScope.launch {
+            try {
+                val media = repository.inspectPublicationMedia(uri, cover)
+                if (_uiState.value.user?.id == owner && publication.state.value.id == draftId) publication.select(media, cover)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { publication.fail(error.message ?: "Não foi possível abrir a mídia.") }
+        }
+    }
+
+    fun loadProfessionalOverview() {
+        val owner = _uiState.value.user?.id ?: return
+        professionalJob?.cancel()
+        _uiState.update { it.copy(professionalLoading = true, professionalError = null,
+            professionalOverview = it.professionalOverview?.takeIf { overview -> overview.ownerId == owner }) }
+        professionalJob = viewModelScope.launch {
+            try {
+                val overview = repository.loadProfessionalOverview(owner)
+                if (_uiState.value.user?.id == owner) _uiState.update { it.copy(professionalOverview = overview, professionalLoading = false) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { if (_uiState.value.user?.id == owner) _uiState.update { it.copy(professionalLoading = false, professionalError = "Não foi possível atualizar seu desempenho. Tente novamente.") } }
+        }
+    }
+
+    fun loadCompanyAnalytics(days: Int) {
+        val owner = _uiState.value.user?.id ?: return
+        companyJob?.cancel()
+        _uiState.update { it.copy(companyAnalyticsDays = days, companyAnalytics = null, companyAnalyticsLoading = true, companyAnalyticsError = null) }
+        companyJob = viewModelScope.launch {
+            try {
+                val analytics = repository.loadCompanyAnalytics(days)
+                if (_uiState.value.user?.id == owner) _uiState.update { it.copy(companyAnalytics = analytics, companyAnalyticsLoading = false) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { if (_uiState.value.user?.id == owner) _uiState.update { it.copy(companyAnalyticsLoading = false, companyAnalyticsError = error.message) } }
+        }
+    }
 
     init {
         val startupHome = repository.startupHome()
@@ -162,12 +225,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         onSuccess: () -> Unit,
     ) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, authMessage = null) }
+            _uiState.update { it.copy(isAuthenticating = true, authMessage = null) }
             val session = repository.restoreGoogleSession(accessToken, refreshToken, returnedState)
             if (session?.user != null) {
                 _uiState.update {
                     it.copy(
-                        isLoading = false,
+                        isAuthenticating = false,
                         user = session.user,
                         authMessage = "Login com Google realizado.",
                     )
@@ -178,7 +241,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             } else {
                 _uiState.update {
                     it.copy(
-                        isLoading = false,
+                        isAuthenticating = false,
                         authMessage = "Não foi possível validar o login com Google. Tente novamente.",
                     )
                 }
@@ -306,26 +369,30 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun clearSelectedProduct() { _uiState.update { it.copy(selectedProduct = null) } }
 
     fun signIn(email: String, password: String, onSuccess: () -> Unit) {
+        if (_uiState.value.isAuthenticating) return
+        _uiState.update { it.copy(isAuthenticating = true, authMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signIn(email, password).onSuccess { session ->
-                _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
-                loadAccountData()
-                delay(420)
-                onSuccess()
-            }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
+                _uiState.update { it.copy(isAuthenticating = false, user = session.user, authMessage = "Login realizado") }
+                if (session?.user != null) {
+                    loadAccountData()
+                    onSuccess()
+                }
+            }.onFailure { error -> _uiState.update { it.copy(isAuthenticating = false, authMessage = error.message) } }
         }
     }
 
     fun signUp(email: String, password: String, name: String, onSuccess: () -> Unit) {
+        if (_uiState.value.isAuthenticating) return
+        _uiState.update { it.copy(isAuthenticating = true, authMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signUp(email, password, name).onSuccess { session ->
-                _uiState.update { it.copy(isLoading = false, user = session?.user, authMessage = "Conta criada. Verifique seu e-mail se solicitado.") }
-                loadAccountData()
-                delay(420)
-                onSuccess()
-            }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
+                _uiState.update { it.copy(isAuthenticating = false, user = session?.user, authMessage = "Conta criada. Verifique seu e-mail se solicitado.") }
+                if (session?.user != null) {
+                    loadAccountData()
+                    onSuccess()
+                }
+            }.onFailure { error -> _uiState.update { it.copy(isAuthenticating = false, authMessage = error.message) } }
         }
     }
 
@@ -658,16 +725,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun requestPasswordReset(email: String) {
+        if (_uiState.value.isAuthenticating) return
+        _uiState.update { it.copy(isAuthenticating = true, authMessage = null) }
         viewModelScope.launch {
-            val ok = repository.requestPasswordReset(email)
-            _uiState.update { it.copy(authMessage = if (ok) "Confira seu e-mail para redefinir a senha." else "Não foi possível enviar o e-mail de recuperação.") }
+            val ok = runCatching { repository.requestPasswordReset(email.trim()) }.getOrDefault(false)
+            _uiState.update { it.copy(isAuthenticating = false, authMessage = if (ok) "Confira seu e-mail para redefinir a senha." else "Não foi possível enviar o e-mail de recuperação. Tente novamente.") }
         }
     }
 
     fun updatePassword(password: String, onDone: () -> Unit = {}) {
+        if (_uiState.value.isAuthenticating) return
+        _uiState.update { it.copy(isAuthenticating = true, accountMessage = null) }
         viewModelScope.launch {
-            val ok = repository.updatePassword(password)
-            _uiState.update { it.copy(accountMessage = if (ok) "Senha atualizada." else "Não foi possível atualizar a senha.") }
+            val ok = runCatching { repository.updatePassword(password) }.getOrDefault(false)
+            _uiState.update { it.copy(isAuthenticating = false, accountMessage = if (ok) "Senha atualizada." else "Não foi possível atualizar a senha. Tente novamente.") }
             if (ok) onDone()
         }
     }
@@ -1265,96 +1336,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun publishVideo(description: String, product: Product? = null) {
-        val userId = _uiState.value.user?.id ?: return
-        val videoUrl = _uiState.value.uploadedVideoUrl ?: return
-        val thumbnailUrl = _uiState.value.uploadedImageUrl
-        viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
-            _uiState.update {
-                it.copy(
-                    publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
-                    uploadedVideoUrl = if (ok.getOrDefault(false)) null else it.uploadedVideoUrl,
-                    uploadedVideoPath = if (ok.getOrDefault(false)) null else it.uploadedVideoPath,
-                    uploadedImageUrl = if (ok.getOrDefault(false)) null else it.uploadedImageUrl,
-                    uploadedImagePath = if (ok.getOrDefault(false)) null else it.uploadedImagePath,
-                    uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
-                )
-            }
-            if (ok.getOrDefault(false)) refresh()
-            if (ok.getOrDefault(false)) loadSocialProfile(userId)
-        }
-    }
-
-    fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
-        mediaUploadJob?.cancel()
-        activeUploadTarget = bucket to path
-        mediaUploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
-            try {
-                val url = repository.uploadObject(bucket, path, uri, contentType)
-                _uiState.update {
-                    it.copy(
-                        isUploading = false,
-                        uploadUrl = url,
-                        uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
-                        uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
-                        uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
-                        uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
-                        publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
-                }
-                throw cancelled
-            } finally {
-                activeUploadTarget = null
-                mediaUploadJob = null
-            }
-        }
-    }
-
-    fun cancelMediaUpload() {
-        val target = activeUploadTarget
-        mediaUploadJob?.cancel()
-        mediaUploadJob = null
-        activeUploadTarget = null
-        _uiState.update {
-            it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
-        }
-        target?.let { (bucket, path) ->
-            viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
-        }
-    }
-
-    fun removeDraftVideo() {
-        val path = _uiState.value.uploadedVideoPath
-        _uiState.update {
-            it.copy(
-                uploadedVideoUrl = null,
-                uploadedVideoPath = null,
-                uploadUrl = null,
-                publishMessage = "Vídeo removido da publicação.",
-            )
-        }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
-    }
-
-    fun removeDraftCover() {
-        val path = _uiState.value.uploadedImagePath
-        _uiState.update {
-            it.copy(
-                uploadedImageUrl = null,
-                uploadedImagePath = null,
-                publishMessage = "Capa removida.",
-            )
-        }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
-    }
-
     fun signOut() {
+        publicationSelectionJob?.cancel()
+        publication.signOut()
+        professionalJob?.cancel()
+        companyJob?.cancel()
+        _uiState.update { it.copy(professionalOverview = null, companyAnalytics = null, professionalError = null, companyAnalyticsError = null) }
         socialProfileLoadJob?.cancel()
         socialProfileLoadJob = null
         videoInteractions.reset()
@@ -1383,7 +1370,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     pointTransactions = emptyList(),
                     authMessage = null,
                     accountMessage = null,
-                    publishMessage = null,
                     billingMessage = null,
                     liveMessage = null,
                     activeLive = null,
@@ -1401,11 +1387,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     subscription = null,
                     plans = emptyList(),
                     planFeatures = emptyList(),
-                    uploadedVideoUrl = null,
-                    uploadedVideoPath = null,
-                    uploadedImageUrl = null,
-                    uploadedImagePath = null,
-                    uploadUrl = null,
                 )
             }
         }

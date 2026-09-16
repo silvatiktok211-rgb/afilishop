@@ -38,6 +38,9 @@ import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
+import com.afilishop.app.ui.screens.ProfessionalAreaScreen
+import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
+import com.afilishop.app.ui.screens.CompanyAnalyticsScreen
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
@@ -185,7 +188,7 @@ fun AfiliShopApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            if (currentRoute in bottomRoutes) {
+            if (currentRoute in bottomRoutes && currentRoute != "upload") {
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
@@ -207,7 +210,7 @@ fun AfiliShopApp(
         floatingActionButton = {
             if (
                 currentRoute in bottomRoutes &&
-                currentRoute != "videos" &&
+                currentRoute != "videos" && currentRoute != "upload" &&
                 (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
             ) {
                 AfiliFloatingActions(
@@ -352,7 +355,27 @@ fun AfiliShopApp(
                     onFavorites = { navController.navigate("favorites") },
                     onPoints = { navController.navigate("points") },
                     onSettings = { navController.navigate("settings") },
+                    onEditProfile = { navController.navigate("profile-edit") },
+                    onSubscription = { navController.navigate("vip") },
+                    onProfessional = { navController.navigate("professional") },
                 )
+            }
+            composable("professional") {
+                if (state.user == null) {
+                    LaunchedEffect("professional-login") { pendingPrivateRoute = "professional"; navController.navigate("login") { launchSingleTop = true } }
+                } else ProfessionalAreaScreen(padding, { navController.popBackStack() },
+                    { navController.navigate("creator-analytics") }, { navController.navigate("company-analytics") })
+            }
+            composable("creator-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("creator-login") { pendingPrivateRoute = "creator-analytics"; navController.navigate("login") { launchSingleTop = true } }
+                } else CreatorAnalyticsScreen(viewModel, padding, { navController.popBackStack() },
+                    { userId, videoId -> navController.navigate("creator-videos/$userId/$videoId") })
+            }
+            composable("company-analytics") {
+                if (state.user == null) {
+                    LaunchedEffect("company-login") { pendingPrivateRoute = "company-analytics"; navController.navigate("login") { launchSingleTop = true } }
+                } else CompanyAnalyticsScreen(viewModel, padding, { navController.popBackStack() })
             }
             composable("settings") {
                 if (state.user == null) {
@@ -383,6 +406,7 @@ fun AfiliShopApp(
                         },
                         themeMode = themeMode,
                         onThemeModeChange = onThemeModeChange,
+                        onAnalytics = { navController.navigate("professional") },
                     )
                 }
             }
@@ -464,6 +488,7 @@ fun AfiliShopApp(
                     onProduct = { navController.navigate("product/$it") },
                     onSettings = { navController.navigate("settings") },
                     onNotifications = { navController.navigate("notifications") },
+                    onAnalytics = { navController.navigate("professional") },
                 )
             }
             composable(
@@ -612,3 +637,4 @@ fun AfiliShopApp(
         }
     }
 }
+

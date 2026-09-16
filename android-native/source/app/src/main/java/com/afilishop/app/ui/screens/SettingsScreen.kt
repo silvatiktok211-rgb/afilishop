@@ -2,6 +2,14 @@ package com.afilishop.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,6 +74,11 @@ import com.afilishop.app.ui.components.PushRegistrationCard
 import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
+private enum class SettingsSection(val label: String) {
+    ACCOUNT("Conta"), PRIVACY("Privacidade"), NOTIFICATIONS("Notificações"),
+    APPEARANCE("Aparência"), MORE("Mais"),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -85,6 +98,7 @@ fun SettingsScreen(
     onSignedOut: () -> Unit,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    onAnalytics: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -98,6 +112,7 @@ fun SettingsScreen(
     var showAppearanceDialog by remember { mutableStateOf(false) }
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
+    var selectedSection by rememberSaveable(state.user?.id) { mutableStateOf(SettingsSection.ACCOUNT) }
 
     suspend fun reloadSettings() {
         loading = true
@@ -226,8 +241,23 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { SectionTitle("Conta") }
             item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Tudo no seu lugar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("Escolha uma categoria para ajustar sua conta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSection.entries.forEach { section ->
+                        FilterChip(selected = selectedSection == section,
+                            onClick = { selectedSection = section }, label = { Text(section.label) })
+                    }
+                }
+            }
+            if (selectedSection == SettingsSection.ACCOUNT) {
+                item { SectionTitle("Perfil e segurança") }
+                item {
                 SettingsCard {
                     SettingsNavigationRow(Icons.Default.Edit, "Editar perfil", "Foto, nome e biografia", onProfile)
                     SettingsNavigationRow(
@@ -237,10 +267,15 @@ fun SettingsScreen(
                         onClick = onSecurity,
                     )
                 }
-            }
+                }
 
-            item { SectionTitle("Privacidade") }
-            item {
+                if (onAnalytics != null) {
+                item { AnalyticsEntryCard("Estatísticas do perfil", "Abra seu desempenho pessoal ou o painel da empresa.", onAnalytics) }
+                }
+            }
+            if (selectedSection == SettingsSection.PRIVACY) {
+                item { SectionTitle("Sua privacidade") }
+                item {
                 SettingsCard {
                     ListItem(
                         headlineContent = { Text("Status de atividade") },
@@ -270,8 +305,8 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-            if (settings.blockedAccounts.isNotEmpty()) {
+                }
+                if (settings.blockedAccounts.isNotEmpty()) {
                 item { Text("Contas bloqueadas", style = MaterialTheme.typography.titleSmall) }
                 items(settings.blockedAccounts, key = { it.id }) { blocked ->
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -294,10 +329,15 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
+                }
 
-            item { SectionTitle("Preferências") }
-            item {
+            }
+            if (selectedSection == SettingsSection.NOTIFICATIONS) {
+                item { SectionTitle("Notificações e alertas") }
+                item { SettingsCard {
+                SettingsNavigationRow(Icons.Default.Notifications, "Central de notificações", "Ver avisos e novidades", onNotifications)
+                } }
+                item {
                 SettingsCard {
                     ListItem(
                         headlineContent = { Text("Promoções") },
@@ -341,6 +381,15 @@ fun SettingsScreen(
                             )
                         },
                     )
+
+                }
+                }
+
+                item { PushRegistrationCard() }
+            }
+            if (selectedSection == SettingsSection.APPEARANCE) {
+                item { SectionTitle("Tema do aplicativo") }
+                item { SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Palette,
                         "Aparência",
@@ -351,13 +400,11 @@ fun SettingsScreen(
                         },
                         onClick = { showAppearanceDialog = true },
                     )
-                }
+                } }
             }
-
-            item { PushRegistrationCard() }
-
-            item { SectionTitle("Legal") }
-            item {
+            if (selectedSection == SettingsSection.MORE) {
+                item { SectionTitle("Termos e privacidade") }
+                item {
                 SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Gavel,
@@ -381,10 +428,10 @@ fun SettingsScreen(
                         },
                     )
                 }
-            }
+                }
 
-            item { SectionTitle("Recursos") }
-            item {
+                item { SectionTitle("Recursos") }
+                item {
                 SettingsCard {
                     SettingsNavigationRow(
                         Icons.Default.Notifications,
@@ -431,8 +478,9 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
+                }
 
+            }
             message?.let { value ->
                 item {
                     Text(
@@ -454,7 +502,8 @@ fun SettingsScreen(
                 }
             }
 
-            if (state.user != null) {
+            if (state.user != null && selectedSection == SettingsSection.ACCOUNT) {
+                item { SectionTitle("Gerenciar conta") }
                 item {
                     OutlinedButton(
                         onClick = { showLogoutDialog = true },
@@ -494,8 +543,9 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         content = { Column { content() } },
     )
 }
@@ -516,3 +566,4 @@ private fun SettingsNavigationRow(
         modifier = if (showChevron) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth(),
     )
 }
+

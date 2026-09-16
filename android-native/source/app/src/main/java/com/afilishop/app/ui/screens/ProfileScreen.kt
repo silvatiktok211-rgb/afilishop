@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +71,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.VerificationBadge
 import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
@@ -91,6 +91,7 @@ fun ProfileScreen(
     onNotifications: (() -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
+    onAnalytics: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -239,14 +240,11 @@ fun ProfileScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                         )
-                        if (verificationType != null && verificationType != "none") {
-                            Icon(
-                                Icons.Default.Verified,
-                                "Perfil verificado",
-                                tint = Color(0xFF1687FF),
-                                modifier = Modifier.padding(start = 5.dp).size(20.dp),
-                            )
-                        }
+                        VerificationBadge(
+                            verificationType = verificationType,
+                            modifier = Modifier.padding(start = 5.dp),
+                            size = 20.dp,
+                        )
                     }
                     Text(
                         "@$handle",
@@ -388,6 +386,18 @@ fun ProfileScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if (isOwn && state.user != null && onAnalytics != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        AnalyticsEntryCard(
+                            title = "Seu painel de estatísticas",
+                            description = "Acompanhe o desempenho pessoal e acesse a área da sua empresa.",
+                            onClick = onAnalytics,
+                        )
                     }
                 }
             }
@@ -634,3 +644,4 @@ private fun formatMetric(value: Int): String = when {
     value >= 1_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
     else -> value.toString()
 }
+

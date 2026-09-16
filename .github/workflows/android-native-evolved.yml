@@ -2,6 +2,7 @@ name: Android Native Full AfiliShop
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -23,7 +24,7 @@ permissions:
 
 jobs:
   build-and-verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     defaults:
       run:
         working-directory: android-native/source
@@ -64,7 +65,7 @@ jobs:
             exit 1
           fi
 
-          if [[ "$supabase_url" != https://* ]]; then
+          if [ "$supabase_url" != "https://mdfmqslxlpwjczleyfjn.supabase.co" ]; then
             echo "SUPABASE_URL inválida após ler a configuração do site."
             exit 1
           fi
@@ -234,7 +235,7 @@ jobs:
           def redirect(url):
               request = urllib.request.Request(
                   url,
-                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.10"},
+                  headers={"User-Agent": "AfiliShop-Android-CI/1.4.13"},
               )
               try:
                   response = opener.open(request, timeout=30)
@@ -461,11 +462,12 @@ jobs:
           upload_source = (screens_dir / "UploadScreen.kt").read_text()
           view_model_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt").read_text()
           repository_source = pathlib.Path("app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt").read_text()
-          for marker in ("Cancelar envio", "Remover vídeo", "removeDraftCover"):
+          for marker in ("Cancelar envio", "Remover vídeo", "removeCover"):
               if marker not in upload_source:
                   raise SystemExit(f"Video draft controls are missing {marker}")
-          for marker in ("cancelMediaUpload", "removeDraftVideo", "uploadedVideoPath"):
-              if marker not in view_model_source:
+          publication_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/PublicationController.kt").read_text()
+          for marker in ("cancelUpload", "commitAttempted", "PublicationStage.PUBLISHING", "backend.find", "id = draft.id"):
+              if marker not in publication_source:
                   raise SystemExit(f"Cancelable media upload is missing {marker}")
           if "deleteStorageObject" not in repository_source:
               raise SystemExit("Canceled or removed media is not cleaned from storage")
@@ -568,8 +570,8 @@ jobs:
               "shrinkResources true",
               "compileSdk 36",
               "targetSdk 36",
-              "versionCode 21",
-              'versionName "1.4.10"',
+              "versionCode 24",
+              'versionName "1.4.13"',
               'abiFilters "arm64-v8a", "armeabi-v7a"',
               "io.agora.rtc:full-rtc-basic:4.5.0",
               'id "org.jetbrains.kotlin.plugin.serialization"',
@@ -784,7 +786,7 @@ jobs:
                   raise SystemExit(f"Product comments profile sync is missing {marker}")
 
           upload_source = pathlib.Path("app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt").read_text()
-          for marker in ("PickVisualMedia", "CaptureVideo", "TakePicture", "MAX_VIDEO_BYTES"):
+          for marker in ("PickVisualMedia", "ProcessCameraProvider", "VideoRecordEvent", "LocalVideoPreview", "viewModel.publication.publish()"):
               if marker not in upload_source:
                   raise SystemExit(f"Post media flow is missing {marker}")
           if "readBytes()" in upload_source:
@@ -828,22 +830,28 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.10.apk"
-          tag="android-native-v1.4.10"
+          asset="AfiliShop-Final-v1.4.13.apk"
+          tag="android-native-v1.4.13"
           cp "$apk" "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+          echo "SOURCE_COMMIT=$GITHUB_SHA"
+          sha256sum "$asset"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$apksigner" verify --print-certs "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.10 preview" --clobber
+            echo "A versão $tag já existe; use uma nova versão para outro APK."
+            exit 1
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.10 preview" \
-              --title "AfiliShop Android v1.4.10" \
+            gh release create "$tag" "$asset#AfiliShop Android v1.4.13 preview" "$asset.sha256" \
+              --title "AfiliShop Android v1.4.13" \
               --target "$GITHUB_SHA" \
-              --notes "Cliente Android com gravações idempotentes e confirmação de curtidas e salvos no servidor. A falha SQL das notificações depende da aplicação de 20260909180000_fix_video_engagement_notification_columns.sql no backend existente; este APK não aplica migrações. Pacote de teste com.afilishop.app.debug, versão 1.4.10." \
+              --notes "APK completo do repositório privado: login e sessão corrigidos, identidade original, câmera CameraX com prévia local e envio somente ao publicar, confirmação idempotente, verificação e painéis profissionais separados. Pacote com.afilishop.app.debug, versão 1.4.13; assinatura estável de teste. Testes automatizados não substituem validação autenticada com duas contas reais." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.10.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.13.apk") | .id')"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -859,7 +867,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.10-preview
+          name: afilishop-native-v1.4.13-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1

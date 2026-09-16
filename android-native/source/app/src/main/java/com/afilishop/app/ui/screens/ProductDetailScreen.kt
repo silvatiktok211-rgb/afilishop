@@ -420,11 +420,16 @@ fun ProductDetailScreen(
                             }
                         }
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 item.profile?.displayName?.takeIf(String::isNotBlank) ?: "Usuário AfiliShop",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )
+                                com.afilishop.app.ui.components.VerificationBadge(
+                                    item.profile?.verificationType, modifier = Modifier.padding(start = 5.dp), size = 14.dp,
+                                )
+                            }
                             Text(
                                 item.content,
                                 style = MaterialTheme.typography.bodyMedium,
