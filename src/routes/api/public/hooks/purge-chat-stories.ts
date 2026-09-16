@@ -30,7 +30,7 @@ export const Route = createFileRoute("/api/public/hooks/purge-chat-stories")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!secretsMatch(request.headers.get("x-cron-secret"), process.env["CRON_SECRET"])) {
+        if (!secretsMatch(request.headers.get("x-cron-secret"), process.env["STORY_CRON_SECRET"])) {
           return Response.json(
             { ok: false, removed: 0, failed: 0, failures: [] },
             { status: 401 },
