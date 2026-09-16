@@ -213,8 +213,8 @@ fun HomeScreen(
         modifier = Modifier.padding(padding),
         topBar = {
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                shadowElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
             ) {
                 Column {
                     TopAppBar(
@@ -249,6 +249,31 @@ fun HomeScreen(
                                         .size(18.dp),
                                     strokeWidth = 2.dp,
                                 )
+                            }
+                            Surface(
+                                onClick = onVip,
+                                shape = CircleShape,
+                                color = Color(0xFFFFB800).copy(alpha = 0.14f),
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Default.WorkspacePremium,
+                                        "VIP",
+                                        tint = Color(0xFFE8A800),
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    Text(
+                                        "VIP",
+                                        color = Color(0xFFE8A800),
+                                        fontWeight = FontWeight.Black,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
                             }
                             IconButton(onClick = onToggleTheme) {
                                 Icon(Icons.Default.DarkMode, "Alternar tema")
@@ -530,7 +555,7 @@ private fun CategoryTile(
             onClick = onClick,
             modifier = Modifier.size(58.dp),
             shape = CircleShape,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
@@ -993,7 +1018,6 @@ private fun BannerVideo(
             when (event) {
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> appInForeground = true
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> appInForeground = false
-
                 else -> Unit
             }
         }
