@@ -292,6 +292,62 @@ export type Database = {
         }
         Relationships: []
       }
+      chat_stories: {
+        Row: {
+          created_at: string
+          duration_ms: number
+          expires_at: string
+          id: string
+          media_path: string
+          media_type: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          duration_ms?: number
+          expires_at?: string
+          id?: string
+          media_path: string
+          media_type: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          duration_ms?: number
+          expires_at?: string
+          id?: string
+          media_path?: string
+          media_type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      chat_story_views: {
+        Row: {
+          story_id: string
+          viewed_at: string
+          viewer_id: string
+        }
+        Insert: {
+          story_id: string
+          viewed_at?: string
+          viewer_id: string
+        }
+        Update: {
+          story_id?: string
+          viewed_at?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_story_views_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "chat_stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       content_settings: {
         Row: {
           id: string
@@ -3134,6 +3190,7 @@ export type Database = {
         Args: { _kind?: string; _product_id: string }
         Returns: string
       }
+      can_view_chat_story: { Args: { _owner: string }; Returns: boolean }
       consume_feature: {
         Args: { _feature_key: string; _ref_id?: string }
         Returns: {
@@ -3176,6 +3233,13 @@ export type Database = {
       delete_user_account: { Args: never; Returns: undefined }
       effective_tier: { Args: { _user_id: string }; Returns: number }
       expire_subscriptions: { Args: never; Returns: number }
+      expired_chat_story_paths: {
+        Args: { _limit?: number }
+        Returns: {
+          id: string
+          media_path: string
+        }[]
+      }
       get_creator_vip_analytics: { Args: { _since?: string }; Returns: Json }
       get_monthly_ranking: {
         Args: { _limit?: number; _mes: string }
