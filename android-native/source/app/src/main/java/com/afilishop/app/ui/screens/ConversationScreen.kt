@@ -32,8 +32,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -115,8 +117,12 @@ fun ConversationScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, "Voltar")
@@ -129,12 +135,12 @@ fun ConversationScreen(
                             otherId?.let(onProfile)
                         },
                     ) {
-                        Box(modifier = Modifier.size(38.dp)) {
+                        Box(modifier = Modifier.size(40.dp)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (!other?.avatarUrl.isNullOrBlank()) {
@@ -148,7 +154,7 @@ fun ConversationScreen(
                                     Text(
                                         other?.displayName?.take(1)?.uppercase() ?: "A",
                                         color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.Black,
                                     )
                                 }
                             }
@@ -156,21 +162,24 @@ fun ConversationScreen(
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .size(10.dp)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .padding(2.dp)
                                         .clip(CircleShape)
                                         .background(Color(0xFF22C55E)),
                                 )
                             }
                         }
-                        Column(Modifier.padding(start = 9.dp)) {
+                        Column(Modifier.padding(start = 10.dp)) {
                             Text(
                                 other?.displayName ?: "Conversa AfiliShop",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                             )
                             Text(
-                                if (online) "online" else chatLastSeen(other?.lastSeenAt),
+                                if (online) "online agora" else chatLastSeen(other?.lastSeenAt),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (online) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -187,12 +196,18 @@ fun ConversationScreen(
         ) {
             if (incomingPending) {
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    ),
+                    shape = RoundedCornerShape(18.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -216,73 +231,105 @@ fun ConversationScreen(
                 }
             }
 
-            when {
-                loading -> Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)),
+            ) {
+                when {
+                    loading -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
 
-                messages.isEmpty() -> Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "Comece a conversa por aqui.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    items(messages.size, key = { messages[it].id }) { index ->
-                        val message = messages[index]
-                        MessageBubble(
-                            message = message,
-                            own = message.senderId == userId,
-                            onProduct = onProduct,
+                    messages.isEmpty() -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Comece a conversa por aqui.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                    }
+
+                    else -> LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        items(messages.size, key = { messages[it].id }) { index ->
+                            val message = messages[index]
+                            MessageBubble(
+                                message = message,
+                                own = message.senderId == userId,
+                                onProduct = onProduct,
+                            )
+                        }
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
             ) {
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it.take(2_000) },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (canSend) "Escreva uma mensagem" else "Aceite a conversa para responder") },
-                    maxLines = 4,
-                    enabled = canSend && !sending,
-                    shape = RoundedCornerShape(22.dp),
-                )
-                IconButton(
-                    onClick = {
-                        val text = content.trim()
-                        if (text.isBlank() || !canSend || sending) return@IconButton
-                        sending = true
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                            if (repository.sendMessage(conversationId, text)) {
-                                content = ""
-                                messages = repository.loadMessages(conversationId)
-                            }
-                            sending = false
-                        }
-                    },
-                    enabled = canSend && content.isNotBlank() && !sending,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        Icons.Default.Send,
-                        "Enviar",
-                        tint = if (canSend && content.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it.take(2_000) },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(if (canSend) "Mensagem" else "Aceite a conversa para responder")
+                        },
+                        maxLines = 4,
+                        enabled = canSend && !sending,
+                        shape = RoundedCornerShape(24.dp),
                     )
+                    Surface(
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        color = if (canSend && content.isNotBlank() && !sending) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val text = content.trim()
+                                if (text.isBlank() || !canSend || sending) return@IconButton
+                                sending = true
+                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                    if (repository.sendMessage(conversationId, text)) {
+                                        content = ""
+                                        messages = repository.loadMessages(conversationId)
+                                    }
+                                    sending = false
+                                }
+                            },
+                            enabled = canSend && content.isNotBlank() && !sending,
+                        ) {
+                            Icon(
+                                Icons.Default.Send,
+                                "Enviar",
+                                tint = if (canSend && content.isNotBlank() && !sending) {
+                                    Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -302,17 +349,21 @@ private fun MessageBubble(
         Card(
             modifier = Modifier.fillMaxWidth(0.82f),
             shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (own) 18.dp else 5.dp,
-                bottomEnd = if (own) 5.dp else 18.dp,
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (own) 20.dp else 6.dp,
+                bottomEnd = if (own) 6.dp else 20.dp,
             ),
             colors = CardDefaults.cardColors(
-                containerColor = if (own) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                containerColor = if (own) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
                 if (!message.attachmentType.isNullOrBlank()) {
                     AttachmentPreview(
                         type = message.attachmentType,
@@ -325,19 +376,21 @@ private fun MessageBubble(
                 if (!message.content.isNullOrBlank()) {
                     Text(
                         message.content,
-                        color = if (own) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (own) Color.White else MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
 
                 Row(
-                    modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         chatTime(message.createdAt),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (own) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (own) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (own) {
                         Text(
@@ -347,7 +400,7 @@ private fun MessageBubble(
                                 else -> "  •"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f),
+                            color = Color.White.copy(alpha = 0.86f),
                         )
                     }
                 }
@@ -388,12 +441,12 @@ private fun AttachmentPreview(
         Icon(
             icon,
             null,
-            tint = if (own) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+            tint = if (own) Color.White else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
         )
         Text(
             label,
-            color = if (own) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            color = if (own) Color.White else MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 7.dp),
         )
