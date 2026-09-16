@@ -60,9 +60,19 @@ workflows:
         script: |
           set -e
           ./gradlew --no-daemon assemblePreview
-          find app/build/outputs/apk -type f -name "*.apk" -print
+          APK_PATH=$(find app/build/outputs/apk -type f -name "*.apk" | head -1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERRO: nenhum APK foi encontrado após assemblePreview" >&2
+            find app/build/outputs -maxdepth 5 -type f -print || true
+            exit 1
+          fi
+          echo "APK gerado: $APK_PATH"
+          mkdir -p "$CM_EXPORT_DIR"
+          cp "$APK_PATH" "$CM_EXPORT_DIR/AfiliShop-Teste.apk"
+          ls -lh "$CM_EXPORT_DIR/AfiliShop-Teste.apk"
 
     artifacts:
-      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - android-native/source/app/build/outputs/**/*.apk
+      - $CM_EXPORT_DIR/AfiliShop-Teste.apk
       - android-native/source/app/build/reports/lint-results-debug.html
       - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
