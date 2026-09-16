@@ -25,9 +25,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -37,6 +42,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -71,10 +78,12 @@ import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.max
 
 private enum class ProfileTab { VIDEOS, PRODUCTS }
 
@@ -109,6 +118,9 @@ fun ProfileScreen(
 
     LaunchedEffect(profileUserId) {
         profileUserId?.let(viewModel::loadSocialProfile)
+    }
+    LaunchedEffect(isOwn, state.user?.id) {
+        if (isOwn && state.user != null) viewModel.loadAccountData()
     }
     LaunchedEffect(startEditing) {
         if (startEditing) editing = true
@@ -153,6 +165,7 @@ fun ProfileScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("@$handle", fontWeight = FontWeight.Bold) },
@@ -392,6 +405,21 @@ fun ProfileScreen(
                 }
             }
 
+            if (isOwn && state.user != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CreatorWalletCard(
+                        points = state.points?.balance ?: 0,
+                        subscription = state.subscription,
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CreatorAnalyticsCard(
+                        videos = profileVideos,
+                        onVideo = { videoId -> profileUserId?.let { onVideo(it, videoId) } },
+                    )
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
@@ -470,6 +498,211 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CreatorWalletCard(points: Int, subscription: UserSubscription?) {
+    val totalCredits = subscription?.slotsTotal ?: 0
+    val usedCredits = subscription?.slotsUsed ?: 0
+    val remainingCredits = max(totalCredits - usedCredits, 0)
+    val plan = if (subscription?.status == "active") "VIP" else "Free"
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    "Carteira",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Text(
+                "Saldo e créditos sincronizados com sua conta",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                WalletMetric("Pontos", formatMetric(points))
+                WalletMetric("Créditos", remainingCredits.toString())
+                WalletMetric("Plano", plan)
+            }
+            if (totalCredits > 0) {
+                Text(
+                    "$usedCredits de $totalCredits créditos utilizados",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletMetric(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun CreatorAnalyticsCard(videos: List<SocialVideo>, onVideo: (String) -> Unit) {
+    val totalViews = videos.sumOf { it.viewsCount }
+    val totalLikes = videos.sumOf { it.likesCount ?: 0 }
+    val totalComments = videos.sumOf { it.commentsCount ?: 0 }
+    val totalShares = videos.sumOf { it.sharesCount }
+    val totalSaves = videos.sumOf { it.savesCount ?: 0 }
+    val engagement = if (totalViews > 0) {
+        ((totalLikes + totalComments + totalShares + totalSaves).toDouble() / totalViews.toDouble()) * 100.0
+    } else 0.0
+    val topVideos = videos.sortedWith(
+        compareByDescending<SocialVideo> { it.viewsCount }
+            .thenByDescending { it.likesCount ?: 0 },
+    ).take(3)
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Analytics,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text("Analytics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "Desempenho real dos seus vídeos publicados",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AnalyticsMetric(Icons.Default.Visibility, "Views", formatMetric(totalViews))
+                AnalyticsMetric(Icons.Default.Favorite, "Curtidas", formatMetric(totalLikes))
+                AnalyticsMetric(Icons.Default.ChatBubble, "Comentários", formatMetric(totalComments))
+                AnalyticsMetric(
+                    Icons.Default.Analytics,
+                    "Engaj.",
+                    String.format(Locale("pt", "BR"), "%.1f%%", engagement),
+                )
+            }
+
+            if (topVideos.isEmpty()) {
+                Text(
+                    "Publique vídeos para começar a acompanhar o desempenho.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            } else {
+                Text(
+                    "Top 3 vídeos",
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
+                )
+                topVideos.forEachIndexed { index, video ->
+                    TopVideoAnalyticsRow(index + 1, video) { onVideo(video.id) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsMetric(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun TopVideoAnalyticsRow(position: Int, video: SocialVideo, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            position.toString(),
+            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 9.dp),
+        )
+        AsyncImage(
+            model = video.thumbnailUrl ?: video.videoUrl,
+            contentDescription = video.caption ?: "Vídeo $position",
+            modifier = Modifier.size(width = 48.dp, height = 64.dp).clip(RoundedCornerShape(8.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(
+                video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo publicado",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier.padding(top = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                MiniStat(Icons.Default.Visibility, formatMetric(video.viewsCount))
+                MiniStat(Icons.Default.Favorite, formatMetric(video.likesCount ?: 0))
+                MiniStat(Icons.Default.ChatBubble, formatMetric(video.commentsCount ?: 0))
+                MiniStat(Icons.Default.Share, formatMetric(video.sharesCount))
+                MiniStat(Icons.Default.Bookmark, formatMetric(video.savesCount ?: 0))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStat(icon: androidx.compose.ui.graphics.vector.ImageVector, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp),
+        )
     }
 }
 
