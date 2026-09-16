@@ -179,6 +179,7 @@ dependencies {
     implementation "com.android.billingclient:billing-ktx:7.1.1"
     implementation "androidx.media3:media3-exoplayer:1.6.1"
     implementation "androidx.media3:media3-ui:1.6.1"
+    implementation "androidx.media3:media3-transformer:1.6.1"
     // O app usa somente o núcleo RTC na tela de live. O full-sdk adicionava
     // visão, AV1, áudio espacial, embelezamento e outras extensões não usadas.
     implementation "io.agora.rtc:full-rtc-basic:4.5.0"
@@ -196,5 +197,5 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
     testImplementation "junit:junit:4.13.2"
     testImplementation "io.ktor:ktor-client-mock:3.1.2"
-    testImplementation "org.jetbrains.kotlin:kotlin-test:2.0.21"
+    testImplementation "org.jetbrains.kotlinx:kotlin-test:2.0.21"
 }
