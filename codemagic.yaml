@@ -1,0 +1,68 @@
+workflows:
+  afilishop-native-preview:
+    name: AfiliShop Android - APK de teste
+    max_build_duration: 60
+    working_directory: android-native/source
+    environment:
+      java: 17
+      vars:
+        PACKAGE_NAME: "com.afilishop.app.debug"
+        API_BASE_URL: "https://afilishop.lovable.app"
+    scripts:
+      - name: Carregar configuração pública do backend
+        script: |
+          set -e
+          ROOT_ENV="$CM_BUILD_DIR/.env"
+          if [ -f "$ROOT_ENV" ]; then
+            set -a
+            . "$ROOT_ENV"
+            set +a
+          fi
+
+          if [ -z "${SUPABASE_URL:-}" ]; then
+            echo "SUPABASE_URL ausente" >&2
+            exit 1
+          fi
+
+          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            SUPABASE_ANON_KEY="${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}"
+          fi
+
+          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "SUPABASE_ANON_KEY/SUPABASE_PUBLISHABLE_KEY ausente" >&2
+            exit 1
+          fi
+
+          echo "SUPABASE_URL=$SUPABASE_URL" >> "$CM_ENV"
+          echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> "$CM_ENV"
+          echo "API_BASE_URL=$API_BASE_URL" >> "$CM_ENV"
+
+      - name: Configurar Android SDK
+        script: |
+          set -e
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          chmod +x gradlew
+          java -version
+          ./gradlew --version
+
+      - name: Testes unitários
+        script: |
+          set -e
+          ./gradlew --no-daemon testDebugUnitTest
+        test_report: app/build/test-results/testDebugUnitTest/*.xml
+
+      - name: Lint Android
+        script: |
+          set -e
+          ./gradlew --no-daemon lintDebug
+
+      - name: Gerar APK preview instalável
+        script: |
+          set -e
+          ./gradlew --no-daemon assemblePreview
+          find app/build/outputs/apk -type f -name "*.apk" -print
+
+    artifacts:
+      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - android-native/source/app/build/reports/lint-results-debug.html
+      - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
