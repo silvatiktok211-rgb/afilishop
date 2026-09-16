@@ -5,5 +5,6 @@
 - [x] Conexão com o Mercado Livre renovada (o acesso estava vencido desde 05/09).
 
 ## Concluído
+- [x] Criar rotina protegida para remover Stories expirados do chat e seus arquivos privados.
 - [x] Corrigir curtir / compartilhar / salvar vídeo (salvar agora fica na conta do usuário, sincronizado entre site e app).
 - [x] Aviso automático (também no celular) quando alguém curte, comenta ou compartilha um vídeo, sempre agrupado em um único aviso.
