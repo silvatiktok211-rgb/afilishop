@@ -33,8 +33,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -111,20 +113,20 @@ fun CommunityScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.ChatBubbleOutline,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(21.dp),
+                    Column {
+                        Text(
+                            "Mensagens",
+                            fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            "Comunidade",
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 8.dp),
+                            "Converse com a comunidade AfiliShop",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
@@ -133,6 +135,9 @@ fun CommunityScreen(
                         Icon(Icons.Default.ArrowBack, "Voltar")
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
             )
         },
     ) { inner ->
@@ -146,23 +151,52 @@ fun CommunityScreen(
                 onValueChange = { query = it.take(80) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                placeholder = { Text("Buscar conversas e mensagens") },
-                shape = RoundedCornerShape(24.dp),
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Search,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                placeholder = { Text("Buscar conversas") },
+                shape = RoundedCornerShape(18.dp),
             )
 
-            TabRow(selectedTabIndex = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1) {
+            TabRow(
+                selectedTabIndex = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.primary,
+                divider = {},
+                indicator = { tabPositions ->
+                    val index = if (selectedTab == CommunityTab.CONVERSATIONS) 0 else 1
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[index]),
+                        height = 3.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                },
+            ) {
                 Tab(
                     selected = selectedTab == CommunityTab.CONVERSATIONS,
                     onClick = { selectedTab = CommunityTab.CONVERSATIONS },
-                    text = { Text("Conversas (${accepted.size})") },
+                    text = {
+                        Text(
+                            "Conversas ${if (accepted.isNotEmpty()) "(${accepted.size})" else ""}",
+                            fontWeight = if (selectedTab == CommunityTab.CONVERSATIONS) FontWeight.Black else FontWeight.SemiBold,
+                        )
+                    },
                 )
                 Tab(
                     selected = selectedTab == CommunityTab.REQUESTS,
                     onClick = { selectedTab = CommunityTab.REQUESTS },
-                    text = { Text("Solicitações (${requests.size})") },
+                    text = {
+                        Text(
+                            "Solicitações ${if (requests.isNotEmpty()) "(${requests.size})" else ""}",
+                            fontWeight = if (selectedTab == CommunityTab.REQUESTS) FontWeight.Black else FontWeight.SemiBold,
+                        )
+                    },
                 )
             }
 
@@ -176,16 +210,16 @@ fun CommunityScreen(
 
                 filtered.isEmpty() -> CommunityEmptyState(
                     message = when {
-                        query.isNotBlank() -> "Nada encontrado"
+                        query.isNotBlank() -> "Nenhuma conversa encontrada"
                         selectedTab == CommunityTab.REQUESTS -> "Nenhuma solicitação pendente"
-                        else -> "Nenhuma conversa ainda"
+                        else -> "Suas conversas aparecerão aqui"
                     },
                 )
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(filtered, key = { it.id }) { conversation ->
                         ConversationRow(
@@ -224,26 +258,35 @@ private fun ConversationRow(
     val profile = conversation.otherProfile
     val online = isCommunityOnline(profile?.lastSeenAt)
     val meSentLast = conversation.lastMessageSender == currentUserId
+    val unread = conversation.unread > 0 && !meSentLast
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !requestMode) { onOpen() },
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (unread) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(modifier = Modifier.size(52.dp)) {
+            Box(modifier = Modifier.size(54.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!profile?.avatarUrl.isNullOrBlank()) {
@@ -265,7 +308,10 @@ private fun ConversationRow(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .size(13.dp)
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(2.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF22C55E)),
                     )
@@ -284,7 +330,7 @@ private fun ConversationRow(
                     }
                     Text(
                         profile?.displayName ?: "Usuário AfiliShop",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -294,13 +340,14 @@ private fun ConversationRow(
                     Text(
                         communityTimeAgo(conversation.lastMessageAt),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 3.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                 ) {
                     Text(
                         text = if (requestMode) {
@@ -311,28 +358,28 @@ private fun ConversationRow(
                             conversation.lastMessagePreview ?: "Toque para abrir"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (conversation.unread > 0 && !meSentLast) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        fontWeight = if (conversation.unread > 0 && !meSentLast) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (conversation.unread > 0 && !meSentLast) {
-                        Text(
-                            if (conversation.unread > 99) "99+" else conversation.unread.toString(),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                    if (unread) {
+                        Box(
                             modifier = Modifier
                                 .padding(start = 8.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (conversation.unread > 9) "9+" else conversation.unread.toString(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
                     }
                 }
 
@@ -358,16 +405,28 @@ private fun CommunityEmptyState(message: String) {
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(top = 72.dp),
         ) {
-            Icon(
-                Icons.Default.Inbox,
-                null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                modifier = Modifier.size(42.dp),
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Inbox,
+                    null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
             )
-            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
