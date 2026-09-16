@@ -11,18 +11,18 @@
         android:layout_width="match_parent"
         android:layout_height="30dp"
         android:layout_gravity="bottom"
-        android:paddingStart="0dp"
-        android:paddingEnd="0dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
         android:paddingTop="10dp"
         android:paddingBottom="7dp"
-        app:bar_height="3dp"
-        app:buffered_color="#B3FFFFFF"
+        app:bar_height="2dp"
+        app:buffered_color="#80FFFFFF"
         app:played_color="#FFFFFFFF"
         app:scrubber_color="#FFFFFFFF"
         app:scrubber_disabled_size="0dp"
         app:scrubber_dragged_size="18dp"
-        app:scrubber_enabled_size="0dp"
+        app:scrubber_enabled_size="8dp"
         app:touch_target_height="30dp"
-        app:unplayed_color="#70FFFFFF" />
+        app:unplayed_color="#45FFFFFF" />
 
 </FrameLayout>
