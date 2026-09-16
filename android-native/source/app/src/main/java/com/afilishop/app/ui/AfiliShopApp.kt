@@ -32,12 +32,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
+import com.afilishop.app.notifications.AfiliShopMessagingService
+import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
-import com.afilishop.app.notifications.AfiliShopMessagingService
-import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.screens.AccountScreen
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
@@ -80,9 +80,8 @@ fun AfiliShopApp(
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
-    val bottomRoutes = setOf("home", "videos", "upload", "vip", "account")
-    val loginRequiredBottomRoutes = setOf("upload", "vip")
-    // A mesma função effective_tier do site decide VIP, expiração e papéis.
+    val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
+    val loginRequiredBottomRoutes = setOf("upload", "community")
     val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
@@ -208,6 +207,7 @@ fun AfiliShopApp(
             if (
                 currentRoute in bottomRoutes &&
                 currentRoute != "videos" &&
+                currentRoute != "community" &&
                 (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
             ) {
                 AfiliFloatingActions(
@@ -284,7 +284,10 @@ fun AfiliShopApp(
                         if (state.user == null) pendingPrivateRoute = "notifications"
                         navController.navigate(if (state.user == null) "login" else "notifications")
                     },
-                    onCommunity = { navController.navigate("community") },
+                    onCommunity = {
+                        if (state.user == null) pendingPrivateRoute = "community"
+                        navController.navigate(if (state.user == null) "login" else "community")
+                    },
                     onToggleTheme = {
                         onThemeModeChange(
                             if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
@@ -414,12 +417,19 @@ fun AfiliShopApp(
                 PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
             }
             composable("community") {
-                CommunityScreen(
-                    viewModel,
-                    padding,
-                    onBack = { navController.popBackStack() },
-                    onConversation = { navController.navigate("conversation/$it") },
-                )
+                if (state.user == null) {
+                    LaunchedEffect("community-login-required") {
+                        pendingPrivateRoute = "community"
+                        navController.navigate("login") { launchSingleTop = true }
+                    }
+                } else {
+                    CommunityScreen(
+                        viewModel,
+                        padding,
+                        onBack = { navController.navigate("home") { launchSingleTop = true } },
+                        onConversation = { navController.navigate("conversation/$it") },
+                    )
+                }
             }
             composable(
                 "conversation/{id}",
