@@ -93,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -102,6 +103,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -290,8 +292,9 @@ fun VideosScreen(
         VerticalPager(
             state = pagerState,
             key = { videos[it].id },
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize().background(Color.Black).clipToBounds(),
+            beyondViewportPageCount = 0,
+            pageSpacing = 0.dp,
         ) { page ->
             val video = videos[page]
             VideoFeedItem(
@@ -494,6 +497,12 @@ private fun VideoFeedItem(
     val productTitle = video.productTitle ?: video.product?.title
     val productPrice = video.productPrice ?: video.product?.price
     val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val footerGuardHeight = when {
+        screenHeightDp <= 640 -> 132.dp
+        screenHeightDp >= 900 -> 176.dp
+        else -> 156.dp
+    }
     val soundLabel = video.soundTitle?.takeIf { it.isNotBlank() }
         ?: video.profile?.displayName?.takeIf { it.isNotBlank() }?.let { "Som original - $it" }
         ?: "Áudio original"
@@ -756,18 +765,23 @@ private fun VideoFeedItem(
         AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
-                    useController = true
+                    useController = false
                     resizeMode = videoResizeMode
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setBackgroundColor(android.graphics.Color.BLACK)
+                    isClickable = false
+                    isFocusable = false
+                    setOnTouchListener { _, _ -> false }
                     playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
             update = {
                 it.player = player
-                it.useController = true
+                it.useController = false
+                it.isClickable = false
+                it.isFocusable = false
                 it.resizeMode = videoResizeMode
                 playerView = it
             },
@@ -853,7 +867,7 @@ private fun VideoFeedItem(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(124.dp)
+                    .height(footerGuardHeight)
                     .background(Color.Black),
             )
         }

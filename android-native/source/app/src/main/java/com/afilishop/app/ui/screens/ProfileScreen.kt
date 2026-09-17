@@ -130,9 +130,9 @@ fun ProfileScreen(
     val compactPhone = screenWidthDp <= 360
     val wideScreen = screenWidthDp >= 600
     val avatarSize = when {
-        compactPhone -> 78.dp
+        compactPhone -> 82.dp
         wideScreen -> 104.dp
-        else -> 90.dp
+        else -> 92.dp
     }
     val profileHorizontalPadding = when {
         compactPhone -> 14.dp
@@ -298,7 +298,10 @@ fun ProfileScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = profileHorizontalPadding, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black)
+                            .padding(horizontal = profileHorizontalPadding, vertical = if (compactPhone) 8.dp else 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(contentAlignment = Alignment.BottomEnd) {
@@ -306,22 +309,22 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .size(avatarSize)
                                     .clip(CircleShape)
-                                    .background(ProfileOrange),
+                                    .background(Color(0xFF171717)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (!profile?.avatarUrl.isNullOrBlank()) {
                                     AsyncImage(
                                         model = profile?.avatarUrl,
                                         contentDescription = "Foto de perfil",
-                                        modifier = Modifier.size(avatarSize - 6.dp).clip(CircleShape),
+                                        modifier = Modifier.size(avatarSize - 4.dp).clip(CircleShape),
                                         contentScale = ContentScale.Crop,
                                     )
                                 } else {
                                     Icon(
                                         Icons.Default.AccountCircle,
                                         null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(avatarSize - 8.dp),
+                                        tint = Color(0xFFE7E7E7),
+                                        modifier = Modifier.size(avatarSize - 6.dp),
                                     )
                                 }
                             }
@@ -334,20 +337,20 @@ fun ProfileScreen(
                                     },
                                     enabled = !state.isUploading,
                                     modifier = Modifier
-                                        .size(if (compactPhone) 31.dp else 34.dp)
+                                        .size(if (compactPhone) 30.dp else 34.dp)
                                         .clip(CircleShape)
                                         .background(ProfileOrange),
                                 ) {
-                                    Icon(Icons.Default.PhotoCamera, "Trocar foto", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.PhotoCamera, "Trocar foto", tint = Color.White, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(9.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 shownName,
-                                style = if (compactPhone) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -357,74 +360,61 @@ fun ProfileScreen(
                                     Icons.Default.Verified,
                                     "Perfil verificado",
                                     tint = Color(0xFF1687FF),
-                                    modifier = Modifier.padding(start = 5.dp).size(if (compactPhone) 17.dp else 19.dp),
+                                    modifier = Modifier.padding(start = 5.dp).size(17.dp),
                                 )
                             }
                         }
                         Text(
                             "@$handle",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFFB8B8B8),
                             style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
 
                         if (isOwn && tierLabel != null) {
                             Row(
-                                modifier = Modifier.padding(top = 7.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .padding(top = 7.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFF171717))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
+                                if (tier >= 3) {
+                                    Icon(Icons.Default.Star, "VIP", tint = ProfileGold, modifier = Modifier.size(15.dp))
+                                }
                                 Text(
                                     tierLabel,
-                                    color = if (tier >= 3) ProfileGold else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Black,
+                                    color = if (tier >= 3) ProfileGold else Color.White,
                                     style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontWeight = FontWeight.Black,
                                 )
-                                if (tier >= 3) {
-                                    Icon(Icons.Default.Star, "VIP", tint = ProfileGold, modifier = Modifier.size(17.dp))
-                                }
                             }
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = if (compactPhone) 11.dp else 14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = if (compactPhone) 13.dp else 16.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ProfileMetric("Seguindo", formatMetric(profile?.followingCount ?: 0))
                             ProfileMetric("Seguidores", formatMetric(profile?.followersCount ?: 0))
                             ProfileMetric("Curtidas", formatMetric(totalLikes))
                         }
 
-                        if (!profile?.bio.isNullOrBlank() || isOwn) {
-                            Text(
-                                profile?.bio?.takeIf { it.isNotBlank() }
-                                    ?: "Adicione uma bio para contar quem você é.",
-                                textAlign = TextAlign.Center,
-                                color = if (profile?.bio.isNullOrBlank()) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(top = 9.dp, start = 8.dp, end = 8.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
                         if (isOwn) {
                             Row(
-                                Modifier.fillMaxWidth().padding(top = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Button(
+                                OutlinedButton(
                                     onClick = { editing = !editing },
-                                    modifier = Modifier.weight(1f).height(if (compactPhone) 44.dp else 48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                    modifier = Modifier.weight(1f).height(if (compactPhone) 42.dp else 44.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 ) {
-                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(17.dp))
                                     Text(
                                         if (editing) "Fechar" else "Editar perfil",
                                         modifier = Modifier.padding(start = 6.dp),
@@ -434,10 +424,10 @@ fun ProfileScreen(
                                 }
                                 OutlinedButton(
                                     onClick = ::shareProfile,
-                                    modifier = Modifier.weight(1f).height(if (compactPhone) 44.dp else 48.dp),
-                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(if (compactPhone) 42.dp else 44.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                 ) {
-                                    Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Share, null, modifier = Modifier.size(17.dp))
                                     Text(
                                         "Compartilhar",
                                         modifier = Modifier.padding(start = 6.dp),
@@ -449,8 +439,8 @@ fun ProfileScreen(
                         } else if (state.user != null && publicUserId != null) {
                             Button(
                                 onClick = { viewModel.toggleFollow(publicUserId) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(44.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
                             ) {
                                 Text(
@@ -460,10 +450,23 @@ fun ProfileScreen(
                             }
                         }
 
+                        if (!profile?.bio.isNullOrBlank() || isOwn) {
+                            Text(
+                                profile?.bio?.takeIf { it.isNotBlank() }
+                                    ?: "Adicione uma bio para contar quem você é.",
+                                textAlign = TextAlign.Center,
+                                color = if (profile?.bio.isNullOrBlank()) Color(0xFF8E8E8E) else Color.White,
+                                modifier = Modifier.padding(top = 11.dp, start = 8.dp, end = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
                         if (isOwn && editing) {
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF111111)),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
                             ) {
                                 Column(
@@ -474,7 +477,7 @@ fun ProfileScreen(
                                     Text(
                                         "Toque na câmera da foto para alterar sua imagem.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFFAFAFAF),
                                     )
                                     OutlinedTextField(
                                         value = displayName,
@@ -498,14 +501,12 @@ fun ProfileScreen(
                                         },
                                         enabled = displayName.trim().length >= 2 && !state.isUploading,
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
                                     ) {
                                         Text(if (state.isUploading) "Enviando foto…" else "Salvar alterações")
                                     }
-                                    state.accountMessage?.let {
-                                        Text(it, color = ProfileOrange)
-                                    }
+                                    state.accountMessage?.let { Text(it, color = ProfileOrange) }
                                 }
                             }
                         }

@@ -25,7 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
@@ -93,8 +93,8 @@ internal fun VideoInteractionRail(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dimensions = when {
         screenWidthDp <= 340 -> RailDimensions(
-            touch = 46.dp,
-            icon = 28.dp,
+            touch = 48.dp,
+            icon = 30.dp,
             avatar = 44.dp,
             disc = 40.dp,
             gap = 5.dp,
@@ -102,22 +102,22 @@ internal fun VideoInteractionRail(
             bottomLift = 18.dp,
         )
         screenWidthDp >= 600 -> RailDimensions(
-            touch = 54.dp,
-            icon = 32.dp,
+            touch = 56.dp,
+            icon = 34.dp,
             avatar = 52.dp,
             disc = 48.dp,
-            gap = 9.dp,
+            gap = 8.dp,
             countSize = 13.sp,
-            bottomLift = 28.dp,
+            bottomLift = 24.dp,
         )
         else -> RailDimensions(
             touch = 50.dp,
-            icon = 30.dp,
+            icon = 32.dp,
             avatar = 48.dp,
             disc = 44.dp,
-            gap = 7.dp,
+            gap = 6.dp,
             countSize = 12.sp,
-            bottomLift = 22.dp,
+            bottomLift = 20.dp,
         )
     }
 
@@ -196,7 +196,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap + 3.dp))
 
         RailAction(
-            icon = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            icon = Icons.Default.Favorite,
             contentDescription = if (liked) "Remover curtida" else "Curtir",
             count = likes,
             tint = if (liked) VideoBrandOrange else Color.White,
@@ -211,7 +211,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap))
 
         RailAction(
-            icon = Icons.Default.ChatBubbleOutline,
+            icon = Icons.Default.ChatBubble,
             contentDescription = "Comentários",
             count = comments,
             tint = Color.White,
@@ -222,6 +222,19 @@ internal fun VideoInteractionRail(
         )
 
         Spacer(Modifier.height(dimensions.gap))
+
+        RailAction(
+            icon = Icons.Default.Bookmark,
+            contentDescription = if (saved) "Remover dos salvos" else "Salvar",
+            count = saves,
+            tint = if (saved) VideoBrandOrange else Color.White,
+            touchSize = dimensions.touch,
+            iconSize = dimensions.icon,
+            countSize = dimensions.countSize,
+            enabled = !savePending,
+            scale = saveScale,
+            onClick = onSave,
+        )
 
         RailAction(
             icon = Icons.Default.Share,
@@ -235,19 +248,6 @@ internal fun VideoInteractionRail(
         )
 
         Spacer(Modifier.height(dimensions.gap))
-
-        RailAction(
-            icon = if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-            contentDescription = if (saved) "Remover dos salvos" else "Salvar",
-            count = saves,
-            tint = if (saved) VideoBrandOrange else Color.White,
-            touchSize = dimensions.touch,
-            iconSize = dimensions.icon,
-            countSize = dimensions.countSize,
-            enabled = !savePending,
-            scale = saveScale,
-            onClick = onSave,
-        )
 
         Spacer(Modifier.height(dimensions.gap + 5.dp))
 
