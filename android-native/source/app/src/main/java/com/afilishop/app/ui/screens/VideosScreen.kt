@@ -51,7 +51,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -115,7 +117,6 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
@@ -124,6 +125,7 @@ import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
@@ -222,7 +224,6 @@ fun VideosScreen(
             limit = if (creatorUserId == null) 40 else 100,
             creatorUserId = creatorUserId,
         )
-        // A saved/profile link can point outside the latest 40/100 feed items.
         if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
             val target = feedRepository.loadVideoById(startVideoId, creatorUserId)
                 ?: videos.firstOrNull { it.id == startVideoId }
@@ -242,7 +243,7 @@ fun VideosScreen(
 
     if (loading) {
         Box(
-            Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black),
+            Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding),
             contentAlignment = Alignment.Center,
         ) { CircularProgressIndicator(color = Color.White) }
         return
@@ -250,7 +251,7 @@ fun VideosScreen(
 
     if (videos.isEmpty() || requestedVideoUnavailable) {
         Box(
-            Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black),
+            Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -276,11 +277,11 @@ fun VideosScreen(
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
 
-    Box(Modifier.fillMaxSize().padding(bottom = feedBottomPadding).background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
         VerticalPager(
             state = pagerState,
             key = { videos[it].id },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(Color.Black),
             beyondViewportPageCount = 1,
         ) { page ->
             val video = videos[page]
@@ -449,6 +450,8 @@ private fun VideoFeedItem(
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
+    var showTapFeedback by remember(video.id) { mutableStateOf(false) }
+    var playerView by remember(video.id) { mutableStateOf<AfiliVideoPlayerView?>(null) }
     var menuExpanded by remember(video.id) { mutableStateOf(false) }
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
@@ -496,6 +499,12 @@ private fun VideoFeedItem(
             heartBurst = false
         }
     }
+    LaunchedEffect(showTapFeedback) {
+        if (showTapFeedback) {
+            delay(650)
+            showTapFeedback = false
+        }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -521,6 +530,7 @@ private fun VideoFeedItem(
         }
         player.addListener(listener)
         onDispose {
+            playerView = null
             player.removeListener(listener)
             player.release()
         }
@@ -591,8 +601,13 @@ private fun VideoFeedItem(
             .background(Color.Black)
             .pointerInput(video.id, state.user?.id, liked, likePending) {
                 detectTapGestures(
-                    onTap = { paused = !paused },
+                    onTap = {
+                        paused = !paused
+                        playerView?.revealControls()
+                        showTapFeedback = true
+                    },
                     onDoubleTap = {
+                        playerView?.revealControls()
                         if (state.user != null) {
                             if (!liked && !likePending) {
                                 viewModel.toggleVideoLike(video.id, video)
@@ -629,18 +644,21 @@ private fun VideoFeedItem(
 
         AndroidView(
             factory = {
-                (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as PlayerView).apply {
-                    useController = false
+                (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
+                    useController = true
                     resizeMode = videoResizeMode
                     this.player = player
-                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
             update = {
                 it.player = player
+                it.useController = true
                 it.resizeMode = videoResizeMode
+                playerView = it
             },
         )
 
@@ -672,6 +690,25 @@ private fun VideoFeedItem(
                 tint = Color(0xFFFF6A00),
                 modifier = Modifier.size(104.dp),
             )
+        }
+
+        AnimatedVisibility(
+            visible = showTapFeedback,
+            enter = fadeIn(animationSpec = tween(90)) + scaleIn(initialScale = 0.82f),
+            exit = fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 1.08f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.48f),
+            ) {
+                Icon(
+                    imageVector = if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                    contentDescription = if (paused) "Reproduzir" else "Pausar",
+                    tint = Color.White,
+                    modifier = Modifier.padding(18.dp).size(42.dp),
+                )
+            }
         }
 
         if (state.user != null && !video.userId.isNullOrBlank()) {
@@ -737,24 +774,13 @@ private fun VideoFeedItem(
                     .padding(horizontal = 9.dp, vertical = 5.dp),
             )
         }
-        if (paused) {
-            Text(
-                "Pausado",
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
 
         Box(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))))
-                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 100.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 110.dp),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -982,14 +1008,6 @@ private fun VideoCommentsSheet(
     val focusRequester = remember(videoId) { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    LaunchedEffect(videoId, state.user?.id) {
-        if (state.user != null) {
-            delay(320)
-            focusRequester.requestFocus()
-            keyboardController?.show()
-        }
-    }
 
     reportComment?.let { selected ->
         ReportReasonDialog(
