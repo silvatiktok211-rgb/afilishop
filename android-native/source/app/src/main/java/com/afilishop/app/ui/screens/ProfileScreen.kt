@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -53,7 +55,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,11 +70,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
@@ -80,6 +88,23 @@ import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
 
+private val ProfileOrange = Color(0xFFFF6A00)
+private val ProfileGold = Color(0xFFFFB000)
+private val ProfileDarkColors = darkColorScheme(
+    primary = ProfileOrange,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF381900),
+    onPrimaryContainer = Color(0xFFFFD9C2),
+    secondary = ProfileGold,
+    onSecondary = Color.Black,
+    background = Color.Black,
+    surface = Color(0xFF0B0B0B),
+    surfaceVariant = Color(0xFF171717),
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFB8B8B8),
+    outline = Color(0xFF323232),
+)
 private enum class ProfileTab { VIDEOS, PRODUCTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,6 +125,20 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val compactPhone = screenWidthDp <= 360
+    val wideScreen = screenWidthDp >= 600
+    val avatarSize = when {
+        compactPhone -> 78.dp
+        wideScreen -> 104.dp
+        else -> 90.dp
+    }
+    val profileHorizontalPadding = when {
+        compactPhone -> 14.dp
+        wideScreen -> 28.dp
+        else -> 18.dp
+    }
     val isOwn = publicUserId == null || publicUserId == state.user?.id
     val profileUserId = publicUserId ?: state.user?.id
     val profile = state.socialProfile ?: if (isOwn) state.profile else null
@@ -113,6 +152,21 @@ fun ProfileScreen(
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
     var menuExpanded by remember { mutableStateOf(false) }
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+
+    DisposableEffect(view) {
+        val activity = view.context as? Activity
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (window != null && controller != null) {
+            @Suppress("DEPRECATION")
+            run { window.statusBarColor = android.graphics.Color.BLACK }
+            @Suppress("DEPRECATION")
+            run { window.navigationBarColor = android.graphics.Color.BLACK }
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose { }
+    }
 
     LaunchedEffect(profileUserId) {
         profileUserId?.let(viewModel::loadSocialProfile)
@@ -142,13 +196,12 @@ fun ProfileScreen(
     val profileVideos = state.profileVideos
     val profileProducts = state.profileProducts
     val totalLikes = profileVideos.sumOf { it.likesCount ?: 0 }
-    val verificationType = profile?.verificationType
     val tier = if (isOwn) state.effectiveTier else 0
     val tierLabel = when {
         tier >= 3 -> "VIP"
         tier >= 2 -> "PRO"
         tier >= 1 -> "VERIFICADO"
-        else -> "FREE"
+        else -> null
     }
 
     fun shareProfile() {
@@ -161,333 +214,380 @@ fun ProfileScreen(
         context.startActivity(Intent.createChooser(intent, "Compartilhar perfil"))
     }
 
-    Scaffold(
-        modifier = Modifier.padding(padding),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("@$handle", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    if (showBack) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, "Voltar")
-                        }
-                    }
-                },
-                actions = {
-                    if (isOwn) {
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, "Menu do perfil")
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                            ) {
-                                onWallet?.let { action ->
-                                    DropdownMenuItem(
-                                        text = { Text("Carteira") },
-                                        leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            action()
-                                        },
-                                    )
-                                }
-                                onAnalytics?.let { action ->
-                                    DropdownMenuItem(
-                                        text = { Text("Analytics") },
-                                        leadingIcon = { Icon(Icons.Default.Analytics, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            action()
-                                        },
-                                    )
-                                }
-                                onSettings?.let { action ->
-                                    DropdownMenuItem(
-                                        text = { Text("Configurações") },
-                                        leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            action()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-        },
-    ) { inner ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(6),
-            modifier = Modifier.fillMaxSize().padding(inner),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        Box(
-                            modifier = Modifier
-                                .size(104.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFFF6A00)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (!profile?.avatarUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = profile?.avatarUrl,
-                                    contentDescription = "Foto de perfil",
-                                    modifier = Modifier.size(96.dp).clip(CircleShape),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.AccountCircle,
-                                    null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(92.dp),
-                                )
-                            }
-                        }
-                        if (isOwn && editing) {
-                            IconButton(
-                                onClick = {
-                                    avatarPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                enabled = !state.isUploading,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            ) {
-                                Icon(Icons.Default.PhotoCamera, "Trocar foto", tint = Color.White)
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+    MaterialTheme(colorScheme = ProfileDarkColors) {
+        Scaffold(
+            modifier = Modifier.padding(padding),
+            containerColor = Color.Black,
+            topBar = {
+                TopAppBar(
+                    title = {
                         Text(
-                            shownName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
+                            "@$handle",
+                            fontWeight = FontWeight.Black,
+                            style = if (compactPhone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (verificationType != null && verificationType != "none") {
-                            Icon(
-                                Icons.Default.Verified,
-                                "Perfil verificado",
-                                tint = Color(0xFF1687FF),
-                                modifier = Modifier.padding(start = 5.dp).size(20.dp),
-                            )
-                        }
-                    }
-                    Text("@$handle", color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                    if (isOwn) {
-                        Row(
-                            modifier = Modifier.padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                tierLabel,
-                                color = if (tier >= 2) Color.White else Color(0xFFFF6A00),
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (tier >= 2) Color(0xFF111827) else Color(0xFFFFF1E6))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                            if (tier >= 3) {
-                                Icon(Icons.Default.Star, "VIP", tint = Color(0xFFFFB000), modifier = Modifier.size(18.dp))
+                    },
+                    navigationIcon = {
+                        if (showBack) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.Default.ArrowBack, "Voltar")
                             }
                         }
-                    }
-
-                    if (!profile?.bio.isNullOrBlank() || isOwn) {
-                        Text(
-                            profile?.bio?.takeIf { it.isNotBlank() }
-                                ?: "Adicione uma bio para contar quem você é.",
-                            textAlign = TextAlign.Center,
-                            color = if (profile?.bio.isNullOrBlank()) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 18.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        ProfileMetric("Seguindo", formatMetric(profile?.followingCount ?: 0))
-                        ProfileMetric("Seguidores", formatMetric(profile?.followersCount ?: 0))
-                        ProfileMetric("Curtidas", formatMetric(totalLikes))
-                    }
-
-                    if (isOwn) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = { editing = !editing },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.Edit, null)
-                                Text(
-                                    if (editing) "Fechar edição" else "Editar perfil",
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = ::shareProfile,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.Share, null)
-                                Text("Compartilhar", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
-                    } else if (state.user != null && publicUserId != null) {
-                        Button(
-                            onClick = { viewModel.toggleFollow(publicUserId) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                        ) {
-                            Text(if (state.isFollowingPublicProfile) "Deixar de seguir" else "Seguir")
-                        }
-                    }
-
-                    if (isOwn && editing) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                        ) {
-                            Column(
-                                Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text("Editar perfil", style = MaterialTheme.typography.titleLarge)
-                                Text(
-                                    "Toque na câmera da foto para escolher uma imagem.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                OutlinedTextField(
-                                    value = displayName,
-                                    onValueChange = { displayName = it.take(50) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Nome de exibição") },
-                                    singleLine = true,
-                                )
-                                OutlinedTextField(
-                                    value = bio,
-                                    onValueChange = { bio = it.take(160) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Bio") },
-                                    supportingText = { Text("${bio.length}/160") },
-                                    maxLines = 4,
-                                )
-                                Button(
-                                    onClick = {
-                                        viewModel.updateProfile(displayName.trim(), bio.trim())
-                                        editing = false
-                                    },
-                                    enabled = displayName.trim().length >= 2 && !state.isUploading,
-                                    modifier = Modifier.fillMaxWidth(),
+                    },
+                    actions = {
+                        if (isOwn) {
+                            Box {
+                                IconButton(onClick = { menuExpanded = true }) {
+                                    Icon(Icons.Default.MoreVert, "Menu do perfil")
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
                                 ) {
-                                    Text(if (state.isUploading) "Enviando foto…" else "Salvar alterações")
+                                    onWallet?.let { action ->
+                                        DropdownMenuItem(
+                                            text = { Text("Carteira") },
+                                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action()
+                                            },
+                                        )
+                                    }
+                                    onAnalytics?.let { action ->
+                                        DropdownMenuItem(
+                                            text = { Text("Estatísticas") },
+                                            leadingIcon = { Icon(Icons.Default.Analytics, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action()
+                                            },
+                                        )
+                                    }
+                                    onSettings?.let { action ->
+                                        DropdownMenuItem(
+                                            text = { Text("Configurações") },
+                                            leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action()
+                                            },
+                                        )
+                                    }
                                 }
-                                state.accountMessage?.let {
-                                    Text(it, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Black,
+                        titleContentColor = Color.White,
+                        navigationIconContentColor = Color.White,
+                        actionIconContentColor = Color.White,
+                    ),
+                )
+            },
+        ) { inner ->
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxSize().background(Color.Black).padding(inner),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = profileHorizontalPadding, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Box(
+                                modifier = Modifier
+                                    .size(avatarSize)
+                                    .clip(CircleShape)
+                                    .background(ProfileOrange),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!profile?.avatarUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = profile?.avatarUrl,
+                                        contentDescription = "Foto de perfil",
+                                        modifier = Modifier.size(avatarSize - 6.dp).clip(CircleShape),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.AccountCircle,
+                                        null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(avatarSize - 8.dp),
+                                    )
+                                }
+                            }
+                            if (isOwn && editing) {
+                                IconButton(
+                                    onClick = {
+                                        avatarPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    enabled = !state.isUploading,
+                                    modifier = Modifier
+                                        .size(if (compactPhone) 31.dp else 34.dp)
+                                        .clip(CircleShape)
+                                        .background(ProfileOrange),
+                                ) {
+                                    Icon(Icons.Default.PhotoCamera, "Trocar foto", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                shownName,
+                                style = if (compactPhone) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (profile?.isVerified == true) {
+                                Icon(
+                                    Icons.Default.Verified,
+                                    "Perfil verificado",
+                                    tint = Color(0xFF1687FF),
+                                    modifier = Modifier.padding(start = 5.dp).size(if (compactPhone) 17.dp else 19.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            "@$handle",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+
+                        if (isOwn && tierLabel != null) {
+                            Row(
+                                modifier = Modifier.padding(top = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    tierLabel,
+                                    color = if (tier >= 3) ProfileGold else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                                if (tier >= 3) {
+                                    Icon(Icons.Default.Star, "VIP", tint = ProfileGold, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = if (compactPhone) 11.dp else 14.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            ProfileMetric("Seguindo", formatMetric(profile?.followingCount ?: 0))
+                            ProfileMetric("Seguidores", formatMetric(profile?.followersCount ?: 0))
+                            ProfileMetric("Curtidas", formatMetric(totalLikes))
+                        }
+
+                        if (!profile?.bio.isNullOrBlank() || isOwn) {
+                            Text(
+                                profile?.bio?.takeIf { it.isNotBlank() }
+                                    ?: "Adicione uma bio para contar quem você é.",
+                                textAlign = TextAlign.Center,
+                                color = if (profile?.bio.isNullOrBlank()) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 9.dp, start = 8.dp, end = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        if (isOwn) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            ) {
+                                Button(
+                                    onClick = { editing = !editing },
+                                    modifier = Modifier.weight(1f).height(if (compactPhone) 44.dp else 48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                ) {
+                                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        if (editing) "Fechar" else "Editar perfil",
+                                        modifier = Modifier.padding(start = 6.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = ::shareProfile,
+                                    modifier = Modifier.weight(1f).height(if (compactPhone) 44.dp else 48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        "Compartilhar",
+                                        modifier = Modifier.padding(start = 6.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                        } else if (state.user != null && publicUserId != null) {
+                            Button(
+                                onClick = { viewModel.toggleFollow(publicUserId) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                            ) {
+                                Text(
+                                    if (state.isFollowingPublicProfile) "Deixar de seguir" else "Seguir",
+                                    fontWeight = FontWeight.Black,
+                                )
+                            }
+                        }
+
+                        if (isOwn && editing) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                            ) {
+                                Column(
+                                    Modifier.padding(if (compactPhone) 13.dp else 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                                ) {
+                                    Text("Editar perfil", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black)
+                                    Text(
+                                        "Toque na câmera da foto para alterar sua imagem.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    OutlinedTextField(
+                                        value = displayName,
+                                        onValueChange = { displayName = it.take(50) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Nome de exibição") },
+                                        singleLine = true,
+                                    )
+                                    OutlinedTextField(
+                                        value = bio,
+                                        onValueChange = { bio = it.take(160) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Bio") },
+                                        supportingText = { Text("${bio.length}/160") },
+                                        maxLines = 4,
+                                    )
+                                    Button(
+                                        onClick = {
+                                            viewModel.updateProfile(displayName.trim(), bio.trim())
+                                            editing = false
+                                        },
+                                        enabled = displayName.trim().length >= 2 && !state.isUploading,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                    ) {
+                                        Text(if (state.isUploading) "Enviando foto…" else "Salvar alterações")
+                                    }
+                                    state.accountMessage?.let {
+                                        Text(it, color = ProfileOrange)
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                    ProfileTabButton(
-                        selected = selectedTab == ProfileTab.VIDEOS,
-                        label = "Vídeos",
-                        count = profileVideos.size,
-                        icon = Icons.Default.GridView,
-                        modifier = Modifier.weight(1f),
-                        onClick = { selectedTab = ProfileTab.VIDEOS },
-                    )
-                    ProfileTabButton(
-                        selected = selectedTab == ProfileTab.PRODUCTS,
-                        label = "Produtos",
-                        count = profileProducts.size,
-                        icon = Icons.Default.ShoppingBag,
-                        modifier = Modifier.weight(1f),
-                        onClick = { selectedTab = ProfileTab.PRODUCTS },
-                    )
-                }
-            }
-
-            val selectedContentIsEmpty = when (selectedTab) {
-                ProfileTab.VIDEOS -> profileVideos.isEmpty()
-                ProfileTab.PRODUCTS -> profileProducts.isEmpty()
-            }
-            if (state.isProfileLoading && selectedContentIsEmpty) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "Carregando perfil…",
-                        modifier = Modifier.fillMaxWidth().padding(30.dp),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black),
+                    ) {
+                        ProfileTabButton(
+                            selected = selectedTab == ProfileTab.VIDEOS,
+                            label = "Vídeos",
+                            count = profileVideos.size,
+                            icon = Icons.Default.GridView,
+                            modifier = Modifier.weight(1f),
+                            onClick = { selectedTab = ProfileTab.VIDEOS },
+                        )
+                        ProfileTabButton(
+                            selected = selectedTab == ProfileTab.PRODUCTS,
+                            label = "Produtos",
+                            count = profileProducts.size,
+                            icon = Icons.Default.ShoppingBag,
+                            modifier = Modifier.weight(1f),
+                            onClick = { selectedTab = ProfileTab.PRODUCTS },
+                        )
+                    }
                 }
-            } else if (selectedTab == ProfileTab.VIDEOS) {
-                if (profileVideos.isEmpty()) {
+
+                val selectedContentIsEmpty = when (selectedTab) {
+                    ProfileTab.VIDEOS -> profileVideos.isEmpty()
+                    ProfileTab.PRODUCTS -> profileProducts.isEmpty()
+                }
+                if (state.isProfileLoading && selectedContentIsEmpty) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Carregando perfil…",
+                            modifier = Modifier.fillMaxWidth().padding(30.dp),
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else if (selectedTab == ProfileTab.VIDEOS) {
+                    if (profileVideos.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyProfileSection(
+                                text = if (isOwn) "Seu perfil ainda não tem vídeos publicados."
+                                else "Este perfil ainda não publicou vídeos.",
+                                actionLabel = if (isOwn) "Publicar primeiro vídeo" else null,
+                                onAction = onUpload,
+                            )
+                        }
+                    } else {
+                        items(
+                            items = profileVideos,
+                            key = { "video-${it.id}" },
+                            span = { GridItemSpan(2) },
+                        ) { video ->
+                            ProfileVideoCard(video) {
+                                profileUserId?.let { onVideo(it, video.id) }
+                            }
+                        }
+                    }
+                } else if (profileProducts.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyProfileSection(
-                            text = if (isOwn) "Seu perfil ainda não tem vídeos publicados."
-                            else "Este perfil ainda não publicou vídeos.",
-                            actionLabel = if (isOwn) "Publicar primeiro vídeo" else null,
-                            onAction = onUpload,
+                            text = "Nenhum produto publicado neste perfil.",
+                            actionLabel = null,
+                            onAction = {},
                         )
                     }
                 } else {
                     items(
-                        items = profileVideos,
-                        key = { "video-${it.id}" },
-                        span = { GridItemSpan(2) },
-                    ) { video ->
-                        ProfileVideoCard(video) {
-                            profileUserId?.let { onVideo(it, video.id) }
+                        items = profileProducts,
+                        key = { "product-${it.id}" },
+                        span = { GridItemSpan(3) },
+                    ) { product ->
+                        ProfileProductCard(product, priceFormatter) {
+                            onProduct(product.id)
                         }
-                    }
-                }
-            } else if (profileProducts.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyProfileSection(
-                        text = "Nenhum produto publicado neste perfil.",
-                        actionLabel = null,
-                        onAction = {},
-                    )
-                }
-            } else {
-                items(
-                    items = profileProducts,
-                    key = { "product-${it.id}" },
-                    span = { GridItemSpan(3) },
-                ) { product ->
-                    ProfileProductCard(product, priceFormatter) {
-                        onProduct(product.id)
                     }
                 }
             }
@@ -505,29 +605,30 @@ private fun ProfileTabButton(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = modifier.clickable(onClick = onClick).padding(vertical = 12.dp),
+        modifier = modifier.clickable(onClick = onClick).padding(top = 11.dp, bottom = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 icon,
                 null,
-                modifier = Modifier.size(18.dp),
-                tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp),
+                tint = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 "$label $count",
                 modifier = Modifier.padding(start = 7.dp),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Box(
             Modifier
                 .padding(top = 9.dp)
                 .height(2.dp)
-                .fillMaxWidth(0.42f)
-                .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+                .fillMaxWidth(0.5f)
+                .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent),
         )
     }
 }
@@ -537,7 +638,7 @@ private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().aspectRatio(9f / 14f),
-        shape = RoundedCornerShape(2.dp),
+        shape = RoundedCornerShape(1.dp),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AsyncImage(
@@ -550,8 +651,8 @@ private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
@@ -572,6 +673,7 @@ private fun ProfileProductCard(product: Product, priceFormatter: NumberFormat, o
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(4.dp),
         shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column {
             Box(
@@ -595,7 +697,7 @@ private fun ProfileProductCard(product: Product, priceFormatter: NumberFormat, o
             product.price?.let {
                 Text(
                     priceFormatter.format(it),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = ProfileOrange,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                 )
@@ -612,7 +714,11 @@ private fun EmptyProfileSection(text: String, actionLabel: String?, onAction: ()
     ) {
         Text(text, textAlign = TextAlign.Center)
         if (actionLabel != null) {
-            Button(onClick = onAction, modifier = Modifier.padding(top = 12.dp)) {
+            Button(
+                onClick = onAction,
+                modifier = Modifier.padding(top = 12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+            ) {
                 Text(actionLabel)
             }
         }
@@ -622,8 +728,13 @@ private fun EmptyProfileSection(text: String, actionLabel: String?, onAction: ()
 @Composable
 private fun ProfileMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 1.dp),
+        )
     }
 }
 

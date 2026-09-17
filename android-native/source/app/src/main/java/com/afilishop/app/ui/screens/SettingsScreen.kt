@@ -46,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +67,20 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
 import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
+
+private val SettingsDarkColors = darkColorScheme(
+    primary = Color(0xFFFF6A00),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF3A1900),
+    onPrimaryContainer = Color(0xFFFFDDC9),
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceVariant = Color(0xFF151515),
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFB8B8B8),
+    outline = Color(0xFF2B2B2B),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,370 +126,369 @@ fun SettingsScreen(
     }
     DisposableEffect(repository) { onDispose { repository.close() } }
 
-    if (showLogoutDialog) {
-        AlertDialog(
-            onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Sair da conta?") },
-            text = { Text("Você poderá entrar novamente a qualquer momento.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showLogoutDialog = false
-                    viewModel.signOut()
-                    onSignedOut()
-                }) { Text("Sair") }
-            },
-            dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } },
-        )
-    }
-
-    if (showAppearanceDialog) {
-        AlertDialog(
-            onDismissRequest = { showAppearanceDialog = false },
-            title = { Text("Aparência") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.SYSTEM -> "Usar tema do aparelho"
-                            ThemeMode.LIGHT -> "Claro"
-                            ThemeMode.DARK -> "Escuro"
-                        }
-                        ListItem(
-                            headlineContent = { Text(label) },
-                            trailingContent = {
-                                RadioButton(
-                                    selected = themeMode == mode,
-                                    onClick = null,
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onThemeModeChange(mode)
-                                    showAppearanceDialog = false
-                                },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAppearanceDialog = false }) {
-                    Text("Fechar")
-                }
-            },
-        )
-    }
-
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!deleting) showDeleteDialog = false },
-            title = { Text("Excluir conta definitivamente?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Esta ação remove sua conta e não pode ser desfeita. Digite EXCLUIR para confirmar.")
-                    OutlinedTextField(
-                        value = deleteConfirmText,
-                        onValueChange = { deleteConfirmText = it },
-                        label = { Text("Digite EXCLUIR") },
-                        singleLine = true,
-                        enabled = !deleting,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = deleteConfirmText.trim().equals("EXCLUIR", ignoreCase = true) && !deleting,
-                    onClick = {
-                        scope.launch {
-                            deleting = true
-                            repository.deleteAccount()
-                                .onSuccess {
-                                    showDeleteDialog = false
-                                    viewModel.signOut()
-                                    onSignedOut()
-                                }
-                                .onFailure { message = it.message ?: "Não foi possível excluir a conta." }
-                            deleting = false
-                        }
-                    },
-                ) { Text(if (deleting) "Excluindo…" else "Excluir conta") }
-            },
-            dismissButton = {
-                TextButton(enabled = !deleting, onClick = { showDeleteDialog = false }) { Text("Cancelar") }
-            },
-        )
-    }
-
-    Scaffold(
-        modifier = Modifier.padding(padding),
-        topBar = {
-            TopAppBar(
-                title = { Text("Configurações e privacidade") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } },
+    MaterialTheme(colorScheme = SettingsDarkColors) {
+        if (showLogoutDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogoutDialog = false },
+                title = { Text("Sair da conta?") },
+                text = { Text("Você poderá entrar novamente a qualquer momento.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showLogoutDialog = false
+                        viewModel.signOut()
+                        onSignedOut()
+                    }) { Text("Sair") }
+                },
+                dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } },
             )
-        },
-    ) { inner ->
-        if (loading) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(inner),
-                verticalArrangement = Arrangement.Center,
-            ) { CircularProgressIndicator(modifier = Modifier.padding(24.dp)) }
-            return@Scaffold
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(inner),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item { SectionTitle("Conta") }
-            item {
-                SettingsCard {
-                    SettingsNavigationRow(Icons.Default.Edit, "Editar perfil", "Foto, nome e biografia", onProfile)
-                    SettingsNavigationRow(
-                        Icons.Default.Security,
-                        "Conta e segurança",
-                        "Senha, acesso e exclusão da conta",
-                        onClick = onSecurity,
-                    )
-                }
+        if (showAppearanceDialog) {
+            AlertDialog(
+                onDismissRequest = { showAppearanceDialog = false },
+                title = { Text("Aparência") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            val label = when (mode) {
+                                ThemeMode.SYSTEM -> "Usar tema do aparelho"
+                                ThemeMode.LIGHT -> "Claro"
+                                ThemeMode.DARK -> "Escuro"
+                            }
+                            ListItem(
+                                headlineContent = { Text(label) },
+                                trailingContent = {
+                                    RadioButton(
+                                        selected = themeMode == mode,
+                                        onClick = null,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onThemeModeChange(mode)
+                                        showAppearanceDialog = false
+                                    },
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showAppearanceDialog = false }) {
+                        Text("Fechar")
+                    }
+                },
+            )
+        }
+
+        if (showDeleteDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!deleting) showDeleteDialog = false },
+                title = { Text("Excluir conta definitivamente?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Esta ação remove sua conta e não pode ser desfeita. Digite EXCLUIR para confirmar.")
+                        OutlinedTextField(
+                            value = deleteConfirmText,
+                            onValueChange = { deleteConfirmText = it },
+                            label = { Text("Digite EXCLUIR") },
+                            singleLine = true,
+                            enabled = !deleting,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = deleteConfirmText.trim().equals("EXCLUIR", ignoreCase = true) && !deleting,
+                        onClick = {
+                            scope.launch {
+                                deleting = true
+                                repository.deleteAccount()
+                                    .onSuccess {
+                                        showDeleteDialog = false
+                                        viewModel.signOut()
+                                        onSignedOut()
+                                    }
+                                    .onFailure { message = it.message ?: "Não foi possível excluir a conta." }
+                                deleting = false
+                            }
+                        },
+                    ) { Text(if (deleting) "Excluindo…" else "Excluir conta") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !deleting, onClick = { showDeleteDialog = false }) { Text("Cancelar") }
+                },
+            )
+        }
+
+        Scaffold(
+            modifier = Modifier.padding(padding),
+            containerColor = Color.Black,
+            topBar = {
+                TopAppBar(
+                    title = { Text("Configurações e privacidade") },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } },
+                )
+            },
+        ) { inner ->
+            if (loading) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(inner),
+                    verticalArrangement = Arrangement.Center,
+                ) { CircularProgressIndicator(modifier = Modifier.padding(24.dp)) }
+                return@Scaffold
             }
 
-            item { SectionTitle("Privacidade") }
-            item {
-                SettingsCard {
-                    ListItem(
-                        headlineContent = { Text("Status de atividade") },
-                        supportingContent = { Text("Permitir que outras pessoas vejam quando você está ativo") },
-                        leadingContent = { Icon(Icons.Default.Visibility, null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.activityStatusEnabled,
-                                onCheckedChange = { enabled ->
-                                    val previous = settings
-                                    settings = settings.copy(activityStatusEnabled = enabled)
-                                    scope.launch {
-                                        if (!repository.setActivityStatus(enabled)) {
-                                            settings = previous
-                                            message = "Não foi possível atualizar o status de atividade."
-                                        }
-                                    }
-                                },
-                            )
-                        },
-                    )
-                    if (settings.blockedAccounts.isEmpty()) {
-                        ListItem(
-                            headlineContent = { Text("Contas bloqueadas") },
-                            supportingContent = { Text("Nenhuma conta bloqueada") },
-                            leadingContent = { Icon(Icons.Default.Block, null) },
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(inner),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item { SectionTitle("Conta") }
+                item {
+                    SettingsCard {
+                        SettingsNavigationRow(Icons.Default.Edit, "Editar perfil", "Foto, nome e biografia", onProfile)
+                        SettingsNavigationRow(
+                            Icons.Default.Security,
+                            "Conta e segurança",
+                            "Senha, acesso e exclusão da conta",
+                            onClick = onSecurity,
                         )
                     }
                 }
-            }
-            if (settings.blockedAccounts.isNotEmpty()) {
-                item { Text("Contas bloqueadas", style = MaterialTheme.typography.titleSmall) }
-                items(settings.blockedAccounts, key = { it.id }) { blocked ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
+
+                item { SectionTitle("Privacidade") }
+                item {
+                    SettingsCard {
                         ListItem(
-                            headlineContent = { Text(blocked.displayName) },
-                            supportingContent = { Text("Usuário bloqueado") },
-                            leadingContent = { Icon(Icons.Default.Block, null) },
+                            headlineContent = { Text("Status de atividade") },
+                            supportingContent = { Text("Permitir que outras pessoas vejam quando você está ativo") },
+                            leadingContent = { Icon(Icons.Default.Visibility, null) },
                             trailingContent = {
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        if (repository.unblockUser(blocked.id)) {
-                                            settings = settings.copy(
-                                                blockedAccounts = settings.blockedAccounts.filterNot { it.id == blocked.id },
-                                            )
-                                            message = "Usuário desbloqueado."
-                                        } else message = "Não foi possível desbloquear o usuário."
-                                    }
-                                }) { Text("Desbloquear") }
+                                Switch(
+                                    checked = settings.activityStatusEnabled,
+                                    onCheckedChange = { enabled ->
+                                        val previous = settings
+                                        settings = settings.copy(activityStatusEnabled = enabled)
+                                        scope.launch {
+                                            if (!repository.setActivityStatus(enabled)) {
+                                                settings = previous
+                                                message = "Não foi possível atualizar o status de atividade."
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        if (settings.blockedAccounts.isEmpty()) {
+                            ListItem(
+                                headlineContent = { Text("Contas bloqueadas") },
+                                supportingContent = { Text("Nenhuma conta bloqueada") },
+                                leadingContent = { Icon(Icons.Default.Block, null) },
+                            )
+                        }
+                    }
+                }
+                if (settings.blockedAccounts.isNotEmpty()) {
+                    item { Text("Contas bloqueadas", style = MaterialTheme.typography.titleSmall) }
+                    items(settings.blockedAccounts, key = { it.id }) { blocked ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            ListItem(
+                                headlineContent = { Text(blocked.displayName) },
+                                supportingContent = { Text("Usuário bloqueado") },
+                                leadingContent = { Icon(Icons.Default.Block, null) },
+                                trailingContent = {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            if (repository.unblockUser(blocked.id)) {
+                                                settings = settings.copy(
+                                                    blockedAccounts = settings.blockedAccounts.filterNot { it.id == blocked.id },
+                                                )
+                                                message = "Usuário desbloqueado."
+                                            } else message = "Não foi possível desbloquear o usuário."
+                                        }
+                                    }) { Text("Desbloquear") }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                item { SectionTitle("Preferências") }
+                item {
+                    SettingsCard {
+                        ListItem(
+                            headlineContent = { Text("Promoções") },
+                            supportingContent = { Text("Receber novidades e campanhas da AfiliShop") },
+                            leadingContent = { Icon(Icons.Default.Notifications, null) },
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.allowPromo,
+                                    onCheckedChange = { enabled ->
+                                        val previous = settings
+                                        val next = settings.copy(allowPromo = enabled)
+                                        settings = next
+                                        scope.launch {
+                                            if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
+                                                settings = previous
+                                                message = "Não foi possível atualizar as notificações."
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        ListItem(
+                            headlineContent = { Text("Alertas de preço") },
+                            supportingContent = { Text("Avisar quando produtos acompanhados mudarem de preço") },
+                            leadingContent = { Icon(Icons.Default.Notifications, null) },
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.allowPriceAlerts,
+                                    onCheckedChange = { enabled ->
+                                        val previous = settings
+                                        val next = settings.copy(allowPriceAlerts = enabled)
+                                        settings = next
+                                        scope.launch {
+                                            if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
+                                                settings = previous
+                                                message = "Não foi possível atualizar os alertas de preço."
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.Palette,
+                            "Aparência",
+                            "A Home e os produtos permanecem claros; as áreas imersivas permanecem escuras.",
+                            onClick = { showAppearanceDialog = true },
+                        )
+                    }
+                }
+
+                item { PushRegistrationCard() }
+
+                item { SectionTitle("Legal") }
+                item {
+                    SettingsCard {
+                        SettingsNavigationRow(
+                            Icons.Default.Gavel,
+                            "Termos e Diretrizes da Comunidade",
+                            "Regras da plataforma, comentários e moderação",
+                            onTerms,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.Lock,
+                            "Política de Privacidade",
+                            "Dados, controles e exclusão da conta",
+                            onClick = {
+                                val uri = Uri.parse(
+                                    "${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade",
+                                )
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                }.onFailure {
+                                    message = "Não foi possível abrir a Política de Privacidade."
+                                }
                             },
                         )
                     }
                 }
-            }
 
-            item { SectionTitle("Preferências") }
-            item {
-                SettingsCard {
-                    ListItem(
-                        headlineContent = { Text("Promoções") },
-                        supportingContent = { Text("Receber novidades e campanhas da AfiliShop") },
-                        leadingContent = { Icon(Icons.Default.Notifications, null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.allowPromo,
-                                onCheckedChange = { enabled ->
-                                    val previous = settings
-                                    val next = settings.copy(allowPromo = enabled)
-                                    settings = next
-                                    scope.launch {
-                                        if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
-                                            settings = previous
-                                            message = "Não foi possível atualizar as notificações."
-                                        }
-                                    }
-                                },
-                            )
-                        },
-                    )
-                    ListItem(
-                        headlineContent = { Text("Alertas de preço") },
-                        supportingContent = { Text("Avisar quando produtos acompanhados mudarem de preço") },
-                        leadingContent = { Icon(Icons.Default.Notifications, null) },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.allowPriceAlerts,
-                                onCheckedChange = { enabled ->
-                                    val previous = settings
-                                    val next = settings.copy(allowPriceAlerts = enabled)
-                                    settings = next
-                                    scope.launch {
-                                        if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
-                                            settings = previous
-                                            message = "Não foi possível atualizar os alertas de preço."
-                                        }
-                                    }
-                                },
-                            )
-                        },
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Palette,
-                        "Aparência",
-                        when (themeMode) {
-                            ThemeMode.SYSTEM -> "Automático pelo aparelho"
-                            ThemeMode.LIGHT -> "Tema claro"
-                            ThemeMode.DARK -> "Tema escuro"
-                        },
-                        onClick = { showAppearanceDialog = true },
-                    )
-                }
-            }
-
-            item { PushRegistrationCard() }
-
-            item { SectionTitle("Legal") }
-            item {
-                SettingsCard {
-                    SettingsNavigationRow(
-                        Icons.Default.Gavel,
-                        "Termos e Diretrizes da Comunidade",
-                        "Regras da plataforma, comentários e moderação",
-                        onTerms,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Lock,
-                        "Política de Privacidade",
-                        "Dados, controles e exclusão da conta",
-                        onClick = {
-                            val uri = Uri.parse(
-                                "${BuildConfig.API_BASE_URL.trimEnd('/')}/privacidade",
-                            )
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            }.onFailure {
-                                message = "Não foi possível abrir a Política de Privacidade."
-                            }
-                        },
-                    )
-                }
-            }
-
-            item { SectionTitle("Recursos") }
-            item {
-                SettingsCard {
-                    SettingsNavigationRow(
-                        Icons.Default.Notifications,
-                        "Notificações",
-                        "Avisos, curtidas, mensagens e novidades",
-                        onNotifications,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Forum,
-                        "Comunidade",
-                        "Conversas e solicitações de mensagem",
-                        onCommunity,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Favorite,
-                        "Favoritos",
-                        "Produtos que você salvou",
-                        onFavorites,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.Stars,
-                        "Pontos",
-                        "Saldo, nível e histórico",
-                        onPoints,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.LiveTv,
-                        "Entrada nas lives",
-                        "Animação ou vídeo de apresentação",
-                        onLiveEntry,
-                    )
-                    SettingsNavigationRow(
-                        Icons.Default.LiveTv,
-                        "Lives",
-                        "Entrar, transmitir e enviar presentes",
-                        onLives,
-                    )
-                    if (state.isAdmin) {
+                item { SectionTitle("Recursos") }
+                item {
+                    SettingsCard {
                         SettingsNavigationRow(
-                            Icons.Default.AdminPanelSettings,
-                            "Administração",
-                            "Painel protegido da AfiliShop",
-                            onAdmin,
+                            Icons.Default.Notifications,
+                            "Notificações",
+                            "Avisos, curtidas, mensagens e novidades",
+                            onNotifications,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.Forum,
+                            "Comunidade",
+                            "Conversas e solicitações de mensagem",
+                            onCommunity,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.Favorite,
+                            "Favoritos",
+                            "Produtos que você salvou",
+                            onFavorites,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.Stars,
+                            "Pontos",
+                            "Saldo, nível e histórico",
+                            onPoints,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.LiveTv,
+                            "Entrada nas lives",
+                            "Animação ou vídeo de apresentação",
+                            onLiveEntry,
+                        )
+                        SettingsNavigationRow(
+                            Icons.Default.LiveTv,
+                            "Lives",
+                            "Entrar, transmitir e enviar presentes",
+                            onLives,
+                        )
+                        if (state.isAdmin) {
+                            SettingsNavigationRow(
+                                Icons.Default.AdminPanelSettings,
+                                "Administração",
+                                "Painel protegido da AfiliShop",
+                                onAdmin,
+                            )
+                        }
+                    }
+                }
+
+                message?.let { value ->
+                    item {
+                        Text(
+                            value,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         )
                     }
                 }
-            }
-
-            message?.let { value ->
-                item {
-                    Text(
-                        value,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                }
-            }
-            state.authMessage?.let { value ->
-                item {
-                    Text(
-                        value,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                }
-            }
-
-            if (state.user != null) {
-                item {
-                    OutlinedButton(
-                        onClick = { showLogoutDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Logout, null)
-                        Text("Sair da conta", modifier = Modifier.padding(start = 8.dp))
+                state.authMessage?.let { value ->
+                    item {
+                        Text(
+                            value,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        )
                     }
                 }
-                item {
-                    TextButton(
-                        onClick = {
-                            deleteConfirmText = ""
-                            showDeleteDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.DeleteForever, null)
-                        Text("Excluir conta", modifier = Modifier.padding(start = 8.dp))
+
+                if (state.user != null) {
+                    item {
+                        OutlinedButton(
+                            onClick = { showLogoutDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Logout, null)
+                            Text("Sair da conta", modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    item {
+                        TextButton(
+                            onClick = {
+                                deleteConfirmText = ""
+                                showDeleteDialog = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.DeleteForever, null)
+                            Text("Excluir conta", modifier = Modifier.padding(start = 8.dp))
+                        }
                     }
                 }
             }
@@ -495,7 +510,7 @@ private fun SectionTitle(text: String) {
 private fun SettingsCard(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         content = { Column { content() } },
     )
 }

@@ -1,17 +1,26 @@
 workflows:
   afilishop-native-preview:
-    name: AfiliShop Android - APK de teste
+    name: AfiliShop Android - APK de teste seguro
     max_build_duration: 60
     working_directory: android-native/source
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'fix/native-build-safe-2026-09-17'
+          include: true
+          source: true
+      cancel_previous_builds: true
     environment:
       java: 17
       vars:
         PACKAGE_NAME: "com.afilishop.app.debug"
         API_BASE_URL: "https://afilishop.lovable.app"
+
     scripts:
-      - name: Carregar configuração pública do backend
+      - name: Carregar backend público do AfiliShop
         script: |
-          set -e
+          set -euo pipefail
           ROOT_ENV="$CM_BUILD_DIR/.env"
           if [ -f "$ROOT_ENV" ]; then
             set -a
@@ -20,59 +29,114 @@ workflows:
           fi
 
           if [ -z "${SUPABASE_URL:-}" ]; then
-            echo "SUPABASE_URL ausente" >&2
-            exit 1
+            SUPABASE_URL="${VITE_SUPABASE_URL:-}"
           fi
-
           if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
             SUPABASE_ANON_KEY="${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}"
           fi
 
-          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
-            echo "SUPABASE_ANON_KEY/SUPABASE_PUBLISHABLE_KEY ausente" >&2
+          if [ -z "${SUPABASE_URL:-}" ]; then
+            echo "ERRO: SUPABASE_URL/VITE_SUPABASE_URL ausente" >&2
             exit 1
           fi
+          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "ERRO: chave pública do Supabase ausente" >&2
+            exit 1
+          fi
+          case "$SUPABASE_URL" in
+            https://*) ;;
+            *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
+          esac
 
-          echo "SUPABASE_URL=$SUPABASE_URL" >> "$CM_ENV"
-          echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> "$CM_ENV"
-          echo "API_BASE_URL=$API_BASE_URL" >> "$CM_ENV"
+          {
+            echo "SUPABASE_URL=$SUPABASE_URL"
+            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            echo "API_BASE_URL=$API_BASE_URL"
+          } >> "$CM_ENV"
 
-      - name: Configurar Android SDK
+      - name: Configurar Android SDK e Gradle
         script: |
-          set -e
+          set -euo pipefail
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
           java -version
           ./gradlew --version
 
+      - name: Aplicar compatibilidade Compose no clone de build
+        script: |
+          set -euo pipefail
+          FILES=(
+            "app/src/main/java/com/afilishop/app/ui/screens/CreatorAnalyticsScreen.kt"
+            "app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt"
+          )
+          for file in "${FILES[@]}"; do
+            test -f "$file"
+            sed -i.bak '/^import androidx\.compose\.foundation\.layout\.weight$/d' "$file"
+            rm -f "$file.bak"
+          done
+          if grep -R -n '^import androidx\.compose\.foundation\.layout\.weight$' app/src/main/java/com/afilishop/app; then
+            echo "ERRO: ainda existe import explícito incompatível de weight" >&2
+            exit 1
+          fi
+
+      - name: Preservar recursos essenciais antes da compilação
+        script: |
+          set -euo pipefail
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/StoreScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          test -f app/src/main/java/com/afilishop/app/model/ApiModels.kt
+          grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
+          grep -q 'camera-camera2' app/build.gradle
+          grep -q 'camera-video' app/build.gradle
+          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("vip")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'mobile-oauth-callback.html' app/src/main/AndroidManifest.xml
+          grep -q 'loadHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"subscription_plans"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"ml_products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+
       - name: Testes unitários
         script: |
-          set -e
-          ./gradlew --no-daemon testDebugUnitTest
+          set -euo pipefail
+          ./gradlew --no-daemon clean testDebugUnitTest --stacktrace
         test_report: app/build/test-results/testDebugUnitTest/*.xml
 
       - name: Lint Android
         script: |
-          set -e
-          ./gradlew --no-daemon lintDebug
+          set -euo pipefail
+          ./gradlew --no-daemon lintDebug --stacktrace
 
-      - name: Gerar APK preview instalável
+      - name: Compilar APK debug e preview
         script: |
-          set -e
-          ./gradlew --no-daemon assemblePreview
-          APK_PATH=$(find app/build/outputs/apk -type f -name "*.apk" | head -1)
-          if [ -z "$APK_PATH" ]; then
-            echo "ERRO: nenhum APK foi encontrado após assemblePreview" >&2
-            find app/build/outputs -maxdepth 5 -type f -print || true
+          set -euo pipefail
+          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace
+
+      - name: Validar e exportar APK preview
+        script: |
+          set -euo pipefail
+          APK_PATH=$(find app/build/outputs/apk/preview -type f -name "*.apk" | head -1)
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "ERRO: nenhum APK preview válido foi encontrado" >&2
+            find app/build/outputs -maxdepth 6 -type f -print || true
             exit 1
           fi
-          echo "APK gerado: $APK_PATH"
           mkdir -p "$CM_EXPORT_DIR"
-          cp "$APK_PATH" "$CM_EXPORT_DIR/AfiliShop-Teste.apk"
-          ls -lh "$CM_EXPORT_DIR/AfiliShop-Teste.apk"
+          cp "$APK_PATH" "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
+          test -s "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
+          ls -lh "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
 
     artifacts:
-      - android-native/source/app/build/outputs/**/*.apk
-      - $CM_EXPORT_DIR/AfiliShop-Teste.apk
+      - android-native/source/app/build/outputs/apk/debug/*.apk
+      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - $CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk
       - android-native/source/app/build/reports/lint-results-debug.html
       - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*

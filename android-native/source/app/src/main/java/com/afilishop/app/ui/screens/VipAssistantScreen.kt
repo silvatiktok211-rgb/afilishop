@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -308,14 +307,6 @@ fun VipAssistantScreen(
         onDispose { repository.close() }
     }
 
-    val step = when {
-        publishedSlot != null -> 4
-        affiliateValidated -> 3
-        selectedProduct != null -> 2
-        response?.results?.isNotEmpty() == true -> 1
-        else -> 0
-    }
-
     Scaffold(
         modifier = Modifier.padding(padding),
         containerColor = VipBlack,
@@ -362,8 +353,6 @@ fun VipAssistantScreen(
                 .background(VipBlack)
                 .padding(inner),
         ) {
-            VipProgress(step = step)
-
             if (!assistantConfig.enabled) {
                 MaintenanceBanner(assistantConfig.statusMessage)
             }
@@ -460,14 +449,14 @@ private fun VipAssistantHeader(
         IconButton(onClick = onBack) {
             Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White)
         }
-        AssistantAvatar(config = config, size = 50)
+        AssistantAvatar(config = config, size = 48)
         Column(
             modifier = Modifier.padding(start = 10.dp).weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    config.name.ifBlank { "Assistente VIP" },
+                    config.name.ifBlank { "AfiliShop IA" },
                     color = Color.White,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
@@ -490,7 +479,7 @@ private fun VipAssistantHeader(
                         .background(if (config.enabled) VipGreen else VipRed, CircleShape),
                 )
                 Text(
-                    config.statusMessage.ifBlank { if (config.enabled) "Online agora" else "Em manutenção" },
+                    config.statusMessage.ifBlank { if (config.enabled) "Online • pronta para criar" else "Em manutenção" },
                     color = if (config.enabled) Color(0xFFD6D6D6) else VipRed,
                     modifier = Modifier.padding(start = 6.dp),
                     maxLines = 1,
@@ -508,53 +497,11 @@ private fun VipAssistantHeader(
                         fontWeight = FontWeight.Black,
                     )
                     Text(
-                        "buscas",
+                        "restantes",
                         color = VipMuted,
                         style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VipProgress(step: Int) {
-    val labels = listOf("Buscar", "Escolher", "Validar link", "Publicar")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF0B0B0B))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        labels.forEachIndexed { index, label ->
-            val active = index <= step
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(27.dp)
-                        .background(if (active) VipOrange else Color(0xFF303136), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        (index + 1).toString(),
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                    )
-                }
-                Text(
-                    label,
-                    color = if (active) VipOrange else VipMuted,
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 4.dp),
-                    maxLines = 1,
-                )
             }
         }
     }
@@ -587,33 +534,43 @@ private fun WelcomeCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111111)),
     ) {
-        Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Text(
-                "Encontre. Publique. Venda mais.",
+                "O que você quer encontrar hoje?",
                 color = Color.White,
                 fontWeight = FontWeight.Black,
                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
             )
             Text(
-                "${assistantName.ifBlank { "Assistente VIP" }} encontra produtos do Mercado Livre, confere os dados e ajuda você a publicar na vitrine.",
+                "${assistantName.ifBlank { "AfiliShop IA" }} encontra produtos, prepara os dados e te leva até a publicação sem sair do fluxo.",
                 color = VipMuted,
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
             )
+            QuickAction(
+                label = "Produtos em alta",
+                enabled = enabled,
+                onClick = { onSuggestion("produtos em alta") },
+            )
+            QuickAction(
+                label = "Achados até R$ 100",
+                enabled = enabled,
+                onClick = { onSuggestion("produtos em alta até R$ 100") },
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickAction(
-                    label = "iPhone 15 até R$ 4.000",
+                    label = "Casa e cozinha",
                     enabled = enabled,
                     modifier = Modifier.weight(1f),
-                    onClick = { onSuggestion("iPhone 15 até R$ 4.000") },
+                    onClick = { onSuggestion("produtos de casa e cozinha em alta") },
                 )
                 QuickAction(
-                    label = "Fone Bluetooth",
+                    label = "Eletrônicos",
                     enabled = enabled,
                     modifier = Modifier.weight(1f),
-                    onClick = { onSuggestion("Fone Bluetooth") },
+                    onClick = { onSuggestion("eletrônicos em alta") },
                 )
             }
         }
@@ -630,18 +587,19 @@ private fun QuickAction(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
     ) {
-        Icon(Icons.Default.Search, null, tint = VipOrange, modifier = Modifier.size(16.dp))
+        Icon(Icons.Default.Search, null, tint = VipOrange, modifier = Modifier.size(17.dp))
         Text(
             label,
             color = Color.White,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = 8.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
         )
     }
 }
@@ -772,7 +730,7 @@ private fun ProductResultsRow(
                         colors = ButtonDefaults.buttonColors(containerColor = VipOrange),
                         shape = RoundedCornerShape(13.dp),
                     ) {
-                        Text("Escolher", fontWeight = FontWeight.Black)
+                        Text("Usar este produto", fontWeight = FontWeight.Black)
                     }
                 }
             }
@@ -949,7 +907,7 @@ private fun VipComposer(
                         value = query,
                         onValueChange = onQueryChange,
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text(if (enabled) "O que você quer publicar?" else "Assistente em manutenção") },
+                        placeholder = { Text(if (enabled) "Me peça um produto…" else "Assistente em manutenção") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true,
                         enabled = enabled,
@@ -971,9 +929,9 @@ private fun VipComposer(
 private fun greetingForDevice(): String {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     return when (hour) {
-        in 5..11 -> "Bom dia! O que vamos publicar hoje?"
-        in 12..17 -> "Boa tarde! O que vamos publicar hoje?"
-        else -> "Boa noite! O que vamos publicar hoje?"
+        in 5..11 -> "Bom dia! Me diga o produto que você quer encontrar."
+        in 12..17 -> "Boa tarde! Me diga o produto que você quer encontrar."
+        else -> "Boa noite! Me diga o produto que você quer encontrar."
     }
 }
 

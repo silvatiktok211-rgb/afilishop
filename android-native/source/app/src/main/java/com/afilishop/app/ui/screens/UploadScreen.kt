@@ -112,6 +112,7 @@ private enum class CaptureMode { PHOTO, VIDEO }
 fun UploadScreen(
     viewModel: AfiliShopViewModel,
     padding: PaddingValues,
+    initialSound: SocialVideo? = null,
     onBack: () -> Unit,
     onPublished: () -> Unit,
     onTerms: () -> Unit,
@@ -126,7 +127,7 @@ fun UploadScreen(
     var selectedMimeType by remember { mutableStateOf("video/mp4") }
     var description by remember { mutableStateOf("") }
     var acceptedGuidelines by remember { mutableStateOf(false) }
-    var selectedSound by remember { mutableStateOf<SocialVideo?>(null) }
+    var selectedSound by remember(initialSound?.id) { mutableStateOf(initialSound) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
     var showSounds by remember { mutableStateOf(false) }
     var localMessage by remember { mutableStateOf<String?>(null) }
@@ -154,8 +155,11 @@ fun UploadScreen(
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    val availableSounds = remember(state.videos) {
-        state.videos.filter { it.videoUrl.isNotBlank() }.distinctBy { it.id }.take(20)
+    val availableSounds = remember(state.videos, initialSound?.id) {
+        buildList {
+            initialSound?.takeIf { it.videoUrl.isNotBlank() }?.let(::add)
+            addAll(state.videos.filter { it.videoUrl.isNotBlank() })
+        }.distinctBy { it.id }.take(20)
     }
     val linkableProducts = remember(
         state.home.products,
@@ -169,6 +173,10 @@ fun UploadScreen(
             addAll(state.home.premiumProducts)
             addAll(state.home.products)
         }.distinctBy { it.id }.take(40)
+    }
+
+    LaunchedEffect(initialSound?.id) {
+        if (initialSound != null) selectedSound = initialSound
     }
 
     LaunchedEffect(state.selectedProduct?.id) {
@@ -800,7 +808,9 @@ private fun SoundPicker(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                sound.caption?.takeIf { it.isNotBlank() } ?: "Som original",
+                                sound.soundTitle?.takeIf { it.isNotBlank() }
+                                    ?: sound.caption?.takeIf { it.isNotBlank() }
+                                    ?: "Som original",
                                 color = Color.White.copy(alpha = 0.72f),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
@@ -969,12 +979,12 @@ private fun DetailsStage(
     onTerms: () -> Unit,
     onPublish: () -> Unit,
 ) {
-    Scaffold(modifier = Modifier.padding(padding)) { inner ->
+    Scaffold(modifier = Modifier.padding(padding), containerColor = Color.Black) { inner ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
-                .background(MaterialTheme.colorScheme.background)
+                .background(Color.Black)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -983,10 +993,15 @@ private fun DetailsStage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.Default.ArrowBack, "Voltar") }
-                Text("Nova publicação", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White) }
+                Text(
+                    "Nova publicação",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                )
                 IconButton(onClick = onRemove, enabled = !busy) {
-                    Icon(Icons.Default.DeleteOutline, "Remover vídeo")
+                    Icon(Icons.Default.DeleteOutline, "Remover vídeo", tint = Color.White)
                 }
             }
 
@@ -1110,7 +1125,7 @@ private fun DetailsStage(
                     enabled = !busy,
                 )
                 Column(Modifier.weight(1f)) {
-                    Text("Posso publicar este conteúdo.")
+                    Text("Posso publicar este conteúdo.", color = Color.White)
                     TextButton(onClick = onTerms, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
                         Text("Regras da comunidade e termos")
                     }

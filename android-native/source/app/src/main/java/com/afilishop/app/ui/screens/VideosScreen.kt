@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -150,6 +151,7 @@ fun VideosScreen(
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
     onLogin: () -> Unit = {},
+    onUseSound: (SocialVideo) -> Unit = {},
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -303,6 +305,7 @@ fun VideosScreen(
                 onAutoScrollChange = { autoScrollEnabled = it },
                 onProfile = { video.userId?.let(onProfile) },
                 onProduct = onProduct,
+                onUseSound = { onUseSound(video) },
                 onComments = {
                     commentsVideoId = video.id
                     viewModel.loadVideoComments(video.id)
@@ -432,6 +435,7 @@ private fun VideoFeedItem(
     onAutoScrollChange: (Boolean) -> Unit,
     onProfile: () -> Unit,
     onProduct: (String) -> Unit,
+    onUseSound: () -> Unit,
     onComments: () -> Unit,
     onReport: (String) -> Unit,
     onBlock: () -> Unit,
@@ -466,6 +470,7 @@ private fun VideoFeedItem(
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
+    var heartBurstNonce by remember(video.id) { mutableIntStateOf(0) }
     var showTapFeedback by remember(video.id) { mutableStateOf(false) }
     var playerView by remember(video.id) { mutableStateOf<AfiliVideoPlayerView?>(null) }
     var showActions by remember(video.id) { mutableStateOf(false) }
@@ -489,6 +494,9 @@ private fun VideoFeedItem(
     val productTitle = video.productTitle ?: video.product?.title
     val productPrice = video.productPrice ?: video.product?.price
     val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
+    val soundLabel = video.soundTitle?.takeIf { it.isNotBlank() }
+        ?: video.profile?.displayName?.takeIf { it.isNotBlank() }?.let { "Som original - $it" }
+        ?: "Áudio original"
 
     LaunchedEffect(isActive) {
         if (isActive) {
@@ -527,8 +535,9 @@ private fun VideoFeedItem(
         }
     }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
-    LaunchedEffect(heartBurst) {
-        if (heartBurst) {
+    LaunchedEffect(heartBurstNonce) {
+        if (heartBurstNonce > 0) {
+            heartBurst = true
             delay(620)
             heartBurst = false
         }
@@ -722,7 +731,7 @@ private fun VideoFeedItem(
                                 viewModel.toggleVideoLike(video.id, video)
                                 onPositiveSignal()
                             }
-                            heartBurst = true
+                            heartBurstNonce += 1
                         }
                     },
                     onLongPress = { showActions = true },
@@ -780,18 +789,20 @@ private fun VideoFeedItem(
             }
         }
 
-        AnimatedVisibility(
-            visible = heartBurst,
-            enter = fadeIn() + scaleIn(initialScale = 0.35f),
-            exit = fadeOut() + scaleOut(targetScale = 1.3f),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            Icon(
-                Icons.Default.Favorite,
-                contentDescription = null,
-                tint = Color(0xFFFF6A00),
-                modifier = Modifier.size(104.dp),
-            )
+        androidx.compose.runtime.key(heartBurstNonce) {
+            AnimatedVisibility(
+                visible = heartBurst,
+                enter = fadeIn() + scaleIn(initialScale = 0.35f),
+                exit = fadeOut() + scaleOut(targetScale = 1.3f),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Icon(
+                    Icons.Default.Favorite,
+                    contentDescription = null,
+                    tint = Color(0xFFFF6A00),
+                    modifier = Modifier.size(104.dp),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -837,6 +848,16 @@ private fun VideoFeedItem(
             }
         }
 
+        if (!cleanScreen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(124.dp)
+                    .background(Color.Black),
+            )
+        }
+
         AnimatedVisibility(
             visible = !cleanScreen,
             enter = fadeIn(animationSpec = tween(150)),
@@ -846,21 +867,44 @@ private fun VideoFeedItem(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.44f to Color.Black.copy(alpha = 0.62f),
+                                0.72f to Color.Black.copy(alpha = 0.94f),
+                                1f to Color.Black,
+                            ),
+                        ),
+                    )
                     .padding(start = 14.dp, end = 8.dp, bottom = 14.dp, top = 110.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            video.profile?.displayName ?: "Criador AfiliShop",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clickable(
                                 enabled = !video.userId.isNullOrBlank(),
                                 onClick = onProfile,
                             ),
-                        )
+                        ) {
+                            Text(
+                                video.profile?.displayName ?: "Criador AfiliShop",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (video.profile?.isVerified == true) {
+                                Icon(
+                                    Icons.Default.Verified,
+                                    contentDescription = "Perfil verificado",
+                                    tint = Color(0xFF1687FF),
+                                    modifier = Modifier.padding(start = 5.dp).size(17.dp),
+                                )
+                            }
+                        }
 
                         if (!video.caption.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
@@ -968,6 +1012,7 @@ private fun VideoFeedItem(
                         comments = comments,
                         shares = shares,
                         saves = saves,
+                        soundTitle = soundLabel,
                         onProfile = onProfile,
                         onLike = {
                             if (state.user != null && !likePending) {
@@ -983,6 +1028,7 @@ private fun VideoFeedItem(
                                 viewModel.toggleVideoSave(video.id, video)
                             }
                         },
+                        onSound = onUseSound,
                     )
                 }
             }
@@ -1092,11 +1138,23 @@ private fun VideoCommentsSheet(
                                 } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
                             }
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(
-                                    item.profile?.displayName ?: "Usuário AfiliShop",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        item.profile?.displayName ?: "Usuário AfiliShop",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (item.profile?.isVerified == true) {
+                                        Icon(
+                                            Icons.Default.Verified,
+                                            contentDescription = "Perfil verificado",
+                                            tint = Color(0xFF1687FF),
+                                            modifier = Modifier.padding(start = 4.dp).size(15.dp),
+                                        )
+                                    }
+                                }
                                 Text(item.content, style = MaterialTheme.typography.bodyMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(

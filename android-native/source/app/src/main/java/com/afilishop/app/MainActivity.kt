@@ -16,6 +16,7 @@ import com.afilishop.app.ui.AfiliShopApp
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.screens.NativeSplashScreen
 import com.afilishop.app.ui.theme.AfiliShopTheme
+import com.afilishop.app.ui.theme.ThemeMode
 import com.afilishop.app.ui.theme.ThemePreferences
 
 class MainActivity : ComponentActivity() {
@@ -29,7 +30,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             var themeMode by remember { mutableStateOf(themePreferences.read()) }
 
-            AfiliShopTheme(themeMode = themeMode) {
+            // A vitrine/comércio permanece sempre clara. As telas imersivas
+            // (vídeos, publicar, VIP e configurações) controlam o próprio fundo escuro.
+            AfiliShopTheme(themeMode = ThemeMode.LIGHT) {
                 var showSplash by rememberSaveable { mutableStateOf(true) }
 
                 if (showSplash) {

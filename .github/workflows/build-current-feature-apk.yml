@@ -1,162 +1,55 @@
-name: Build Current AfiliShop Feature APK
+name: Validate Current AfiliShop Native APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/build-current-feature-apk.yml"
   workflow_dispatch:
+  push:
+    branches:
+      - fix/native-build-safe-2026-09-17
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/build-current-feature-apk.yml"
 
 permissions:
   contents: write
 
 jobs:
-  build-feature-apk:
+  validate-native-apk:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-native/source
+
     steps:
-      - name: Checkout feature branch
+      - name: Checkout exact branch commit
         uses: actions/checkout@v4
-        with:
-          ref: feat/creator-analytics-dashboard
-          fetch-depth: 0
 
-      - name: Wire boost screen into visible navigation
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          app = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt")
-          text = app.read_text(encoding="utf-8")
-          text = text.replace(
-              "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
-              "import com.afilishop.app.ui.screens.UploadScreen\nimport com.afilishop.app.ui.screens.VideoBoostScreen\nimport com.afilishop.app.ui.screens.VideosScreen\n",
-              1,
-          )
-          text = text.replace(
-              '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onNotifications = { navController.navigate("notifications") },',
-              '                    onCompanyAnalytics = { navController.navigate("company-analytics") },\n                    onBoost = { navController.navigate("video-boost") },\n                    onNotifications = { navController.navigate("notifications") },',
-              1,
-          )
-          marker = '            composable("settings") {\n'
-          boost_route = '''            composable("video-boost") {
-                if (state.user == null) {
-                    LaunchedEffect("video-boost-login-required") {
-                        pendingPrivateRoute = "video-boost"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    VideoBoostScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-'''
-          if 'composable("video-boost")' not in text:
-              if marker not in text:
-                  raise SystemExit("settings route marker not found")
-              text = text.replace(marker, boost_route + marker, 1)
-          app.write_text(text, encoding="utf-8")
-
-          account = Path("android-native/source/app/src/main/java/com/afilishop/app/ui/screens/AccountScreen.kt")
-          text = account.read_text(encoding="utf-8")
-          text = text.replace(
-              "import androidx.compose.material.icons.filled.BusinessCenter\n",
-              "import androidx.compose.material.icons.filled.BusinessCenter\nimport androidx.compose.material.icons.filled.RocketLaunch\n",
-              1,
-          )
-          text = text.replace(
-              "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onNotifications: () -> Unit,",
-              "    onCreatorAnalytics: () -> Unit,\n    onCompanyAnalytics: () -> Unit,\n    onBoost: () -> Unit,\n    onNotifications: () -> Unit,",
-              1,
-          )
-          creator_button = '''                    Button(
-                        onClick = onCreatorAnalytics,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(19.dp))
-                        Text(
-                            "Abrir Analytics do criador",
-                            modifier = Modifier.padding(start = 8.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-'''
-          if '"Impulsionar um vídeo"' not in text:
-              if creator_button not in text:
-                  raise SystemExit("creator analytics button marker not found")
-              text = text.replace(creator_button, creator_button + '''
-                    OutlinedButton(
-                        onClick = onBoost,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Icon(Icons.Default.RocketLaunch, null, modifier = Modifier.size(19.dp))
-                        Text(
-                            "Impulsionar um vídeo",
-                            modifier = Modifier.padding(start = 8.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-''', 1)
-          company_profile_button = '''                    OutlinedButton(
-                        onClick = onProfile,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Storefront, null)
-                        Text("Ver vitrine e perfil", modifier = Modifier.padding(start = 8.dp))
-                    }
-'''
-          if '"Criar campanha patrocinada"' not in text:
-              if company_profile_button not in text:
-                  raise SystemExit("company profile button marker not found")
-              text = text.replace(company_profile_button, '''                    OutlinedButton(
-                        onClick = onBoost,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Icon(Icons.Default.RocketLaunch, null)
-                        Text(
-                            "Criar campanha patrocinada",
-                            modifier = Modifier.padding(start = 8.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
-''' + company_profile_button, 1)
-          account.write_text(text, encoding="utf-8")
-
-          app_text = app.read_text(encoding="utf-8")
-          account_text = account.read_text(encoding="utf-8")
-          for required in ('VideoBoostScreen', 'composable("video-boost")', 'onBoost = { navController.navigate("video-boost") }'):
-              if required not in app_text:
-                  raise SystemExit(f"Boost navigation missing {required}")
-          for required in ('"Impulsionar um vídeo"', '"Criar campanha patrocinada"'):
-              if required not in account_text:
-                  raise SystemExit(f"Boost CTA missing {required}")
-          PY
-
-      - name: Configure AfiliShop backend
+      - name: Configure public backend used by AfiliShop
+        shell: bash
         run: |
           set -euo pipefail
           read_env_value() {
             local value
-            value="$(sed -n "s/^$1=//p" .env | head -n 1 | tr -d '\r')"
+            value="$(sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r')"
             value="${value#\"}"; value="${value%\"}"
             value="${value#\'}"; value="${value%\'}"
             printf '%s' "$value"
           }
+
           supabase_url="$(read_env_value SUPABASE_URL)"
           [ -n "$supabase_url" ] || supabase_url="$(read_env_value VITE_SUPABASE_URL)"
           supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
           [ -n "$supabase_key" ] || supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
           [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
-          test -n "$supabase_url" && test -n "$supabase_key"
-          echo "SUPABASE_URL=$supabase_url" >> "$GITHUB_ENV"
-          echo "SUPABASE_ANON_KEY=$supabase_key" >> "$GITHUB_ENV"
-          echo "API_BASE_URL=https://afilishop.lovable.app" >> "$GITHUB_ENV"
+
+          test -n "$supabase_url"
+          test -n "$supabase_key"
+          case "$supabase_url" in https://*) ;; *) echo "SUPABASE_URL inválida"; exit 1 ;; esac
+
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -164,39 +57,64 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build installable debug APK
-        working-directory: android-native/source
-        run: |
-          chmod +x ./gradlew
-          ./gradlew clean assembleDebug --stacktrace
+      - name: Setup Gradle without Actions cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
 
-      - name: Verify APK exists
+      - name: Verify preserved native features before build
+        shell: bash
         run: |
           set -euo pipefail
-          apk="$(find android-native/source/app/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)"
-          test -n "$apk" && test -s "$apk"
-          cp "$apk" AfiliShop-Atualizado-Teste.apk
-          ls -lh AfiliShop-Atualizado-Teste.apk
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
+          grep -q 'camera-camera2' app/build.gradle
+          grep -q 'camera-video' app/build.gradle
+          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("vip")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'SUPABASE_URL' app/build.gradle
+          grep -q 'loadHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'subscription_plans' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'products' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'mobile-oauth-callback.html' app/src/main/AndroidManifest.xml
 
-      - name: Upload downloadable artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AfiliShop-Atualizado-Teste
-          path: AfiliShop-Atualizado-Teste.apk
-          if-no-files-found: error
+      - name: Lint, unit tests and compile installable APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew lintDebug testDebugUnitTest assembleDebug --no-build-cache --stacktrace
 
-      - name: Publish stable test release
+      - name: Verify APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)"
+          test -n "$apk"
+          test -s "$apk"
+          cp "$apk" "$GITHUB_WORKSPACE/AfiliShop-Nativo-Seguro.apk"
+          ls -lh "$GITHUB_WORKSPACE/AfiliShop-Nativo-Seguro.apk"
+
+      - name: Publish validated APK as prerelease asset
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          tag="android-feature-preview"
+          cd "$GITHUB_WORKSPACE"
+          tag="android-native-safe-preview"
+          asset="AfiliShop-Nativo-Seguro.apk"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" AfiliShop-Atualizado-Teste.apk --clobber
+            gh release upload "$tag" "$asset" --clobber
           else
-            gh release create "$tag" AfiliShop-Atualizado-Teste.apk \
-              --title "AfiliShop Atualizado - Teste" \
-              --notes "APK de teste da branch de funcionalidades atuais: câmera, verificação, analytics, empresa, notificações e impulsionamento." \
+            gh release create "$tag" "$asset" \
+              --title "AfiliShop Nativo - Build Seguro" \
+              --notes "APK de teste gerado somente após lint, testes unitários e compilação da branch segura. Não altera a main." \
               --prerelease \
-              --target feat/creator-analytics-dashboard
+              --target "$GITHUB_SHA"
           fi

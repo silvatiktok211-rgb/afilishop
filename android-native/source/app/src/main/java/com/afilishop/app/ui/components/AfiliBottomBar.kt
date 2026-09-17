@@ -57,6 +57,7 @@ private val VideoAccent = Color(0xFFFF6A00)
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     val videoMode = selectedRoute == "videos"
+    val darkMode = selectedRoute != "home"
     val items = listOf(
         BottomDestination("home", "Início", Icons.Filled.Home),
         BottomDestination("videos", "Vídeos", Icons.Filled.PlayCircle),
@@ -66,13 +67,14 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     )
 
     Surface(
-        color = if (videoMode) Color.Black else MaterialTheme.colorScheme.surface,
+        color = if (darkMode) Color.Black else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = if (videoMode) 0.dp else 8.dp,
-        border = if (videoMode) null else BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
-        ),
+        shadowElevation = if (darkMode) 0.dp else 8.dp,
+        border = if (darkMode) {
+            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
+        } else {
+            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
+        },
     ) {
         Row(
             modifier = Modifier
@@ -85,6 +87,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                     item = item,
                     selected = selectedRoute == item.route,
                     videoMode = videoMode,
+                    darkMode = darkMode,
                     onClick = { if (selectedRoute != item.route) onNavigate(item.route) },
                     modifier = Modifier.weight(1f),
                 )
@@ -98,6 +101,7 @@ private fun BottomItem(
     item: BottomDestination,
     selected: Boolean,
     videoMode: Boolean,
+    darkMode: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -133,8 +137,8 @@ private fun BottomItem(
         label = "bottom-lift-${item.route}",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (videoMode) {
-            if (selected) Color.White else Color.White.copy(alpha = 0.68f)
+        targetValue = if (darkMode) {
+            if (selected) VideoAccent else Color.White.copy(alpha = 0.76f)
         } else if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
@@ -155,22 +159,22 @@ private fun BottomItem(
             ),
     ) {
         if (item.featured) {
-            if (videoMode) {
+            if (darkMode) {
                 VideoPostButton(
                     scale = scale,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 7.dp),
+                        .padding(top = if (videoMode) 7.dp else 10.dp),
                 )
                 BottomLabel(
                     text = item.label,
-                    color = Color.White.copy(alpha = 0.88f),
+                    color = if (selected) VideoAccent else Color.White.copy(alpha = 0.88f),
                     selected = selected,
                     progress = selectedProgress,
-                    videoMode = true,
+                    videoMode = videoMode,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp),
+                        .padding(bottom = if (videoMode) 3.dp else 6.dp),
                 )
             } else {
                 Surface(
@@ -221,7 +225,7 @@ private fun BottomItem(
                         )
                         .clip(RoundedCornerShape(12.dp))
                         .background(
-                            if (videoMode) Color.Transparent
+                            if (darkMode) Color.Transparent
                             else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f * selectedProgress),
                         )
                         .graphicsLayer {
@@ -247,14 +251,14 @@ private fun BottomItem(
                     modifier = Modifier.padding(top = 1.dp),
                 )
             }
-            if (!videoMode && selected) {
+            if (selected) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 3.dp)
                         .size(width = 18.dp, height = 3.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(if (darkMode) VideoAccent else MaterialTheme.colorScheme.primary),
                 )
             }
         }

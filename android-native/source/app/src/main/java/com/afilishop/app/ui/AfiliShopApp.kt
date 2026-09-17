@@ -1,5 +1,6 @@
 package com.afilishop.app.ui
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,7 +25,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -32,6 +36,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
+import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.components.AfiliBottomBar
@@ -63,6 +68,7 @@ import com.afilishop.app.ui.screens.UploadScreen
 import com.afilishop.app.ui.screens.VideosScreen
 import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
+import com.afilishop.app.ui.theme.AfiliRouteDarkColors
 import com.afilishop.app.ui.theme.ThemeMode
 
 private val AppleEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -77,12 +83,16 @@ fun AfiliShopApp(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
     val loginRequiredBottomRoutes = setOf("upload", "community", "account")
+    val lightRoutes = setOf("home", "product/{id}")
+    val darkChrome = currentRoute.isNotBlank() && currentRoute !in lightRoutes
     val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
@@ -108,6 +118,22 @@ fun AfiliShopApp(
 
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
+
+    DisposableEffect(currentRoute, view) {
+        val activity = context as? Activity
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (window != null && controller != null && currentRoute.isNotBlank()) {
+            val darkBars = currentRoute !in lightRoutes
+            @Suppress("DEPRECATION")
+            run { window.statusBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            @Suppress("DEPRECATION")
+            run { window.navigationBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            controller.isAppearanceLightStatusBars = !darkBars
+            controller.isAppearanceLightNavigationBars = !darkBars
+        }
+        onDispose { }
+    }
 
     DisposableEffect(context, state.user?.id) {
         val receiver = state.user?.id?.let {
@@ -182,490 +208,511 @@ fun AfiliShopApp(
         if (initialIntent != null && !isRecoveryLink) onIntentConsumed()
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            if (currentRoute in bottomRoutes && currentRoute != "upload") {
-                AfiliBottomBar(
-                    selectedRoute = currentRoute,
-                    onNavigate = { route ->
-                        if (route == "upload") viewModel.clearSelectedProduct()
-                        val destination = if (
-                            state.user == null && route in loginRequiredBottomRoutes
-                        ) {
-                            pendingPrivateRoute = route
-                            "login"
-                        } else route
-                        navController.navigate(destination) {
-                            popUpTo("home") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
-        floatingActionButton = {
-            if (
-                currentRoute in bottomRoutes &&
-                currentRoute != "videos" &&
-                currentRoute != "upload" &&
-                currentRoute != "community" &&
-                currentRoute != "account" &&
-                (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
-            ) {
-                AfiliFloatingActions(
-                    showMenu = state.user != null,
-                    showAdmin = state.isAdmin,
-                    onAdmin = { navController.navigate("admin") },
-                    onPostVideo = {
-                        viewModel.clearSelectedProduct()
-                        navController.navigate("upload")
-                    },
-                    onLive = { navController.navigate("lives") },
-                    onCommunity = { navController.navigate("community") },
-                    onSupport = { navController.navigate("settings") },
-                    onWhatsApp = whatsAppUrl
-                        ?.takeIf { presentation.whatsappEnabled }
-                        ?.let { url ->
-                            {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }
-                                Unit
+    MaterialTheme(colorScheme = if (darkChrome) AfiliRouteDarkColors else MaterialTheme.colorScheme) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            bottomBar = {
+                if (currentRoute in bottomRoutes && currentRoute != "upload") {
+                    AfiliBottomBar(
+                        selectedRoute = currentRoute,
+                        onNavigate = { route ->
+                            if (route == "upload") {
+                                viewModel.clearSelectedProduct()
+                                pendingUploadSound = null
+                            }
+                            val destination = if (
+                                state.user == null && route in loginRequiredBottomRoutes
+                            ) {
+                                pendingPrivateRoute = route
+                                "login"
+                            } else route
+                            navController.navigate(destination) {
+                                popUpTo("home") { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         },
-                )
-            }
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = if (isRecoveryLink) "reset-password" else "home",
-            modifier = Modifier.fillMaxSize(),
-            enterTransition = {
-                fadeIn(animationSpec = tween(220, easing = AppleEase)) +
-                    slideInHorizontally(
-                        animationSpec = tween(360, easing = AppleEase),
-                        initialOffsetX = { fullWidth -> fullWidth / 10 },
-                    )
-            },
-            exitTransition = {
-                fadeOut(animationSpec = tween(150, easing = AppleEase)) +
-                    slideOutHorizontally(
-                        animationSpec = tween(220, easing = AppleEase),
-                        targetOffsetX = { fullWidth -> -fullWidth / 18 },
-                    )
-            },
-            popEnterTransition = {
-                fadeIn(animationSpec = tween(200, easing = AppleEase)) +
-                    slideInHorizontally(
-                        animationSpec = tween(340, easing = AppleEase),
-                        initialOffsetX = { fullWidth -> -fullWidth / 10 },
-                    )
-            },
-            popExitTransition = {
-                fadeOut(animationSpec = tween(140, easing = AppleEase)) +
-                    slideOutHorizontally(
-                        animationSpec = tween(210, easing = AppleEase),
-                        targetOffsetX = { fullWidth -> fullWidth / 18 },
-                    )
-            },
-        ) {
-            composable("home") {
-                HomeScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onProduct = { navController.navigate("product/$it") },
-                    onExplore = { navController.navigate("explore") },
-                    onVideos = { navController.navigate("videos") },
-                    onVip = {
-                        if (state.user == null) pendingPrivateRoute = "vip"
-                        navController.navigate(if (state.user == null) "login" else "vip")
-                    },
-                    onAccount = {
-                        if (state.user == null) pendingPrivateRoute = "account"
-                        navController.navigate(if (state.user == null) "login" else "account")
-                    },
-                    onNotifications = {
-                        if (state.user == null) pendingPrivateRoute = "notifications"
-                        navController.navigate(if (state.user == null) "login" else "notifications")
-                    },
-                    onCommunity = {
-                        if (state.user == null) pendingPrivateRoute = "community"
-                        navController.navigate(if (state.user == null) "login" else "community")
-                    },
-                    onToggleTheme = {
-                        onThemeModeChange(
-                            if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
-                        )
-                    },
-                )
-            }
-            composable("explore") {
-                ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
-            }
-            composable("videos") {
-                VideosScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onProfile = { userId -> navController.navigate("profile/$userId") },
-                    onProduct = { productId -> navController.navigate("product/$productId") },
-                    onLogin = {
-                        pendingPrivateRoute = "videos"
-                        navController.navigate("login")
-                    },
-                )
-            }
-            composable("vip") {
-                if (state.user == null) {
-                    LaunchedEffect("vip-login-required") {
-                        pendingPrivateRoute = "vip"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    VipScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onAssistant = { navController.navigate("vip-assistant") },
                     )
                 }
-            }
-            composable("vip-assistant") {
-                if (!hasVipFeatureAccess) {
-                    LaunchedEffect("vip-assistant-access") {
-                        if (state.user == null) pendingPrivateRoute = "vip-assistant"
-                        navController.navigate(if (state.user == null) "login" else "vip") {
+            },
+            floatingActionButton = {
+                if (
+                    currentRoute in bottomRoutes &&
+                    currentRoute != "videos" &&
+                    currentRoute != "upload" &&
+                    currentRoute != "community" &&
+                    currentRoute != "account" &&
+                    (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
+                ) {
+                    AfiliFloatingActions(
+                        showMenu = state.user != null,
+                        showAdmin = state.isAdmin,
+                        onAdmin = { navController.navigate("admin") },
+                        onPostVideo = {
+                            viewModel.clearSelectedProduct()
+                            pendingUploadSound = null
+                            navController.navigate("upload")
+                        },
+                        onLive = { navController.navigate("lives") },
+                        onCommunity = { navController.navigate("community") },
+                        onSupport = { navController.navigate("settings") },
+                        onWhatsApp = whatsAppUrl
+                            ?.takeIf { presentation.whatsappEnabled }
+                            ?.let { url ->
+                                {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
+                                    Unit
+                                }
+                            },
+                    )
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = navController,
+                startDestination = if (isRecoveryLink) "reset-password" else "home",
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    fadeIn(animationSpec = tween(220, easing = AppleEase)) +
+                        slideInHorizontally(
+                            animationSpec = tween(360, easing = AppleEase),
+                            initialOffsetX = { fullWidth -> fullWidth / 10 },
+                        )
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(150, easing = AppleEase)) +
+                        slideOutHorizontally(
+                            animationSpec = tween(220, easing = AppleEase),
+                            targetOffsetX = { fullWidth -> -fullWidth / 18 },
+                        )
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(200, easing = AppleEase)) +
+                        slideInHorizontally(
+                            animationSpec = tween(340, easing = AppleEase),
+                            initialOffsetX = { fullWidth -> -fullWidth / 10 },
+                        )
+                },
+                popExitTransition = {
+                    fadeOut(animationSpec = tween(140, easing = AppleEase)) +
+                        slideOutHorizontally(
+                            animationSpec = tween(210, easing = AppleEase),
+                            targetOffsetX = { fullWidth -> fullWidth / 18 },
+                        )
+                },
+            ) {
+                composable("home") {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProduct = { navController.navigate("product/$it") },
+                        onExplore = { navController.navigate("explore") },
+                        onVideos = { navController.navigate("videos") },
+                        onVip = {
+                            if (state.user == null) pendingPrivateRoute = "vip"
+                            navController.navigate(if (state.user == null) "login" else "vip")
+                        },
+                        onAccount = {
+                            if (state.user == null) pendingPrivateRoute = "account"
+                            navController.navigate(if (state.user == null) "login" else "account")
+                        },
+                        onNotifications = {
+                            if (state.user == null) pendingPrivateRoute = "notifications"
+                            navController.navigate(if (state.user == null) "login" else "notifications")
+                        },
+                        onCommunity = {
+                            if (state.user == null) pendingPrivateRoute = "community"
+                            navController.navigate(if (state.user == null) "login" else "community")
+                        },
+                        onToggleTheme = {
+                            onThemeModeChange(
+                                if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
+                            )
+                        },
+                    )
+                }
+                composable("explore") {
+                    ExploreScreen(viewModel, padding, onProduct = { navController.navigate("product/$it") })
+                }
+                composable("videos") {
+                    VideosScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        onLogin = {
+                            pendingPrivateRoute = "videos"
+                            navController.navigate("login")
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                    )
+                }
+                composable("vip") {
+                    if (state.user == null) {
+                        LaunchedEffect("vip-login-required") {
+                            pendingPrivateRoute = "vip"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        VipScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onAssistant = { navController.navigate("vip-assistant") },
+                        )
+                    }
+                }
+                composable("vip-assistant") {
+                    if (!hasVipFeatureAccess) {
+                        LaunchedEffect("vip-assistant-access") {
+                            if (state.user == null) pendingPrivateRoute = "vip-assistant"
+                            navController.navigate(if (state.user == null) "login" else "vip") {
+                                launchSingleTop = true
+                            }
+                        }
+                    } else {
+                        VipAssistantScreen(
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable("account") {
+                    if (state.user == null) {
+                        LaunchedEffect("profile-login-required") {
+                            pendingPrivateRoute = "account"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        ProfileScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.navigate("home") { launchSingleTop = true } },
+                            onUpload = {
+                                viewModel.clearSelectedProduct()
+                                pendingUploadSound = null
+                                navController.navigate("upload")
+                            },
+                            onVideo = { userId, videoId ->
+                                navController.navigate("creator-videos/$userId/$videoId")
+                            },
+                            onProduct = { productId ->
+                                pendingUploadSound = null
+                                viewModel.clearSelectedProduct()
+                                viewModel.selectProduct(productId)
+                                navController.navigate("upload")
+                            },
+                            onWallet = { navController.navigate("creator-wallet") },
+                            onAnalytics = { navController.navigate("creator-analytics") },
+                            onSettings = { navController.navigate("settings") },
+                            showBack = false,
+                        )
+                    }
+                }
+                composable("creator-wallet") {
+                    if (state.user == null) {
+                        LaunchedEffect("wallet-login-required") {
+                            pendingPrivateRoute = "creator-wallet"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        CreatorWalletScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable("creator-analytics") {
+                    if (state.user == null) {
+                        LaunchedEffect("analytics-login-required") {
+                            pendingPrivateRoute = "creator-analytics"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        CreatorAnalyticsScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                            onVideo = { userId, videoId ->
+                                navController.navigate("creator-videos/$userId/$videoId")
+                            },
+                        )
+                    }
+                }
+                composable("settings") {
+                    if (state.user == null) {
+                        LaunchedEffect("settings-login-required") {
+                            pendingPrivateRoute = "settings"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        SettingsScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                            onProfile = { navController.navigate("profile-edit") },
+                            onSecurity = { navController.navigate("account-security") },
+                            onLiveEntry = { navController.navigate("live-entry-settings") },
+                            onLives = { navController.navigate("lives") },
+                            onNotifications = { navController.navigate("notifications") },
+                            onCommunity = { navController.navigate("community") },
+                            onFavorites = { navController.navigate("favorites") },
+                            onPoints = { navController.navigate("points") },
+                            onAdmin = { navController.navigate("admin") },
+                            onTerms = { navController.navigate("terms") },
+                            onSignedOut = {
+                                navController.navigate("home") {
+                                    popUpTo("home") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            },
+                            themeMode = themeMode,
+                            onThemeModeChange = onThemeModeChange,
+                        )
+                    }
+                }
+                composable("terms") {
+                    TermsScreen(padding = padding, onBack = { navController.popBackStack() })
+                }
+                composable("notifications") {
+                    NotificationsScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        onConversation = { conversationId -> navController.navigate("conversation/$conversationId") },
+                        onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
+                    )
+                }
+                composable("favorites") {
+                    FavoritesScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProduct = { navController.navigate("product/$it") },
+                        onVideo = { userId, videoId ->
+                            navController.navigate("creator-videos/$userId/$videoId")
+                        },
+                    )
+                }
+                composable("points") {
+                    PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                }
+                composable("community") {
+                    if (state.user == null) {
+                        LaunchedEffect("community-login-required") {
+                            pendingPrivateRoute = "community"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        CommunityScreen(
+                            viewModel,
+                            padding,
+                            onBack = { navController.navigate("home") { launchSingleTop = true } },
+                            onConversation = { navController.navigate("conversation/$it") },
+                        )
+                    }
+                }
+                composable(
+                    "conversation/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    ConversationScreen(
+                        viewModel = viewModel,
+                        conversationId = entry.arguments?.getString("id").orEmpty(),
+                        padding = padding,
+                        onBack = { navController.popBackStack() },
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                    )
+                }
+                composable("lives") {
+                    LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                }
+                composable("admin") {
+                    AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                }
+                composable(
+                    "store/{slug}",
+                    arguments = listOf(navArgument("slug") { type = NavType.StringType }),
+                ) { entry ->
+                    StoreScreen(
+                        viewModel,
+                        entry.arguments?.getString("slug").orEmpty(),
+                        padding,
+                        onBack = { navController.popBackStack() },
+                        onProduct = { navController.navigate("product/$it") },
+                    )
+                }
+                composable("profile") {
+                    LaunchedEffect("legacy-own-profile") {
+                        navController.navigate("account") {
+                            popUpTo("profile") { inclusive = true }
                             launchSingleTop = true
                         }
                     }
-                } else {
-                    VipAssistantScreen(
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
                 }
-            }
-            composable("account") {
-                if (state.user == null) {
-                    LaunchedEffect("profile-login-required") {
-                        pendingPrivateRoute = "account"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
+                composable(
+                    "profile/{userId}",
+                    arguments = listOf(navArgument("userId") { type = NavType.StringType }),
+                ) { entry ->
                     ProfileScreen(
                         viewModel = viewModel,
                         padding = padding,
-                        onBack = { navController.navigate("home") { launchSingleTop = true } },
-                        onUpload = {
-                            viewModel.clearSelectedProduct()
-                            navController.navigate("upload")
-                        },
+                        onBack = { navController.popBackStack() },
+                        onUpload = {},
                         onVideo = { userId, videoId ->
                             navController.navigate("creator-videos/$userId/$videoId")
                         },
-                        onProduct = { productId ->
+                        onProduct = { navController.navigate("product/$it") },
+                        publicUserId = entry.arguments?.getString("userId"),
+                    )
+                }
+                composable(
+                    "creator-videos/{userId}/{videoId}",
+                    arguments = listOf(
+                        navArgument("userId") { type = NavType.StringType },
+                        navArgument("videoId") { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    val creatorId = entry.arguments?.getString("userId").orEmpty()
+                    val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                    VideosScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        creatorUserId = creatorId,
+                        startVideoId = selectedVideoId,
+                        onBack = { navController.popBackStack() },
+                        onLogin = {
+                            pendingPrivateRoute = "creator-videos/$creatorId/$selectedVideoId"
+                            navController.navigate("login")
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
                             viewModel.clearSelectedProduct()
-                            viewModel.selectProduct(productId)
                             navController.navigate("upload")
                         },
-                        onWallet = { navController.navigate("creator-wallet") },
-                        onAnalytics = { navController.navigate("creator-analytics") },
-                        onSettings = { navController.navigate("settings") },
-                        showBack = false,
                     )
                 }
-            }
-            composable("creator-wallet") {
-                if (state.user == null) {
-                    LaunchedEffect("wallet-login-required") {
-                        pendingPrivateRoute = "creator-wallet"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    CreatorWalletScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-            composable("creator-analytics") {
-                if (state.user == null) {
-                    LaunchedEffect("analytics-login-required") {
-                        pendingPrivateRoute = "creator-analytics"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    CreatorAnalyticsScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                        onVideo = { userId, videoId ->
-                            navController.navigate("creator-videos/$userId/$videoId")
-                        },
-                    )
-                }
-            }
-            composable("settings") {
-                if (state.user == null) {
-                    LaunchedEffect("settings-login-required") {
-                        pendingPrivateRoute = "settings"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    SettingsScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                        onProfile = { navController.navigate("profile-edit") },
-                        onSecurity = { navController.navigate("account-security") },
-                        onLiveEntry = { navController.navigate("live-entry-settings") },
-                        onLives = { navController.navigate("lives") },
-                        onNotifications = { navController.navigate("notifications") },
-                        onCommunity = { navController.navigate("community") },
-                        onFavorites = { navController.navigate("favorites") },
-                        onPoints = { navController.navigate("points") },
-                        onAdmin = { navController.navigate("admin") },
-                        onTerms = { navController.navigate("terms") },
-                        onSignedOut = {
-                            navController.navigate("home") {
-                                popUpTo("home") { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
-                        themeMode = themeMode,
-                        onThemeModeChange = onThemeModeChange,
-                    )
-                }
-            }
-            composable("terms") {
-                TermsScreen(padding = padding, onBack = { navController.popBackStack() })
-            }
-            composable("notifications") {
-                NotificationsScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onProduct = { productId -> navController.navigate("product/$productId") },
-                    onConversation = { conversationId -> navController.navigate("conversation/$conversationId") },
-                    onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } },
-                )
-            }
-            composable("favorites") {
-                FavoritesScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onProduct = { navController.navigate("product/$it") },
-                    onVideo = { userId, videoId ->
-                        navController.navigate("creator-videos/$userId/$videoId")
-                    },
-                )
-            }
-            composable("points") {
-                PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
-            }
-            composable("community") {
-                if (state.user == null) {
-                    LaunchedEffect("community-login-required") {
-                        pendingPrivateRoute = "community"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    CommunityScreen(
-                        viewModel,
-                        padding,
-                        onBack = { navController.navigate("home") { launchSingleTop = true } },
-                        onConversation = { navController.navigate("conversation/$it") },
-                    )
-                }
-            }
-            composable(
-                "conversation/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) { entry ->
-                ConversationScreen(
-                    viewModel = viewModel,
-                    conversationId = entry.arguments?.getString("id").orEmpty(),
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onProfile = { userId -> navController.navigate("profile/$userId") },
-                    onProduct = { productId -> navController.navigate("product/$productId") },
-                )
-            }
-            composable("lives") {
-                LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
-            }
-            composable("admin") {
-                AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
-            }
-            composable(
-                "store/{slug}",
-                arguments = listOf(navArgument("slug") { type = NavType.StringType }),
-            ) { entry ->
-                StoreScreen(
-                    viewModel,
-                    entry.arguments?.getString("slug").orEmpty(),
-                    padding,
-                    onBack = { navController.popBackStack() },
-                    onProduct = { navController.navigate("product/$it") },
-                )
-            }
-            composable("profile") {
-                LaunchedEffect("legacy-own-profile") {
-                    navController.navigate("account") {
-                        popUpTo("profile") { inclusive = true }
-                        launchSingleTop = true
-                    }
-                }
-            }
-            composable(
-                "profile/{userId}",
-                arguments = listOf(navArgument("userId") { type = NavType.StringType }),
-            ) { entry ->
-                ProfileScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onBack = { navController.popBackStack() },
-                    onUpload = {},
-                    onVideo = { userId, videoId ->
-                        navController.navigate("creator-videos/$userId/$videoId")
-                    },
-                    onProduct = { navController.navigate("product/$it") },
-                    publicUserId = entry.arguments?.getString("userId"),
-                )
-            }
-            composable(
-                "creator-videos/{userId}/{videoId}",
-                arguments = listOf(
-                    navArgument("userId") { type = NavType.StringType },
-                    navArgument("videoId") { type = NavType.StringType },
-                ),
-            ) { entry ->
-                val creatorId = entry.arguments?.getString("userId").orEmpty()
-                val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
-                VideosScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onProfile = { userId -> navController.navigate("profile/$userId") },
-                    onProduct = { productId -> navController.navigate("product/$productId") },
-                    creatorUserId = creatorId,
-                    startVideoId = selectedVideoId,
-                    onBack = { navController.popBackStack() },
-                    onLogin = {
-                        pendingPrivateRoute = "creator-videos/$creatorId/$selectedVideoId"
-                        navController.navigate("login")
-                    },
-                )
-            }
-            composable("profile-edit") {
-                if (state.user == null) {
-                    LaunchedEffect("profile-edit-login-required") {
-                        pendingPrivateRoute = "profile-edit"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    EditProfileSettingsScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-            composable("account-security") {
-                if (state.user == null) {
-                    LaunchedEffect("security-login-required") {
-                        pendingPrivateRoute = "account-security"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    AccountSecurityScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                        onDeleted = {
-                            navController.navigate("home") {
-                                popUpTo("home") { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
-                    )
-                }
-            }
-            composable("live-entry-settings") {
-                if (state.user == null) {
-                    LaunchedEffect("live-entry-login-required") {
-                        pendingPrivateRoute = "live-entry-settings"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else {
-                    LiveEntrySettingsScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-            composable("upload") {
-                if (state.user == null) {
-                    LaunchedEffect("upload-login-required") {
-                        pendingPrivateRoute = "upload"
-                        navController.navigate("login") { launchSingleTop = true }
-                    }
-                } else if (!hasVipFeatureAccess) {
-                    LaunchedEffect("upload-vip-required") {
-                        navController.navigate("vip") {
-                            popUpTo("upload") { inclusive = true }
-                            launchSingleTop = true
+                composable("profile-edit") {
+                    if (state.user == null) {
+                        LaunchedEffect("profile-edit-login-required") {
+                            pendingPrivateRoute = "profile-edit"
+                            navController.navigate("login") { launchSingleTop = true }
                         }
+                    } else {
+                        EditProfileSettingsScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                        )
                     }
-                } else {
-                    UploadScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = {
-                            viewModel.clearSelectedProduct()
-                            navController.popBackStack()
-                        },
-                        onPublished = {
-                            viewModel.clearSelectedProduct()
-                            navController.navigate("videos") {
+                }
+                composable("account-security") {
+                    if (state.user == null) {
+                        LaunchedEffect("security-login-required") {
+                            pendingPrivateRoute = "account-security"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        AccountSecurityScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                            onDeleted = {
+                                navController.navigate("home") {
+                                    popUpTo("home") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            },
+                        )
+                    }
+                }
+                composable("live-entry-settings") {
+                    if (state.user == null) {
+                        LaunchedEffect("live-entry-login-required") {
+                            pendingPrivateRoute = "live-entry-settings"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        LiveEntrySettingsScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                }
+                composable("upload") {
+                    if (state.user == null) {
+                        LaunchedEffect("upload-login-required") {
+                            pendingPrivateRoute = "upload"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!hasVipFeatureAccess) {
+                        LaunchedEffect("upload-vip-required") {
+                            navController.navigate("vip") {
                                 popUpTo("upload") { inclusive = true }
                                 launchSingleTop = true
                             }
+                        }
+                    } else {
+                        UploadScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            initialSound = pendingUploadSound,
+                            onBack = {
+                                pendingUploadSound = null
+                                viewModel.clearSelectedProduct()
+                                navController.popBackStack()
+                            },
+                            onPublished = {
+                                pendingUploadSound = null
+                                viewModel.clearSelectedProduct()
+                                navController.navigate("videos") {
+                                    popUpTo("upload") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            },
+                            onTerms = { navController.navigate("terms") },
+                        )
+                    }
+                }
+                composable("login") {
+                    AuthScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onDone = {
+                            val destination = pendingPrivateRoute
+                            pendingPrivateRoute = null
+                            if (destination == null) {
+                                navController.popBackStack()
+                            } else {
+                                navController.navigate(destination) {
+                                    popUpTo("login") { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
                         },
-                        onTerms = { navController.navigate("terms") },
                     )
                 }
-            }
-            composable("login") {
-                AuthScreen(
-                    viewModel = viewModel,
-                    padding = padding,
-                    onDone = {
-                        val destination = pendingPrivateRoute
-                        pendingPrivateRoute = null
-                        if (destination == null) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(destination) {
-                                popUpTo("login") { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
-                )
-            }
-            composable("reset-password") {
-                ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") })
-            }
-            composable(
-                route = "product/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.StringType }),
-            ) { entry ->
-                val id = entry.arguments?.getString("id").orEmpty()
-                ProductDetailScreen(viewModel, id, padding, onBack = { navController.popBackStack() })
+                composable("reset-password") {
+                    ResetPasswordScreen(viewModel, padding, onDone = { navController.navigate("account") })
+                }
+                composable(
+                    route = "product/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                ) { entry ->
+                    val id = entry.arguments?.getString("id").orEmpty()
+                    ProductDetailScreen(viewModel, id, padding, onBack = { navController.popBackStack() })
+                }
             }
         }
     }
