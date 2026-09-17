@@ -337,8 +337,7 @@ fun VideosScreen(
                         if (creatorUserId == null) {
                             recommendationEngine.recordWatch(video)
                             val keepThrough = (page + 1).coerceAtMost(videos.size)
-                            videos = videos.take(keepThrough) +
-                                recommendationEngine.rank(videos.drop(keepThrough))
+                            videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
                         }
                     }
                 },
@@ -358,12 +357,7 @@ fun VideosScreen(
                         .padding(start = 4.dp, top = 4.dp)
                         .size(42.dp),
                 ) {
-                    Icon(
-                        Icons.Default.ArrowBack,
-                        "Voltar",
-                        tint = Color.White,
-                        modifier = Modifier.size(25.dp),
-                    )
+                    Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
             }
 
@@ -390,12 +384,7 @@ fun VideosScreen(
                         ),
                     )
                     Spacer(Modifier.height(5.dp))
-                    Box(
-                        Modifier
-                            .width(22.dp)
-                            .height(2.dp)
-                            .background(Color.White, CircleShape),
-                    )
+                    Box(Modifier.width(22.dp).height(2.dp).background(Color.White, CircleShape))
                 }
             }
 
@@ -491,9 +480,7 @@ private fun VideoFeedItem(
     var pictureInPicturePlayback by remember(video.id) { mutableStateOf(false) }
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
-    var videoResizeMode by remember(video.id) {
-        mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
-    }
+    var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
@@ -515,15 +502,12 @@ private fun VideoFeedItem(
     }
     LaunchedEffect(paused, isActive, isAppForeground, backgroundAudioEnabled, pictureInPicturePlayback) {
         val canPlayOutsideForeground = backgroundAudioEnabled || pictureInPicturePlayback
-        if (isActive && !paused && (isAppForeground || canPlayOutsideForeground)) player.play()
-        else player.pause()
+        if (isActive && !paused && (isAppForeground || canPlayOutsideForeground)) player.play() else player.pause()
     }
     LaunchedEffect(isAppForeground) {
         if (isAppForeground) {
             delay(180)
-            if (context.findActivity()?.isInPictureInPictureMode != true) {
-                pictureInPicturePlayback = false
-            }
+            if (context.findActivity()?.isInPictureInPictureMode != true) pictureInPicturePlayback = false
         }
     }
     LaunchedEffect(autoScrollEnabled) {
@@ -564,9 +548,7 @@ private fun VideoFeedItem(
                 } else 0f
                 videoResizeMode = if (ratio in 0.50f..0.68f) {
                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                } else {
-                    AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
+                } else AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -632,11 +614,7 @@ private fun VideoFeedItem(
         )
     }
     infoMessage?.let { message ->
-        InfoDialog(
-            title = "Vídeo",
-            message = message,
-            onDismiss = { infoMessage = null },
-        )
+        InfoDialog(title = "Vídeo", message = message, onDismiss = { infoMessage = null })
     }
 
     if (showActions) {
@@ -688,9 +666,7 @@ private fun VideoFeedItem(
                     val entered = runCatching {
                         pictureInPicturePlayback = true
                         activity.enterPictureInPictureMode(
-                            PictureInPictureParams.Builder()
-                                .setAspectRatio(Rational(9, 16))
-                                .build(),
+                            PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build(),
                         )
                     }.getOrDefault(false)
                     if (!entered) {
@@ -713,11 +689,8 @@ private fun VideoFeedItem(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareUrl)
         }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo"))
-        }.onSuccess {
-            viewModel.recordVideoShare(video.id, video)
-        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo")) }
+            .onSuccess { viewModel.recordVideoShare(video.id, video) }
     }
 
     fun openProduct() {
@@ -752,9 +725,7 @@ private fun VideoFeedItem(
                             heartBurst = true
                         }
                     },
-                    onLongPress = {
-                        showActions = true
-                    },
+                    onLongPress = { showActions = true },
                 )
             },
     ) {
@@ -829,10 +800,7 @@ private fun VideoFeedItem(
             exit = fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 1.08f),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.48f),
-            ) {
+            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.48f)) {
                 Icon(
                     imageVector = if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = if (paused) "Reproduzir" else "Pausar",
@@ -849,22 +817,14 @@ private fun VideoFeedItem(
                     .statusBarsPadding()
                     .padding(top = 2.dp, end = 2.dp),
             ) {
-                IconButton(
-                    onClick = { showActions = true },
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        "Mais ações",
-                        tint = Color.White,
-                        modifier = Modifier.size(25.dp),
-                    )
+                IconButton(onClick = { showActions = true }, modifier = Modifier.size(42.dp)) {
+                    Icon(Icons.Default.MoreVert, "Mais ações", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
             }
 
             if (speed != 1f) {
                 Text(
-                    if (speed == 1f) "1.0x" else "${speed}x",
+                    "${speed}x",
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
@@ -997,100 +957,33 @@ private fun VideoFeedItem(
                         }
                     }
 
-                    Column(
-                        modifier = Modifier.padding(bottom = 52.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable(
-                                    enabled = !video.userId.isNullOrBlank(),
-                                    onClick = onProfile,
-                                )
-                                .padding(2.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (!video.profile?.avatarUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = video.profile?.avatarUrl,
-                                    contentDescription = "Abrir perfil",
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF232323)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Default.Person,
-                                        "Abrir perfil",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(23.dp),
-                                    )
-                                }
+                    VideoInteractionRail(
+                        avatarUrl = video.profile?.avatarUrl,
+                        canOpenProfile = !video.userId.isNullOrBlank(),
+                        liked = liked,
+                        saved = saved,
+                        likePending = likePending || state.user == null,
+                        savePending = savePending || state.user == null,
+                        likes = likes,
+                        comments = comments,
+                        shares = shares,
+                        saves = saves,
+                        onProfile = onProfile,
+                        onLike = {
+                            if (state.user != null && !likePending) {
+                                val willLike = !liked
+                                viewModel.toggleVideoLike(video.id, video)
+                                if (willLike) onPositiveSignal()
                             }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        IconButton(
-                            onClick = {
-                                if (state.user != null && !likePending) {
-                                    val willLike = !liked
-                                    viewModel.toggleVideoLike(video.id, video)
-                                    if (willLike) onPositiveSignal()
-                                }
-                            },
-                            enabled = state.user != null && !likePending,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                if (liked) "Remover curtida" else "Curtir",
-                                tint = if (liked) Color(0xFFFF6A00) else Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Text(compactCount(likes), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(8.dp))
-                        IconButton(onClick = onComments, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                Icons.Default.ChatBubbleOutline,
-                                "Comentários",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Text(compactCount(comments), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(8.dp))
-                        IconButton(onClick = ::shareVideo, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.Share, "Compartilhar", tint = Color.White, modifier = Modifier.size(23.dp))
-                        }
-                        Text(compactCount(shares), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(8.dp))
-                        IconButton(
-                            onClick = {
-                                if (state.user != null && !savePending) {
-                                    viewModel.toggleVideoSave(video.id, video)
-                                }
-                            },
-                            enabled = state.user != null && !savePending,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                if (saved) "Remover dos salvos" else "Salvar",
-                                tint = if (saved) Color(0xFFFFC107) else Color.White,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                        Text(compactCount(saves), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    }
+                        },
+                        onComments = onComments,
+                        onShare = ::shareVideo,
+                        onSave = {
+                            if (state.user != null && !savePending) {
+                                viewModel.toggleVideoSave(video.id, video)
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -1196,9 +1089,7 @@ private fun VideoCommentsSheet(
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
                                     )
-                                } else {
-                                    Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
-                                }
+                                } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
                             }
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
@@ -1284,9 +1175,7 @@ private fun VideoCommentsSheet(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) { Text("Entrar para comentar") }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
                     replyingTo?.let { target ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -1311,10 +1200,7 @@ private fun VideoCommentsSheet(
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = comment,
                             onValueChange = { comment = it.take(500) },
@@ -1335,9 +1221,7 @@ private fun VideoCommentsSheet(
                             },
                             enabled = comment.isNotBlank(),
                             modifier = Modifier.padding(start = 5.dp),
-                        ) {
-                            Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary)
-                        }
+                        ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
                     }
                 }
             }
