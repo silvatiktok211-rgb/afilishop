@@ -1,5 +1,10 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,12 +27,14 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,11 +45,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +62,29 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.util.Locale
 import kotlin.math.max
+
+private enum class AnalyticsSortMode { VIEWS, ENGAGEMENT, RECENT }
+
+private data class AnalyticsSnapshot(
+    val totalViews: Long,
+    val totalLikes: Long,
+    val totalComments: Long,
+    val totalShares: Long,
+    val totalSaves: Long,
+    val totalInteractions: Long,
+    val engagement: Double,
+    val averageViews: Double,
+    val averageInteractions: Double,
+    val likeRate: Double,
+    val commentRate: Double,
+    val shareRate: Double,
+    val saveRate: Double,
+    val bestVideo: SocialVideo?,
+    val mostLiked: SocialVideo?,
+    val mostCommented: SocialVideo?,
+    val mostShared: SocialVideo?,
+    val mostSaved: SocialVideo?,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,31 +95,45 @@ fun CreatorAnalyticsScreen(
     onVideo: (userId: String, videoId: String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentUserId = state.user?.id
+    var entered by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf(AnalyticsSortMode.VIEWS) }
 
-    LaunchedEffect(state.user?.id) {
-        if (state.user != null) viewModel.loadAccountData()
+    /*
+     * Analytics não precisa recarregar o pacote inteiro da conta.
+     * Carrega somente o perfil social quando ainda não existe snapshot do criador.
+     * Isso evita repetir notificações, conversas, assinatura, favoritos, pontos e
+     * demais consultas pesadas só por abrir esta tela.
+     */
+    LaunchedEffect(currentUserId) {
+        if (currentUserId != null) {
+            val hasCreatorSnapshot =
+                state.publicProfileId == currentUserId &&
+                    state.socialProfile != null &&
+                    state.profileVideos.isNotEmpty()
+            if (!hasCreatorSnapshot) viewModel.loadSocialProfile(currentUserId)
+        }
+        entered = true
     }
 
     val videos = state.profileVideos
-    val totalViews = videos.sumOf { it.viewsCount.toLong() }
-    val totalLikes = videos.sumOf { (it.likesCount ?: 0).toLong() }
-    val totalComments = videos.sumOf { (it.commentsCount ?: 0).toLong() }
-    val totalShares = videos.sumOf { it.sharesCount.toLong() }
-    val totalSaves = videos.sumOf { (it.savesCount ?: 0).toLong() }
-    val totalInteractions = totalLikes + totalComments + totalShares + totalSaves
-    val engagement = if (totalViews > 0L) totalInteractions.toDouble() / totalViews.toDouble() * 100.0 else 0.0
-    val averageViews = if (videos.isNotEmpty()) totalViews.toDouble() / videos.size else 0.0
-    val averageInteractions = if (videos.isNotEmpty()) totalInteractions.toDouble() / videos.size else 0.0
-    val bestVideo = videos.maxWithOrNull(
-        compareBy<SocialVideo> { it.viewsCount }
-            .thenBy { it.likesCount ?: 0 }
-            .thenBy { it.commentsCount ?: 0 },
-    )
-    val orderedVideos = videos.sortedWith(
-        compareByDescending<SocialVideo> { it.viewsCount }
-            .thenByDescending { it.likesCount ?: 0 }
-            .thenByDescending { it.commentsCount ?: 0 },
-    )
+    val profile = state.socialProfile ?: state.profile
+    val analytics = remember(videos) { buildAnalyticsSnapshot(videos) }
+    val orderedVideos = remember(videos, sortMode) {
+        when (sortMode) {
+            AnalyticsSortMode.VIEWS -> videos.sortedWith(
+                compareByDescending<SocialVideo> { it.viewsCount }
+                    .thenByDescending { it.likesCount ?: 0 },
+            )
+
+            AnalyticsSortMode.ENGAGEMENT -> videos.sortedWith(
+                compareByDescending<SocialVideo> { engagementFor(it) }
+                    .thenByDescending { it.viewsCount },
+            )
+
+            AnalyticsSortMode.RECENT -> videos.sortedByDescending { it.createdAt.orEmpty() }
+        }
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -96,7 +143,7 @@ fun CreatorAnalyticsScreen(
                     Column {
                         Text("Analytics", fontWeight = FontWeight.Black)
                         Text(
-                            "Desempenho do seu conteúdo",
+                            "Desempenho real do seu conteúdo",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -110,15 +157,21 @@ fun CreatorAnalyticsScreen(
             )
         },
     ) { inner ->
-        if (videos.isEmpty()) {
-            EmptyAnalytics(
+        when {
+            state.isProfileLoading && videos.isEmpty() -> LoadingAnalytics(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner),
+            )
+
+            videos.isEmpty() -> EmptyAnalytics(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(inner)
                     .padding(24.dp),
             )
-        } else {
-            LazyColumn(
+
+            else -> LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(inner),
@@ -126,85 +179,127 @@ fun CreatorAnalyticsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
-                    AnalyticsHero(
-                        videos = videos.size,
-                        totalViews = totalViews,
-                        totalInteractions = totalInteractions,
-                        engagement = engagement,
-                    )
-                }
-
-                item {
-                    Text(
-                        "Visão geral",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
-                    )
-                }
-
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        MiniStatCard(
-                            modifier = Modifier.weight(1f),
-                            label = "Média de views",
-                            value = compactCount(averageViews.toLong()),
-                            icon = Icons.Default.Visibility,
-                        )
-                        MiniStatCard(
-                            modifier = Modifier.weight(1f),
-                            label = "Média de interações",
-                            value = compactCount(averageInteractions.toLong()),
-                            icon = Icons.Default.TrendingUp,
+                    AnimatedSection(entered = entered, delayMillis = 0) {
+                        AnalyticsHero(
+                            videos = videos.size,
+                            totalViews = analytics.totalViews,
+                            totalInteractions = analytics.totalInteractions,
+                            engagement = analytics.engagement,
                         )
                     }
                 }
 
                 item {
-                    InteractionBreakdown(
-                        likes = totalLikes,
-                        comments = totalComments,
-                        shares = totalShares,
-                        saves = totalSaves,
-                    )
+                    AnimatedSection(entered = entered, delayMillis = 60) {
+                        AudienceCard(
+                            followers = profile?.followersCount ?: 0,
+                            following = profile?.followingCount ?: 0,
+                        )
+                    }
                 }
 
-                bestVideo?.let { video ->
+                item {
+                    AnimatedSection(entered = entered, delayMillis = 110) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SectionHeader(
+                                title = "Visão geral",
+                                subtitle = "Médias calculadas com os vídeos publicados",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                MiniStatCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = "Média de views",
+                                    value = compactCount(analytics.averageViews.toLong()),
+                                    icon = Icons.Default.Visibility,
+                                )
+                                MiniStatCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = "Média de interações",
+                                    value = compactCount(analytics.averageInteractions.toLong()),
+                                    icon = Icons.Default.TrendingUp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    AnimatedSection(entered = entered, delayMillis = 160) {
+                        InteractionBreakdown(
+                            likes = analytics.totalLikes,
+                            comments = analytics.totalComments,
+                            shares = analytics.totalShares,
+                            saves = analytics.totalSaves,
+                            animate = entered,
+                        )
+                    }
+                }
+
+                item {
+                    AnimatedSection(entered = entered, delayMillis = 220) {
+                        RateGrid(analytics = analytics)
+                    }
+                }
+
+                analytics.bestVideo?.let { video ->
                     item {
-                        Text(
-                            "Melhor desempenho",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black,
-                        )
+                        AnimatedSection(entered = entered, delayMillis = 280) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionHeader(
+                                    title = "Melhor desempenho",
+                                    subtitle = "O vídeo que mais concentrou visualizações e interações",
+                                )
+                                FeaturedVideoCard(
+                                    video = video,
+                                    onClick = {
+                                        (video.userId ?: currentUserId)?.let { onVideo(it, video.id) }
+                                    },
+                                )
+                            }
+                        }
                     }
-                    item {
-                        FeaturedVideoCard(
-                            video = video,
-                            onClick = {
-                                video.userId?.let { onVideo(it, video.id) }
-                            },
+                }
+
+                item {
+                    AnimatedSection(entered = entered, delayMillis = 330) {
+                        StrongSignalsCard(
+                            mostLiked = analytics.mostLiked,
+                            mostCommented = analytics.mostCommented,
+                            mostShared = analytics.mostShared,
+                            mostSaved = analytics.mostSaved,
                         )
                     }
                 }
 
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            "Desempenho por vídeo",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black,
-                        )
-                        Text(
-                            "${videos.size} publicados",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    AnimatedSection(entered = entered, delayMillis = 390) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column {
+                                    Text(
+                                        "Desempenho por vídeo",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                    Text(
+                                        "${videos.size} publicados",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            SortSelector(
+                                selected = sortMode,
+                                onSelected = { sortMode = it },
+                            )
+                        }
                     }
                 }
 
@@ -213,18 +308,57 @@ fun CreatorAnalyticsScreen(
                     key = { index -> orderedVideos[index].id },
                 ) { index ->
                     val video = orderedVideos[index]
-                    DetailedVideoCard(
-                        position = index + 1,
-                        video = video,
-                        onClick = {
-                            video.userId?.let { onVideo(it, video.id) }
-                        },
-                    )
+                    AnimatedSection(
+                        entered = entered,
+                        delayMillis = (430 + (index.coerceAtMost(6) * 35)),
+                    ) {
+                        DetailedVideoCard(
+                            position = index + 1,
+                            video = video,
+                            onClick = {
+                                (video.userId ?: currentUserId)?.let { onVideo(it, video.id) }
+                            },
+                        )
+                    }
                 }
 
                 item { Spacer(Modifier.height(12.dp)) }
             }
         }
+    }
+}
+
+@Composable
+private fun AnimatedSection(
+    entered: Boolean,
+    delayMillis: Int,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = entered,
+        enter = fadeIn(tween(durationMillis = 420, delayMillis = delayMillis)) +
+            slideInVertically(
+                animationSpec = tween(durationMillis = 420, delayMillis = delayMillis),
+                initialOffsetY = { it / 5 },
+            ),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun LoadingAnalytics(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator()
+        Text(
+            "Preparando seu Analytics…",
+            modifier = Modifier.padding(top = 14.dp),
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -246,12 +380,14 @@ private fun EmptyAnalytics(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Black,
             modifier = Modifier.padding(top = 14.dp),
+            textAlign = TextAlign.Center,
         )
         Text(
-            "Aqui vão aparecer visualizações, curtidas, comentários, compartilhamentos, salvos, engajamento e o desempenho individual de cada publicação.",
+            "Visualizações, curtidas, comentários, compartilhamentos, salvos, taxas e ranking aparecem aqui usando os dados reais das suas publicações.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -281,13 +417,12 @@ private fun AnalyticsHero(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        "Dados totais dos seus vídeos publicados",
+                        "Leitura consolidada dos seus vídeos publicados",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,6 +433,54 @@ private fun AnalyticsHero(
                 HeroMetric("Engaj.", formatPercent(engagement))
             }
         }
+    }
+}
+
+@Composable
+private fun AudienceCard(followers: Int, following: Int) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.Groups,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(26.dp),
+            )
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("Público", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Tamanho atual da sua comunidade",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("${compactCount(followers.toLong())} seguidores", fontWeight = FontWeight.Bold)
+                Text(
+                    "${compactCount(following.toLong())} seguindo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, subtitle: String) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -344,9 +527,9 @@ private fun InteractionBreakdown(
     comments: Long,
     shares: Long,
     saves: Long,
+    animate: Boolean,
 ) {
     val maxValue = max(max(likes, comments), max(shares, saves)).coerceAtLeast(1L)
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -355,15 +538,14 @@ private fun InteractionBreakdown(
             modifier = Modifier.padding(17.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                "Interações",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Black,
+            SectionHeader(
+                title = "Interações",
+                subtitle = "Comparação proporcional entre as ações recebidas",
             )
-            BreakdownRow(Icons.Default.Favorite, "Curtidas", likes, maxValue)
-            BreakdownRow(Icons.Default.ChatBubble, "Comentários", comments, maxValue)
-            BreakdownRow(Icons.Default.Share, "Compartilhamentos", shares, maxValue)
-            BreakdownRow(Icons.Default.Bookmark, "Salvos", saves, maxValue)
+            BreakdownRow(Icons.Default.Favorite, "Curtidas", likes, maxValue, animate)
+            BreakdownRow(Icons.Default.ChatBubble, "Comentários", comments, maxValue, animate)
+            BreakdownRow(Icons.Default.Share, "Compartilhamentos", shares, maxValue, animate)
+            BreakdownRow(Icons.Default.Bookmark, "Salvos", saves, maxValue, animate)
         }
     }
 }
@@ -374,9 +556,14 @@ private fun BreakdownRow(
     label: String,
     value: Long,
     maxValue: Long,
+    animate: Boolean,
 ) {
-    val fraction = (value.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f)
-
+    val target = if (animate) (value.toFloat() / maxValue.toFloat()).coerceIn(0f, 1f) else 0f
+    val fraction by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 800),
+        label = "analytics-$label",
+    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -410,12 +597,173 @@ private fun BreakdownRow(
 }
 
 @Composable
+private fun RateGrid(analytics: AnalyticsSnapshot) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionHeader(
+                title = "Taxas por visualização",
+                subtitle = "Percentual de views que virou cada tipo de interação",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RateTile("Curtida", analytics.likeRate, Modifier.weight(1f))
+                RateTile("Comentário", analytics.commentRate, Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RateTile("Compartilhamento", analytics.shareRate, Modifier.weight(1f))
+                RateTile("Salvamento", analytics.saveRate, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RateTile(label: String, value: Double, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(13.dp),
+    ) {
+        Text(formatPercent(value), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StrongSignalsCard(
+    mostLiked: SocialVideo?,
+    mostCommented: SocialVideo?,
+    mostShared: SocialVideo?,
+    mostSaved: SocialVideo?,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionHeader(
+                title = "Sinais fortes",
+                subtitle = "Quais publicações lideram em cada ação",
+            )
+            SignalRow(Icons.Default.Favorite, "Mais curtido", mostLiked, mostLiked?.likesCount ?: 0)
+            SignalRow(Icons.Default.ChatBubble, "Mais comentado", mostCommented, mostCommented?.commentsCount ?: 0)
+            SignalRow(Icons.Default.Share, "Mais compartilhado", mostShared, mostShared?.sharesCount ?: 0)
+            SignalRow(Icons.Default.Bookmark, "Mais salvo", mostSaved, mostSaved?.savesCount ?: 0)
+        }
+    }
+}
+
+@Composable
+private fun SignalRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    video: SocialVideo?,
+    value: Int,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Column(Modifier.padding(start = 9.dp).weight(1f)) {
+            Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                video?.caption?.takeIf { it.isNotBlank() } ?: "Sem dados ainda",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(compactCount(value.toLong()), fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun SortSelector(
+    selected: AnalyticsSortMode,
+    onSelected: (AnalyticsSortMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SortPill(
+            label = "Mais vistos",
+            selected = selected == AnalyticsSortMode.VIEWS,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelected(AnalyticsSortMode.VIEWS) },
+        )
+        SortPill(
+            label = "Engajamento",
+            selected = selected == AnalyticsSortMode.ENGAGEMENT,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelected(AnalyticsSortMode.ENGAGEMENT) },
+        )
+        SortPill(
+            label = "Recentes",
+            selected = selected == AnalyticsSortMode.RECENT,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelected(AnalyticsSortMode.RECENT) },
+        )
+    }
+}
+
+@Composable
+private fun SortPill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun FeaturedVideoCard(video: SocialVideo, onClick: () -> Unit) {
     val interactions = videoInteractions(video)
     val videoEngagement = if (video.viewsCount > 0) {
         interactions.toDouble() / video.viewsCount.toDouble() * 100.0
     } else 0.0
-
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
@@ -453,11 +801,7 @@ private fun DetailedVideoCard(
     video: SocialVideo,
     onClick: () -> Unit,
 ) {
-    val interactions = videoInteractions(video)
-    val engagement = if (video.viewsCount > 0) {
-        interactions.toDouble() / video.viewsCount.toDouble() * 100.0
-    } else 0.0
-
+    val engagement = engagementFor(video)
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
@@ -497,7 +841,6 @@ private fun DetailedVideoCard(
                     )
                 }
             }
-
             Spacer(Modifier.height(12.dp))
             MetricsLine(video)
         }
@@ -564,11 +907,49 @@ private fun SmallMetric(icon: androidx.compose.ui.graphics.vector.ImageVector, v
     }
 }
 
+private fun buildAnalyticsSnapshot(videos: List<SocialVideo>): AnalyticsSnapshot {
+    val totalViews = videos.sumOf { it.viewsCount.toLong() }
+    val totalLikes = videos.sumOf { (it.likesCount ?: 0).toLong() }
+    val totalComments = videos.sumOf { (it.commentsCount ?: 0).toLong() }
+    val totalShares = videos.sumOf { it.sharesCount.toLong() }
+    val totalSaves = videos.sumOf { (it.savesCount ?: 0).toLong() }
+    val totalInteractions = totalLikes + totalComments + totalShares + totalSaves
+    fun rate(value: Long): Double = if (totalViews > 0L) value.toDouble() / totalViews.toDouble() * 100.0 else 0.0
+
+    return AnalyticsSnapshot(
+        totalViews = totalViews,
+        totalLikes = totalLikes,
+        totalComments = totalComments,
+        totalShares = totalShares,
+        totalSaves = totalSaves,
+        totalInteractions = totalInteractions,
+        engagement = rate(totalInteractions),
+        averageViews = if (videos.isNotEmpty()) totalViews.toDouble() / videos.size else 0.0,
+        averageInteractions = if (videos.isNotEmpty()) totalInteractions.toDouble() / videos.size else 0.0,
+        likeRate = rate(totalLikes),
+        commentRate = rate(totalComments),
+        shareRate = rate(totalShares),
+        saveRate = rate(totalSaves),
+        bestVideo = videos.maxWithOrNull(
+            compareBy<SocialVideo> { it.viewsCount }
+                .thenBy { videoInteractions(it) },
+        ),
+        mostLiked = videos.maxByOrNull { it.likesCount ?: 0 },
+        mostCommented = videos.maxByOrNull { it.commentsCount ?: 0 },
+        mostShared = videos.maxByOrNull { it.sharesCount },
+        mostSaved = videos.maxByOrNull { it.savesCount ?: 0 },
+    )
+}
+
 private fun videoInteractions(video: SocialVideo): Long =
     (video.likesCount ?: 0).toLong() +
         (video.commentsCount ?: 0).toLong() +
         video.sharesCount.toLong() +
         (video.savesCount ?: 0).toLong()
+
+private fun engagementFor(video: SocialVideo): Double = if (video.viewsCount > 0) {
+    videoInteractions(video).toDouble() / video.viewsCount.toDouble() * 100.0
+} else 0.0
 
 private fun formatPercent(value: Double): String =
     String.format(Locale("pt", "BR"), "%.1f%%", value)
