@@ -40,9 +40,10 @@ fun CreatorWalletScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val hasAccountSnapshot = state.profile != null || state.subscription != null || state.points != null
 
-    LaunchedEffect(state.user?.id) {
-        if (state.user != null) viewModel.loadAccountData()
+    LaunchedEffect(state.user?.id, hasAccountSnapshot) {
+        if (state.user != null && !hasAccountSnapshot) viewModel.loadAccountData()
     }
 
     val totalCredits = state.subscription?.slotsTotal ?: 0
