@@ -14,17 +14,20 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
+private const val SITE_SYNC_INTERVAL_MS = 120_000L
+
 /**
- * Mantém o aplicativo alinhado ao site sem recarregar a interface inteira.
+ * Mantém o aplicativo alinhado ao site sem competir com a navegação por rede.
  *
- * A mesma conta e as mesmas tabelas do Supabase são consultadas quando o app
- * volta ao primeiro plano e, enquanto ele permanece aberto, em intervalos
- * curtos. Uma sincronização em andamento nunca é duplicada.
+ * O ViewModel já carrega conteúdo local/cached no arranque e faz o refresh inicial.
+ * Por isso não repetimos uma sincronização completa em ON_START + ON_RESUME.
+ * A sincronização acontece quando o app realmente volta do background e existe um
+ * fallback periódico mais espaçado enquanto o usuário permanece no aplicativo.
  */
 @Composable
 fun SiteSyncEffect(
     viewModel: AfiliShopViewModel,
-    intervalMillis: Long = 30_000L,
+    intervalMillis: Long = SITE_SYNC_INTERVAL_MS,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember(lifecycleOwner) {
@@ -32,18 +35,24 @@ fun SiteSyncEffect(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
         )
     }
+    var wentToBackground by remember(lifecycleOwner) { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START,
-                Lifecycle.Event.ON_RESUME,
-                -> {
+                Lifecycle.Event.ON_START -> {
                     foreground = true
-                    viewModel.syncWithSite()
+                    if (wentToBackground) {
+                        wentToBackground = false
+                        viewModel.syncWithSite()
+                    }
                 }
 
-                Lifecycle.Event.ON_STOP -> foreground = false
+                Lifecycle.Event.ON_STOP -> {
+                    foreground = false
+                    wentToBackground = true
+                }
+
                 else -> Unit
             }
         }
@@ -51,7 +60,7 @@ fun SiteSyncEffect(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(foreground, intervalMillis) {
+    LaunchedEffect(foreground, intervalMillis, viewModel) {
         if (!foreground) return@LaunchedEffect
         while (isActive) {
             delay(intervalMillis)
