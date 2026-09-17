@@ -3,17 +3,17 @@ package com.afilishop.app.ui.components
 import android.content.Context
 import android.graphics.Color
 import android.util.AttributeSet
+import android.view.MotionEvent
 import androidx.media3.ui.PlayerView
 
 /**
- * Player do feed vertical. O feed controla play/pause por gesto e esta view deixa
- * somente a timeline nativa do Media3 disponível para seek.
- *
- * Comportamento inspirado no TikTok:
+ * Player do feed vertical com controles discretos, inspirado no comportamento
+ * de apps de vídeo curto:
  * - a timeline começa escondida;
- * - um toque no player revela o controller/timeline;
- * - enquanto o usuário arrasta, o controle permanece visível;
- * - depois de alguns segundos sem interação, ele some novamente.
+ * - tocar no vídeo revela os controles;
+ * - durante o arraste o controller permanece visível;
+ * - após 2,5s sem interação ele some novamente;
+ * - fundo e shutter permanecem pretos para evitar flashes/vazamento entre vídeos.
  */
 class AfiliVideoPlayerView @JvmOverloads constructor(
     context: Context,
@@ -27,8 +27,27 @@ class AfiliVideoPlayerView @JvmOverloads constructor(
         setShutterBackgroundColor(Color.BLACK)
         useController = true
         controllerAutoShow = false
-        controllerHideOnTouch = true
+        controllerHideOnTouch = false
         controllerShowTimeoutMs = 2_500
         hideController()
+    }
+
+    fun revealControls() {
+        useController = true
+        controllerShowTimeoutMs = 2_500
+        showController()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_MOVE -> revealControls()
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                controllerShowTimeoutMs = 2_500
+                showController()
+            }
+        }
+        return super.onTouchEvent(event)
     }
 }
