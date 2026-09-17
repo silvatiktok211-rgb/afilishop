@@ -30,7 +30,7 @@ data class Category(
     val id: String,
     val name: String,
     val slug: String? = null,
-    val icon: String? = null
+    val icon: String? = null,
 )
 
 @Serializable
@@ -40,7 +40,7 @@ data class Banner(
     val title: String? = null,
     val subtitle: String? = null,
     @SerialName("link_url") val linkUrl: String? = null,
-    val type: String? = null
+    val type: String? = null,
 )
 
 @Serializable
@@ -53,7 +53,7 @@ data class Profile(
     @SerialName("verification_type") val verificationType: String? = null,
     @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("followers_count") val followersCount: Int? = 0,
-    @SerialName("following_count") val followingCount: Int? = 0
+    @SerialName("following_count") val followingCount: Int? = 0,
 ) {
     val isVerified: Boolean
         get() = verificationType?.lowercase() in setOf("verified", "partner", "vip")
@@ -78,9 +78,16 @@ data class SocialVideo(
     val id: String,
     @SerialName("user_id") val userId: String? = null,
     @SerialName("video_url") val videoUrl: String,
+    @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
-    val caption: String? = null,
+    @SerialName("description") val caption: String? = null,
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("is_featured") val isFeatured: Boolean = false,
     @SerialName("product_id") val productId: String? = null,
+    @SerialName("product_external_url") val productExternalUrl: String? = null,
+    @SerialName("product_title") val productTitle: String? = null,
+    @SerialName("product_price") val productPrice: Double? = null,
+    @SerialName("product_image") val productImage: String? = null,
     @SerialName("sound_id") val soundId: String? = null,
     @SerialName("sound_title") val soundTitle: String? = null,
     @SerialName("sound_owner_name") val soundOwnerName: String? = null,
@@ -95,30 +102,99 @@ data class SocialVideo(
     @SerialName("is_saved") val isSaved: Boolean? = false,
     @SerialName("comments_enabled") val commentsEnabled: Boolean? = true,
     @SerialName("created_at") val createdAt: String? = null,
-    @Transient val profile: Profile? = null,
-    @Transient val product: Product? = null,
+    val profile: Profile? = null,
+    val product: Product? = null,
+    @Transient val sound: VideoSound? = null,
 )
 
 @Serializable
-data class VideoComment(
+data class AuthSession(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    val user: AuthUser? = null,
+)
+
+@Serializable
+data class AuthUser(
     val id: String,
-    @SerialName("video_id") val videoId: String,
-    @SerialName("user_id") val userId: String,
-    val content: String,
-    @SerialName("created_at") val createdAt: String? = null,
-    @Transient val profile: Profile? = null,
+    val email: String? = null,
 )
 
 @Serializable
-data class PointsBalance(
-    val balance: Int = 0,
+data class SignInRequest(
+    val email: String,
+    val password: String,
 )
 
 @Serializable
-data class Subscription(
-    val id: String? = null,
-    val status: String? = null,
-    @SerialName("slots_total") val slotsTotal: Int = 0,
-    @SerialName("slots_used") val slotsUsed: Int = 0,
-    @SerialName("current_period_end") val currentPeriodEnd: String? = null,
+data class SignUpRequest(
+    val email: String,
+    val password: String,
+    val data: Map<String, String> = emptyMap(),
 )
+
+@Serializable
+data class HomePayload(
+    val products: List<Product> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val banners: List<Banner> = emptyList(),
+    val premiumProducts: List<Product> = emptyList(),
+    val presentation: SitePresentation = SitePresentation(),
+)
+
+/** Conteúdo visual publicado no painel do site e consumido pelo app nativo. */
+@Serializable
+data class SitePresentation(
+    val brandName: String = "AfiliShop",
+    val logoUrl: String? = null,
+    val appIconUrl: String? = null,
+    val loginBackgroundUrl: String? = null,
+    val loginTitle: String? = null,
+    val loginSubtitle: String? = null,
+    val whatsappEnabled: Boolean = false,
+    val whatsappNumber: String? = null,
+    val whatsappMessage: String = "Olá! Vim pelo aplicativo AfiliShop.",
+    val systemAlertEnabled: Boolean = false,
+    val systemAlertTitle: String? = null,
+    val systemAlertMessage: String? = null,
+    val welcomeTitle: String? = null,
+    val welcomeSubtitle: String? = null,
+)
+
+data class ProductBoost(
+    val productId: String,
+    val weight: Int = 0,
+)
+
+/** Linha da vitrine Premium (`ml_products`) convertida para o modelo comum da loja. */
+@Serializable
+data class PremiumProductRow(
+    val id: String,
+    @SerialName("ml_item_id") val mlItemId: String? = null,
+    @SerialName("affiliate_link") val affiliateLink: String? = null,
+    @SerialName("original_affiliate_url") val originalAffiliateUrl: String? = null,
+    val title: String,
+    @SerialName("current_price") val currentPrice: Double? = null,
+    @SerialName("original_price") val originalPrice: Double? = null,
+    @SerialName("discount_percentage") val discountPercentage: Double? = null,
+    val thumbnail: String? = null,
+    val images: List<String> = emptyList(),
+    @SerialName("user_id") val userId: String? = null,
+    val availability: Boolean = true,
+) {
+    fun toProduct(): Product = Product(
+        id = id,
+        title = title,
+        price = currentPrice,
+        currency = "BRL",
+        imageUrl = thumbnail ?: images.firstOrNull(),
+        images = images,
+        oldPrice = originalPrice,
+        discountPercentage = discountPercentage,
+        affiliateUrl = affiliateLink,
+        originalAffiliateUrl = originalAffiliateUrl,
+        userId = userId,
+        priorityTier = 3,
+    )
+}
