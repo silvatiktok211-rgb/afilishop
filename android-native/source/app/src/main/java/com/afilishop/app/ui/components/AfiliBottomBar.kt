@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,8 @@ private data class BottomDestination(
     val featured: Boolean = false,
 )
 
+private val VideoAccent = Color(0xFFFF6A00)
+
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     val videoMode = selectedRoute == "videos"
@@ -65,16 +68,16 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     Surface(
         color = if (videoMode) Color.Black else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = if (videoMode) 0.dp else 10.dp,
+        shadowElevation = if (videoMode) 0.dp else 8.dp,
         border = if (videoMode) null else BorderStroke(
             0.5.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (videoMode) 64.dp else 70.dp),
+                .height(if (videoMode) 60.dp else 68.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             items.forEach { item ->
@@ -111,7 +114,7 @@ private fun BottomItem(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.9f
-            selected -> 1.08f
+            selected -> 1.05f
             else -> 1f
         },
         animationSpec = spring(
@@ -123,7 +126,7 @@ private fun BottomItem(
     val lift by animateFloatAsState(
         targetValue = when {
             pressed -> 1f
-            selected && !videoMode -> -2.5f
+            selected && !videoMode -> -2f
             else -> 0f
         },
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
@@ -131,7 +134,7 @@ private fun BottomItem(
     )
     val contentColor by animateColorAsState(
         targetValue = if (videoMode) {
-            if (selected) Color.White else Color.White.copy(alpha = 0.62f)
+            if (selected) Color.White else Color.White.copy(alpha = 0.68f)
         } else if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
@@ -152,53 +155,69 @@ private fun BottomItem(
             ),
     ) {
         if (item.featured) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = if (videoMode) 2.dp else (-12).dp)
-                    .size(if (videoMode) 44.dp else 56.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationY = lift
-                    },
-                shape = RoundedCornerShape(if (videoMode) 14.dp else 18.dp),
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = if (videoMode) 1.dp else 7.dp,
-                border = BorderStroke(
-                    if (videoMode) 1.5.dp else 3.dp,
-                    if (videoMode) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.surface,
-                ),
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.label,
-                    tint = Color.White,
-                    modifier = Modifier.padding(if (videoMode) 10.dp else 14.dp),
+            if (videoMode) {
+                VideoPostButton(
+                    scale = scale,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 7.dp),
+                )
+                BottomLabel(
+                    text = item.label,
+                    color = Color.White.copy(alpha = 0.88f),
+                    selected = selected,
+                    progress = selectedProgress,
+                    videoMode = true,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.dp),
+                )
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-10).dp)
+                        .size(52.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = lift
+                        },
+                    shape = RoundedCornerShape(17.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(3.dp, MaterialTheme.colorScheme.surface),
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.label,
+                        tint = Color.White,
+                        modifier = Modifier.padding(13.dp),
+                    )
+                }
+                BottomLabel(
+                    text = item.label,
+                    color = contentColor,
+                    selected = selected,
+                    progress = selectedProgress,
+                    videoMode = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 5.dp),
                 )
             }
-            BottomLabel(
-                text = item.label,
-                color = contentColor,
-                selected = selected,
-                progress = selectedProgress,
-                videoMode = videoMode,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (videoMode) 2.dp else 6.dp),
-            )
         } else {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (videoMode) 3.dp else 7.dp),
+                    .padding(bottom = if (videoMode) 3.dp else 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
                         .size(
                             width = if (videoMode) 40.dp else 44.dp,
-                            height = if (videoMode) 28.dp else 30.dp,
+                            height = if (videoMode) 27.dp else 30.dp,
                         )
                         .clip(RoundedCornerShape(12.dp))
                         .background(
@@ -225,7 +244,7 @@ private fun BottomItem(
                     selected = selected,
                     progress = selectedProgress,
                     videoMode = videoMode,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
             if (!videoMode && selected) {
@@ -238,6 +257,52 @@ private fun BottomItem(
                         .background(MaterialTheme.colorScheme.primary),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun VideoPostButton(scale: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .width(48.dp)
+            .height(30.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(39.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(VideoAccent),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .width(39.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White.copy(alpha = 0.82f)),
+        )
+        Box(
+            Modifier
+                .width(39.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = "Postar",
+                tint = Color.Black,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
