@@ -185,7 +185,7 @@ fun AfiliShopApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            if (currentRoute in bottomRoutes) {
+            if (currentRoute in bottomRoutes && currentRoute != "upload") {
                 AfiliBottomBar(
                     selectedRoute = currentRoute,
                     onNavigate = { route ->
@@ -209,6 +209,7 @@ fun AfiliShopApp(
             if (
                 currentRoute in bottomRoutes &&
                 currentRoute != "videos" &&
+                currentRoute != "upload" &&
                 currentRoute != "community" &&
                 currentRoute != "account" &&
                 (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
