@@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -45,6 +46,9 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FlashAuto
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -140,6 +144,9 @@ fun UploadScreen(
         )
     }
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
+    var hasFlash by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
@@ -164,9 +171,6 @@ fun UploadScreen(
         }.distinctBy { it.id }.take(40)
     }
 
-    // Quando o usuário entra por Perfil > Produto, AfiliShopApp seleciona o produto
-    // antes de abrir esta tela. O carregamento pode terminar alguns ms depois da navegação,
-    // por isso sincronizamos o produto local assim que ele chega do repositório.
     LaunchedEffect(state.selectedProduct?.id) {
         state.selectedProduct?.let { product ->
             if (selectedProduct == null || selectedProduct?.id == product.id) {
@@ -182,8 +186,6 @@ fun UploadScreen(
         selectedUri = null
         selectedMimeType = "video/mp4"
         selectedSound = null
-        // Se a publicação começou a partir de um produto do perfil, mantém esse produto
-        // ao refazer a gravação. No fluxo normal state.selectedProduct é limpo antes de abrir.
         selectedProduct = state.selectedProduct
         showSounds = false
         description = ""
@@ -255,12 +257,31 @@ fun UploadScreen(
 
         runCatching {
             provider.unbindAll()
-            provider.bindToLifecycle(lifecycleOwner, selector, preview, photo, video)
+            val camera = provider.bindToLifecycle(lifecycleOwner, selector, preview, photo, video)
+            boundCamera = camera
+            hasFlash = camera.cameraInfo.hasFlashUnit()
+            if (!hasFlash) flashMode = ImageCapture.FLASH_MODE_OFF
+            photo.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
             videoCapture = video
             imageCapture = photo
         }.onFailure {
+            boundCamera = null
+            hasFlash = false
+            flashMode = ImageCapture.FLASH_MODE_OFF
             localMessage = "Não foi possível iniciar todos os recursos da câmera neste aparelho."
         }
+    }
+
+    LaunchedEffect(boundCamera, imageCapture, flashMode, captureMode, hasFlash) {
+        val camera = boundCamera
+        val photo = imageCapture
+        if (camera == null || photo == null || !hasFlash) {
+            runCatching { camera?.cameraControl?.enableTorch(false) }
+            return@LaunchedEffect
+        }
+        photo.flashMode = flashMode
+        val torchEnabled = captureMode == CaptureMode.VIDEO && flashMode == ImageCapture.FLASH_MODE_ON
+        runCatching { camera.cameraControl.enableTorch(torchEnabled) }
     }
 
     LaunchedEffect(isRecording) {
@@ -274,6 +295,7 @@ fun UploadScreen(
     DisposableEffect(Unit) {
         onDispose {
             runCatching { activeRecording?.stop() }
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
             activeRecording = null
         }
     }
@@ -299,6 +321,24 @@ fun UploadScreen(
             previewViewChanged = { previewView = it },
             captureMode = captureMode,
             onCaptureMode = { captureMode = it },
+            flashMode = flashMode,
+            hasFlash = hasFlash,
+            onFlashMode = {
+                if (!isRecording && hasFlash) {
+                    flashMode = when (captureMode) {
+                        CaptureMode.VIDEO -> if (flashMode == ImageCapture.FLASH_MODE_ON) {
+                            ImageCapture.FLASH_MODE_OFF
+                        } else {
+                            ImageCapture.FLASH_MODE_ON
+                        }
+                        CaptureMode.PHOTO -> when (flashMode) {
+                            ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
+                            ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
+                            else -> ImageCapture.FLASH_MODE_OFF
+                        }
+                    }
+                }
+            },
             isRecording = isRecording,
             recordingSeconds = recordingSeconds,
             localMessage = localMessage,
@@ -316,6 +356,7 @@ fun UploadScreen(
             },
             onSwitchCamera = {
                 if (!isRecording) {
+                    runCatching { boundCamera?.cameraControl?.enableTorch(false) }
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                         CameraSelector.LENS_FACING_FRONT
                     } else CameraSelector.LENS_FACING_BACK
@@ -335,6 +376,7 @@ fun UploadScreen(
                 }
                 if (captureMode == CaptureMode.PHOTO) {
                     val capture = imageCapture ?: return@CaptureStage
+                    capture.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
                     val file = File(context.cacheDir, "afilishop_photo_${System.currentTimeMillis()}.jpg")
                     val output = ImageCapture.OutputFileOptions.Builder(file).build()
                     capture.takePicture(
@@ -485,6 +527,9 @@ private fun CaptureStage(
     previewViewChanged: (PreviewView) -> Unit,
     captureMode: CaptureMode,
     onCaptureMode: (CaptureMode) -> Unit,
+    flashMode: Int,
+    hasFlash: Boolean,
+    onFlashMode: () -> Unit,
     isRecording: Boolean,
     recordingSeconds: Int,
     localMessage: String?,
@@ -542,8 +587,30 @@ private fun CaptureStage(
                         )
                     }
                 }
-                IconButton(onClick = onSwitchCamera, enabled = !isRecording) {
-                    Icon(Icons.Default.Cameraswitch, "Trocar câmera", tint = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onFlashMode,
+                        enabled = hasFlash && !isRecording,
+                    ) {
+                        Icon(
+                            imageVector = when (flashMode) {
+                                ImageCapture.FLASH_MODE_ON -> Icons.Default.FlashOn
+                                ImageCapture.FLASH_MODE_AUTO -> Icons.Default.FlashAuto
+                                else -> Icons.Default.FlashOff
+                            },
+                            contentDescription = when (flashMode) {
+                                ImageCapture.FLASH_MODE_ON -> "Flash ligado"
+                                ImageCapture.FLASH_MODE_AUTO -> "Flash automático"
+                                else -> "Flash desligado"
+                            },
+                            tint = if (hasFlash) {
+                                if (flashMode == ImageCapture.FLASH_MODE_OFF) Color.White else PublishOrange
+                            } else Color.White.copy(alpha = 0.35f),
+                        )
+                    }
+                    IconButton(onClick = onSwitchCamera, enabled = !isRecording) {
+                        Icon(Icons.Default.Cameraswitch, "Trocar câmera", tint = Color.White)
+                    }
                 }
             }
 
