@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -101,6 +102,7 @@ internal fun VideoFeedActionsSheet(
                         ActionRow(
                             icon = Icons.Default.Delete,
                             label = "Excluir vídeo",
+                            supporting = "Remove do feed e do seu perfil",
                             labelColor = Color(0xFFFF6B6B),
                             onClick = onDelete,
                         )
@@ -108,6 +110,7 @@ internal fun VideoFeedActionsSheet(
                         ActionRow(
                             icon = Icons.Default.VisibilityOff,
                             label = "Não tenho interesse",
+                            supporting = "Ver menos vídeos parecidos",
                             onClick = onNotInterested,
                         )
                         ActionRow(
@@ -157,7 +160,7 @@ internal fun VideoFeedActionsSheet(
                         supporting = when {
                             !captionsAvailable -> "Sem faixa de legenda neste vídeo"
                             captionsEnabled -> "Legendas ativadas"
-                            else -> null
+                            else -> "Toque para ativar quando disponível"
                         },
                         onClick = onCaptionsClick,
                     )
@@ -165,6 +168,7 @@ internal fun VideoFeedActionsSheet(
                     ActionRow(
                         icon = Icons.Default.PictureInPictureAlt,
                         label = "Picture-in-picture",
+                        supporting = "Continue assistindo em uma janela menor",
                         onClick = onPictureInPicture,
                     )
 
@@ -208,13 +212,13 @@ private fun SpeedSelector(
                 Surface(
                     modifier = Modifier.clickable { onSpeedChange(candidate) },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (selected) Color(0xFF666666) else Color.Transparent,
+                    color = if (selected) BrandOrange else Color.Transparent,
                 ) {
                     Text(
                         text = if (candidate == 1f) "1.0×" else "${candidate}×",
                         color = if (selected) Color.White else SheetMuted,
                         fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -241,7 +245,11 @@ private fun ActionRow(
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(label, color = labelColor, fontWeight = FontWeight.Bold)
             if (!supporting.isNullOrBlank()) {
-                Text(supporting, color = SheetMuted, modifier = Modifier.padding(top = 2.dp))
+                Text(
+                    supporting,
+                    color = if (labelColor == Color.White) SheetMuted else labelColor.copy(alpha = 0.78f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }
@@ -271,6 +279,13 @@ private fun ToggleActionRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = BrandOrange,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Color(0xFF555555),
+                uncheckedBorderColor = Color.Transparent,
+            ),
         )
     }
 }
