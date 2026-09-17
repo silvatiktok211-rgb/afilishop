@@ -3,11 +3,18 @@ package com.afilishop.app.data
 import android.content.Context
 import com.afilishop.app.model.SocialVideo
 import java.text.Normalizer
+import java.time.Duration
+import java.time.Instant
 import java.util.Locale
+import kotlin.math.ln
 
 /**
  * Ordena somente o feed "Para você" usando sinais leves mantidos por conta.
- * O vídeo atual nunca é movido; a tela reordena apenas os próximos itens.
+ *
+ * A ideia aqui é evitar um feed repetitivo: interesse explícito pesa mais,
+ * vídeos já vistos perdem força, conteúdo recente ganha um pequeno impulso e
+ * o resultado final tenta não colocar o mesmo criador em sequência quando há
+ * alternativa disponível.
  */
 class VideoRecommendationEngine(
     context: Context,
@@ -21,21 +28,87 @@ class VideoRecommendationEngine(
 
     fun recordWatch(video: SocialVideo) {
         addSignals(video, multiplier = 1f)
+        val editor = preferences.edit()
+        val watched = watchedCount(video.id)
+        editor.putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
+        editor.putLong(videoSeenAtKey(video.id), System.currentTimeMillis())
+        video.userId?.takeIf { it.isNotBlank() }?.let {
+            editor.putString(lastCreatorKey(), it)
+        }
+        editor.apply()
     }
 
     fun recordLike(video: SocialVideo) {
         addSignals(video, multiplier = 2.5f)
+        preferences.edit().putBoolean(videoLikedKey(video.id), true).apply()
+    }
+
+    /**
+     * Métodos preparados para os próximos sinais do player. Eles já usam a
+     * mesma escala de interesse do feed e podem ser chamados sem alterar o
+     * algoritmo novamente quando salvar/compartilhar/comentar forem ligados.
+     */
+    fun recordSave(video: SocialVideo) = addSignals(video, multiplier = 3.0f)
+    fun recordShare(video: SocialVideo) = addSignals(video, multiplier = 3.4f)
+    fun recordComment(video: SocialVideo) = addSignals(video, multiplier = 2.8f)
+    fun recordProductOpen(video: SocialVideo) = addSignals(video, multiplier = 2.2f)
+    fun recordReplay(video: SocialVideo) = addSignals(video, multiplier = 2.0f)
+
+    fun recordSkip(video: SocialVideo) {
+        addSignals(video, multiplier = -0.45f)
+        preferences.edit()
+            .putLong(videoSeenAtKey(video.id), System.currentTimeMillis())
+            .apply()
     }
 
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
+
+        val lastCreator = preferences.getString(lastCreatorKey(), null)
         val scored = videos.mapIndexed { index, video ->
-            RankedVideo(index, video, topics(video).sumOf { signalScore(it).toDouble() }.toFloat())
+            val interest = topics(video)
+                .sumOf { signalScore(it).toDouble() }
+                .toFloat()
+            val engagement = engagementQuality(video)
+            val freshness = freshnessBonus(video.createdAt)
+            val seenPenalty = seenPenalty(video.id)
+            val likedBonus = if (preferences.getBoolean(videoLikedKey(video.id), false)) 2.2f else 0f
+            val creatorRepeatPenalty = if (!lastCreator.isNullOrBlank() && video.userId == lastCreator) 2.0f else 0f
+
+            RankedVideo(
+                originalIndex = index,
+                video = video,
+                score = interest + engagement + freshness + likedBonus - seenPenalty - creatorRepeatPenalty,
+            )
         }
-        if (scored.none { it.score > 0f }) return videos
-        return scored
-            .sortedWith(compareByDescending<RankedVideo> { it.score }.thenBy { it.originalIndex })
-            .map(RankedVideo::video)
+
+        val ordered = scored
+            .sortedWith(
+                compareByDescending<RankedVideo> { it.score }
+                    .thenBy { it.originalIndex },
+            )
+
+        return diversifyCreators(ordered).map(RankedVideo::video)
+    }
+
+    private fun diversifyCreators(input: List<RankedVideo>): List<RankedVideo> {
+        if (input.size < 3) return input
+
+        val remaining = input.toMutableList()
+        val result = ArrayList<RankedVideo>(input.size)
+        var previousCreator: String? = null
+
+        while (remaining.isNotEmpty()) {
+            val preferredIndex = remaining.indexOfFirst { candidate ->
+                val creator = candidate.video.userId
+                creator.isNullOrBlank() || creator != previousCreator
+            }
+            val index = if (preferredIndex >= 0) preferredIndex else 0
+            val chosen = remaining.removeAt(index)
+            result += chosen
+            previousCreator = chosen.video.userId?.takeIf { it.isNotBlank() }
+        }
+        return result
     }
 
     private fun addSignals(video: SocialVideo, multiplier: Float) {
@@ -46,10 +119,66 @@ class VideoRecommendationEngine(
                 topic.startsWith("theme:") -> 4f
                 else -> 1f
             } * multiplier
-            val next = (signalScore(topic) * 0.98f + weight).coerceAtMost(120f)
+            val current = signalScore(topic)
+            val next = (current * 0.985f + weight).coerceIn(-45f, 120f)
             editor.putFloat(preferenceKey(topic), next)
         }
         editor.apply()
+    }
+
+    private fun engagementQuality(video: SocialVideo): Float {
+        val views = video.viewsCount.coerceAtLeast(0)
+        val likes = (video.likesCount ?: 0).coerceAtLeast(0)
+        val comments = (video.commentsCount ?: 0).coerceAtLeast(0)
+        val shares = video.sharesCount.coerceAtLeast(0)
+        val saves = (video.savesCount ?: 0).coerceAtLeast(0)
+
+        // Popularidade entra só como desempate leve. Interação por visualização
+        // vale mais do que volume bruto para não favorecer apenas contas grandes.
+        val interactions = likes + comments * 2.0 + shares * 2.4 + saves * 2.2
+        val rate = if (views > 0) (interactions / views.toDouble()).coerceAtMost(1.5) else 0.0
+        val volume = ln(1.0 + views.toDouble()).coerceAtMost(12.0)
+        return (rate * 7.0 + volume * 0.18).toFloat()
+    }
+
+    private fun freshnessBonus(createdAt: String?): Float {
+        val instant = createdAt
+            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: return 0f
+        val ageHours = Duration.between(instant, Instant.now())
+            .toHours()
+            .coerceAtLeast(0)
+        return when {
+            ageHours <= 6 -> 2.2f
+            ageHours <= 24 -> 1.5f
+            ageHours <= 72 -> 0.9f
+            ageHours <= 168 -> 0.35f
+            else -> 0f
+        }
+    }
+
+    private fun seenPenalty(videoId: String): Float {
+        val count = watchedCount(videoId)
+        if (count <= 0) return -1.2f // pequeno bônus de descoberta para vídeo ainda não visto
+
+        val seenAt = preferences.getLong(videoSeenAtKey(videoId), 0L)
+        val hoursSinceSeen = if (seenAt > 0L) {
+            ((System.currentTimeMillis() - seenAt).coerceAtLeast(0L) / 3_600_000L)
+        } else Long.MAX_VALUE
+
+        val repetition = when {
+            count >= 5 -> 8.0f
+            count >= 3 -> 5.0f
+            count == 2 -> 3.4f
+            else -> 2.0f
+        }
+        val recency = when {
+            hoursSinceSeen < 1 -> 4.0f
+            hoursSinceSeen < 6 -> 2.5f
+            hoursSinceSeen < 24 -> 1.4f
+            else -> 0f
+        }
+        return repetition + recency
     }
 
     private fun topics(video: SocialVideo): Set<String> {
@@ -74,9 +203,14 @@ class VideoRecommendationEngine(
         return result
     }
 
+    private fun watchedCount(videoId: String): Int = preferences.getInt(videoWatchKey(videoId), 0)
     private fun signalScore(topic: String): Float = preferences.getFloat(preferenceKey(topic), 0f)
 
     private fun preferenceKey(topic: String): String = "$viewerKey:$topic"
+    private fun videoWatchKey(videoId: String): String = "$viewerKey:video:$videoId:watches"
+    private fun videoSeenAtKey(videoId: String): String = "$viewerKey:video:$videoId:last_seen"
+    private fun videoLikedKey(videoId: String): String = "$viewerKey:video:$videoId:liked"
+    private fun lastCreatorKey(): String = "$viewerKey:last_creator"
 
     private fun normalize(value: String): String = Normalizer
         .normalize(value.lowercase(Locale("pt", "BR")), Normalizer.Form.NFD)
