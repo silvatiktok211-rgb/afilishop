@@ -9,20 +9,20 @@
     <androidx.media3.ui.DefaultTimeBar
         android:id="@id/exo_progress"
         android:layout_width="match_parent"
-        android:layout_height="30dp"
+        android:layout_height="26dp"
         android:layout_gravity="bottom"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
         android:paddingTop="10dp"
-        android:paddingBottom="7dp"
+        android:paddingBottom="8dp"
         app:bar_height="2dp"
-        app:buffered_color="#80FFFFFF"
+        app:buffered_color="#66FFFFFF"
         app:played_color="#FFFFFFFF"
         app:scrubber_color="#FFFFFFFF"
         app:scrubber_disabled_size="0dp"
-        app:scrubber_dragged_size="18dp"
-        app:scrubber_enabled_size="8dp"
-        app:touch_target_height="30dp"
-        app:unplayed_color="#45FFFFFF" />
+        app:scrubber_dragged_size="16dp"
+        app:scrubber_enabled_size="6dp"
+        app:touch_target_height="26dp"
+        app:unplayed_color="#38FFFFFF" />
 
 </FrameLayout>
