@@ -78,10 +78,13 @@ fun VipScreen(
             viewModel.activatePlayBilling(sku, token, acknowledge)
         }
     }
+    val hasAccountSnapshot = state.profile != null || state.subscription != null || state.points != null
 
     LaunchedEffect(Unit) {
         viewModel.loadPlans()
-        if (state.user != null) viewModel.loadAccountData()
+    }
+    LaunchedEffect(state.user?.id, hasAccountSnapshot) {
+        if (state.user != null && !hasAccountSnapshot) viewModel.loadAccountData()
     }
     LaunchedEffect(state.user?.id) {
         vipStatus = if (state.user != null) statusRepository.load() else VipStatusSnapshot()
@@ -188,24 +191,24 @@ fun VipScreen(
                 }
             } else {
                 item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp)) {
-                        Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            "Mais produtos, mais IA, mais alcance",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                        Text(
-                            "Escolha um plano para liberar a IA especializada da AfiliShop e publicar mais produtos.",
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(20.dp)) {
+                            Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "Mais produtos, mais IA, mais alcance",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                            Text(
+                                "Escolha um plano para liberar a IA especializada da AfiliShop e publicar mais produtos.",
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                     }
-                }
                 }
             }
 
@@ -331,9 +334,6 @@ fun VipScreen(
                 items(visiblePlans, key = { it.id }) { plan ->
                     val includedBenefits = state.planFeatures
                         .filter { it.isActive && it.minTier <= plan.tier }
-                        // Mostra primeiro o que diferencia este nível. Assim os
-                        // seis itens visíveis não escondem IA PRO/Dominante,
-                        // boosts e limites atrás dos benefícios herdados.
                         .sortedWith(
                             compareByDescending<PlanFeature> { it.minTier == plan.tier }
                                 .thenBy { it.sortOrder }
@@ -402,21 +402,21 @@ private fun PlanCard(
             }
 
             Button(
-                    onClick = {
-                        val sku = PlayBillingSkus.forPlanCode(plan.code)
-                        if (activity != null && available && sku != null) {
-                            manager.launchSubscription(activity, sku)
-                        }
-                    },
-                    enabled = available,
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                ) {
-                    Text(
-                        if (!available) "SKU indisponível"
-                        else if (isUpgrade) "Fazer upgrade com Google Play"
-                        else "Assinar com Google Play",
-                    )
-                }
+                onClick = {
+                    val sku = PlayBillingSkus.forPlanCode(plan.code)
+                    if (activity != null && available && sku != null) {
+                        manager.launchSubscription(activity, sku)
+                    }
+                },
+                enabled = available,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            ) {
+                Text(
+                    if (!available) "SKU indisponível"
+                    else if (isUpgrade) "Fazer upgrade com Google Play"
+                    else "Assinar com Google Play",
+                )
+            }
         }
     }
 }
