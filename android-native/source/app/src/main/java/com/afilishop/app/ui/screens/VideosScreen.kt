@@ -726,26 +726,7 @@ private fun VideoFeedItem(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(video.id, state.user?.id, liked, likePending) {
-                detectTapGestures(
-                    onTap = {
-                        paused = !paused
-                        playerView?.revealControls()
-                        showTapFeedback = true
-                    },
-                    onDoubleTap = {
-                        playerView?.revealControls()
-                        if (state.user != null) {
-                            if (!liked && !likePending) {
-                                viewModel.toggleVideoLike(video.id, video)
-                                onPositiveSignal()
-                            }
-                            heartBurstNonce += 1
-                        }
-                    },
-                    onLongPress = { showActions = true },
-                )
-            },
+
     ) {
         AsyncImage(
             model = video.thumbnailUrl ?: video.videoUrl,
@@ -785,6 +766,33 @@ private fun VideoFeedItem(
                 it.resizeMode = videoResizeMode
                 playerView = it
             },
+        )
+
+        // Camada de gesto acima do AndroidView: garante que o player nativo não engula
+        // o toque simples (pausar/continuar) nem o toque duplo (curtir + coração).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(video.id, state.user?.id, liked, likePending) {
+                    detectTapGestures(
+                        onTap = {
+                            paused = !paused
+                            playerView?.revealControls()
+                            showTapFeedback = true
+                        },
+                        onDoubleTap = {
+                            playerView?.revealControls()
+                            if (state.user != null) {
+                                if (!liked && !likePending) {
+                                    viewModel.toggleVideoLike(video.id, video)
+                                    onPositiveSignal()
+                                }
+                                heartBurstNonce += 1
+                            }
+                        },
+                        onLongPress = { showActions = true },
+                    )
+                },
         )
 
         if (playbackError) {
