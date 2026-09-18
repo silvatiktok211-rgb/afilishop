@@ -694,10 +694,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val cachedProducts = if (isSameProfile) current.profileProducts else emptyList()
         val cachedFollowing = isSameProfile && current.isFollowingPublicProfile
 
+        val hasCachedProfileContent =
+            cachedProfile != null || cachedVideos.isNotEmpty() || cachedProducts.isNotEmpty()
+
         socialProfileLoadJob?.cancel()
         _uiState.update {
             it.copy(
-                isProfileLoading = true,
+                isProfileLoading = !hasCachedProfileContent,
                 publicProfileId = userId,
                 socialProfile = cachedProfile,
                 profileVideos = cachedVideos,

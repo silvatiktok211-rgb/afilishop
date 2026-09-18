@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,7 +142,11 @@ fun ProfileScreen(
     }
     val isOwn = publicUserId == null || publicUserId == state.user?.id
     val profileUserId = publicUserId ?: state.user?.id
-    val profile = state.socialProfile ?: if (isOwn) state.profile else null
+    val profile = if (isOwn) {
+        state.profile ?: state.socialProfile
+    } else {
+        state.socialProfile
+    }
     var editing by rememberSaveable(profileUserId) { mutableStateOf(startEditing) }
     var displayName by remember(profileUserId, profile?.displayName) {
         mutableStateOf(profile?.displayName.orEmpty())
@@ -170,9 +175,6 @@ fun ProfileScreen(
 
     LaunchedEffect(profileUserId) {
         profileUserId?.let(viewModel::loadSocialProfile)
-    }
-    LaunchedEffect(isOwn, state.user?.id) {
-        if (isOwn && state.user != null) viewModel.loadAccountData()
     }
     LaunchedEffect(startEditing) {
         if (startEditing) editing = true
@@ -222,7 +224,7 @@ fun ProfileScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            "@$handle",
+                            if (isOwn) "Perfil" else "@$handle",
                             fontWeight = FontWeight.Black,
                             style = if (compactPhone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                             maxLines = 1,
@@ -238,6 +240,11 @@ fun ProfileScreen(
                     },
                     actions = {
                         if (isOwn) {
+                            onSettings?.let { settingsAction ->
+                                IconButton(onClick = settingsAction) {
+                                    Icon(Icons.Default.Settings, "Configurações")
+                                }
+                            }
                             Box {
                                 IconButton(onClick = { menuExpanded = true }) {
                                     Icon(Icons.Default.MoreVert, "Menu do perfil")
@@ -318,7 +325,9 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .size(avatarSize)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF171717)),
+                                        .background(Color(0xFF171717))
+                                        .border(2.dp, ProfileOrange, CircleShape)
+                                        .padding(2.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (!profile?.avatarUrl.isNullOrBlank()) {
@@ -655,13 +664,22 @@ fun ProfileScreen(
                     ProfileTab.PRODUCTS -> profileProducts.isEmpty()
                 }
                 if (state.isProfileLoading && selectedContentIsEmpty) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            "Carregando perfil…",
-                            modifier = Modifier.fillMaxWidth().padding(30.dp),
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (selectedTab == ProfileTab.VIDEOS) {
+                        items(3) {
+                            ProfileLoadingCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(9f / 14f),
+                            )
+                        }
+                    } else {
+                        items(2, span = { GridItemSpan(3) }) {
+                            ProfileLoadingCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f),
+                            )
+                        }
                     }
                 } else if (selectedTab == ProfileTab.VIDEOS) {
                     if (profileVideos.isEmpty()) {
@@ -819,6 +837,16 @@ private fun ProfileProductCard(product: Product, priceFormatter: NumberFormat, o
             }
         }
     }
+}
+
+@Composable
+private fun ProfileLoadingCard(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .padding(2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF151515)),
+    )
 }
 
 @Composable
