@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
 
 async function authorize(request: Request) {
   const authHeader = request.headers.get("authorization") || "";
@@ -8,7 +9,10 @@ async function authorize(request: Request) {
   const supabase = createClient(
     process.env.SUPABASE_URL!,
     process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
+    {
+      global: { headers: { Authorization: `Bearer ${accessToken}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    },
   );
   const { data: userData, error } = await supabase.auth.getUser(accessToken);
   if (error || !userData.user) return null;
@@ -21,19 +25,38 @@ async function authorize(request: Request) {
   return role?.role === "admin" ? { supabase, userId: userData.user.id } : null;
 }
 
-type AdminPayload = {
-  action?: string;
-  id?: string;
-  userId?: string;
-  role?: string;
-  type?: string;
-  title?: string;
-  subtitle?: string;
-  mediaUrl?: string;
-  linkUrl?: string;
-  isActive?: boolean;
-  sortOrder?: number;
-};
+const adminPayloadSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("deactivate_video"), id: z.string().uuid() }),
+  z.object({
+    action: z.literal("set_role"),
+    userId: z.string().uuid(),
+    role: z.enum(["admin", "editor", "user"]),
+  }),
+  z.object({
+    action: z.literal("create_banner"),
+    type: z.enum(["image", "video"]).optional(),
+    title: z.string().max(160).optional(),
+    subtitle: z.string().max(300).optional(),
+    mediaUrl: z.string().url().max(2048),
+    linkUrl: z.string().url().max(2048).optional().or(z.literal("")),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(-10000).max(10000).optional(),
+  }),
+  z.object({
+    action: z.literal("update_banner"),
+    id: z.string().uuid(),
+    type: z.enum(["image", "video"]).optional(),
+    title: z.string().max(160).optional(),
+    subtitle: z.string().max(300).optional(),
+    mediaUrl: z.string().url().max(2048).optional(),
+    linkUrl: z.string().url().max(2048).optional().or(z.literal("")),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(-10000).max(10000).optional(),
+  }),
+  z.object({ action: z.literal("delete_banner"), id: z.string().uuid() }),
+]);
+
+type AdminPayload = z.infer<typeof adminPayloadSchema>;
 
 const optionalText = (value: string | undefined) => {
   if (value === undefined) return undefined;
@@ -72,12 +95,17 @@ export const Route = createFileRoute("/api/mobile/admin")({
       POST: async ({ request }) => {
         const auth = await authorize(request);
         if (!auth) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        let payload: AdminPayload;
+        let raw: unknown;
         try {
-          payload = (await request.json()) as AdminPayload;
+          raw = await request.json();
         } catch {
           return Response.json({ ok: false, error: "bad_json" }, { status: 400 });
         }
+        const parsed = adminPayloadSchema.safeParse(raw);
+        if (!parsed.success) {
+          return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
+        }
+        const payload: AdminPayload = parsed.data;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         try {
           if (payload.action === "deactivate_video" && payload.id) {
@@ -86,16 +114,32 @@ export const Route = createFileRoute("/api/mobile/admin")({
               .update({ is_active: false })
               .eq("id", payload.id);
             if (error) throw error;
-          } else if (payload.action === "set_role" && payload.userId && payload.role) {
-            const role =
-              payload.role === "admin" || payload.role === "user" || payload.role === "editor"
-                ? payload.role
-                : null;
-            if (!role) return Response.json({ ok: false, error: "invalid_role" }, { status: 400 });
-            const { error } = await supabaseAdmin
+          } else if (payload.action === "set_role") {
+            // Insert the target role first, then remove stale roles. This avoids
+            // leaving the account with no role if the second operation fails.
+            const { error: upsertError } = await supabaseAdmin
               .from("user_roles")
-              .upsert({ user_id: payload.userId, role }, { onConflict: "user_id,role" });
-            if (error) throw error;
+              .upsert(
+                { user_id: payload.userId, role: payload.role },
+                { onConflict: "user_id,role" },
+              );
+            if (upsertError) throw upsertError;
+
+            const { error: cleanupError } = await supabaseAdmin
+              .from("user_roles")
+              .delete()
+              .eq("user_id", payload.userId)
+              .neq("role", payload.role);
+            if (cleanupError) throw cleanupError;
+
+            const { error: profileError } = await supabaseAdmin
+              .from("profiles")
+              .update({
+                role: payload.role,
+                is_admin: payload.role === "admin",
+              })
+              .eq("id", payload.userId);
+            if (profileError) throw profileError;
           } else if (payload.action === "create_banner") {
             const title = optionalText(payload.title);
             const mediaUrl = optionalText(payload.mediaUrl);
@@ -153,9 +197,10 @@ export const Route = createFileRoute("/api/mobile/admin")({
             return Response.json({ ok: false, error: "unknown_action" }, { status: 400 });
           }
           return Response.json({ ok: true });
-        } catch (error: any) {
+        } catch (error) {
+          console.error("[mobile-admin] action failed", error instanceof Error ? error.name : "unknown_error");
           return Response.json(
-            { ok: false, error: error?.message || "admin_action_failed" },
+            { ok: false, error: "admin_action_failed" },
             { status: 400 },
           );
         }
