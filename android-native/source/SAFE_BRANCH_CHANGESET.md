@@ -14,9 +14,10 @@ This branch contains the native Android-only redesign and interaction work for t
 - VIP entry/plans/assistant visual flow is simplified.
 - IA AfiliShop keeps the safe-branch visual design and now greets by time of day + first name, responds to simple conversation naturally, accepts long Mercado Livre affiliate links and reuses the submitted link during validation.
 - Native chat includes the approved dark/orange layout plus search, pin, mute, block/unblock, clear, report, gallery, camera and audio flows.
-- Splash uses the approved astronaut artwork, is adaptive, shows a real animated loading bar and preloads the app behind it. Startup readiness is tied to session/content stages with a short minimum display and watchdog ceiling.
+- Splash is adaptive, shows a real animated loading bar and preloads the app behind it. The crashing WebP was removed in favor of the stable PNG artwork.
+- FCM `SERVICE_NOT_AVAILABLE` is treated as an optional push-service failure: the app keeps opening normally, retries are throttled, and manual retry remains available in settings.
 - Typography scales for compact phones, regular phones and larger screens.
-- Version target currently present on this branch: **1.4.18 (29)**.
+- Version target currently present on this branch: **1.4.19 (30)**.
 - Codemagic workflow on this branch: **AfiliShop Android - APK de teste seguro**.
 
 Reusable-audio owner permission SQL is prepared under `supabase/sql/` but must not be treated as deployed while the connected Supabase project is inactive.
