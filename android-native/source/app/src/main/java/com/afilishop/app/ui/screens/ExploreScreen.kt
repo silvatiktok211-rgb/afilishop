@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.data.ProductSearchRepository
 import com.afilishop.app.model.Product
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.util.openHttpUrl
 import com.afilishop.app.ui.components.ProductCard
 import kotlinx.coroutines.delay
 
@@ -83,9 +84,7 @@ fun ExploreScreen(
             return
         }
         viewModel.recordProductClick(product.id)
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-        }.onFailure {
+        if (!context.openHttpUrl(link)) {
             onProduct(product.id)
         }
     }
