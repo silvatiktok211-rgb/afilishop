@@ -9,6 +9,7 @@ import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
 import java.util.Locale
 
 /** SKUs reais publicados no Google Play para cada código de plano da AfiliShop. */
@@ -32,9 +33,7 @@ class PlayBillingManager(
     private val client = BillingClient.newBuilder(context)
         .setListener { result, purchases ->
             if (result.responseCode == BillingResponseCode.OK) {
-                purchases.orEmpty().filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach { purchase ->
-                    purchase.products.forEach { sku -> onPurchaseToken(sku, purchase.purchaseToken) { acknowledge(purchase.purchaseToken) } }
-                }
+                deliverPurchases(purchases.orEmpty())
             }
         }
         .enablePendingPurchases()
@@ -43,13 +42,48 @@ class PlayBillingManager(
     private val productCache = mutableMapOf<String, ProductDetails>()
 
     fun connect(onReady: (Boolean) -> Unit = {}) {
-        if (client.isReady) { onReady(true); return }
+        if (client.isReady) {
+            restorePurchases()
+            onReady(true)
+            return
+        }
         client.startConnection(object : com.android.billingclient.api.BillingClientStateListener {
             override fun onBillingSetupFinished(result: com.android.billingclient.api.BillingResult) {
-                onReady(result.responseCode == BillingResponseCode.OK)
+                val ready = result.responseCode == BillingResponseCode.OK
+                if (ready) restorePurchases()
+                onReady(ready)
             }
-            override fun onBillingServiceDisconnected() { onReady(false) }
+
+            override fun onBillingServiceDisconnected() {
+                onReady(false)
+            }
         })
+    }
+
+    private fun restorePurchases() {
+        if (!client.isReady) return
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        client.queryPurchasesAsync(params) { result, purchases ->
+            if (result.responseCode == BillingResponseCode.OK) {
+                deliverPurchases(purchases)
+            }
+        }
+    }
+
+    private fun deliverPurchases(purchases: List<Purchase>) {
+        purchases
+            .asSequence()
+            .filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            .forEach { purchase ->
+                val acknowledgePurchase = {
+                    if (!purchase.isAcknowledged) acknowledge(purchase.purchaseToken)
+                }
+                purchase.products.forEach { sku ->
+                    onPurchaseToken(sku, purchase.purchaseToken, acknowledgePurchase)
+                }
+            }
     }
 
     fun querySubscriptions(skus: List<String>, onComplete: (List<ProductDetails>) -> Unit) {
