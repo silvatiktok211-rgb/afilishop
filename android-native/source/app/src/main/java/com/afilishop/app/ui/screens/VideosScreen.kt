@@ -887,9 +887,9 @@ private fun VideoFeedItem(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0f to Color.Transparent,
-                                0.44f to Color.Black.copy(alpha = 0.62f),
-                                0.72f to Color.Black.copy(alpha = 0.94f),
-                                1f to Color.Black,
+                                0.44f to Color.Black.copy(alpha = 0.20f),
+                                0.72f to Color.Black.copy(alpha = 0.52f),
+                                1f to Color.Black.copy(alpha = 0.78f),
                             ),
                         ),
                     )
