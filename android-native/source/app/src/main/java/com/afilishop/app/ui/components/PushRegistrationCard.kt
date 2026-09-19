@@ -64,7 +64,7 @@ fun PushRegistrationCard() {
     fun registerToken() {
         if (!firebaseReady) return
         activating = true
-        syncNativePushToken(context)
+        syncNativePushToken(context, force = true)
         refreshKey += 1
     }
 
