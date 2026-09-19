@@ -64,10 +64,13 @@ fun NativeSplashScreen(
         }
 
         Image(
-            painter = painterResource(R.drawable.afilishop_splash_art),
+            painter = painterResource(R.drawable.afilishop_app_icon),
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(0.88f)
+                .fillMaxHeight(0.62f),
+            contentScale = ContentScale.Fit,
             alignment = Alignment.Center,
         )
 
