@@ -123,7 +123,11 @@ class CommunityRepository(context: Context) {
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
-        install(HttpTimeout)
+        install(HttpTimeout) {
+            requestTimeoutMillis = 30_000
+            connectTimeoutMillis = 10_000
+            socketTimeoutMillis = 30_000
+        }
         expectSuccess = false
     }
 
