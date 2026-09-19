@@ -15,8 +15,9 @@ fun Context.openHttpUrl(rawUrl: String): Boolean {
     if (scheme != "http" && scheme != "https") return false
     if (uri.host.isNullOrBlank()) return false
 
+    val needsNewTask = this !is Activity
     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-        if (this@openHttpUrl !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     return runCatching {
         startActivity(intent)
@@ -35,8 +36,9 @@ fun Context.sharePlainText(
         subject?.takeIf(String::isNotBlank)?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
         putExtra(Intent.EXTRA_TEXT, text)
     }
+    val needsNewTask = this !is Activity
     val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
-        if (this@sharePlainText !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     return runCatching {
         startActivity(chooser)
