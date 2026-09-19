@@ -97,11 +97,11 @@ data class VipProductReview(
 )
 
 @Serializable
-@Serializable
 private data class VipAssistantProfileNameRow(
     @SerialName("display_name") val displayName: String? = null,
 )
 
+@Serializable
 data class VipAiActionResponse(
     val ok: Boolean = false,
     val error: String? = null,
