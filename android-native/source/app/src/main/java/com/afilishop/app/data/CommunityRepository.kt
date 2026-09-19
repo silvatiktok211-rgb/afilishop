@@ -87,6 +87,19 @@ private data class CommunityMessageInsert(
     val content: String,
 )
 
+@Serializable
+private data class CommunityBlockRow(
+    val id: String,
+)
+
+@Serializable
+private data class CommunityUserReportInsert(
+    @SerialName("reporter_id") val reporterId: String,
+    @SerialName("reported_user_id") val reportedUserId: String,
+    @SerialName("conversation_id") val conversationId: String,
+    val reason: String,
+)
+
 class CommunityRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
@@ -232,6 +245,69 @@ class CommunityRepository(context: Context) {
             header("Content-Type", "application/json")
             header("Prefer", "return=minimal")
             setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun isUserBlocked(targetUserId: String): Boolean {
+        if (!configured || targetUserId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        if (targetUserId == userId) return false
+        return runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/blocked_users") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", "id")
+                url.parameters.append("blocker_id", "eq.$userId")
+                url.parameters.append("blocked_id", "eq.$targetUserId")
+                url.parameters.append("limit", "1")
+            }
+            response.status.value in 200..299 && response.body<List<CommunityBlockRow>>().isNotEmpty()
+        }.getOrDefault(false)
+    }
+
+    suspend fun setUserBlocked(targetUserId: String, blocked: Boolean): Boolean {
+        if (!configured || targetUserId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        if (targetUserId == userId) return false
+        val rpc = if (blocked) "block_user" else "unblock_user"
+        val response = client.post("$supabaseUrl/rest/v1/rpc/$rpc") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            setBody(mapOf("target_user_id" to targetUserId))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun setConversationPinned(conversationId: String, pinned: Boolean): Boolean {
+        if (!configured || conversationId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val response = client.post("$supabaseUrl/rest/v1/rpc/toggle_pin_conversation") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            setBody(mapOf("conv_id" to conversationId, "pin" to pinned))
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun reportUser(conversationId: String, reportedUserId: String, reason: String): Boolean {
+        if (!configured || conversationId.isBlank() || reportedUserId.isBlank() || reason.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        if (reportedUserId == userId) return false
+        val response = client.post("$supabaseUrl/rest/v1/user_reports") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
+            setBody(
+                CommunityUserReportInsert(
+                    reporterId = userId,
+                    reportedUserId = reportedUserId,
+                    conversationId = conversationId,
+                    reason = reason.trim().take(500),
+                ),
+            )
         }
         return response.status.value in 200..299
     }
