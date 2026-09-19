@@ -8,6 +8,8 @@ object PushTokenStore {
     private const val PENDING_TOKEN = "pending_token"
     private const val CURRENT_TOKEN = "current_token"
     private const val PERMISSION_REQUESTED = "permission_requested"
+    private const val LAST_FIREBASE_TOKEN_FAILURE = "last_firebase_token_failure"
+    private const val FIREBASE_RETRY_COOLDOWN_MS = 5 * 60 * 1000L
 
     fun pending(context: Context): String? =
         preferences(context).getString(PENDING_TOKEN, null)
@@ -34,10 +36,29 @@ object PushTokenStore {
         preferences(context).edit().putBoolean(PERMISSION_REQUESTED, true).apply()
     }
 
+    fun canRetryFirebaseToken(
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val lastFailure = preferences(context).getLong(LAST_FIREBASE_TOKEN_FAILURE, 0L)
+        return lastFailure == 0L || now - lastFailure >= FIREBASE_RETRY_COOLDOWN_MS
+    }
+
+    fun markFirebaseTokenFailure(context: Context) {
+        preferences(context).edit()
+            .putLong(LAST_FIREBASE_TOKEN_FAILURE, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun clearFirebaseTokenFailure(context: Context) {
+        preferences(context).edit().remove(LAST_FIREBASE_TOKEN_FAILURE).apply()
+    }
+
     fun clear(context: Context) {
         preferences(context).edit()
             .remove(PENDING_TOKEN)
             .remove(CURRENT_TOKEN)
+            .remove(LAST_FIREBASE_TOKEN_FAILURE)
             .apply()
     }
 
