@@ -1053,7 +1053,7 @@ private fun conversationalReply(value: String, firstName: String?): String? {
 
 private fun looksLikeMercadoLivreLink(value: String): Boolean {
     val normalized = value.trim().lowercase(Locale.US)
-    return normalized.startsWith("http://") || normalized.startsWith("https://") &&
+    return (normalized.startsWith("http://") || normalized.startsWith("https://")) &&
         (
             normalized.contains("mercadolivre.com") ||
                 normalized.contains("mercadolibre.com") ||
