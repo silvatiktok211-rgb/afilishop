@@ -53,7 +53,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityRepository
@@ -98,6 +101,7 @@ fun CommunityScreen(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val repository = remember { CommunityRepository(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var conversations by remember { mutableStateOf<List<CommunityConversation>>(emptyList()) }
@@ -107,12 +111,14 @@ fun CommunityScreen(
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
-    LaunchedEffect(Unit) {
-        repository.touchLastSeen()
-        while (true) {
-            conversations = repository.loadConversations()
-            loading = false
-            delay(5_000)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repository.touchLastSeen()
+            while (true) {
+                conversations = repository.loadConversations()
+                loading = false
+                delay(5_000)
+            }
         }
     }
 
