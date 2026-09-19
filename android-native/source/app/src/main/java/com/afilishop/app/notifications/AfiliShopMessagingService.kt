@@ -28,8 +28,23 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
         val link = message.data["url"] ?: message.data["link"]
         val type = message.data["type"] ?: "admin"
         val tag = message.data["tag"] ?: message.messageId ?: System.currentTimeMillis().toString()
+        if (isMutedConversation(type, link)) return
         showNotification(title, body, link, type, tag)
         sendBroadcast(Intent(ACTION_NOTIFICATION_RECEIVED).setPackage(packageName))
+    }
+
+    private fun isMutedConversation(type: String, link: String?): Boolean {
+        if (type != "message" && type != "new_message") return false
+        val raw = link.orEmpty()
+        val conversationId = when {
+            "/mensagens/" in raw -> raw.substringAfter("/mensagens/").substringBefore('/').substringBefore('?')
+            "/conversation/" in raw -> raw.substringAfter("/conversation/").substringBefore('/').substringBefore('?')
+            "conversation/" in raw -> raw.substringAfter("conversation/").substringBefore('/').substringBefore('?')
+            else -> ""
+        }.trim()
+        if (conversationId.isBlank()) return false
+        return getSharedPreferences("afilishop_chat_preferences", MODE_PRIVATE)
+            .getBoolean("chat-muted-$conversationId", false)
     }
 
     private fun showNotification(title: String, body: String, link: String?, type: String, tag: String) {
