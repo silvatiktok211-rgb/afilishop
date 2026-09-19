@@ -1,23 +1,35 @@
 package com.afilishop.app.data
 
 import android.content.Context
+import android.net.Uri
 import com.afilishop.app.BuildConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
+import java.util.UUID
 
 @Serializable
 data class CommunityProfile(
@@ -84,7 +96,9 @@ data class CommunityMessage(
 private data class CommunityMessageInsert(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("sender_id") val senderId: String,
-    val content: String,
+    val content: String = "",
+    @SerialName("attachment_type") val attachmentType: String? = null,
+    @SerialName("attachment_url") val attachmentUrl: String? = null,
 )
 
 @Serializable
@@ -101,13 +115,15 @@ private data class CommunityUserReportInsert(
 )
 
 class CommunityRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
-    private val sessionStore = SessionStore(context.applicationContext)
+    private val sessionStore = SessionStore(appContext)
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
+        install(HttpTimeout)
         expectSuccess = false
     }
 
@@ -247,6 +263,115 @@ class CommunityRepository(context: Context) {
             setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
         }
         return response.status.value in 200..299
+    }
+
+    suspend fun sendAttachment(
+        conversationId: String,
+        contentUri: Uri,
+        contentType: String,
+        attachmentType: String,
+        extension: String,
+    ): Result<Unit> = runCatching {
+        require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
+        require(attachmentType in setOf("image", "video", "audio")) { "Tipo de anexo inválido." }
+        val session = sessionStore.read() ?: error("Faça login para enviar arquivos.")
+        val userId = session.user?.id ?: error("Usuário inválido.")
+        val safeExtension = extension.lowercase().replace(Regex("[^a-z0-9]"), "").take(5)
+            .ifBlank {
+                when (attachmentType) {
+                    "image" -> "jpg"
+                    "video" -> "mp4"
+                    else -> "m4a"
+                }
+            }
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
+        }.getOrNull()
+        val maxBytes = when (attachmentType) {
+            "image" -> 8L * 1024 * 1024
+            "video" -> 50L * 1024 * 1024
+            else -> 15L * 1024 * 1024
+        }
+        if (objectLength != null && objectLength > maxBytes) {
+            error(
+                when (attachmentType) {
+                    "image" -> "Imagem muito grande. O limite é 8 MB."
+                    "video" -> "Vídeo muito grande. O limite é 50 MB."
+                    else -> "Áudio muito grande. O limite é 15 MB."
+                },
+            )
+        }
+
+        val path = "$conversationId/${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}.$safeExtension"
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+
+        val upload = client.post("$supabaseUrl/storage/v1/object/chat-media/$path") {
+            commonHeaders(session.accessToken)
+            header("x-upsert", "false")
+            timeout {
+                requestTimeoutMillis = 5 * 60_000
+                socketTimeoutMillis = 5 * 60_000
+            }
+            setBody(
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = resolvedContentType
+                    override val contentLength: Long? = objectLength
+
+                    override fun readFrom(): ByteReadChannel {
+                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                            ?: error("Não foi possível abrir o arquivo selecionado.")
+                        return stream.toByteReadChannel()
+                    }
+                },
+            )
+        }
+        if (upload.status.value !in 200..299) {
+            error(upload.bodyAsText().ifBlank { "Falha ao enviar o arquivo." })
+        }
+
+        val insert = client.post("$supabaseUrl/rest/v1/messages") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            header("Prefer", "return=minimal")
+            setBody(
+                CommunityMessageInsert(
+                    conversationId = conversationId,
+                    senderId = userId,
+                    attachmentType = attachmentType,
+                    attachmentUrl = path,
+                ),
+            )
+        }
+        if (insert.status.value !in 200..299) {
+            runCatching {
+                client.delete("$supabaseUrl/storage/v1/object/chat-media/$path") {
+                    commonHeaders(session.accessToken)
+                }
+            }
+            error(insert.bodyAsText().ifBlank { "Falha ao criar a mensagem com o anexo." })
+        }
+    }
+
+    suspend fun signedMediaUrl(path: String): String? {
+        if (!configured || path.isBlank()) return null
+        val session = sessionStore.read() ?: return null
+        return runCatching {
+            val response = client.post("$supabaseUrl/storage/v1/object/sign/chat-media/$path") {
+                commonHeaders(session.accessToken)
+                header("Content-Type", "application/json")
+                setBody(mapOf("expiresIn" to 3600))
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            val raw = response.bodyAsText()
+            val node = wireJson.parseToJsonElement(raw).jsonObject
+            val signed = node["signedURL"]?.jsonPrimitive?.contentOrNull
+                ?: node["signedUrl"]?.jsonPrimitive?.contentOrNull
+                ?: return@runCatching null
+            if (signed.startsWith("http://") || signed.startsWith("https://")) signed
+            else "$supabaseUrl$signed"
+        }.getOrNull()
     }
 
     suspend fun isUserBlocked(targetUserId: String): Boolean {
