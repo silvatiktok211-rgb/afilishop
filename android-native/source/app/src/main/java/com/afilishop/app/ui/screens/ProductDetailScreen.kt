@@ -61,6 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.Product
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.util.openHttpUrl
+import com.afilishop.app.util.sharePlainText
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -89,9 +91,7 @@ fun ProductDetailScreen(
     val purchaseLink = product?.originalAffiliateUrl ?: product?.affiliateUrl
 
     fun openUrl(url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        }
+        context.openHttpUrl(url)
     }
 
     fun buy() {
@@ -124,15 +124,10 @@ fun ProductDetailScreen(
                     purchaseLink?.let { link ->
                         IconButton(
                             onClick = {
-                                context.startActivity(
-                                    Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_SUBJECT, product?.title ?: "Produto AfiliShop")
-                                            putExtra(Intent.EXTRA_TEXT, link)
-                                        },
-                                        "Compartilhar oferta",
-                                    ),
+                                context.sharePlainText(
+                                    text = link,
+                                    chooserTitle = "Compartilhar oferta",
+                                    subject = product?.title ?: "Produto AfiliShop",
                                 )
                             },
                         ) { Icon(Icons.Default.Share, "Compartilhar") }
