@@ -124,7 +124,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
@@ -453,12 +456,22 @@ private fun VideoFeedItem(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val player = remember(video.videoUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(video.videoUrl))
-            repeatMode = ExoPlayer.REPEAT_MODE_ONE
-            playWhenReady = false
-            prepare()
-        }
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(25_000)
+            .setUserAgent("AfiliShop-Android")
+        ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(video.videoUrl))
+                repeatMode = ExoPlayer.REPEAT_MODE_ONE
+                playWhenReady = false
+                prepare()
+            }
     }
 
     val countOverride = state.videoCountOverrides[video.id]
@@ -488,7 +501,7 @@ private fun VideoFeedItem(
     var pictureInPicturePlayback by remember(video.id) { mutableStateOf(false) }
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
-    var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
@@ -497,12 +510,6 @@ private fun VideoFeedItem(
     val productTitle = video.productTitle ?: video.product?.title
     val productPrice = video.productPrice ?: video.product?.price
     val productDiscount = video.product?.discountPercentage?.takeIf { it > 0 }
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val footerGuardHeight = when {
-        screenHeightDp <= 640 -> 132.dp
-        screenHeightDp >= 900 -> 176.dp
-        else -> 156.dp
-    }
     val soundLabel = video.soundTitle?.takeIf { it.isNotBlank() }
         ?: video.profile?.displayName?.takeIf { it.isNotBlank() }?.let { "Som original - $it" }
         ?: "Áudio original"
@@ -561,12 +568,9 @@ private fun VideoFeedItem(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val ratio = if (videoSize.height > 0) {
-                    videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio / videoSize.height.toFloat()
-                } else 0f
-                videoResizeMode = if (ratio in 0.50f..0.68f) {
-                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                } else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                // Feed curto deve ocupar a tela inteira. Mantém crop/zoom em qualquer
+                // proporção para não criar faixas pretas no meio da interface.
+                videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -868,16 +872,6 @@ private fun VideoFeedItem(
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                 )
             }
-        }
-
-        if (!cleanScreen) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(footerGuardHeight)
-                    .background(Color.Black),
-            )
         }
 
         AnimatedVisibility(
