@@ -87,14 +87,21 @@ export const Route = createFileRoute("/api/mobile/lives")({
             if (!live || !live.is_live) return Response.json({ ok: false, error: "live_not_active" }, { status: 404 });
             const uid = secureUid();
             const agora = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
-            const viewers = (live.viewers_count || 0) + 1;
-            await supabaseAdmin.from("lives").update({ viewers_count: viewers, peak_viewers: Math.max(live.peak_viewers || 0, viewers) }).eq("id", live.id);
-            return Response.json({ ok: true, live, ...agora, uid, channel: live.channel });
+            const { data: viewerResult, error: viewerError } = await (supabaseAdmin as any)
+              .rpc("adjust_live_viewers", { _live_id: live.id, _delta: 1 });
+            if (viewerError || !viewerResult?.ok) throw viewerError || new Error("live_not_active");
+            const updatedLive = {
+              ...live,
+              viewers_count: viewerResult.viewers_count,
+              peak_viewers: viewerResult.peak_viewers,
+            };
+            return Response.json({ ok: true, live: updatedLive, ...agora, uid, channel: live.channel });
           }
 
           if (payload.action === "leave") {
-            const { data: live } = await supabaseAdmin.from("lives").select("viewers_count").eq("id", payload.liveId).maybeSingle();
-            if (live) await supabaseAdmin.from("lives").update({ viewers_count: Math.max((live.viewers_count || 1) - 1, 0) }).eq("id", payload.liveId);
+            const { error } = await (supabaseAdmin as any)
+              .rpc("adjust_live_viewers", { _live_id: payload.liveId, _delta: -1 });
+            if (error) throw error;
             return Response.json({ ok: true });
           }
 
