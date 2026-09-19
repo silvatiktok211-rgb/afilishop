@@ -161,9 +161,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             startupRefresh = !hasStartupContent,
         )
 
-        // O splash nunca deve prender o usuário por causa de rede lenta.
+        // Com cache, a abertura continua rápida. Na primeira abertura sem cache,
+        // damos um pouco mais de tempo para a Home ficar realmente pronta antes de revelar.
         viewModelScope.launch {
-            delay(1_500)
+            delay(if (hasStartupContent) 1_500L else 2_500L)
             if (!_startupReady.value) {
                 _startupProgress.value = 100
                 _startupReady.value = true
