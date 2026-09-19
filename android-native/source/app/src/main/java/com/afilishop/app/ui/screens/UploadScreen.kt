@@ -217,15 +217,16 @@ fun UploadScreen(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            val type = context.contentResolver.getType(uri).orEmpty().lowercase()
+            val type = resolvePickedMediaType(context.contentResolver, uri)
             when {
                 type.startsWith("image/") -> useDraft(uri, type)
                 type.startsWith("video/") -> {
                     val error = validateVideo(context.contentResolver, uri)
-                    if (error == null) useDraft(uri, type.ifBlank { "video/mp4" })
+                    if (error == null) useDraft(uri, type)
                     else localMessage = error
                 }
-                else -> localMessage = "Escolha uma foto ou um vídeo válido."
+                else -> localMessage =
+                    "Não consegui reconhecer este arquivo como vídeo. Tente abrir o vídeo pela galeria e compartilhar com o AfiliShop."
             }
         }
     }
@@ -1171,6 +1172,44 @@ private fun DetailsStage(
     }
 }
 
+private val COMMON_VIDEO_EXTENSIONS = setOf(
+    "mp4", "m4v", "mov", "webm", "mkv", "3gp", "3g2", "ts", "mts", "m2ts",
+)
+
+private fun resolvePickedMediaType(resolver: ContentResolver, uri: Uri): String {
+    val reported = resolver.getType(uri).orEmpty().lowercase()
+    if (reported.startsWith("video/") || reported.startsWith("image/")) return reported
+
+    val displayName = resolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
+        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+    }.orEmpty()
+
+    val extension = displayName
+        .substringAfterLast('.', "")
+        .lowercase()
+        .takeIf(String::isNotBlank)
+        ?: uri.lastPathSegment
+            ?.substringAfterLast('.', "")
+            ?.lowercase()
+            .orEmpty()
+
+    if (extension in COMMON_VIDEO_EXTENSIONS) {
+        return MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(extension)
+            ?.takeIf { it.startsWith("video/") }
+            ?: "video/mp4"
+    }
+
+    return reported
+}
+
 private fun validateVideo(resolver: ContentResolver, uri: Uri): String? {
     val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         val index = cursor.getColumnIndex(OpenableColumns.SIZE)
@@ -1189,7 +1228,8 @@ private fun prepareVideoUpload(
     val validation = validateVideo(resolver, uri)
     if (validation != null) return validation
 
-    val contentType = resolver.getType(uri)?.lowercase()?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+    // PublishMediaComposer always produces a compatibility MP4 (H.264/AAC).
+    val contentType = "video/mp4"
     val extension = MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(contentType)
         ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
