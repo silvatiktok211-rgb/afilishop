@@ -15,6 +15,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -100,7 +101,9 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
 private val PublishOrange = Color(0xFFFF6A00)
@@ -148,6 +151,7 @@ fun UploadScreen(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
     var hasFlash by remember { mutableStateOf(false) }
+    var canSwitchCamera by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
@@ -250,35 +254,111 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(cameraGranted, lensFacing, previewView, stage) {
+    LaunchedEffect(cameraGranted, lensFacing, previewView, stage, captureMode) {
         val view = previewView ?: return@LaunchedEffect
         if (!cameraGranted || stage != PublishStage.CAPTURE) return@LaunchedEffect
 
-        val provider = ProcessCameraProvider.getInstance(context).get()
+        val provider = runCatching {
+            withContext(Dispatchers.IO) {
+                ProcessCameraProvider.getInstance(context).get()
+            }
+        }.getOrElse {
+            boundCamera = null
+            videoCapture = null
+            imageCapture = null
+            canSwitchCamera = false
+            localMessage = "Não foi possível iniciar a câmera neste aparelho."
+            return@LaunchedEffect
+        }
+
+        val hasBackCamera = runCatching {
+            provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+        }.getOrDefault(false)
+        val hasFrontCamera = runCatching {
+            provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+        }.getOrDefault(false)
+        canSwitchCamera = hasBackCamera && hasFrontCamera
+
+        val requestedSelector = if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+            CameraSelector.DEFAULT_FRONT_CAMERA
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+        val selector = when {
+            runCatching { provider.hasCamera(requestedSelector) }.getOrDefault(false) -> requestedSelector
+            hasBackCamera -> CameraSelector.DEFAULT_BACK_CAMERA
+            hasFrontCamera -> CameraSelector.DEFAULT_FRONT_CAMERA
+            else -> {
+                boundCamera = null
+                videoCapture = null
+                imageCapture = null
+                localMessage = "Este aparelho não disponibilizou uma câmera compatível."
+                return@LaunchedEffect
+            }
+        }
+
+        val selectedLens = if (selector == CameraSelector.DEFAULT_FRONT_CAMERA) {
+            CameraSelector.LENS_FACING_FRONT
+        } else {
+            CameraSelector.LENS_FACING_BACK
+        }
+        if (selectedLens != lensFacing) {
+            lensFacing = selectedLens
+            return@LaunchedEffect
+        }
+
         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-        val recorder = Recorder.Builder()
-            .setQualitySelector(QualitySelector.from(Quality.HD))
-            .build()
-        val video = VideoCapture.withOutput(recorder)
-        val photo = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .build()
-        val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        val photo = if (captureMode == CaptureMode.PHOTO) {
+            ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .build()
+        } else {
+            null
+        }
+        val video = if (captureMode == CaptureMode.VIDEO) {
+            val recorder = Recorder.Builder()
+                .setQualitySelector(
+                    QualitySelector.from(
+                        Quality.HD,
+                        FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
+                    ),
+                )
+                .build()
+            VideoCapture.withOutput(recorder)
+        } else {
+            null
+        }
 
         runCatching {
             provider.unbindAll()
-            val camera = provider.bindToLifecycle(lifecycleOwner, selector, preview, photo, video)
+            val camera = when (captureMode) {
+                CaptureMode.PHOTO -> provider.bindToLifecycle(
+                    lifecycleOwner,
+                    selector,
+                    preview,
+                    requireNotNull(photo),
+                )
+                CaptureMode.VIDEO -> provider.bindToLifecycle(
+                    lifecycleOwner,
+                    selector,
+                    preview,
+                    requireNotNull(video),
+                )
+            }
             boundCamera = camera
             hasFlash = camera.cameraInfo.hasFlashUnit()
             if (!hasFlash) flashMode = ImageCapture.FLASH_MODE_OFF
-            photo.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
+            photo?.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
             videoCapture = video
             imageCapture = photo
+            localMessage = null
         }.onFailure {
             boundCamera = null
+            videoCapture = null
+            imageCapture = null
             hasFlash = false
             flashMode = ImageCapture.FLASH_MODE_OFF
-            localMessage = "Não foi possível iniciar todos os recursos da câmera neste aparelho."
+            localMessage = "Não foi possível iniciar este modo da câmera neste aparelho."
         }
     }
 
@@ -333,6 +413,7 @@ fun UploadScreen(
             onCaptureMode = { captureMode = it },
             flashMode = flashMode,
             hasFlash = hasFlash,
+            canSwitchCamera = canSwitchCamera,
             onFlashMode = {
                 if (!isRecording && hasFlash) {
                     flashMode = when (captureMode) {
@@ -365,7 +446,7 @@ fun UploadScreen(
                 if (isRecording) activeRecording?.stop() else onBack()
             },
             onSwitchCamera = {
-                if (!isRecording) {
+                if (!isRecording && canSwitchCamera) {
                     runCatching { boundCamera?.cameraControl?.enableTorch(false) }
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                         CameraSelector.LENS_FACING_FRONT
@@ -539,6 +620,7 @@ private fun CaptureStage(
     onCaptureMode: (CaptureMode) -> Unit,
     flashMode: Int,
     hasFlash: Boolean,
+    canSwitchCamera: Boolean,
     onFlashMode: () -> Unit,
     isRecording: Boolean,
     recordingSeconds: Int,
@@ -618,7 +700,7 @@ private fun CaptureStage(
                             } else Color.White.copy(alpha = 0.35f),
                         )
                     }
-                    IconButton(onClick = onSwitchCamera, enabled = !isRecording) {
+                    IconButton(onClick = onSwitchCamera, enabled = canSwitchCamera && !isRecording) {
                         Icon(Icons.Default.Cameraswitch, "Trocar câmera", tint = Color.White)
                     }
                 }
