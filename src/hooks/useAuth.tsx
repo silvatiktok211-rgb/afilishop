@@ -30,6 +30,7 @@ type AuthCtx = {
   loading: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  getDashboardRoute: () => "/" | "/admin" | "/admin/conteudo";
 };
 
 const Ctx = createContext<AuthCtx>({
@@ -42,6 +43,7 @@ const Ctx = createContext<AuthCtx>({
   loading: true,
   signOut: async () => {},
   refreshProfile: async () => {},
+  getDashboardRoute: () => "/",
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -98,12 +100,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error("Auth: Error loading roles:", rolesError);
         }
 
+        // Authorization comes only from the protected user_roles table.
+        // profiles.role/is_admin are legacy presentation fields and must never
+        // grant privileged UI or routing access.
         const nextRoles = Array.from(
-          new Set([
-            ...((roleRows ?? []) as RoleRow[]).map((row) => row.role),
-            ...(p?.role ? [p.role] : []),
-            ...(p?.is_admin ? ["admin" as AppRole] : []),
-          ]),
+          new Set(((roleRows ?? []) as RoleRow[]).map((row) => row.role)),
         );
 
         setProfile(p);
@@ -220,27 +221,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id, signOut]);
 
-  const isAdmin = !!(
-    roles.includes("admin") ||
-    profile?.role === "admin" ||
-    profile?.is_admin === true
-  );
-  const isEditor = !!(roles.includes("editor") || profile?.role === "editor" || isAdmin);
-  const canManageProducts = !!(isAdmin || isEditor);
+  const isAdmin = roles.includes("admin");
+  const isEditor = roles.includes("editor") || isAdmin;
+  const canManageProducts = isAdmin || isEditor;
 
-  // New Routing Logic for specific requirements
-  const getDashboardRoute = useCallback(() => {
-    const role = profile?.role || "user";
-    console.log(`Auth: Routing for role ${role}`);
-    switch (role) {
-      case "admin":
-        return "/admin";
-      case "editor":
-        return "/admin/conteudo";
-      default:
-        return "/";
-    }
-  }, [profile]);
+  const getDashboardRoute = useCallback((): "/" | "/admin" | "/admin/conteudo" => {
+    if (roles.includes("admin")) return "/admin";
+    if (roles.includes("editor")) return "/admin/conteudo";
+    return "/";
+  }, [roles]);
 
   return (
     <Ctx.Provider
@@ -254,7 +243,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         signOut,
         refreshProfile,
-        // @ts-ignore - added to context
         getDashboardRoute,
       }}
     >
