@@ -1311,11 +1311,25 @@ class AfiliShopRepository(context: Context) {
         (this as? JsonPrimitive)?.contentOrNull
 
     suspend fun signOut() {
-        val userId = session?.user?.id
+        val currentSession = session
+        val userId = currentSession?.user?.id
         val pushToken = PushTokenStore.current(appContext) ?: PushTokenStore.pending(appContext)
         if (!userId.isNullOrBlank() && !pushToken.isNullOrBlank()) {
             runCatching { deletePushToken(userId, pushToken) }
         }
+
+        // Revoke the current refresh session at Supabase before removing the
+        // local encrypted copy. Network failure must never trap the user in a
+        // signed-in UI, so local cleanup still happens unconditionally.
+        currentSession?.accessToken?.takeIf(String::isNotBlank)?.let { token ->
+            runCatching {
+                client.post("$supabaseUrl/auth/v1/logout?scope=local") {
+                    header("apikey", anonKey)
+                    bearerAuth(token)
+                }
+            }
+        }
+
         session = null
         sessionStore.clear()
         PushTokenStore.clear(appContext)
