@@ -146,16 +146,23 @@ class AccountSettingsRepository(context: Context) {
             ),
         )
 
-        val blockedAccounts = blocks.map { block ->
-            val blockedProfile = getTable<BlockedProfileRow>(
+        val blockedIds = blocks.map { it.blockedId }.distinct()
+        val blockedProfiles = if (blockedIds.isEmpty()) {
+            emptyMap()
+        } else {
+            getTable<BlockedProfileRow>(
                 table = "profiles_public",
                 token = session.accessToken,
                 params = mapOf(
                     "select" to "id,display_name,avatar_url",
-                    "id" to "eq.${block.blockedId}",
-                    "limit" to "1",
+                    "id" to "in.(${blockedIds.joinToString(",")})",
+                    "limit" to blockedIds.size.coerceAtMost(100).toString(),
                 ),
-            ).firstOrNull()
+            ).associateBy { it.id }
+        }
+
+        val blockedAccounts = blocks.map { block ->
+            val blockedProfile = blockedProfiles[block.blockedId]
             BlockedAccount(
                 id = block.blockedId,
                 displayName = blockedProfile?.displayName?.trim().takeUnless { it.isNullOrBlank() }
