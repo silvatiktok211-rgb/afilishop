@@ -45,6 +45,7 @@ function AdminSettings() {
   const [uploadingSplash, setUploadingSplash] = useState(false);
   const [uploadingAppIcon, setUploadingAppIcon] = useState(false);
   const [uploadingAiAvatar, setUploadingAiAvatar] = useState(false);
+  const [savingAiAvatar, setSavingAiAvatar] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const bgRef = useRef<HTMLInputElement>(null);
   const splashRef = useRef<HTMLInputElement>(null);
@@ -160,6 +161,7 @@ function AdminSettings() {
           value: appIconUrl,
           updated_at: new Date().toISOString()
         }, { onConflict: 'key' }),
+        // Mantém o valor do avatar também no "Salvar tudo"; a troca dedicada acima já persiste imediatamente.
         supabase.from("site_settings").upsert({
           key: "ai_assistant_avatar_url",
           value: aiAvatarUrl,
@@ -270,18 +272,50 @@ function AdminSettings() {
     finally { setUploadingAppIcon(false); }
   };
 
+  const persistAiAvatar = async (url: string) => {
+    setSavingAiAvatar(true);
+    try {
+      const { error } = await supabase.from("site_settings").upsert({
+        key: "ai_assistant_avatar_url",
+        value: url,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "key" });
+      if (error) throw error;
+      setAiAvatarUrl(url);
+      toast.success(url ? "Foto da IA VIP aplicada no chat." : "Foto personalizada removida. O avatar padrão voltou.");
+    } finally {
+      setSavingAiAvatar(false);
+    }
+  };
+
   const handleAiAvatarUpload = async (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      toast.error("Selecione uma imagem (PNG/JPG/WEBP).");
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      toast.error("Use uma imagem PNG, JPG ou WEBP.");
       return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("A foto da IA deve ter no máximo 5MB.");
+      return;
+    }
+
     setUploadingAiAvatar(true);
     try {
       const url = await uploadToFolder(file, "ai-avatar");
-      setAiAvatarUrl(url);
-      toast.success("Avatar da IA enviado. Salve para aplicar.");
-    } catch (e: any) { toast.error(e.message); }
-    finally { setUploadingAiAvatar(false); }
+      await persistAiAvatar(url);
+      if (aiAvatarRef.current) aiAvatarRef.current.value = "";
+    } catch (e: any) {
+      toast.error(e?.message || "Não foi possível trocar a foto da IA.");
+    } finally {
+      setUploadingAiAvatar(false);
+    }
+  };
+
+  const restoreDefaultAiAvatar = async () => {
+    try {
+      await persistAiAvatar("");
+    } catch (e: any) {
+      toast.error(e?.message || "Não foi possível restaurar a foto padrão da IA.");
+    }
   };
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Carregando...</div>;
@@ -559,44 +593,78 @@ function AdminSettings() {
             )}
           </div>
 
-          <div className="space-y-3 mb-6 pb-6 border-b">
-            <Label className="flex items-center gap-2 text-base">
-              <Bot className="h-4 w-4" /> Avatar do Assistente IA (VIP)
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              Foto exibida no cabeçalho e nas mensagens do chat da IA. Recomendado quadrado (256x256+).
-              Se vazio, usa o ícone padrão.
-            </p>
+          <div className="space-y-4 mb-6 pb-6 border-b">
+            <div>
+              <Label className="flex items-center gap-2 text-base font-bold">
+                <Bot className="h-4 w-4" /> Foto de perfil da IA VIP
+              </Label>
+              <p className="text-xs text-muted-foreground mt-1">
+                Troque a foto que aparece no cabeçalho e ao lado de todas as mensagens da IA no aplicativo.
+                A alteração é salva na hora e não precisa recompilar o APK.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border bg-secondary/20 p-4">
+              <div className="flex items-center gap-4">
+                <div className="h-24 w-24 shrink-0 overflow-hidden rounded-full border-2 border-primary/40 bg-background shadow-sm flex items-center justify-center">
+                  {aiAvatarUrl ? (
+                    <img src={aiAvatarUrl} alt="Foto atual da IA VIP" className="h-full w-full object-cover" />
+                  ) : (
+                    <Bot className="h-10 w-10 text-primary" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">IA AfiliShop</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {aiAvatarUrl ? "Foto personalizada ativa" : "Usando o avatar padrão do aplicativo"}
+                  </p>
+                  <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Aplicada no chat VIP
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <input
               ref={aiAvatarRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={e => e.target.files?.[0] && handleAiAvatarUpload(e.target.files[0])}
             />
 
-            {aiAvatarUrl ? (
-              <div className="space-y-2">
-                <div className="rounded-xl border border-dashed p-4 bg-secondary/30 flex justify-center">
-                  <img src={aiAvatarUrl} alt="AI avatar" className="h-24 w-24 object-cover rounded-full shadow" />
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
-                    {uploadingAiAvatar ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
-                    Trocar avatar
-                  </Button>
-                  <Button variant="destructive" onClick={() => setAiAvatarUrl("")}>
-                    <Trash2 className="h-4 w-4 mr-2" /> Remover
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button variant="secondary" className="w-full rounded-xl border-2 border-dashed h-24" onClick={() => aiAvatarRef.current?.click()} disabled={uploadingAiAvatar}>
-                {uploadingAiAvatar ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 mr-2" />}
-                {uploadingAiAvatar ? "Enviando..." : "Upload do avatar da IA"}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button
+                type="button"
+                className="flex-1"
+                onClick={() => aiAvatarRef.current?.click()}
+                disabled={uploadingAiAvatar || savingAiAvatar}
+              >
+                {uploadingAiAvatar || savingAiAvatar ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                ) : (
+                  <Upload className="h-4 w-4 mr-2" />
+                )}
+                {uploadingAiAvatar ? "Enviando foto..." : savingAiAvatar ? "Aplicando..." : aiAvatarUrl ? "Trocar foto da IA" : "Escolher foto da IA"}
               </Button>
-            )}
+
+              {aiAvatarUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={restoreDefaultAiAvatar}
+                  disabled={uploadingAiAvatar || savingAiAvatar}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Restaurar padrão
+                </Button>
+              )}
+            </div>
+
+            <p className="text-[11px] text-muted-foreground">
+              Formatos aceitos: PNG, JPG e WEBP • até 5MB • recomendado 1:1 (quadrado).
+            </p>
           </div>
 
 
