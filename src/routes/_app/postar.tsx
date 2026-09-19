@@ -219,9 +219,11 @@ function PostarPage() {
         product_image: linkedProduct?.image_url ?? null,
         product_price: linkedProduct?.price ? Number(linkedProduct.price) : null,
       });
-      if (insertError) throw insertError;
-
-      if (insertError) throw insertError;
+      if (insertError) {
+        // Avoid leaving a public orphan in Storage when the DB publication fails.
+        await supabase.storage.from("videos").remove([path]).catch(() => undefined);
+        throw insertError;
+      }
 
       setProgress(100);
       toast.success("Vídeo publicado!");
@@ -296,13 +298,13 @@ function PostarPage() {
             <Button type="button" variant="ghost" onClick={() => inputRef.current?.click()} className="h-[292px] w-full flex-col gap-3 rounded-2xl bg-card text-primary hover:bg-accent/60 sm:h-[320px]">
               <span className="grid h-20 w-20 place-items-center rounded-full bg-primary/10 shadow-pop/20"><Upload className="h-9 w-9" strokeWidth={2.2} /></span>
               <span className="text-base font-bold text-foreground">Toque para selecionar um vídeo</span>
-              <span className="text-sm font-medium text-muted-foreground">MP4 <span className="text-primary">•</span> Vertical <span className="text-primary">•</span> até 100 MB</span>
+              <span className="text-sm font-medium text-muted-foreground">Vídeo <span className="text-primary">•</span> Vertical ou horizontal <span className="text-primary">•</span> até 500 MB</span>
             </Button>
           ) : (
             <div className="rounded-2xl bg-card p-3">
               <div className="grid grid-cols-[112px_minmax(0,1fr)_auto] items-center gap-3">
                 <div className="relative aspect-video overflow-hidden rounded-xl bg-foreground">
-                  <video src={preview} muted playsInline className="h-full w-full object-cover" />
+                  <video src={preview} muted playsInline className="h-full w-full object-contain" />
                   <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-foreground/75 px-1.5 py-0.5 text-[10px] font-semibold text-background"><Play className="h-2.5 w-2.5 fill-current" />{duration}</span>
                 </div>
                 <div className="min-w-0 text-left">
@@ -372,7 +374,7 @@ function PostarPage() {
           <div className="grid grid-cols-[minmax(0,1fr)_150px] items-center gap-4">
             <div><h2 className="text-base font-bold">Pré-visualização</h2><p className="mt-1 text-sm text-muted-foreground">Veja como seu vídeo aparecerá no feed</p></div>
             <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-foreground">
-              {preview ? <video src={preview} muted playsInline className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-primary"><Film className="h-8 w-8" /></div>}
+              {preview ? <video src={preview} muted playsInline className="h-full w-full object-contain" /> : <div className="grid h-full place-items-center text-primary"><Film className="h-8 w-8" /></div>}
               <div className="absolute inset-x-2 bottom-2"><p className="truncate text-xs font-bold text-background">{title || "Título do seu vídeo"}</p><p className="truncate text-[10px] text-background/80">@seuusuario</p></div>
               {showLikes && <span className="absolute right-2 top-2 rounded-full bg-foreground/70 px-2 py-1 text-[10px] font-semibold text-background">♥ 256</span>}
             </div>
