@@ -113,6 +113,11 @@ workflows:
           grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          grep -q 'R.drawable.afilishop_app_icon' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt
+          if grep -q 'afilishop_splash_art' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt; then
+            echo "ERRO: splash ainda referencia o WebP que causava crash no Android" >&2
+            exit 1
+          fi
 
       - name: Testes unitários
         script: |
