@@ -56,6 +56,7 @@ import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
+import com.afilishop.app.util.openHttpUrl
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
@@ -103,11 +104,7 @@ fun NotificationsScreen(
             return
         }
 
-        if (link.startsWith("http://") || link.startsWith("https://")) {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-            }
-        }
+        context.openHttpUrl(link)
     }
 
     Scaffold(
