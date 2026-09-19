@@ -501,7 +501,7 @@ private fun VideoFeedItem(
     var pictureInPicturePlayback by remember(video.id) { mutableStateOf(false) }
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
-    var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) }
+    var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
@@ -568,9 +568,10 @@ private fun VideoFeedItem(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                // Feed curto deve ocupar a tela inteira. Mantém crop/zoom em qualquer
-                // proporção para não criar faixas pretas no meio da interface.
-                videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                // Preserva 100% do quadro original. Vídeos verticais, quadrados e
+                // horizontais não são ampliados/cortados; o fundo desfocado completa
+                // a tela quando a proporção não coincide com a do aparelho.
+                videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
 
             override fun onTracksChanged(tracks: Tracks) {
