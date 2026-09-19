@@ -16,7 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.core.splashscreen.installSplashScreen
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.ui.AfiliShopApp
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = appViewModel,
                         initialIntent = incomingIntent,
                         onIntentConsumed = {
-                            setIntent(Intent(this, MainActivity::class.java))
+                            setIntent(Intent(this@MainActivity, MainActivity::class.java))
                             incomingIntent = null
                         },
                         themeMode = themeMode,
