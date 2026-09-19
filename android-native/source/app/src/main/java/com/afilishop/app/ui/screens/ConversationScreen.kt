@@ -230,6 +230,27 @@ fun ConversationScreen(
         }
     }
 
+    fun launchCameraCapture() {
+        val captures = File(context.cacheDir, "captures").apply { mkdirs() }
+        val file = File(captures, "chat-photo-" + System.currentTimeMillis() + ".jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            context.packageName + ".fileprovider",
+            file,
+        )
+        pendingCameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchCameraCapture()
+        else scope.launch {
+            snackbarHostState.showSnackbar("Permita a câmera para tirar uma foto no chat.")
+        }
+    }
+
     fun beginAudioRecording() {
         if (recording || uploading) return
         runCatching {
@@ -709,15 +730,16 @@ fun ConversationScreen(
                                 }
                                 IconButton(
                                     onClick = {
-                                        val captures = File(context.cacheDir, "captures").apply { mkdirs() }
-                                        val file = File(captures, "chat-photo-" + System.currentTimeMillis() + ".jpg")
-                                        val uri = FileProvider.getUriForFile(
-                                            context,
-                                            context.packageName + ".fileprovider",
-                                            file,
-                                        )
-                                        pendingCameraUri = uri
-                                        cameraLauncher.launch(uri)
+                                        if (
+                                            ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.CAMERA,
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            launchCameraCapture()
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
                                     },
                                     enabled = canSend && !sending && !uploading,
                                 ) {
