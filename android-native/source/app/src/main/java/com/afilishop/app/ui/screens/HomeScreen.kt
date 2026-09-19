@@ -109,6 +109,7 @@ import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
+import com.afilishop.app.util.openHttpUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -204,9 +205,7 @@ fun HomeScreen(
             onProduct(product.id)
         } else {
             viewModel.recordProductClick(product.id)
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href)))
-            }.onFailure { onProduct(product.id) }
+            if (!context.openHttpUrl(href)) onProduct(product.id)
         }
     }
 
