@@ -65,10 +65,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.localStorage.clear();
       window.sessionStorage.clear();
 
-      // Fire and forget or quick wait
-      supabase.auth.signOut().catch((err) => console.error("SignOut error:", err));
+      // Normal logout ends only this browser session. A separate
+      // "logout all devices" action must be explicit because global sign-out
+      // revokes refresh sessions on the user's other devices too.
+      await supabase.auth
+        .signOut({ scope: "local" })
+        .catch((err) => console.error("SignOut error:", err));
 
-      // Instant redirect
       window.location.replace("/login");
     } catch (err) {
       console.error("Auth: SignOut error:", err);
