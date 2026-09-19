@@ -510,22 +510,24 @@ jobs:
         run: |
           set -euo pipefail
           apk="$(find app/build/outputs/apk/preview -maxdepth 1 -name '*.apk' -print -quit)"
-          asset="AfiliShop-Final-v1.4.10.apk"
-          tag="android-native-v1.4.10"
+          version="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle | head -n 1)"
+          test -n "$version"
+          asset="AfiliShop-Final-v$version.apk"
+          tag="android-native-v$version"
           cp "$apk" "$asset"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset#AfiliShop Android v1.4.10 preview" --clobber
+            gh release upload "$tag" "$asset#AfiliShop Android v$version preview" --clobber
           else
-            gh release create "$tag" "$asset#AfiliShop Android v1.4.10 preview" \
-              --title "AfiliShop Android v1.4.10" \
+            gh release create "$tag" "$asset#AfiliShop Android v$version preview" \
+              --title "AfiliShop Android v$version" \
               --target "$GITHUB_SHA" \
-              --notes "Cliente Android com gravações idempotentes e confirmação de curtidas e salvos no servidor. A falha SQL das notificações depende da aplicação de 20260909180000_fix_video_engagement_notification_columns.sql no backend existente; este APK não aplica migrações. Pacote de teste com.afilishop.app.debug, versão 1.4.10." \
+              --notes "Build Android nativo validado pelo workflow atual. Pacote de teste com.afilishop.app.debug; este workflow não aplica migrations do Supabase." \
               --prerelease
           fi
 
           asset_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-Final-v1.4.10.apk") | .id')"
+            --jq ".assets[] | select(.name == \"$asset\") | .id")"
           test -n "$asset_id"
           headers="$(mktemp)"
           curl --silent --show-error --dump-header "$headers" --output /dev/null \
@@ -541,7 +543,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: afilishop-native-v1.4.10-preview
+          name: afilishop-native-preview
           path: android-native/source/app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
           retention-days: 1
