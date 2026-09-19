@@ -194,10 +194,19 @@ fun UploadScreen(
         }
     }
 
-    fun clearLocalDraft() {
-        runCatching {
-            selectedUri?.takeIf { it.scheme == "file" }?.path?.let(::File)?.delete()
+    fun deleteOwnedDraftFile(uri: Uri?) {
+        if (uri?.scheme != "file") return
+        val file = uri.path?.let(::File) ?: return
+        val ownedPrefix = file.name.startsWith("afilishop_photo_") ||
+            file.name.startsWith("afilishop_record_") ||
+            file.name.startsWith("afilishop_publish_")
+        if (file.parentFile == context.cacheDir && ownedPrefix) {
+            runCatching { file.delete() }
         }
+    }
+
+    fun clearLocalDraft() {
+        deleteOwnedDraftFile(selectedUri)
         selectedUri = null
         selectedMimeType = "video/mp4"
         selectedSound = null
@@ -213,6 +222,7 @@ fun UploadScreen(
     }
 
     fun useDraft(uri: Uri, mimeType: String) {
+        if (selectedUri != uri) deleteOwnedDraftFile(selectedUri)
         selectedUri = uri
         selectedMimeType = mimeType
         showSounds = false
@@ -401,6 +411,8 @@ fun UploadScreen(
 
     LaunchedEffect(state.publishMessage) {
         if (state.publishMessage == "Publicação criada.") {
+            deleteOwnedDraftFile(selectedUri)
+            selectedUri = null
             delay(450)
             onPublished()
         }
@@ -481,6 +493,7 @@ fun UploadScreen(
                             }
 
                             override fun onError(exception: ImageCaptureException) {
+                                runCatching { file.delete() }
                                 localMessage = "Não foi possível tirar a foto. Tente novamente."
                             }
                         },
@@ -506,6 +519,7 @@ fun UploadScreen(
                                 if (!event.hasError()) {
                                     useDraft(Uri.fromFile(file), "video/mp4")
                                 } else {
+                                    runCatching { file.delete() }
                                     localMessage = "A gravação não pôde ser concluída. Tente novamente."
                                 }
                             }
