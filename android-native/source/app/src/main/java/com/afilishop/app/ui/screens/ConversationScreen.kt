@@ -106,6 +106,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
@@ -147,6 +150,7 @@ fun ConversationScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val chatPrefs = remember {
         context.getSharedPreferences("afilishop_chat_preferences", Context.MODE_PRIVATE)
     }
@@ -176,6 +180,7 @@ fun ConversationScreen(
     }
 
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
@@ -186,10 +191,17 @@ fun ConversationScreen(
         }
     }
 
-    val sendAttachment: (Uri, String, String, String) -> Unit = { uri, mime, type, ext ->
-        if (!uploading) {
-            uploading = true
-            scope.launch {
+    fun sendAttachment(
+        uri: Uri,
+        mime: String,
+        type: String,
+        ext: String,
+        cleanup: () -> Unit = {},
+    ) {
+        if (uploading) return
+        uploading = true
+        scope.launch {
+            try {
                 repository.sendAttachment(
                     conversationId = conversationId,
                     contentUri = uri,
@@ -202,6 +214,8 @@ fun ConversationScreen(
                 }.onFailure {
                     snackbarHostState.showSnackbar(it.message ?: "Não foi possível enviar o arquivo.")
                 }
+            } finally {
+                cleanup()
                 uploading = false
             }
         }
@@ -222,9 +236,15 @@ fun ConversationScreen(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
         val uri = pendingCameraUri
+        val file = pendingCameraFile
         pendingCameraUri = null
-        if (success && uri != null) {
-            sendAttachment(uri, "image/jpeg", "image", "jpg")
+        pendingCameraFile = null
+        if (success && uri != null && file != null) {
+            sendAttachment(uri, "image/jpeg", "image", "jpg") {
+                runCatching { file.delete() }
+            }
+        } else {
+            runCatching { file?.delete() }
         }
     }
 
@@ -237,6 +257,7 @@ fun ConversationScreen(
             file,
         )
         pendingCameraUri = uri
+        pendingCameraFile = file
         cameraLauncher.launch(uri)
     }
 
@@ -297,7 +318,9 @@ fun ConversationScreen(
             context.packageName + ".fileprovider",
             file,
         )
-        sendAttachment(uri, "audio/mp4", "audio", "m4a")
+        sendAttachment(uri, "audio/mp4", "audio", "m4a") {
+            runCatching { file.delete() }
+        }
     }
 
     val sendText: () -> Unit = {
@@ -324,19 +347,23 @@ fun ConversationScreen(
                 runCatching { recorder?.stop() }
             }
             runCatching { recorder?.release() }
+            runCatching { recordingFile?.delete() }
+            runCatching { pendingCameraFile?.delete() }
             repository.close()
         }
     }
 
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, lifecycleOwner) {
         currentUserId = repository.currentUserId()
-        repository.touchLastSeen()
-        while (true) {
-            conversation = repository.loadConversation(conversationId)
-            messages = repository.loadMessages(conversationId)
-            repository.markRead(conversationId)
-            loading = false
-            delay(3_000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repository.touchLastSeen()
+            while (true) {
+                conversation = repository.loadConversation(conversationId)
+                messages = repository.loadMessages(conversationId)
+                repository.markRead(conversationId)
+                loading = false
+                delay(3_000)
+            }
         }
     }
 
