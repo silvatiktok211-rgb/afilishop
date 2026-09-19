@@ -124,6 +124,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
+    private val _startupReady = MutableStateFlow(false)
+    val startupReady: StateFlow<Boolean> = _startupReady.asStateFlow()
+
     init {
         val startupHome = repository.startupHome()
         val startupVideos = repository.startupVideos()
@@ -138,9 +141,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 home = startupHome,
                 videos = startupVideos,
             )
+            _startupReady.value = true
         }
         restoreSession()
-        refresh()
+        refresh(showLoading = !hasStartupContent)
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -210,15 +214,33 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun refresh() {
+    fun refresh(showLoading: Boolean = true) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-            val (home, videos) = coroutineScope {
-                val homeRequest = async { repository.loadHome() }
-                val videosRequest = async { repository.loadVideos() }
-                homeRequest.await() to videosRequest.await()
+            if (showLoading) {
+                _uiState.update { it.copy(isLoading = true, error = null) }
+            } else {
+                _uiState.update { it.copy(error = null) }
             }
-            _uiState.update { it.copy(isLoading = false, home = home, videos = videos) }
+
+            try {
+                val (home, videos) = coroutineScope {
+                    val homeRequest = async { repository.loadHome() }
+                    val videosRequest = async { repository.loadVideos() }
+                    homeRequest.await() to videosRequest.await()
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        home = home,
+                        videos = videos,
+                    )
+                }
+            } finally {
+                _startupReady.value = true
+                if (_uiState.value.isLoading) {
+                    _uiState.update { it.copy(isLoading = false) }
+                }
+            }
         }
     }
 

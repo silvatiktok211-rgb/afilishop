@@ -8,4 +8,10 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+
+    <style name="Theme.AfiliShop.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/afili_icon_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/afilishop_app_icon</item>
+        <item name="postSplashScreenTheme">@style/Theme.AfiliShop</item>
+    </style>
 </resources>
