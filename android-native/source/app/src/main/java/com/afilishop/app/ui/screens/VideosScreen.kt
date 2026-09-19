@@ -1,11 +1,13 @@
 package com.afilishop.app.ui.screens
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.util.Rational
 import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
@@ -457,6 +459,9 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val lowRamDevice = remember(context) {
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+    }
     val player = remember(video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -734,20 +739,25 @@ private fun VideoFeedItem(
             .background(Color.Black)
 
     ) {
-        AsyncImage(
-            model = video.thumbnailUrl ?: video.videoUrl,
-            contentDescription = null,
-            modifier = Modifier
+        if (!lowRamDevice) {
+            val backdropModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     scaleX = 1.16f
                     scaleY = 1.16f
                 }
-                .blur(28.dp),
-            contentScale = ContentScale.Crop,
-            alpha = 0.54f,
-        )
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
+                .let { base ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) base.blur(28.dp) else base
+                }
+            AsyncImage(
+                model = video.thumbnailUrl ?: video.videoUrl,
+                contentDescription = null,
+                modifier = backdropModifier,
+                contentScale = ContentScale.Crop,
+                alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.54f else 0.30f,
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
+        }
 
         AndroidView(
             factory = {
