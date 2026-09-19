@@ -69,6 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.R
 import com.afilishop.app.data.VipAiActionResponse
@@ -108,6 +111,7 @@ fun VipAssistantScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { VipAssistantRepository(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val listState = rememberLazyListState()
@@ -344,18 +348,20 @@ fun VipAssistantScreen(
         repository.usage().onSuccess { usage = it.usage }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            repository.config().onSuccess { result ->
-                result.config?.let { fresh ->
-                    val wasEnabled = assistantConfig.enabled
-                    assistantConfig = fresh
-                    if (wasEnabled && !fresh.enabled) {
-                        pushAssistant(fresh.statusMessage.ifBlank { "Assistente temporariamente em manutenção." })
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                repository.config().onSuccess { result ->
+                    result.config?.let { fresh ->
+                        val wasEnabled = assistantConfig.enabled
+                        assistantConfig = fresh
+                        if (wasEnabled && !fresh.enabled) {
+                            pushAssistant(fresh.statusMessage.ifBlank { "Assistente temporariamente em manutenção." })
+                        }
                     }
                 }
+                delay(30_000)
             }
-            delay(30_000)
         }
     }
 
