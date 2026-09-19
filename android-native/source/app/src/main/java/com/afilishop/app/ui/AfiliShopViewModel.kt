@@ -1,6 +1,7 @@
 package com.afilishop.app.ui
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
@@ -127,6 +128,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val _startupReady = MutableStateFlow(false)
     val startupReady: StateFlow<Boolean> = _startupReady.asStateFlow()
 
+    private val _startupProgress = MutableStateFlow(10)
+    val startupProgress: StateFlow<Int> = _startupProgress.asStateFlow()
+
+    private val startupStartedAt = SystemClock.elapsedRealtime()
+    private var startupSessionComplete = false
+    private var startupContentComplete = false
+    private var startupFinishing = false
+
     init {
         val startupHome = repository.startupHome()
         val startupVideos = repository.startupVideos()
@@ -135,16 +144,58 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             startupHome.categories.isNotEmpty() ||
             startupHome.banners.isNotEmpty() ||
             startupVideos.isNotEmpty()
+
         if (hasStartupContent) {
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 home = startupHome,
                 videos = startupVideos,
             )
+            startupContentComplete = true
+            advanceStartupProgress(35)
+        }
+
+        restoreSession(startupRestore = true)
+        refresh(
+            showLoading = !hasStartupContent,
+            startupRefresh = !hasStartupContent,
+        )
+
+        // Com cache, a abertura continua rápida. Na primeira abertura sem cache,
+        // damos um pouco mais de tempo para a Home ficar realmente pronta antes de revelar.
+        viewModelScope.launch {
+            delay(if (hasStartupContent) 1_500L else 2_500L)
+            if (!_startupReady.value) {
+                _startupProgress.value = 100
+                _startupReady.value = true
+            }
+        }
+    }
+
+    private fun advanceStartupProgress(target: Int) {
+        if (target > _startupProgress.value) {
+            _startupProgress.value = target.coerceIn(0, 100)
+        }
+    }
+
+    private fun finishStartupIfReady() {
+        if (
+            startupFinishing ||
+            _startupReady.value ||
+            !startupSessionComplete ||
+            !startupContentComplete
+        ) return
+
+        startupFinishing = true
+        viewModelScope.launch {
+            advanceStartupProgress(90)
+            val elapsed = SystemClock.elapsedRealtime() - startupStartedAt
+            val remainingMinimum = (600L - elapsed).coerceAtLeast(0L)
+            if (remainingMinimum > 0L) delay(remainingMinimum)
+            _startupProgress.value = 100
+            delay(90)
             _startupReady.value = true
         }
-        restoreSession()
-        refresh(showLoading = !hasStartupContent)
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -204,17 +255,28 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun restoreSession() {
+    fun restoreSession(startupRestore: Boolean = false) {
         viewModelScope.launch {
-            val session = repository.synchronizeSession()
-            if (session?.user != null) {
-                _uiState.update { it.copy(user = session.user) }
-                loadAccountData()
+            try {
+                val session = repository.synchronizeSession()
+                if (session?.user != null) {
+                    _uiState.update { it.copy(user = session.user) }
+                    loadAccountData()
+                }
+            } finally {
+                if (startupRestore) {
+                    startupSessionComplete = true
+                    advanceStartupProgress(55)
+                    finishStartupIfReady()
+                }
             }
         }
     }
 
-    fun refresh(showLoading: Boolean = true) {
+    fun refresh(
+        showLoading: Boolean = true,
+        startupRefresh: Boolean = false,
+    ) {
         viewModelScope.launch {
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, error = null) }
@@ -236,7 +298,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             } finally {
-                _startupReady.value = true
+                if (startupRefresh) {
+                    startupContentComplete = true
+                    advanceStartupProgress(85)
+                    finishStartupIfReady()
+                }
                 if (_uiState.value.isLoading) {
                     _uiState.update { it.copy(isLoading = false) }
                 }

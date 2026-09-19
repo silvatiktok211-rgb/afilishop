@@ -486,9 +486,25 @@ jobs:
                   raise SystemExit(f"Saved videos screen is missing {marker}")
 
           splash_source = (screens_dir / "NativeSplashScreen.kt").read_text()
+          main_source = pathlib.Path("app/src/main/java/com/afilishop/app/MainActivity.kt").read_text()
+          splash_art = pathlib.Path("app/src/main/res/drawable-nodpi/afilishop_splash_art.webp")
           icon_source = pathlib.Path("app/src/main/res/drawable-nodpi/afilishop_app_icon.png")
-          if "R.drawable.afilishop_app_icon" not in splash_source:
-              raise SystemExit("Native splash does not use the approved AfiliShop icon")
+          for marker in (
+              "R.drawable.afilishop_splash_art",
+              "startupLabel",
+              "CARREGANDO SUA EXPERIÊNCIA",
+              "animatedProgress",
+          ):
+              if marker not in splash_source:
+                  raise SystemExit(f"Adaptive startup splash is missing {marker}")
+          for marker in ("startupProgress", "NativeSplashScreen(progress = startupProgress)"):
+              if marker not in main_source:
+                  raise SystemExit(f"MainActivity is not driving real splash progress: {marker}")
+          for marker in ("startupProgress", "startupSessionComplete", "startupContentComplete"):
+              if marker not in view_model_source:
+                  raise SystemExit(f"Startup readiness flow is missing {marker}")
+          if not splash_art.is_file() or splash_art.stat().st_size < 40_000:
+              raise SystemExit("Adaptive AfiliShop splash artwork is missing or too small")
           if not icon_source.is_file() or icon_source.stat().st_size < 20_000:
               raise SystemExit("Approved AfiliShop launcher artwork is missing or empty")
 
