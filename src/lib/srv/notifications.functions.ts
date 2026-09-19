@@ -255,26 +255,32 @@ export const setUserRole = createServerFn({ method: "POST" })
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    await admin.from("user_roles").delete().eq("user_id", data.userId);
-    if (data.role !== "user") {
-      const { error } = await admin
-        .from("user_roles")
-        .insert({ user_id: data.userId, role: data.role });
-      if (error) throw new Error(error.message);
-    } else {
-      await admin
-        .from("user_roles")
-        .insert({ user_id: data.userId, role: "user" });
-    }
+    // Insert the requested role before removing stale roles so a transient
+    // failure cannot leave the account without any authorization row.
+    const { error: upsertError } = await admin
+      .from("user_roles")
+      .upsert(
+        { user_id: data.userId, role: data.role },
+        { onConflict: "user_id,role" },
+      );
+    if (upsertError) throw new Error("Não foi possível atualizar a permissão.");
 
-    // Also update profiles table for consistency
-    await admin
+    const { error: cleanupError } = await admin
+      .from("user_roles")
+      .delete()
+      .eq("user_id", data.userId)
+      .neq("role", data.role);
+    if (cleanupError) throw new Error("Não foi possível concluir a atualização da permissão.");
+
+    // Legacy profile fields are kept synchronized for presentation only.
+    const { error: profileError } = await admin
       .from("profiles")
       .update({
         role: data.role,
         is_admin: data.role === "admin",
       })
       .eq("id", data.userId);
+    if (profileError) throw new Error("Permissão alterada, mas o perfil legado não foi sincronizado.");
     return { ok: true };
   });
 
@@ -362,9 +368,9 @@ export const listUsersWithRoles = createServerFn({ method: "GET" })
 
     return {
       users: (profiles ?? []).map((p) => {
+        // user_roles is the sole authorization source. Legacy profile fields
+        // are deliberately not promoted back into the effective roles list.
         const pRoles = rolesByUser.get(p.id) ?? [];
-        if (p.role && !pRoles.includes(p.role)) pRoles.push(p.role);
-        if (p.is_admin && !pRoles.includes("admin")) pRoles.push("admin");
 
         return {
           id: p.id,
