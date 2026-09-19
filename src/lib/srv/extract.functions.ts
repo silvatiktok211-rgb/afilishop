@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 import { fetchMLProduct } from "./ml.functions";
+import { isSafePublicHttpUrl } from "@/lib/public-url-safety";
 
 const inputSchema = z.object({
   url: z.string().trim().url().max(2048),
@@ -525,47 +526,80 @@ function storeSpecific(html: string, store: string | null): Partial<LdOut> {
 }
 
 async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string } | { error: string }> {
-  console.log(`[Extract] Fetching URL: ${url}`);
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
+  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  const maxBytes = 5 * 1024 * 1024;
+  let current = url;
 
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: "follow",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-        "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache",
-        "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-        "Sec-Ch-Ua-Mobile": "?0",
-        "Sec-Ch-Ua-Platform": '"Windows"',
-        "Sec-Fetch-Dest": "document",
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-Site": "none",
-        "Sec-Fetch-User": "?1",
-      },
-    });
-    
-    clearTimeout(timeoutId);
-    
-    if (!res.ok) {
-      console.error(`[Extract] Fetch failed with status ${res.status} for ${url}`);
-      return { error: `Erro de conexão (${res.status}). O site pode estar bloqueando o acesso automatizado.` };
+    for (let redirects = 0; redirects <= 5; redirects += 1) {
+      if (!isSafePublicHttpUrl(current)) {
+        return { error: "Este endereço não pode ser acessado pelo extrator." };
+      }
+
+      const safeHost = new URL(current).hostname;
+      console.log(`[Extract] Fetching public host: ${safeHost}`);
+      const res = await fetch(current, {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+        },
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) return { error: "Redirecionamento inválido." };
+        const next = new URL(location, current).toString();
+        if (!isSafePublicHttpUrl(next)) {
+          return { error: "O redirecionamento do site apontou para um endereço bloqueado." };
+        }
+        current = next;
+        continue;
+      }
+
+      if (!res.ok) {
+        console.error(`[Extract] Fetch failed with status ${res.status} for host ${safeHost}`);
+        return { error: `Erro de conexão (${res.status}). O site pode estar bloqueando o acesso automatizado.` };
+      }
+
+      const declaredLength = Number(res.headers.get("content-length") || 0);
+      if (declaredLength > maxBytes) {
+        return { error: "A página retornada é grande demais para extração segura." };
+      }
+
+      if (!res.body) return { error: "O site não retornou conteúdo." };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let html = "";
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > maxBytes) {
+          await reader.cancel();
+          return { error: "A página retornada é grande demais para extração segura." };
+        }
+        html += decoder.decode(value, { stream: true });
+      }
+      html += decoder.decode();
+
+      console.log(`[Extract] Successfully fetched ${received} bytes from public host ${safeHost}`);
+      return { html, finalUrl: current };
     }
-    
-    const html = await res.text();
-    console.log(`[Extract] Successfully fetched ${html.length} bytes from ${url}`);
-    return { html, finalUrl: res.url || url };
+
+    return { error: "O site redirecionou vezes demais." };
   } catch (e) {
-    clearTimeout(timeoutId);
     if (e instanceof Error && e.name === "AbortError") {
-       return { error: "O site demorou muito para responder. Tente novamente ou use o link direto do produto." };
+      return { error: "O site demorou muito para responder. Tente novamente ou use o link direto do produto." };
     }
-    console.error(`[Extract] Exception fetching ${url}:`, e);
-    return { error: e instanceof Error ? e.message : "Erro de conexão desconhecido" };
+    console.error("[Extract] Public URL fetch failed:", e instanceof Error ? e.name : "unknown_error");
+    return { error: "Não foi possível acessar esse endereço agora." };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
