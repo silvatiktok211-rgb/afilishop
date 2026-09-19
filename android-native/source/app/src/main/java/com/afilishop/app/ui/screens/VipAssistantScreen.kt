@@ -67,6 +67,7 @@ import com.afilishop.app.data.VipAiSearchResponse
 import com.afilishop.app.data.VipAiUsage
 import com.afilishop.app.data.VipAssistantConfig
 import com.afilishop.app.data.VipAssistantRepository
+import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
@@ -109,13 +110,15 @@ fun VipAssistantScreen(
     var affiliateValidated by remember { mutableStateOf(false) }
     var publishedSlot by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var firstName by remember { mutableStateOf<String?>(null) }
+    var lastMercadoLivreLink by remember { mutableStateOf("") }
     var messages by remember {
         mutableStateOf(
             listOf(
                 VipChatMessage(
                     id = System.nanoTime(),
                     assistant = true,
-                    text = greetingForDevice(),
+                    text = greetingForDevice(null),
                 ),
             ),
         )
@@ -140,11 +143,12 @@ fun VipAssistantScreen(
         affiliateValidated = false
         publishedSlot = null
         query = ""
+        lastMercadoLivreLink = ""
         messages = listOf(
             VipChatMessage(
                 id = System.nanoTime(),
                 assistant = true,
-                text = greetingForDevice(),
+                text = greetingForDevice(firstName),
             ),
         )
     }
@@ -152,10 +156,22 @@ fun VipAssistantScreen(
     fun runSearch(text: String = query, expand: Boolean = false) {
         val term = text.trim()
         if (term.length < 2 || loading || !assistantConfig.enabled) return
+
         if (!expand) {
             pushUser(term)
             query = ""
+
+            conversationalReply(term, firstName)?.let { reply ->
+                pushAssistant(reply)
+                return
+            }
         }
+
+        val directLink = looksLikeMercadoLivreLink(term)
+        if (!expand) {
+            lastMercadoLivreLink = if (directLink) term else ""
+        }
+
         loading = true
         scope.launch {
             repository.search(term, expand)
@@ -171,13 +187,17 @@ fun VipAssistantScreen(
                         publishedSlot = null
                     }
                     pushAssistant(
-                        it.message?.takeIf(String::isNotBlank)
-                            ?: if (it.results.isEmpty()) "Não encontrei uma opção exata. Tente detalhar mais o produto."
-                            else "Encontrei ${it.results.size} opções. Escolha a que você quer publicar.",
+                        smartSearchMessage(
+                            response = it,
+                            usedDirectLink = directLink || it.directLink,
+                        ),
                     )
                 }
                 .onFailure {
-                    pushAssistant(it.message ?: "Não consegui pesquisar agora. Tente novamente.")
+                    pushAssistant(
+                        it.message
+                            ?: "Não consegui pesquisar agora. Se você tiver o link de afiliado do Mercado Livre, pode colar aqui e tentar novamente.",
+                    )
                 }
             loading = false
         }
@@ -200,7 +220,16 @@ fun VipAssistantScreen(
                             .onSuccess { detail ->
                                 productDetail = detail
                                 usage = detail.usage ?: usage
-                                pushAssistant("Ótima escolha! Agora cole o link de afiliado deste produto para eu validar.")
+                                if (lastMercadoLivreLink.isNotBlank()) {
+                                    affiliateUrl = lastMercadoLivreLink.take(2_048)
+                                    pushAssistant(
+                                        "Encontrei os detalhes desse anúncio. Como você já me enviou um link do Mercado Livre, deixei ele preenchido abaixo. Toque em validar para eu conferir se corresponde ao produto escolhido.",
+                                    )
+                                } else {
+                                    pushAssistant(
+                                        "Ótima escolha! Para eu confirmar o anúncio correto e manter seu rastreamento, cole agora o link de afiliado deste mesmo produto no Mercado Livre.",
+                                    )
+                                }
                             }
                             .onFailure {
                                 pushAssistant(it.message ?: "Não consegui confirmar os detalhes desse produto.")
@@ -226,7 +255,14 @@ fun VipAssistantScreen(
                     affiliateValidated = it.verified == true || it.affiliateVerified == true || it.ok
                     usage = it.usage ?: usage
                     if (affiliateValidated) {
-                        pushAssistant("Link validado. Está tudo pronto para publicar o produto na sua vitrine.")
+                        pushAssistant(
+                            if (it.verified == true || it.affiliateVerified == true) {
+                                "Perfeito! O link corresponde ao produto selecionado. Está tudo pronto para publicar na sua vitrine."
+                            } else {
+                                it.message
+                                    ?: "Recebi o link. Ele foi aceito, mas confira se é realmente o seu link de afiliado antes de publicar."
+                            },
+                        )
                     } else {
                         pushAssistant(it.message ?: "O link foi recebido, mas precisa ser conferido antes de publicar.")
                     }
@@ -279,6 +315,16 @@ fun VipAssistantScreen(
     }
 
     LaunchedEffect(Unit) {
+        firstName = repository.currentUserFirstName()
+        if (messages.size == 1 && response == null && selectedProduct == null) {
+            messages = listOf(
+                VipChatMessage(
+                    id = System.nanoTime(),
+                    assistant = true,
+                    text = greetingForDevice(firstName),
+                ),
+            )
+        }
         repository.usage().onSuccess { usage = it.usage }
     }
 
@@ -331,11 +377,11 @@ fun VipAssistantScreen(
                 enabled = assistantConfig.enabled && !loading,
                 loading = loading,
                 query = query,
-                onQueryChange = { query = it.take(250) },
+                onQueryChange = { query = it.take(2_048) },
                 selectedProduct = selectedProduct,
                 affiliateUrl = affiliateUrl,
                 onAffiliateUrlChange = {
-                    affiliateUrl = it.take(700)
+                    affiliateUrl = it.take(2_048)
                     affiliateValidated = false
                 },
                 affiliateValidated = affiliateValidated,
@@ -349,7 +395,7 @@ fun VipAssistantScreen(
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
                     if (pasted.isNotBlank()) {
-                        affiliateUrl = pasted.take(700)
+                        affiliateUrl = pasted.take(2_048)
                         affiliateValidated = false
                     }
                 },
@@ -598,7 +644,7 @@ private fun WelcomeCard(
                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
             )
             Text(
-                "${assistantName.ifBlank { "Assistente VIP" }} encontra produtos do Mercado Livre, confere os dados e ajuda você a publicar na vitrine.",
+                "${assistantName.ifBlank { "Assistente VIP" }} encontra produtos do Mercado Livre e ajuda você a publicar. Para maior precisão, cole o link de afiliado do produto; se não tiver, pesquise pelo nome.",
                 color = VipMuted,
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
             )
@@ -949,7 +995,7 @@ private fun VipComposer(
                         value = query,
                         onValueChange = onQueryChange,
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text(if (enabled) "O que você quer publicar?" else "Assistente em manutenção") },
+                        placeholder = { Text(if (enabled) "Nome do produto ou link do Mercado Livre" else "Assistente em manutenção") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true,
                         enabled = enabled,
@@ -968,13 +1014,80 @@ private fun VipComposer(
     }
 }
 
-private fun greetingForDevice(): String {
+private fun greetingForDevice(firstName: String?): String {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when (hour) {
-        in 5..11 -> "Bom dia! O que vamos publicar hoje?"
-        in 12..17 -> "Boa tarde! O que vamos publicar hoje?"
-        else -> "Boa noite! O que vamos publicar hoje?"
+    val greeting = when (hour) {
+        in 5..11 -> "Bom dia"
+        in 12..17 -> "Boa tarde"
+        else -> "Boa noite"
     }
+    val name = firstName?.trim()?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
+    return "$greeting$name 👋 Como posso te ajudar hoje? Se você já tiver o link de afiliado do Mercado Livre, cole aqui — com ele eu consigo encontrar o anúncio exato com mais precisão. Se não tiver, me diga o nome do produto."
+}
+
+private fun normalizeAssistantInput(value: String): String {
+    return Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale("pt", "BR"))
+        .replace(Regex("[^a-z0-9\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
+private fun conversationalReply(value: String, firstName: String?): String? {
+    val text = normalizeAssistantInput(value)
+    val name = firstName?.trim()?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
+
+    return when (text) {
+        "oi", "ola", "opa", "bom dia", "boa tarde", "boa noite", "e ai" ->
+            greetingForDevice(firstName)
+        "tudo bem", "como vai", "como voce esta" ->
+            "Tudo certo por aqui$name 😄 E vamos facilitar seu trabalho: se for sobre um produto, cole o link de afiliado do Mercado Livre para eu localizar o anúncio exato. Se não tiver o link, me diga o nome."
+        "me ajuda", "ajuda", "preciso de ajuda" ->
+            "Claro$name. Me diga o que você quer fazer. Se a ideia for encontrar ou publicar um produto, o caminho mais preciso é me enviar o link de afiliado do Mercado Livre; também consigo começar pelo nome do produto."
+        "obrigado", "obrigada", "valeu", "vlw" ->
+            "Por nada$name! Quando quiser analisar outro produto, pode mandar o link de afiliado ou o nome dele."
+        else -> null
+    }
+}
+
+private fun looksLikeMercadoLivreLink(value: String): Boolean {
+    val normalized = value.trim().lowercase(Locale.US)
+    return (normalized.startsWith("http://") || normalized.startsWith("https://")) &&
+        (
+            normalized.contains("mercadolivre.com") ||
+                normalized.contains("mercadolibre.com") ||
+                normalized.contains("meli.la")
+            )
+}
+
+private fun smartSearchMessage(
+    response: VipAiSearchResponse,
+    usedDirectLink: Boolean,
+): String {
+    if (response.results.isEmpty()) {
+        return response.message?.takeIf(String::isNotBlank)
+            ?: if (usedDirectLink) {
+                "Reconheci o link, mas não consegui confirmar um anúncio ativo agora. Tente copiar novamente o link diretamente do produto no Mercado Livre."
+            } else {
+                "Não encontrei uma opção exata. Tente informar marca e modelo ou, para maior precisão, cole o link de afiliado do Mercado Livre."
+            }
+    }
+
+    if (usedDirectLink) {
+        return if (response.results.size == 1) {
+            "Perfeito. Encontrei o anúncio usando o link que você enviou. Confira o produto abaixo e toque em Escolher se estiver correto."
+        } else {
+            "Consegui abrir seu link, mas ele trouxe mais de uma opção. Separei as mais próximas abaixo para você escolher o produto correto."
+        }
+    }
+
+    return response.message?.takeIf(String::isNotBlank)
+        ?: if (response.results.size == 1) {
+            "Encontrei uma opção com preço confirmado. Confira abaixo; se quiser ainda mais precisão, você também pode me enviar o link de afiliado."
+        } else {
+            "Encontrei ${response.results.size} opções com preço confirmado. Escolha a correta abaixo."
+        }
 }
 
 private fun compactCount(value: Int): String = when {

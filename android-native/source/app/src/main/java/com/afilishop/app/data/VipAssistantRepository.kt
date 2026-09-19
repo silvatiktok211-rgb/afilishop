@@ -7,6 +7,7 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -60,6 +61,7 @@ data class VipAiSearchResponse(
     val message: String? = null,
     val results: List<VipAiProduct> = emptyList(),
     val usage: VipAiUsage? = null,
+    val directLink: Boolean = false,
     @SerialName("searchRequestId") val searchRequestId: String? = null,
 )
 
@@ -95,6 +97,11 @@ data class VipProductReview(
 )
 
 @Serializable
+private data class VipAssistantProfileNameRow(
+    @SerialName("display_name") val displayName: String? = null,
+)
+
+@Serializable
 data class VipAiActionResponse(
     val ok: Boolean = false,
     val error: String? = null,
@@ -124,6 +131,8 @@ data class VipAiActionResponse(
 )
 
 class VipAssistantRepository(context: Context) {
+    private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val sessionStore = SessionStore(context.applicationContext)
     private val client = HttpClient(Android) {
         install(ContentNegotiation) {
@@ -136,7 +145,7 @@ class VipAssistantRepository(context: Context) {
         val response = client.post(endpoint()) {
             bearerAuth(sessionToken())
             header("Content-Type", "application/json")
-            setBody(VipAiSearchRequest(query.trim().take(250), expand))
+            setBody(VipAiSearchRequest(query.trim().take(2_048), expand))
         }
         val body = response.body<VipAiSearchResponse>()
         if (response.status.value !in 200..299 || !body.ok) {
@@ -144,6 +153,29 @@ class VipAssistantRepository(context: Context) {
         }
         body
     }
+
+    suspend fun currentUserFirstName(): String? = runCatching {
+        if (supabaseUrl.isBlank() || anonKey.isBlank()) return@runCatching null
+        val session = sessionStore.read() ?: return@runCatching null
+        val userId = session.user?.id ?: return@runCatching null
+        val response = client.get("$supabaseUrl/rest/v1/profiles") {
+            header("apikey", anonKey)
+            bearerAuth(session.accessToken)
+            url.parameters.append("select", "display_name")
+            url.parameters.append("id", "eq.$userId")
+            url.parameters.append("limit", "1")
+        }
+        if (response.status.value !in 200..299) return@runCatching null
+
+        response.body<List<VipAssistantProfileNameRow>>()
+            .firstOrNull()
+            ?.displayName
+            ?.trim()
+            ?.split(Regex("\\s+"))
+            ?.firstOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.take(32)
+    }.getOrNull()
 
     suspend fun config(): Result<VipAiActionResponse> =
         action(VipAiActionRequest(action = "config"))
