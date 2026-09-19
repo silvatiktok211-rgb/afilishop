@@ -8,7 +8,7 @@
     app:controller_layout_id="@layout/view_video_feed_controls"
     app:hide_on_touch="true"
     app:keep_content_on_player_reset="false"
-    app:resize_mode="zoom"
+    app:resize_mode="fit"
     app:show_timeout="2500"
     app:shutter_background_color="@android:color/black"
     app:surface_type="surface_view"
