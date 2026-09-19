@@ -92,6 +92,7 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
         }
 
         const supabase = createClient(url, key, {
+          global: { headers: { Authorization: `Bearer ${accessToken}` } },
           auth: { persistSession: false, autoRefreshToken: false },
         });
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
@@ -179,12 +180,12 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
             },
           });
         } catch (error) {
-          const message = error instanceof Error ? error.message : "";
+          console.error("[mobile-vip] action failed", error instanceof Error ? error.name : "unknown_error");
           return Response.json(
             {
               ok: false,
               error: "vip_action_failed",
-              message: message || "A IA VIP está temporariamente indisponível.",
+              message: "A IA VIP está temporariamente indisponível.",
             },
             {
               status: 500,
