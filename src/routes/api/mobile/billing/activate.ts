@@ -25,7 +25,10 @@ export const Route = createFileRoute("/api/mobile/billing/activate")({
         const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
         if (!url || !key) return Response.json({ ok: false, error: "server_not_configured" }, { status: 503, headers });
 
-        const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+        const supabase = createClient(url, key, {
+          global: { headers: { Authorization: `Bearer ${accessToken}` } },
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
         if (userError || !userData.user) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers });
 
