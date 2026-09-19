@@ -65,12 +65,10 @@ workflows:
       - name: Aplicar compatibilidade Compose no clone de build
         script: |
           set -euo pipefail
-          # Nesta versão do Compose, weight deve ser resolvido pelo RowScope/ColumnScope.
-          # Remove qualquer import explícito incompatível em todo o código Kotlin, inclusive
-          # arquivos novos adicionados depois deste workflow.
-          find app/src/main/java/com/afilishop/app -type f -name '*.kt' -print0 |
-            xargs -0 sed -i.bak '/^import androidx\.compose\.foundation\.layout\.weight$/d'
-          find app/src/main/java/com/afilishop/app -type f -name '*.bak' -delete
+          while IFS= read -r -d '' file; do
+            sed -i.bak '/^import androidx\.compose\.foundation\.layout\.weight$/d' "$file"
+            rm -f "$file.bak"
+          done < <(find app/src/main/java/com/afilishop/app -type f -name '*.kt' -print0)
 
           if grep -R -n '^import androidx\.compose\.foundation\.layout\.weight
       - name: Preservar recursos essenciais antes da compilação
