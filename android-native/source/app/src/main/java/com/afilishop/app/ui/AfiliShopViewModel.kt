@@ -1376,6 +1376,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    private fun deleteTransientPublishFile(uri: Uri) {
+        if (uri.scheme != "file") return
+        val file = uri.path?.let(::File) ?: return
+        if (file.parentFile == getApplication<Application>().cacheDir &&
+            file.name.startsWith("afilishop_publish_") &&
+            file.extension.equals("mp4", ignoreCase = true)
+        ) {
+            runCatching { file.delete() }
+        }
+    }
+
     fun uploadMedia(bucket: String, path: String, uri: Uri, contentType: String, mediaType: String) {
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
@@ -1400,6 +1411,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
                 throw cancelled
             } finally {
+                deleteTransientPublishFile(uri)
                 activeUploadTarget = null
                 mediaUploadJob = null
             }
