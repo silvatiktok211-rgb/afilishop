@@ -1,6 +1,7 @@
 // Authoritative push dispatcher for rows in public.notifications.
 // Called only by the Supabase DB trigger and protected by PUSH_DISPATCH_SECRET.
 import { createFileRoute } from "@tanstack/react-router";
+import { timingSafeEqual } from "crypto";
 import { createClient } from "@supabase/supabase-js";
 
 // Generic admin client alias: table types are resolved at runtime here.
@@ -36,6 +37,13 @@ type NotificationRow = {
   count: number | null;
   created_at: string;
 };
+
+function secretsMatch(provided: string, expected: string) {
+  const providedBytes = Buffer.from(provided);
+  const expectedBytes = Buffer.from(expected);
+  return providedBytes.length === expectedBytes.length
+    && timingSafeEqual(providedBytes, expectedBytes);
+}
 
 const PROMO_TYPES = new Set([
   "promo",
@@ -292,7 +300,7 @@ export const Route = createFileRoute("/api/public/send-push")({
         // The database trigger and dispatcher now read the same canonical
         // secret. This avoids 401s when an environment value becomes stale.
         const expected = await resolveDispatchSecret(admin);
-        if (!expected || provided !== expected) {
+        if (!expected || !secretsMatch(provided, expected)) {
           return new Response("unauthorized", { status: 401 });
         }
 
