@@ -3,6 +3,7 @@ package com.afilishop.app.media
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -15,10 +16,13 @@ import java.io.File
 /**
  * Prepara a mídia final antes do upload.
  *
- * - Vídeo sem som reutilizado: mantém o arquivo original, sem transcodificar.
+ * - Todo vídeo publicado é normalizado para H.264/AAC antes do upload.
  * - Foto: transforma em um clipe vertical estático de 6s.
  * - Som reutilizado: usa a faixa de áudio de outro vídeo e remove o áudio original,
  *   produzindo um novo MP4 local antes do upload.
+ *
+ * H.264/AAC evita que vídeos HEVC/H.265 ou codecs específicos de aparelhos novos
+ * falhem em celulares Android mais antigos ou com decodificadores limitados.
  */
 @OptIn(UnstableApi::class)
 object PublishMediaComposer {
@@ -33,11 +37,6 @@ object PublishMediaComposer {
     ) {
         val isImage = sourceMimeType.startsWith("image/")
         val audioUrl = reusedAudioVideoUrl?.takeIf { it.isNotBlank() }
-
-        if (!isImage && audioUrl == null) {
-            onResult(Result.success(sourceUri))
-            return
-        }
 
         val output = File(
             context.cacheDir,
@@ -61,6 +60,8 @@ object PublishMediaComposer {
             .build()
 
         val transformer = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(
                 object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
