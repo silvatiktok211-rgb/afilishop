@@ -88,6 +88,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.util.sharePlainText
 import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
@@ -211,12 +212,11 @@ fun ProfileScreen(
 
     fun shareProfile() {
         val url = "${BuildConfig.API_BASE_URL.trimEnd('/')}/perfil/${profileUserId.orEmpty()}"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Perfil no AfiliShop")
-            putExtra(Intent.EXTRA_TEXT, "Confira @$handle na AfiliShop: $url")
-        }
-        context.startActivity(Intent.createChooser(intent, "Compartilhar perfil"))
+        context.sharePlainText(
+            text = "Confira @$handle na AfiliShop: $url",
+            chooserTitle = "Compartilhar perfil",
+            subject = "Perfil no AfiliShop",
+        )
     }
 
     MaterialTheme(colorScheme = ProfileDarkColors) {
