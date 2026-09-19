@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,21 +15,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,8 +54,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -68,6 +89,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -91,6 +113,10 @@ fun ConversationScreen(
     val repository = remember { CommunityRepository(context) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val chatPrefs = remember {
+        context.getSharedPreferences("afilishop_chat_preferences", Context.MODE_PRIVATE)
+    }
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var conversation by remember { mutableStateOf<CommunityConversation?>(null) }
     var messages by remember { mutableStateOf<List<CommunityMessage>>(emptyList()) }
@@ -98,6 +124,20 @@ fun ConversationScreen(
     var loading by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     var accepting by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var searchMode by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var blocked by remember { mutableStateOf(false) }
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf("") }
+    var muted by remember(conversationId) {
+        mutableStateOf(chatPrefs.getBoolean("chat-muted-$conversationId", false))
+    }
+    var clearedAt by remember(conversationId) {
+        mutableStateOf(chatPrefs.getLong("chat-cleared-$conversationId", 0L))
+    }
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
@@ -122,11 +162,27 @@ fun ConversationScreen(
     val other = conversation?.otherProfile
     val online = isChatOnline(other?.lastSeenAt)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
-    val canSend = conversation?.status == "accepted"
+    val pinned = conversation?.pinned == true
+    val canSend = conversation?.status == "accepted" && !blocked
+    val clearedMessages = if (clearedAt <= 0L) {
+        messages
+    } else {
+        messages.filter { messageEpochMillis(it.createdAt) > clearedAt }
+    }
+    val visibleMessages = if (searchQuery.isBlank()) {
+        clearedMessages
+    } else {
+        clearedMessages.filter { it.content.orEmpty().contains(searchQuery.trim(), ignoreCase = true) }
+    }
+
+    LaunchedEffect(otherId) {
+        blocked = otherId?.let { repository.isUserBlocked(it) } ?: false
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
         containerColor = ConversationBlack,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = ConversationBlack),
@@ -169,6 +225,128 @@ fun ConversationScreen(
                         }
                     }
                 },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, "Opções", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = ConversationInput,
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Ver perfil", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.Person, null, tint = Color.White) },
+                                onClick = {
+                                    menuExpanded = false
+                                    otherId?.let(onProfile)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Buscar na conversa", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.White) },
+                                onClick = {
+                                    menuExpanded = false
+                                    searchMode = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (muted) "Ativar notificações" else "Silenciar usuário",
+                                        color = Color.White,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (muted) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                                        null,
+                                        tint = Color.White,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    muted = !muted
+                                    chatPrefs.edit()
+                                        .putBoolean("chat-muted-$conversationId", muted)
+                                        .apply()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (muted) "Notificações desta conversa silenciadas."
+                                            else "Notificações desta conversa ativadas.",
+                                        )
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (pinned) "Desafixar conversa" else "Fixar conversa",
+                                        color = Color.White,
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.PushPin, null, tint = Color.White) },
+                                onClick = {
+                                    menuExpanded = false
+                                    scope.launch {
+                                        val next = !pinned
+                                        if (repository.setConversationPinned(conversationId, next)) {
+                                            conversation = conversation?.copy(pinned = next)
+                                            snackbarHostState.showSnackbar(
+                                                if (next) "Conversa fixada." else "Conversa desafixada.",
+                                            )
+                                        } else {
+                                            snackbarHostState.showSnackbar("Não foi possível atualizar a conversa.")
+                                        }
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (blocked) "Desbloquear usuário" else "Bloquear usuário",
+                                        color = Color.White,
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Block, null, tint = Color.White) },
+                                onClick = {
+                                    menuExpanded = false
+                                    if (blocked) {
+                                        val target = otherId ?: return@DropdownMenuItem
+                                        scope.launch {
+                                            if (repository.setUserBlocked(target, false)) {
+                                                blocked = false
+                                                snackbarHostState.showSnackbar("Usuário desbloqueado.")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Não foi possível desbloquear o usuário.")
+                                            }
+                                        }
+                                    } else {
+                                        showBlockDialog = true
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Limpar conversa", color = Color.White) },
+                                leadingIcon = { Icon(Icons.Default.DeleteSweep, null, tint = Color.White) },
+                                onClick = {
+                                    menuExpanded = false
+                                    showClearDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Denunciar", color = Color(0xFFFF6B6B)) },
+                                leadingIcon = { Icon(Icons.Default.Flag, null, tint = Color(0xFFFF6B6B)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    showReportDialog = true
+                                },
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { inner ->
@@ -178,6 +356,53 @@ fun ConversationScreen(
                 .background(ConversationBlack)
                 .padding(inner),
         ) {
+            if (searchMode) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it.take(120) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    placeholder = { Text("Buscar na conversa...", color = ConversationMuted) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, tint = ConversationMuted) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                searchQuery = ""
+                                searchMode = false
+                            },
+                        ) {
+                            Icon(Icons.Default.Close, "Fechar busca", tint = ConversationMuted)
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = ConversationInput,
+                        unfocusedContainerColor = ConversationInput,
+                        focusedBorderColor = ConversationOrange,
+                        unfocusedBorderColor = Color(0xFF30343C),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = ConversationOrange,
+                    ),
+                )
+            }
+
+            if (blocked) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF1B1D22),
+                ) {
+                    Text(
+                        "Você bloqueou este usuário. Desbloqueie pelo menu para voltar a enviar mensagens.",
+                        color = ConversationMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
             if (incomingPending) {
                 Card(
                     modifier = Modifier
@@ -223,9 +448,9 @@ fun ConversationScreen(
                         CircularProgressIndicator(color = ConversationOrange)
                     }
 
-                    messages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Comece a conversa por aqui.",
+                            if (searchQuery.isBlank()) "Comece a conversa por aqui." else "Nenhuma mensagem encontrada.",
                             color = ConversationMuted,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -235,16 +460,31 @@ fun ConversationScreen(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        items(messages.size, key = { messages[it].id }) { index ->
-                            val message = messages[index]
-                            MessageBubble(
-                                message = message,
-                                own = message.senderId == userId,
-                                sender = if (message.senderId == userId) null else other,
-                                onProduct = onProduct,
-                            )
+                        itemsIndexed(visibleMessages, key = { _, item -> item.id }) { index, message ->
+                            val previous = visibleMessages.getOrNull(index - 1)
+                            val own = message.senderId == userId
+                            val showDate = previous == null ||
+                                chatDateKey(previous.createdAt) != chatDateKey(message.createdAt)
+                            val showAvatar = !own && (
+                                previous == null ||
+                                    previous.senderId != message.senderId ||
+                                    showDate
+                                )
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (showDate) {
+                                    DateChip(chatDateLabel(message.createdAt))
+                                }
+                                MessageBubble(
+                                    message = message,
+                                    own = own,
+                                    sender = if (own) null else other,
+                                    showAvatar = showAvatar,
+                                    onProduct = onProduct,
+                                )
+                            }
                         }
                     }
                 }
@@ -268,20 +508,56 @@ fun ConversationScreen(
                         modifier = Modifier.weight(1f),
                         placeholder = {
                             Text(
-                                if (canSend) "Mensagem..." else "Aceite a conversa para responder",
+                                when {
+                                    blocked -> "Usuário bloqueado"
+                                    canSend -> "Mensagem..."
+                                    else -> "Aceite a conversa para responder"
+                                },
                                 color = ConversationMuted,
                             )
                         },
+                        leadingIcon = {
+                            IconButton(
+                                onClick = { if (canSend) content = (content + "🙂").take(2_000) },
+                                enabled = canSend && !sending,
+                            ) {
+                                Icon(Icons.Default.EmojiEmotions, "Emoji", tint = ConversationMuted)
+                            }
+                        },
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Envio de anexos será conectado ao seletor de arquivos.")
+                                        }
+                                    },
+                                    enabled = canSend && !sending,
+                                ) {
+                                    Icon(Icons.Default.AttachFile, "Anexar", tint = ConversationMuted)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Câmera do chat será conectada ao envio de mídia.")
+                                        }
+                                    },
+                                    enabled = canSend && !sending,
+                                ) {
+                                    Icon(Icons.Default.CameraAlt, "Câmera", tint = ConversationMuted)
+                                }
+                            }
+                        },
                         maxLines = 4,
                         enabled = canSend && !sending,
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(28.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = ConversationInput,
                             unfocusedContainerColor = ConversationInput,
                             disabledContainerColor = ConversationInput,
-                            focusedBorderColor = ConversationOrange,
-                            unfocusedBorderColor = Color(0xFF30343C),
-                            disabledBorderColor = Color(0xFF30343C),
+                            focusedBorderColor = Color(0xFF343842),
+                            unfocusedBorderColor = Color(0xFF343842),
+                            disabledBorderColor = Color(0xFF272A31),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
                             disabledTextColor = ConversationMuted,
@@ -289,37 +565,177 @@ fun ConversationScreen(
                         ),
                     )
                     Surface(
-                        modifier = Modifier.size(49.dp),
+                        modifier = Modifier.size(50.dp),
                         shape = CircleShape,
-                        color = if (canSend && content.isNotBlank() && !sending) {
-                            ConversationOrange
-                        } else ConversationInput,
+                        color = ConversationOrange,
                     ) {
                         IconButton(
                             onClick = {
+                                if (content.isBlank()) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Gravação de áudio ainda não está conectada ao backend do chat.")
+                                    }
+                                    return@IconButton
+                                }
                                 val text = content.trim()
-                                if (text.isBlank() || !canSend || sending) return@IconButton
+                                if (!canSend || sending) return@IconButton
                                 sending = true
                                 scope.launch {
                                     if (repository.sendMessage(conversationId, text)) {
                                         content = ""
                                         messages = repository.loadMessages(conversationId)
+                                    } else {
+                                        snackbarHostState.showSnackbar("Não foi possível enviar a mensagem.")
                                     }
                                     sending = false
                                 }
                             },
-                            enabled = canSend && content.isNotBlank() && !sending,
+                            enabled = canSend && !sending,
                         ) {
                             Icon(
-                                Icons.Default.Send,
-                                "Enviar",
-                                tint = if (canSend && content.isNotBlank() && !sending) Color.White else ConversationMuted,
+                                if (content.isBlank()) Icons.Default.Mic else Icons.Default.Send,
+                                if (content.isBlank()) "Áudio" else "Enviar",
+                                tint = Color.White,
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showBlockDialog) {
+        AlertDialog(
+            onDismissRequest = { showBlockDialog = false },
+            containerColor = ConversationInput,
+            title = { Text("Bloquear usuário?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Você não receberá novas mensagens deste usuário até desbloquear.",
+                    color = ConversationMuted,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockDialog = false }) {
+                    Text("Cancelar", color = Color.White)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = otherId ?: return@Button
+                        showBlockDialog = false
+                        scope.launch {
+                            if (repository.setUserBlocked(target, true)) {
+                                blocked = true
+                                snackbarHostState.showSnackbar("Usuário bloqueado.")
+                            } else {
+                                snackbarHostState.showSnackbar("Não foi possível bloquear o usuário.")
+                            }
+                        }
+                    },
+                ) {
+                    Text("Bloquear")
+                }
+            },
+        )
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = ConversationInput,
+            title = { Text("Limpar conversa?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "As mensagens serão ocultadas apenas para você neste aparelho. A outra pessoa continuará vendo a conversa.",
+                    color = ConversationMuted,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("Cancelar", color = Color.White)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        clearedAt = now
+                        chatPrefs.edit().putLong("chat-cleared-$conversationId", now).apply()
+                        showClearDialog = false
+                        scope.launch { snackbarHostState.showSnackbar("Conversa limpa neste aparelho.") }
+                    },
+                ) {
+                    Text("Limpar")
+                }
+            },
+        )
+    }
+
+    if (showReportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showReportDialog = false
+                reportReason = ""
+            },
+            containerColor = ConversationInput,
+            title = { Text("Denunciar usuário", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Explique rapidamente o motivo da denúncia.",
+                        color = ConversationMuted,
+                    )
+                    OutlinedTextField(
+                        value = reportReason,
+                        onValueChange = { reportReason = it.take(500) },
+                        placeholder = { Text("Ex.: spam, golpe, assédio...", color = ConversationMuted) },
+                        minLines = 3,
+                        maxLines = 5,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ConversationBlack,
+                            unfocusedContainerColor = ConversationBlack,
+                            focusedBorderColor = ConversationOrange,
+                            unfocusedBorderColor = Color(0xFF343842),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = ConversationOrange,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showReportDialog = false
+                        reportReason = ""
+                    },
+                ) {
+                    Text("Cancelar", color = Color.White)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = reportReason.isNotBlank() && otherId != null,
+                    onClick = {
+                        val target = otherId ?: return@Button
+                        val reason = reportReason.trim()
+                        showReportDialog = false
+                        reportReason = ""
+                        scope.launch {
+                            if (repository.reportUser(conversationId, target, reason)) {
+                                snackbarHostState.showSnackbar("Denúncia enviada para análise.")
+                            } else {
+                                snackbarHostState.showSnackbar("Não foi possível enviar a denúncia.")
+                            }
+                        }
+                    },
+                ) {
+                    Text("Denunciar")
+                }
+            },
+        )
     }
 }
 
@@ -365,39 +781,29 @@ private fun MessageBubble(
     message: CommunityMessage,
     own: Boolean,
     sender: CommunityProfile?,
+    showAvatar: Boolean,
     onProduct: (String) -> Unit,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Column(
-            horizontalAlignment = if (own) Alignment.End else Alignment.Start,
-            modifier = Modifier.widthIn(max = 330.dp),
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            if (!own && sender != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 9.dp, bottom = 4.dp),
-                ) {
-                    Text(
-                        sender.displayName ?: "Usuário AfiliShop",
-                        color = ConversationMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (sender.isVerified) {
-                        Icon(
-                            Icons.Default.Verified,
-                            contentDescription = "Conta verificada",
-                            tint = ConversationOrange,
-                            modifier = Modifier.padding(start = 4.dp).size(14.dp),
-                        )
-                    }
+            if (!own) {
+                if (showAvatar) {
+                    ChatAvatar(profile = sender, online = false, size = 30)
+                } else {
+                    Spacer(modifier = Modifier.size(30.dp))
                 }
+                Spacer(modifier = Modifier.size(7.dp))
             }
 
             Card(
+                modifier = Modifier.widthIn(max = 330.dp),
                 shape = RoundedCornerShape(
                     topStart = 20.dp,
                     topEnd = 20.dp,
@@ -455,6 +861,29 @@ private fun MessageBubble(
 }
 
 @Composable
+private fun DateChip(label: String) {
+    if (label.isBlank()) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = ConversationInput,
+            shape = RoundedCornerShape(18.dp),
+        ) {
+            Text(
+                label,
+                color = ConversationMuted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun AttachmentPreview(
     type: String?,
     value: String?,
@@ -493,6 +922,29 @@ private fun AttachmentPreview(
             modifier = Modifier.padding(start = 7.dp),
         )
     }
+}
+
+private fun messageEpochMillis(value: String?): Long {
+    if (value.isNullOrBlank()) return 0L
+    return runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrDefault(0L)
+}
+
+private fun chatDateKey(value: String?): String {
+    if (value.isNullOrBlank()) return ""
+    return runCatching {
+        DateTimeFormatter.ofPattern("yyyy-MM-dd")
+            .withZone(ZoneId.systemDefault())
+            .format(OffsetDateTime.parse(value).toInstant())
+    }.getOrDefault("")
+}
+
+private fun chatDateLabel(value: String?): String {
+    if (value.isNullOrBlank()) return ""
+    return runCatching {
+        DateTimeFormatter.ofPattern("d 'de' MMMM", Locale("pt", "BR"))
+            .withZone(ZoneId.systemDefault())
+            .format(OffsetDateTime.parse(value).toInstant())
+    }.getOrDefault("")
 }
 
 private fun chatTime(value: String?): String {
