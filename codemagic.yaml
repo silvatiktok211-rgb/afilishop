@@ -65,16 +65,91 @@ workflows:
       - name: Aplicar compatibilidade Compose no clone de build
         script: |
           set -euo pipefail
-          FILES=(
-            "app/src/main/java/com/afilishop/app/ui/screens/CreatorAnalyticsScreen.kt"
-            "app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt"
-          )
-          for file in "${FILES[@]}"; do
-            test -f "$file"
-            sed -i.bak '/^import androidx\.compose\.foundation\.layout\.weight$/d' "$file"
-            rm -f "$file.bak"
-          done
-          if grep -R -n '^import androidx\.compose\.foundation\.layout\.weight$' app/src/main/java/com/afilishop/app; then
+          # Nesta versão do Compose, weight deve ser resolvido pelo RowScope/ColumnScope.
+          # Remove qualquer import explícito incompatível em todo o código Kotlin, inclusive
+          # arquivos novos adicionados depois deste workflow.
+          find app/src/main/java/com/afilishop/app -type f -name '*.kt' -print0 |
+            xargs -0 sed -i.bak '/^import androidx\.compose\.foundation\.layout\.weight$/d'
+          find app/src/main/java/com/afilishop/app -type f -name '*.bak' -delete
+
+          if grep -R -n '^import androidx\.compose\.foundation\.layout\.weight
+      - name: Preservar recursos essenciais antes da compilação
+        script: |
+          set -euo pipefail
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/StoreScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          test -f app/src/main/java/com/afilishop/app/model/ApiModels.kt
+          grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
+          grep -q 'camera-camera2' app/build.gradle
+          grep -q 'camera-video' app/build.gradle
+          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("vip")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'mobile-oauth-callback.html' app/src/main/AndroidManifest.xml
+          grep -q 'loadHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"subscription_plans"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q '"ml_products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'Camada de gesto acima do AndroidView' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'paused = !paused' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'beyondViewportPageCount = 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'versionName "1.4.18"' app/build.gradle
+          test -f app/src/main/res/drawable/ai_vip_avatar.jpg
+          grep -q 'R.drawable.ai_vip_avatar' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
+          grep -q 'QuickChatActions' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
+          grep -q 'Digite sua mensagem' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
+          grep -q 'if (isOwn) "Perfil" else "@$handle"' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'Icons.Default.PersonAdd' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'fillMaxWidth(0.82f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+
+      - name: Testes unitários
+        script: |
+          set -euo pipefail
+          ./gradlew --no-daemon clean testDebugUnitTest --stacktrace
+        test_report: app/build/test-results/testDebugUnitTest/*.xml
+
+      - name: Lint Android
+        script: |
+          set -euo pipefail
+          ./gradlew --no-daemon lintDebug --stacktrace
+
+      - name: Compilar APK debug e preview
+        script: |
+          set -euo pipefail
+          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace
+
+      - name: Validar e exportar APK preview
+        script: |
+          set -euo pipefail
+          APK_PATH=$(find app/build/outputs/apk/preview -type f -name "*.apk" | head -1)
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "ERRO: nenhum APK preview válido foi encontrado" >&2
+            find app/build/outputs -maxdepth 6 -type f -print || true
+            exit 1
+          fi
+          mkdir -p "$CM_EXPORT_DIR"
+          cp "$APK_PATH" "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
+          test -s "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
+          ls -lh "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
+
+    artifacts:
+      - android-native/source/app/build/outputs/apk/debug/*.apk
+      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - $CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk
+      - android-native/source/app/build/reports/lint-results-debug.html
+      - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
+ app/src/main/java/com/afilishop/app; then
             echo "ERRO: ainda existe import explícito incompatível de weight" >&2
             exit 1
           fi
