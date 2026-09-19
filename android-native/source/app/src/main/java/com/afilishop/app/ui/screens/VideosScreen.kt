@@ -138,6 +138,8 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
+import com.afilishop.app.util.openHttpUrl
+import com.afilishop.app.util.sharePlainText
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
@@ -708,12 +710,9 @@ private fun VideoFeedItem(
 
     fun shareVideo() {
         val shareUrl = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${video.id}"
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, shareUrl)
+        if (context.sharePlainText(shareUrl, "Compartilhar vídeo")) {
+            viewModel.recordVideoShare(video.id, video)
         }
-        runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar vídeo")) }
-            .onSuccess { viewModel.recordVideoShare(video.id, video) }
     }
 
     fun openProduct() {
@@ -723,7 +722,9 @@ private fun VideoFeedItem(
             return
         }
         video.productExternalUrl?.takeIf(String::isNotBlank)?.let { external ->
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(external))) }
+            if (!context.openHttpUrl(external)) {
+                infoMessage = "Não foi possível abrir o link deste produto."
+            }
         }
     }
 
