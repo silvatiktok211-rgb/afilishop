@@ -44,6 +44,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.io.File
 import java.time.Instant
 import java.util.UUID
 
@@ -1379,8 +1380,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private fun deleteTransientPublishFile(uri: Uri) {
         if (uri.scheme != "file") return
         val file = uri.path?.let(::File) ?: return
-        if (file.parentFile == getApplication<Application>().cacheDir &&
-            file.name.startsWith("afilishop_publish_") &&
+        if (file.name.startsWith("afilishop_publish_") &&
             file.extension.equals("mp4", ignoreCase = true)
         ) {
             runCatching { file.delete() }
