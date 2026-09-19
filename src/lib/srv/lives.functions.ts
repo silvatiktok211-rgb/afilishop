@@ -109,12 +109,20 @@ export const joinLive = createServerFn({ method: "POST" })
     if (!live || !live.is_live) throw new Error("Live não está mais no ar");
     const uid = secureUid();
     const { appId, token } = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
-    const newCount = (live.viewers_count || 0) + 1;
-    await supabaseAdmin
-      .from("lives")
-      .update({ viewers_count: newCount, peak_viewers: Math.max(live.peak_viewers || 0, newCount) })
-      .eq("id", live.id);
-    return { live, appId, token, uid, channel: live.channel };
+    const { data: viewerResult, error: viewerError } = await (supabaseAdmin as any)
+      .rpc("adjust_live_viewers", { _live_id: live.id, _delta: 1 });
+    if (viewerError || !viewerResult?.ok) throw new Error("Live não está mais no ar");
+    return {
+      live: {
+        ...live,
+        viewers_count: viewerResult.viewers_count,
+        peak_viewers: viewerResult.peak_viewers,
+      },
+      appId,
+      token,
+      uid,
+      channel: live.channel,
+    };
   });
 
 export const leaveLive = createServerFn({ method: "POST" })
@@ -122,17 +130,9 @@ export const leaveLive = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ liveId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: live } = await supabaseAdmin
-      .from("lives")
-      .select("viewers_count")
-      .eq("id", data.liveId)
-      .maybeSingle();
-    if (live) {
-      await supabaseAdmin
-        .from("lives")
-        .update({ viewers_count: Math.max((live.viewers_count || 1) - 1, 0) })
-        .eq("id", data.liveId);
-    }
+    const { error } = await (supabaseAdmin as any)
+      .rpc("adjust_live_viewers", { _live_id: data.liveId, _delta: -1 });
+    if (error) throw new Error("Não foi possível atualizar a audiência da live.");
     return { ok: true };
   });
 
