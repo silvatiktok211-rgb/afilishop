@@ -163,3 +163,146 @@ workflows:
       - $CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk
       - android-native/source/app/build/reports/lint-results-debug.html
       - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
+
+
+  afilishop-full-audit:
+    name: AfiliShop - Auditoria Web + Android
+    max_build_duration: 120
+    environment:
+      ubuntu: 24.04
+      node: 22
+      java: 17
+      vars:
+        API_BASE_URL: "https://afilishop.lovable.app"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'audit/full-2026-09-19'
+          include: true
+          source: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Preparar ambiente da auditoria
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+
+          if [ ! -f .env ]; then
+            echo "ERRO: .env público do projeto não encontrado" >&2
+            exit 1
+          fi
+
+          set -a
+          . ./.env
+          set +a
+
+          SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
+          SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
+
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "ERRO: configuração pública do Supabase ausente" >&2
+            exit 1
+          fi
+          case "$SUPABASE_URL" in
+            https://*) ;;
+            *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
+          esac
+
+          {
+            echo "SUPABASE_URL=$SUPABASE_URL"
+            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            echo "API_BASE_URL=$API_BASE_URL"
+          } >> "$CM_ENV"
+
+          node --version
+          java -version
+
+      - name: Instalar dependências web
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          corepack enable
+          corepack prepare pnpm@10 --activate
+          pnpm --version
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck web
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          pnpm exec tsc -p tsconfig.json
+
+      - name: Lint web
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          pnpm lint
+
+      - name: Testes web
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          pnpm test
+
+      - name: Auditoria de dependências web
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          pnpm audit --prod --audit-level high
+
+      - name: Build web de produção
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          pnpm build
+
+      - name: Configurar Android
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android-native/source"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Testes unitários Android
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android-native/source"
+          ./gradlew --no-daemon clean testDebugUnitTest --stacktrace
+        test_report: android-native/source/app/build/test-results/testDebugUnitTest/*.xml
+
+      - name: Lint Android
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android-native/source"
+          ./gradlew --no-daemon lintDebug --stacktrace
+
+      - name: Build Android debug e preview
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android-native/source"
+          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace
+
+      - name: Validar APKs gerados
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android-native/source"
+          DEBUG_APK="$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit)"
+          PREVIEW_APK="$(find app/build/outputs/apk/preview -type f -name '*.apk' -print -quit)"
+          test -n "$DEBUG_APK"
+          test -s "$DEBUG_APK"
+          test -n "$PREVIEW_APK"
+          test -s "$PREVIEW_APK"
+          mkdir -p "$CM_EXPORT_DIR"
+          cp "$PREVIEW_APK" "$CM_EXPORT_DIR/AfiliShop-Auditoria-Preview.apk"
+          ls -lh "$DEBUG_APK" "$PREVIEW_APK" "$CM_EXPORT_DIR/AfiliShop-Auditoria-Preview.apk"
+
+    artifacts:
+      - dist/**
+      - android-native/source/app/build/outputs/apk/debug/*.apk
+      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - android-native/source/app/build/reports/lint-results-debug.html
+      - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
+      - $CM_EXPORT_DIR/AfiliShop-Auditoria-Preview.apk
