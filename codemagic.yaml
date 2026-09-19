@@ -107,7 +107,11 @@ workflows:
           grep -q 'paused = !paused' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'beyondViewportPageCount = 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'versionName "1.4.16"' app/build.gradle
+          grep -q 'versionName "1.4.17"' app/build.gradle
+          grep -q 'if (isOwn) "Perfil" else "@$handle"' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'Icons.Default.PersonAdd' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'fillMaxWidth(0.82f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
 

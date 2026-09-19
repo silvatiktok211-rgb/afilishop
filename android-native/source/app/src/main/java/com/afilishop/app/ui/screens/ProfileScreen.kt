@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -131,14 +134,14 @@ fun ProfileScreen(
     val compactPhone = screenWidthDp <= 360
     val wideScreen = screenWidthDp >= 600
     val avatarSize = when {
-        compactPhone -> 82.dp
-        wideScreen -> 104.dp
-        else -> 92.dp
+        compactPhone -> 86.dp
+        wideScreen -> 108.dp
+        else -> 96.dp
     }
     val profileHorizontalPadding = when {
         compactPhone -> 14.dp
-        wideScreen -> 28.dp
-        else -> 18.dp
+        wideScreen -> 30.dp
+        else -> 16.dp
     }
     val isOwn = publicUserId == null || publicUserId == state.user?.id
     val profileUserId = publicUserId ?: state.user?.id
@@ -226,7 +229,7 @@ fun ProfileScreen(
                         Text(
                             if (isOwn) "Perfil" else "@$handle",
                             fontWeight = FontWeight.Black,
-                            style = if (compactPhone) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.headlineSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -349,7 +352,7 @@ fun ProfileScreen(
                                     }
                                 }
 
-                                if (isOwn && editing) {
+                                if (isOwn) {
                                     IconButton(
                                         onClick = {
                                             avatarPicker.launch(
@@ -358,15 +361,16 @@ fun ProfileScreen(
                                         },
                                         enabled = !state.isUploading,
                                         modifier = Modifier
-                                            .size(if (compactPhone) 30.dp else 34.dp)
+                                            .size(if (compactPhone) 32.dp else 36.dp)
                                             .clip(CircleShape)
-                                            .background(ProfileOrange),
+                                            .background(Color.White)
+                                            .border(2.dp, Color.Black, CircleShape),
                                     ) {
                                         Icon(
                                             Icons.Default.PhotoCamera,
                                             "Trocar foto",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(17.dp),
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -429,14 +433,19 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .padding(start = 8.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(Color(0xFF171717))
+                                        .background(Color(0xFF2A1A08))
+                                        .border(
+                                            1.dp,
+                                            ProfileGold.copy(alpha = 0.42f),
+                                            RoundedCornerShape(50),
+                                        )
                                         .padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     if (tier >= 3) {
                                         Icon(
-                                            Icons.Default.Star,
+                                            Icons.Default.WorkspacePremium,
                                             "VIP",
                                             tint = ProfileGold,
                                             modifier = Modifier.size(14.dp),
@@ -455,7 +464,7 @@ fun ProfileScreen(
                         Text(
                             "@$handle",
                             color = Color(0xFFAFAFAF),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 2.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -474,7 +483,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 9.dp),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -486,48 +495,73 @@ fun ProfileScreen(
                                     .fillMaxWidth()
                                     .padding(top = 13.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Button(
+                                OutlinedButton(
                                     onClick = { editing = !editing },
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(if (compactPhone) 42.dp else 44.dp),
+                                        .weight(1.08f)
+                                        .height(if (compactPhone) 44.dp else 46.dp),
                                     shape = RoundedCornerShape(9.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF191919),
+                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = Color.White,
+                                        containerColor = Color(0xFF161616),
                                     ),
                                 ) {
                                     Icon(
                                         Icons.Default.Edit,
                                         null,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                     Text(
                                         if (editing) "Fechar edição" else "Editar perfil",
-                                        modifier = Modifier.padding(start = 6.dp),
+                                        modifier = Modifier.padding(start = 7.dp),
                                         fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
 
                                 OutlinedButton(
                                     onClick = ::shareProfile,
                                     modifier = Modifier
-                                        .weight(0.78f)
-                                        .height(if (compactPhone) 42.dp else 44.dp),
+                                        .weight(1f)
+                                        .height(if (compactPhone) 44.dp else 46.dp),
                                     shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = Color.White,
+                                        containerColor = Color(0xFF161616),
+                                    ),
                                 ) {
                                     Icon(
                                         Icons.Default.Share,
                                         null,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(17.dp),
                                     )
                                     Text(
                                         "Compartilhar",
-                                        modifier = Modifier.padding(start = 5.dp),
+                                        modifier = Modifier.padding(start = 7.dp),
                                         fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(if (compactPhone) 44.dp else 46.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = Color.White,
+                                        containerColor = Color(0xFF161616),
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.PersonAdd,
+                                        "Mais ações",
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -643,7 +677,6 @@ fun ProfileScreen(
                         ProfileTabButton(
                             selected = selectedTab == ProfileTab.VIDEOS,
                             label = "Vídeos",
-                            count = profileVideos.size,
                             icon = Icons.Default.GridView,
                             modifier = Modifier.weight(1f),
                             onClick = { selectedTab = ProfileTab.VIDEOS },
@@ -651,7 +684,6 @@ fun ProfileScreen(
                         ProfileTabButton(
                             selected = selectedTab == ProfileTab.PRODUCTS,
                             label = "Produtos",
-                            count = profileProducts.size,
                             icon = Icons.Default.ShoppingBag,
                             modifier = Modifier.weight(1f),
                             onClick = { selectedTab = ProfileTab.PRODUCTS },
@@ -669,7 +701,7 @@ fun ProfileScreen(
                             ProfileLoadingCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(9f / 14f),
+                                    .aspectRatio(4f / 5f),
                             )
                         }
                     } else {
@@ -730,7 +762,6 @@ fun ProfileScreen(
 private fun ProfileTabButton(
     selected: Boolean,
     label: String,
-    count: Int,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -745,11 +776,11 @@ private fun ProfileTabButton(
             Icon(
                 icon,
                 null,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(18.dp),
                 tint = if (selected) ProfileOrange else Color(0xFF8D8D8D),
             )
             Text(
-                "$label $count",
+                label,
                 modifier = Modifier.padding(start = 7.dp),
                 fontWeight = FontWeight.Black,
                 style = MaterialTheme.typography.labelLarge,
@@ -758,9 +789,10 @@ private fun ProfileTabButton(
         }
         Box(
             Modifier
-                .padding(top = 9.dp)
+                .padding(top = 8.dp)
                 .height(2.dp)
-                .fillMaxWidth(0.5f)
+                .fillMaxWidth(0.82f)
+                .clip(CircleShape)
                 .background(if (selected) ProfileOrange else Color.Transparent),
         )
     }
@@ -770,8 +802,8 @@ private fun ProfileTabButton(
 private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().aspectRatio(9f / 14f),
-        shape = RoundedCornerShape(1.dp),
+        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f),
+        shape = RoundedCornerShape(2.dp),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AsyncImage(
@@ -873,7 +905,7 @@ private fun ProfileMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             value,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Black,
             color = Color.White,
         )
