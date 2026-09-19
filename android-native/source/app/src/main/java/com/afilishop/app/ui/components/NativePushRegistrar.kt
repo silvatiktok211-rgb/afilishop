@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -42,12 +43,38 @@ fun NativePushRegistrar(userId: String?) {
     }
 }
 
-fun syncNativePushToken(context: Context) {
-    if (FirebaseApp.getApps(context).isEmpty()) return
-    FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-        val token = task.result?.takeIf { task.isSuccessful && it.isNotBlank() }
-            ?: return@addOnCompleteListener
-        PushTokenStore.savePending(context, token)
-        PushTokenSyncWorker.enqueue(context, token)
+fun syncNativePushToken(
+    context: Context,
+    force: Boolean = false,
+) {
+    val appContext = context.applicationContext
+    if (FirebaseApp.getApps(appContext).isEmpty()) return
+    if (!force && !PushTokenStore.canRetryFirebaseToken(appContext)) return
+
+    runCatching {
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            if (!task.isSuccessful) {
+                PushTokenStore.markFirebaseTokenFailure(appContext)
+                Log.w(
+                    "AfiliShopPush",
+                    "FCM token indisponível neste aparelho; o app continuará sem push por enquanto.",
+                    task.exception,
+                )
+                return@addOnCompleteListener
+            }
+
+            val token = task.result?.takeIf(String::isNotBlank)
+                ?: return@addOnCompleteListener
+            PushTokenStore.clearFirebaseTokenFailure(appContext)
+            PushTokenStore.savePending(appContext, token)
+            PushTokenSyncWorker.enqueue(appContext, token)
+        }
+    }.onFailure { error ->
+        PushTokenStore.markFirebaseTokenFailure(appContext)
+        Log.w(
+            "AfiliShopPush",
+            "Não foi possível solicitar token FCM; o app continuará funcionando normalmente.",
+            error,
+        )
     }
 }
