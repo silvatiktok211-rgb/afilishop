@@ -65,7 +65,7 @@ async function readAssistantConfig(supabase: ReturnType<typeof createClient>) {
   const enabled = booleanSetting(values.get("ai_assistant_enabled"), true);
 
   return {
-    name: stringSetting(values.get("ai_assistant_name"), "Assistente VIP"),
+    name: stringSetting(values.get("ai_assistant_name"), "IA AfiliShop"),
     avatarUrl: stringSetting(values.get("ai_assistant_avatar_url"), ""),
     enabled,
     statusMessage: stringSetting(

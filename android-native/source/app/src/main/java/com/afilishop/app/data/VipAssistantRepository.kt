@@ -31,7 +31,7 @@ data class VipAiUsage(
 
 @Serializable
 data class VipAssistantConfig(
-    val name: String = "Assistente VIP",
+    val name: String = "IA AfiliShop",
     val avatarUrl: String = "",
     val enabled: Boolean = true,
     val statusMessage: String = "Online agora",
