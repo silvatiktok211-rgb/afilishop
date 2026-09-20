@@ -67,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -363,7 +364,18 @@ fun HomeScreen(
             }
         },
     ) { inner ->
-        LazyVerticalGrid(
+        PullToRefreshBox(
+            isRefreshing = state.isSyncing,
+            onRefresh = {
+                viewModel.refresh(
+                    showLoading = false,
+                    forceRefresh = true,
+                    manualRefresh = true,
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            LazyVerticalGrid(
             columns = GridCells.Adaptive(156.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -384,6 +396,23 @@ fun HomeScreen(
                     LoadingHome()
                 }
             } else {
+                if (state.usingOfflineData) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "Sem conexão — mostrando dados salvos.",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     if (state.home.banners.isNotEmpty()) {
                         BannerCarousel(
@@ -488,6 +517,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }
