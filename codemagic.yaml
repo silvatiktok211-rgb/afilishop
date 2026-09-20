@@ -116,7 +116,7 @@ workflows:
             echo "ERRO: título genérico do chat voltou" >&2
             exit 1
           fi
-          grep -q 'versionName "1.4.22"' app/build.gradle
+          grep -q 'versionName "1.4.23"' app/build.gradle
           test -f app/src/main/res/drawable/ai_vip_avatar.jpg
           grep -q 'R.drawable.ai_vip_avatar' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
           grep -q 'QuickChatActions' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
@@ -127,6 +127,13 @@ workflows:
           grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          grep -q 'snapshotCache' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
+          grep -q 'coroutineScope' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
+          grep -q 'Atualizando preferências em segundo plano' app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt
+          grep -q 'FavoriteProductsRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/FavoritesScreen.kt
+          grep -q 'ProductSearchRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/ExploreScreen.kt
+          grep -q 'Atualizando notificações' app/src/main/java/com/afilishop/app/ui/screens/NotificationsScreen.kt
+          grep -q 'hasCachedSavedContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'if (!task.isSuccessful)' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
           grep -q 'markFirebaseTokenFailure' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
           grep -q 'R.drawable.afilishop_app_icon' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt
