@@ -5,6 +5,7 @@ plugins {
     id "org.jetbrains.kotlin.android"
     id "org.jetbrains.kotlin.plugin.compose"
     id "org.jetbrains.kotlin.plugin.serialization"
+    id "org.jetbrains.kotlin.kapt"
 }
 
 // A configuração do cliente Firebase é pública, mas o App ID precisa ser o
@@ -165,6 +166,10 @@ dependencies {
     implementation "androidx.core:core-splashscreen:1.0.1"
     implementation "androidx.browser:browser:1.10.0"
     implementation "androidx.datastore:datastore-preferences:1.1.2"
+    def roomVersion = "2.7.2"
+    implementation "androidx.room:room-runtime:$roomVersion"
+    implementation "androidx.room:room-ktx:$roomVersion"
+    kapt "androidx.room:room-compiler:$roomVersion"
     implementation "androidx.work:work-runtime-ktx:2.10.1"
 
     // Câmera nativa da tela Publicar: preview em tela cheia, troca de câmera
