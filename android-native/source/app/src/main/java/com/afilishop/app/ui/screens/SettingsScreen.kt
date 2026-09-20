@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,8 +105,12 @@ fun SettingsScreen(
     val context = LocalContext.current
     val repository = remember { AccountSettingsRepository(context) }
     val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf(AccountSettingsSnapshot()) }
-    var loading by remember { mutableStateOf(true) }
+    val userId = state.user?.id
+    val cachedSettings = remember(userId) { AccountSettingsRepository.cached(userId) }
+    var settings by remember(userId) {
+        mutableStateOf(cachedSettings ?: AccountSettingsSnapshot())
+    }
+    var loading by remember(userId) { mutableStateOf(cachedSettings == null && userId != null) }
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -116,13 +119,18 @@ fun SettingsScreen(
     var deleting by remember { mutableStateOf(false) }
 
     suspend fun reloadSettings() {
-        loading = true
+        if (AccountSettingsRepository.cached(userId) == null) loading = userId != null
         settings = repository.load()
         loading = false
     }
 
-    LaunchedEffect(state.user?.id) {
-        if (state.user != null) reloadSettings() else loading = false
+    LaunchedEffect(userId) {
+        if (userId != null) {
+            AccountSettingsRepository.cached(userId)?.let { settings = it }
+            reloadSettings()
+        } else {
+            loading = false
+        }
     }
     DisposableEffect(repository) { onDispose { repository.close() } }
 
@@ -231,19 +239,20 @@ fun SettingsScreen(
                 )
             },
         ) { inner ->
-            if (loading) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(inner),
-                    verticalArrangement = Arrangement.Center,
-                ) { CircularProgressIndicator(modifier = Modifier.padding(24.dp)) }
-                return@Scaffold
-            }
-
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(inner),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (loading) {
+                    item {
+                        Text(
+                            "Atualizando preferências em segundo plano…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
                 item { SectionTitle("Conta") }
                 item {
                     SettingsCard {
@@ -267,6 +276,7 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.activityStatusEnabled,
+                                    enabled = !loading,
                                     onCheckedChange = { enabled ->
                                         val previous = settings
                                         settings = settings.copy(activityStatusEnabled = enabled)
@@ -324,6 +334,7 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.allowPromo,
+                                    enabled = !loading,
                                     onCheckedChange = { enabled ->
                                         val previous = settings
                                         val next = settings.copy(allowPromo = enabled)
@@ -345,6 +356,7 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.allowPriceAlerts,
+                                    enabled = !loading,
                                     onCheckedChange = { enabled ->
                                         val previous = settings
                                         val next = settings.copy(allowPriceAlerts = enabled)
