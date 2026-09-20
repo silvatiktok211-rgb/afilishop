@@ -65,18 +65,10 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             manager.createNotificationChannel(channel)
         }
         val requestCode = tag.hashCode()
-        val route = notificationDestination(link)
-        val clickUri = when {
-            link.isNullOrBlank() -> Uri.parse("afilishop://notification/${Uri.encode(tag)}")
-            link.startsWith("http://") || link.startsWith("https://") -> Uri.parse(link)
-            link.startsWith("/") -> Uri.parse("https://afilishop.local$link")
-            else -> Uri.parse("https://afilishop.local/${link.trimStart('/')}")
-        }
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            data = clickUri
+            data = Uri.parse("afilishop://notification/${Uri.encode(tag)}")
             putExtra(EXTRA_NOTIFICATION_LINK, link)
-            putExtra(EXTRA_NOTIFICATION_ROUTE, route)
             putExtra(EXTRA_NOTIFICATION_TYPE, type)
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -112,7 +104,6 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
     companion object {
         const val ACTION_NOTIFICATION_RECEIVED = "com.afilishop.app.NOTIFICATION_RECEIVED"
         const val EXTRA_NOTIFICATION_LINK = "notification_link"
-        const val EXTRA_NOTIFICATION_ROUTE = "notification_route"
         const val EXTRA_NOTIFICATION_TYPE = "notification_type"
         const val CHANNEL_ID = "afilishop_updates"
         private const val NOTIFICATION_GROUP = "afilishop_notifications"
