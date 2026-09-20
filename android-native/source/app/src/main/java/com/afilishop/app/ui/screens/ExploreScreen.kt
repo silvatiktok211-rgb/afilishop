@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -63,17 +62,33 @@ fun ExploreScreen(
 
     var query by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
-    var results by remember { mutableStateOf<List<Product>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val initialResults = remember {
+        ProductSearchRepository.cached("", null).ifEmpty { state.home.products }
+    }
+    var results by remember { mutableStateOf(initialResults) }
+    var loading by remember { mutableStateOf(initialResults.isEmpty()) }
 
     DisposableEffect(repository) {
         onDispose { repository.close() }
     }
 
     LaunchedEffect(query, selectedCategoryId) {
-        loading = true
+        val cached = ProductSearchRepository.cached(query, selectedCategoryId)
+        if (cached.isNotEmpty()) {
+            results = cached
+            loading = false
+        } else if (query.isBlank() && selectedCategoryId == null && state.home.products.isNotEmpty()) {
+            results = state.home.products
+            loading = false
+        } else {
+            loading = true
+        }
+
         if (query.isNotBlank()) delay(280)
-        results = repository.search(query = query, categoryId = selectedCategoryId)
+        val fresh = repository.search(query = query, categoryId = selectedCategoryId)
+        if (fresh.isNotEmpty() || results.isEmpty()) {
+            results = fresh
+        }
         loading = false
     }
 
@@ -168,13 +183,34 @@ fun ExploreScreen(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
             )
 
+            if (loading) {
+                Text(
+                    "Atualizando resultados em segundo plano…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+
             when {
-                loading -> {
+                results.isEmpty() && loading -> {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        CircularProgressIndicator(Modifier.padding(top = 32.dp))
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 24.dp),
+                        ) {
+                            Text(
+                                "Buscando produtos…",
+                                modifier = Modifier.padding(24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
