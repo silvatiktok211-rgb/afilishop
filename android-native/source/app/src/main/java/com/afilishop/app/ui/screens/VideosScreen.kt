@@ -164,7 +164,7 @@ fun VideosScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val feedRepository = remember { VideoFeedRepository() }
+    val feedRepository = remember(context) { VideoFeedRepository(context) }
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
