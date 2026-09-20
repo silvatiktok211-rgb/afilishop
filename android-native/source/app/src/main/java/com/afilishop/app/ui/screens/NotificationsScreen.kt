@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -144,13 +143,6 @@ fun NotificationsScreen(
         },
     ) { inner ->
         when {
-            loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(inner),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                CircularProgressIndicator(Modifier.padding(top = 44.dp))
-            }
-
             notifications.isEmpty() -> Box(
                 modifier = Modifier.fillMaxSize().padding(inner),
                 contentAlignment = Alignment.TopCenter,
@@ -166,7 +158,9 @@ fun NotificationsScreen(
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                         modifier = Modifier.size(46.dp),
                     )
-                    Text("Nenhuma notificação por aqui ainda.")
+                    Text(
+                        if (loading) "Atualizando notificações…" else "Nenhuma notificação por aqui ainda.",
+                    )
                     PushRegistrationCard()
                 }
             }
