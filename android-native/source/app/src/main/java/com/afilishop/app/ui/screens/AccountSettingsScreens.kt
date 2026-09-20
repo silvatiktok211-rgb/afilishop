@@ -74,19 +74,35 @@ fun EditProfileSettingsScreen(
     val context = LocalContext.current
     val repository = remember { AccountSettingsRepository(context) }
     val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf(AccountSettingsSnapshot()) }
-    var loading by remember { mutableStateOf(true) }
+    val userId = state.user?.id
+    val cachedSettings = remember(userId) { AccountSettingsRepository.cached(userId) }
+    var settings by remember(userId) {
+        mutableStateOf(cachedSettings ?: AccountSettingsSnapshot())
+    }
+    var loading by remember(userId) { mutableStateOf(cachedSettings == null && userId != null) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var displayName by remember { mutableStateOf("") }
-    var bio by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var displayName by remember(userId) { mutableStateOf(cachedSettings?.displayName.orEmpty()) }
+    var bio by remember(userId) { mutableStateOf(cachedSettings?.bio.orEmpty()) }
+    var phone by remember(userId) { mutableStateOf(cachedSettings?.phone.orEmpty()) }
 
-    LaunchedEffect(state.user?.id) {
-        settings = repository.load()
-        displayName = settings.displayName
-        bio = settings.bio
-        phone = settings.phone
+    LaunchedEffect(userId) {
+        if (userId == null) {
+            loading = false
+            return@LaunchedEffect
+        }
+        AccountSettingsRepository.cached(userId)?.let { cached ->
+            settings = cached
+            displayName = cached.displayName
+            bio = cached.bio
+            phone = cached.phone
+            loading = false
+        }
+        val fresh = repository.load()
+        settings = fresh
+        displayName = fresh.displayName
+        bio = fresh.bio
+        phone = fresh.phone
         loading = false
     }
     DisposableEffect(repository) { onDispose { repository.close() } }
@@ -106,18 +122,20 @@ fun EditProfileSettingsScreen(
             )
         },
     ) { inner ->
-        if (loading) {
-            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return@Scaffold
-        }
-
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (loading) {
+                item {
+                    Text(
+                        "Atualizando seus dados em segundo plano…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Box(contentAlignment = Alignment.BottomEnd) {
@@ -162,6 +180,7 @@ fun EditProfileSettingsScreen(
                     onValueChange = { displayName = it.take(50) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Nome de exibição") },
+                    enabled = !loading,
                     singleLine = true,
                 )
             }
@@ -171,6 +190,7 @@ fun EditProfileSettingsScreen(
                     onValueChange = { bio = it.take(160) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Bio") },
+                    enabled = !loading,
                     supportingText = { Text("${bio.length}/160") },
                     minLines = 3,
                     maxLines = 5,
@@ -184,6 +204,7 @@ fun EditProfileSettingsScreen(
                     label = { Text("Telefone") },
                     supportingText = { Text("Seu telefone não aparece no perfil público.") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    enabled = !loading,
                     singleLine = true,
                 )
             }
@@ -198,7 +219,7 @@ fun EditProfileSettingsScreen(
                             saving = false
                         }
                     },
-                    enabled = displayName.trim().length >= 2 && !saving && !state.isUploading,
+                    enabled = !loading && displayName.trim().length >= 2 && !saving && !state.isUploading,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
                     if (saving || state.isUploading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -336,16 +357,31 @@ fun LiveEntrySettingsScreen(
     val context = LocalContext.current
     val repository = remember { AccountSettingsRepository(context) }
     val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf(AccountSettingsSnapshot()) }
-    var loading by remember { mutableStateOf(true) }
-    var selected by remember { mutableStateOf("animation") }
-    var videoUrl by remember { mutableStateOf<String?>(null) }
+    val userId = state.user?.id
+    val cachedSettings = remember(userId) { AccountSettingsRepository.cached(userId) }
+    var settings by remember(userId) {
+        mutableStateOf(cachedSettings ?: AccountSettingsSnapshot())
+    }
+    var loading by remember(userId) { mutableStateOf(cachedSettings == null && userId != null) }
+    var selected by remember(userId) { mutableStateOf(cachedSettings?.welcomeType ?: "animation") }
+    var videoUrl by remember(userId) { mutableStateOf(cachedSettings?.welcomeVideoUrl) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.user?.id) {
-        settings = repository.load()
-        selected = settings.welcomeType
-        videoUrl = settings.welcomeVideoUrl
+    LaunchedEffect(userId) {
+        if (userId == null) {
+            loading = false
+            return@LaunchedEffect
+        }
+        AccountSettingsRepository.cached(userId)?.let { cached ->
+            settings = cached
+            selected = cached.welcomeType
+            videoUrl = cached.welcomeVideoUrl
+            loading = false
+        }
+        val fresh = repository.load()
+        settings = fresh
+        selected = fresh.welcomeType
+        videoUrl = fresh.welcomeVideoUrl
         loading = false
     }
     DisposableEffect(repository) { onDispose { repository.close() } }
@@ -379,15 +415,20 @@ fun LiveEntrySettingsScreen(
             )
         },
     ) { inner ->
-        if (loading) {
-            Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            return@Scaffold
-        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(inner),
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (loading) {
+                item {
+                    Text(
+                        "Atualizando preferências da live em segundo plano…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             item {
                 Text("Escolha o que aparece quando você entra em uma live.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -400,6 +441,7 @@ fun LiveEntrySettingsScreen(
                     ).forEach { (value, label) ->
                         FilterChip(
                             selected = selected == value,
+                            enabled = !loading,
                             onClick = {
                                 if (value == "video" && videoUrl.isNullOrBlank()) {
                                     message = "Envie um vídeo antes de ativar essa opção."
@@ -440,7 +482,7 @@ fun LiveEntrySettingsScreen(
                             onClick = {
                                 videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                             },
-                            enabled = !state.isUploading,
+                            enabled = !loading && !state.isUploading,
                             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                         ) {
                             if (state.isUploading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
