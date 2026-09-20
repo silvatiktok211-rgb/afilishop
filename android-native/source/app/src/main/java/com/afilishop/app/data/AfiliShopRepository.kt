@@ -485,9 +485,20 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull() ?: bundledProduct(id)
     }
 
-    suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return bundledContent.videos
-        return runCatching {
+    suspend fun loadCachedPublicVideos(
+        current: List<SocialVideo> = bundledContent.videos,
+    ): List<SocialVideo> {
+        val cached = publicContentCache.readVideos()
+        return if (cached.hasStoredValue) cached.value else current
+    }
+
+    suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
+        if (!configured) return loadCachedPublicVideos(bundledContent.videos)
+
+        return publicContentCache.videos(
+            forceRefresh = forceRefresh,
+            fallback = bundledContent.videos,
+        ) {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
@@ -495,8 +506,11 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
+        }.value
     }
+
+    suspend fun shouldRefreshPublicVideos(): Boolean =
+        publicContentCache.needsVideosRefresh()
 
     /**
      * Perfil social não pode depender do recorte do feed geral. Esta consulta é
