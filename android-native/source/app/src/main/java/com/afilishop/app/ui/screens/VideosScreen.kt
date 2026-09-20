@@ -357,6 +357,18 @@ fun VideosScreen(
                 onPositiveSignal = {
                     if (creatorUserId == null) recommendationEngine.recordLike(video)
                 },
+                onSaveSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordSave(video)
+                },
+                onShareSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordShare(video)
+                },
+                onProductSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
+                },
+                onReplaySignal = {
+                    if (creatorUserId == null) recommendationEngine.recordReplay(video)
+                },
             )
         }
 
@@ -428,6 +440,11 @@ fun VideosScreen(
             videoId = videoId,
             onDismiss = { commentsVideoId = null },
             onLogin = onLogin,
+            onCommentSent = {
+                if (creatorUserId == null) {
+                    videos.firstOrNull { it.id == videoId }?.let(recommendationEngine::recordComment)
+                }
+            },
         )
     }
 }
@@ -455,6 +472,10 @@ private fun VideoFeedItem(
     onPlaybackEnded: () -> Unit,
     onQualifiedView: () -> Unit,
     onPositiveSignal: () -> Unit,
+    onSaveSignal: () -> Unit,
+    onShareSignal: () -> Unit,
+    onProductSignal: () -> Unit,
+    onReplaySignal: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -511,6 +532,7 @@ private fun VideoFeedItem(
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -592,6 +614,12 @@ private fun VideoFeedItem(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playbackError = false
                 if (playbackState == Player.STATE_ENDED && autoScrollEnabled) currentOnPlaybackEnded()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    currentOnReplaySignal()
+                }
             }
         }
         player.addListener(listener)
@@ -717,16 +745,19 @@ private fun VideoFeedItem(
         val shareUrl = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${video.id}"
         if (context.sharePlainText(shareUrl, "Compartilhar vídeo")) {
             viewModel.recordVideoShare(video.id, video)
+            onShareSignal()
         }
     }
 
     fun openProduct() {
         val productId = video.productId
         if (!productId.isNullOrBlank()) {
+            onProductSignal()
             onProduct(productId)
             return
         }
         video.productExternalUrl?.takeIf(String::isNotBlank)?.let { external ->
+            onProductSignal()
             if (!context.openHttpUrl(external)) {
                 infoMessage = "Não foi possível abrir o link deste produto."
             }
@@ -1053,7 +1084,9 @@ private fun VideoFeedItem(
                         onShare = ::shareVideo,
                         onSave = {
                             if (state.user != null && !savePending) {
+                                val willSave = !saved
                                 viewModel.toggleVideoSave(video.id, video)
+                                if (willSave) onSaveSignal()
                             }
                         },
                         onSound = onUseSound,
@@ -1083,6 +1116,7 @@ private fun VideoCommentsSheet(
     videoId: String,
     onDismiss: () -> Unit,
     onLogin: () -> Unit,
+    onCommentSent: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var comment by remember(videoId) { mutableStateOf("") }
@@ -1301,6 +1335,7 @@ private fun VideoCommentsSheet(
                                 val text = comment.trim()
                                 if (text.isNotEmpty()) {
                                     viewModel.addVideoComment(videoId, text, replyingTo?.id)
+                                    onCommentSent()
                                     comment = ""
                                     replyingTo = null
                                 }
