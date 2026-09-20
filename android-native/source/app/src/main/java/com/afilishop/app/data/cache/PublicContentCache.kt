@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
+import com.afilishop.app.model.SocialVideo
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
@@ -37,6 +38,7 @@ class PublicContentCache(context: Context) {
     private val productsMutex = Mutex()
     private val categoriesMutex = Mutex()
     private val bannersMutex = Mutex()
+    private val videosMutex = Mutex()
 
     suspend fun readProducts(): PublicCachedValue<List<Product>> {
         val rows = dao.products()
@@ -74,6 +76,20 @@ class PublicContentCache(context: Context) {
             value = value,
             hasStoredValue = updatedAt > 0L,
             isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.BANNERS),
+        )
+    }
+
+
+    suspend fun readVideos(): PublicCachedValue<List<SocialVideo>> {
+        val rows = dao.videos()
+        val value = rows.mapNotNull { row ->
+            runCatching { json.decodeFromString<SocialVideo>(row.payloadJson) }.getOrNull()
+        }
+        val updatedAt = metadata.updatedAt(PublicCacheKind.VIDEOS)
+        return PublicCachedValue(
+            value = value,
+            hasStoredValue = updatedAt > 0L,
+            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.VIDEOS),
         )
     }
 
@@ -119,6 +135,21 @@ class PublicContentCache(context: Context) {
         save = ::saveBanners,
     )
 
+
+    suspend fun videos(
+        forceRefresh: Boolean,
+        fallback: List<SocialVideo>,
+        fetch: suspend () -> List<SocialVideo>,
+    ): PublicRefreshResult<List<SocialVideo>> = refresh(
+        kind = PublicCacheKind.VIDEOS,
+        forceRefresh = forceRefresh,
+        fallback = fallback,
+        mutex = videosMutex,
+        read = ::readVideos,
+        fetch = fetch,
+        save = ::saveVideos,
+    )
+
     suspend fun needsHomeRefresh(): Boolean {
         val products = readProducts()
         val categories = readCategories()
@@ -126,6 +157,12 @@ class PublicContentCache(context: Context) {
         return !products.hasStoredValue || !products.isFresh ||
             !categories.hasStoredValue || !categories.isFresh ||
             !banners.hasStoredValue || !banners.isFresh
+    }
+
+
+    suspend fun needsVideosRefresh(): Boolean {
+        val videos = readVideos()
+        return !videos.hasStoredValue || !videos.isFresh
     }
 
     private suspend fun <T> refresh(
@@ -226,6 +263,23 @@ class PublicContentCache(context: Context) {
                             id = banner.id,
                             position = index,
                             payloadJson = json.encodeToString(banner),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    private suspend fun saveVideos(items: List<SocialVideo>) {
+        database.withTransaction {
+            dao.clearVideos()
+            if (items.isNotEmpty()) {
+                dao.insertVideos(
+                    items.mapIndexed { index, video ->
+                        CachedVideoEntity(
+                            id = video.id,
+                            position = index,
+                            payloadJson = json.encodeToString(video),
                         )
                     },
                 )
