@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -67,17 +66,35 @@ fun FavoritesScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val repository = remember { FavoriteProductsRepository(context) }
-    var products by remember { mutableStateOf<List<Product>>(emptyList()) }
-    var productsLoading by remember { mutableStateOf(true) }
+    val userId = state.user?.id
+    val cachedProducts = remember(userId) { FavoriteProductsRepository.cached(userId) }
+    var products by remember(userId) { mutableStateOf(cachedProducts) }
+    var productsLoading by remember(userId) {
+        mutableStateOf(cachedProducts.isEmpty() && userId != null)
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(PRODUCTS_TAB) }
 
     DisposableEffect(repository) {
         onDispose { repository.close() }
     }
 
-    LaunchedEffect(state.user?.id) {
-        productsLoading = true
-        if (state.user != null) {
+    LaunchedEffect(userId) {
+        if (userId != null) {
+            val cached = FavoriteProductsRepository.cached(userId)
+            if (cached.isNotEmpty()) {
+                products = cached
+                productsLoading = false
+            } else {
+                val localFavorites = state.home.products.filter { product ->
+                    state.favoriteIds.contains(product.id)
+                }
+                if (localFavorites.isNotEmpty()) {
+                    products = localFavorites
+                    productsLoading = false
+                }
+            }
+
+            // Refresh in the background while cached/local content remains usable.
             viewModel.loadFavorites()
             viewModel.loadSavedVideos()
             products = repository.load()
@@ -157,18 +174,25 @@ fun FavoritesScreen(
             }
 
             when {
-                selectedLoading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    CircularProgressIndicator(Modifier.padding(top = 44.dp))
-                }
-
                 state.user == null -> FavoritesEmpty(
                     modifier = Modifier.fillMaxSize(),
                     icon = if (selectedTab == VIDEOS_TAB) Icons.Default.Bookmark else Icons.Default.FavoriteBorder,
                     title = "Entre para ver seus itens salvos",
                     subtitle = "Produtos e vídeos ficam vinculados à sua conta AfiliShop.",
+                )
+
+                selectedTab == PRODUCTS_TAB && products.isEmpty() && productsLoading -> FavoritesEmpty(
+                    modifier = Modifier.fillMaxSize(),
+                    icon = Icons.Default.FavoriteBorder,
+                    title = "Atualizando seus favoritos…",
+                    subtitle = "A tela continua disponível enquanto sincronizamos seus produtos.",
+                )
+
+                selectedTab == VIDEOS_TAB && state.savedVideos.isEmpty() && state.isSavedVideosLoading -> FavoritesEmpty(
+                    modifier = Modifier.fillMaxSize(),
+                    icon = Icons.Default.Bookmark,
+                    title = "Atualizando seus vídeos salvos…",
+                    subtitle = "Você pode continuar usando a tela enquanto a lista sincroniza.",
                 )
 
                 selectedTab == PRODUCTS_TAB && products.isEmpty() -> FavoritesEmpty(
