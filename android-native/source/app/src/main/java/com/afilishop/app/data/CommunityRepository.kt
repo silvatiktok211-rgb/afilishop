@@ -152,9 +152,18 @@ class CommunityRepository(context: Context) {
         val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
         val rows = runCatching {
-            val asA = getConversations(select, "user_a", userId, session.accessToken)
-            val asB = getConversations(select, "user_b", userId, session.accessToken)
-            (asA + asB).distinctBy { it.id }
+            val response = client.get("$supabaseUrl/rest/v1/conversations") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", select)
+                url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
+                url.parameters.append("order", "last_message_at.desc")
+                url.parameters.append("limit", "100")
+            }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityConversationRow>>()
+            } else {
+                emptyList()
+            }
         }.getOrElse { emptyList() }
 
         if (rows.isEmpty()) return emptyList()
@@ -184,10 +193,43 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
-        val userId = currentUserId() ?: return null
-        return loadConversations().firstOrNull {
-            it.id == conversationId && (it.userA == userId || it.userB == userId)
-        }
+        if (!configured || conversationId.isBlank()) return null
+        val session = sessionStore.read() ?: return null
+        val userId = session.user?.id ?: return null
+        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
+
+        val row = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/conversations") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", select)
+                url.parameters.append("id", "eq.$conversationId")
+                url.parameters.append("limit", "1")
+            }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityConversationRow>>().firstOrNull()
+            } else {
+                null
+            }
+        }.getOrNull() ?: return null
+
+        if (row.userA != userId && row.userB != userId) return null
+        val isA = row.userA == userId
+        val otherId = if (isA) row.userB else row.userA
+        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken).firstOrNull()
+
+        return CommunityConversation(
+            id = row.id,
+            userA = row.userA,
+            userB = row.userB,
+            status = row.status,
+            requestedBy = row.requestedBy,
+            lastMessageAt = row.lastMessageAt,
+            lastMessagePreview = row.lastMessagePreview,
+            lastMessageSender = row.lastMessageSender,
+            pinned = if (isA) row.pinnedByA else row.pinnedByB,
+            unread = if (isA) row.unreadA else row.unreadB,
+            otherProfile = otherProfile,
+        )
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
@@ -249,24 +291,34 @@ class CommunityRepository(context: Context) {
                     "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
                 )
                 url.parameters.append("conversation_id", "eq.$conversationId")
-                url.parameters.append("order", "created_at.asc")
+                url.parameters.append("order", "created_at.desc")
                 url.parameters.append("limit", "100")
             }
-            if (response.status.value !in 200..299) emptyList() else response.body<List<CommunityMessage>>()
+            if (response.status.value !in 200..299) {
+                emptyList()
+            } else {
+                response.body<List<CommunityMessage>>().asReversed()
+            }
         }.getOrElse { emptyList() }
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Boolean {
-        if (!configured || conversationId.isBlank() || content.isBlank()) return false
-        val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
+    suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
+        require(configured && conversationId.isNotBlank() && content.isNotBlank()) {
+            "Mensagem inválida."
+        }
+        val session = sessionStore.read() ?: error("Faça login para enviar mensagens.")
+        val userId = session.user?.id ?: error("Usuário inválido.")
         val response = client.post("$supabaseUrl/rest/v1/messages") {
             commonHeaders(session.accessToken)
             header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
+            header("Prefer", "return=representation")
             setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
         }
-        return response.status.value in 200..299
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Não foi possível enviar a mensagem." })
+        }
+        response.body<List<CommunityMessage>>().firstOrNull()
+            ?: error("A mensagem foi enviada, mas o servidor não retornou a confirmação.")
     }
 
     suspend fun sendAttachment(
@@ -275,7 +327,7 @@ class CommunityRepository(context: Context) {
         contentType: String,
         attachmentType: String,
         extension: String,
-    ): Result<Unit> = runCatching {
+    ): Result<CommunityMessage> = runCatching {
         require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
         require(attachmentType in setOf("image", "video", "audio")) { "Tipo de anexo inválido." }
         val session = sessionStore.read() ?: error("Faça login para enviar arquivos.")
@@ -338,7 +390,7 @@ class CommunityRepository(context: Context) {
         val insert = client.post("$supabaseUrl/rest/v1/messages") {
             commonHeaders(session.accessToken)
             header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
+            header("Prefer", "return=representation")
             setBody(
                 CommunityMessageInsert(
                     conversationId = conversationId,
@@ -356,6 +408,8 @@ class CommunityRepository(context: Context) {
             }
             error(insert.bodyAsText().ifBlank { "Falha ao criar a mensagem com o anexo." })
         }
+        insert.body<List<CommunityMessage>>().firstOrNull()
+            ?: error("O arquivo foi enviado, mas a mensagem não retornou do servidor.")
     }
 
     suspend fun signedMediaUrl(path: String): String? {
@@ -462,36 +516,8 @@ class CommunityRepository(context: Context) {
         client.close()
     }
 
-    private suspend fun getConversations(
-        select: String,
-        field: String,
-        userId: String,
-        token: String,
-    ): List<CommunityConversationRow> {
-        val response = client.get("$supabaseUrl/rest/v1/conversations") {
-            commonHeaders(token)
-            url.parameters.append("select", select)
-            url.parameters.append(field, "eq.$userId")
-            url.parameters.append("order", "last_message_at.desc")
-            url.parameters.append("limit", "100")
-        }
-        return if (response.status.value in 200..299) response.body() else emptyList()
-    }
-
     private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
-
-        val publicProfiles = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }
 
         val chatProfiles = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
@@ -502,21 +528,30 @@ class CommunityRepository(context: Context) {
                 )
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
-            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }.associateBy(CommunityProfile::id)
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityProfile>>()
+            } else {
+                emptyList()
+            }
+        }.getOrElse { emptyList() }
 
-        if (publicProfiles.isEmpty()) return chatProfiles.values.toList()
-        return publicProfiles.map { base ->
-            val chat = chatProfiles[base.id]
-            if (chat == null) base else base.copy(
-                displayName = base.displayName ?: chat.displayName,
-                avatarUrl = base.avatarUrl ?: chat.avatarUrl,
-                bio = base.bio ?: chat.bio,
-                verificationType = base.verificationType ?: chat.verificationType,
-                isAdmin = base.isAdmin || chat.isAdmin,
-                lastSeenAt = chat.lastSeenAt,
-            )
-        }
+        if (chatProfiles.isNotEmpty()) return chatProfiles
+
+        return runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                commonHeaders(token)
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityProfile>>()
+            } else {
+                emptyList()
+            }
+        }.getOrElse { emptyList() }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
