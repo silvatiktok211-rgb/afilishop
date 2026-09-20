@@ -119,6 +119,15 @@ class PublicContentCache(context: Context) {
         save = ::saveBanners,
     )
 
+    suspend fun needsHomeRefresh(): Boolean {
+        val products = readProducts()
+        val categories = readCategories()
+        val banners = readBanners()
+        return !products.hasStoredValue || !products.isFresh ||
+            !categories.hasStoredValue || !categories.isFresh ||
+            !banners.hasStoredValue || !banners.isFresh
+    }
+
     private suspend fun <T> refresh(
         kind: PublicCacheKind,
         forceRefresh: Boolean,
