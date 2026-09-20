@@ -30,6 +30,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class CommunityProfile(
@@ -115,6 +116,58 @@ private data class CommunityUserReportInsert(
 )
 
 class CommunityRepository(context: Context) {
+    companion object {
+        private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
+        private val messageCache = ConcurrentHashMap<String, List<CommunityMessage>>()
+
+        private fun cacheKey(viewerId: String, conversationId: String) =
+            "$viewerId:$conversationId"
+
+        fun cachedConversation(viewerId: String?, conversationId: String): CommunityConversation? {
+            if (viewerId.isNullOrBlank() || conversationId.isBlank()) return null
+            return conversationCache[cacheKey(viewerId, conversationId)]
+        }
+
+        fun cachedConversations(viewerId: String?): List<CommunityConversation> {
+            if (viewerId.isNullOrBlank()) return emptyList()
+            val prefix = "$viewerId:"
+            return conversationCache
+                .filterKeys { it.startsWith(prefix) }
+                .values
+                .sortedWith(
+                    compareByDescending<CommunityConversation> { it.pinned }
+                        .thenByDescending { it.lastMessageAt.orEmpty() },
+                )
+        }
+
+        fun cachedMessages(viewerId: String?, conversationId: String): List<CommunityMessage> {
+            if (viewerId.isNullOrBlank() || conversationId.isBlank()) return emptyList()
+            return messageCache[cacheKey(viewerId, conversationId)].orEmpty()
+        }
+
+        private fun putConversation(viewerId: String, conversation: CommunityConversation) {
+            conversationCache[cacheKey(viewerId, conversation.id)] = conversation
+        }
+
+        private fun putMessages(
+            viewerId: String,
+            conversationId: String,
+            messages: List<CommunityMessage>,
+        ) {
+            messageCache[cacheKey(viewerId, conversationId)] = messages
+        }
+
+        private fun appendMessage(
+            viewerId: String,
+            conversationId: String,
+            message: CommunityMessage,
+        ) {
+            val key = cacheKey(viewerId, conversationId)
+            messageCache[key] = (messageCache[key].orEmpty() + message)
+                .distinctBy { it.id }
+                .sortedBy { it.createdAt.orEmpty() }
+        }
+    }
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
@@ -170,7 +223,7 @@ class CommunityRepository(context: Context) {
         val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
         val profiles = loadChatProfiles(otherIds, session.accessToken).associateBy { it.id }
 
-        return rows.map { row ->
+        val conversations = rows.map { row ->
             val isA = row.userA == userId
             val otherId = if (isA) row.userB else row.userA
             CommunityConversation(
@@ -190,6 +243,8 @@ class CommunityRepository(context: Context) {
             compareByDescending<CommunityConversation> { it.pinned }
                 .thenByDescending { it.lastMessageAt.orEmpty() },
         )
+        conversations.forEach { putConversation(userId, it) }
+        return conversations
     }
 
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
@@ -229,7 +284,7 @@ class CommunityRepository(context: Context) {
             pinned = if (isA) row.pinnedByA else row.pinnedByB,
             unread = if (isA) row.unreadA else row.unreadB,
             otherProfile = otherProfile,
-        )
+        ).also { putConversation(userId, it) }
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
@@ -295,11 +350,13 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("limit", "100")
             }
             if (response.status.value !in 200..299) {
-                emptyList()
+                cachedMessages(userId, conversationId)
             } else {
-                response.body<List<CommunityMessage>>().asReversed()
+                response.body<List<CommunityMessage>>()
+                    .asReversed()
+                    .also { putMessages(userId, conversationId, it) }
             }
-        }.getOrElse { emptyList() }
+        }.getOrElse { cachedMessages(userId, conversationId) }
     }
 
     suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
@@ -318,6 +375,7 @@ class CommunityRepository(context: Context) {
             error(response.bodyAsText().ifBlank { "Não foi possível enviar a mensagem." })
         }
         response.body<List<CommunityMessage>>().firstOrNull()
+            ?.also { appendMessage(userId, conversationId, it) }
             ?: error("A mensagem foi enviada, mas o servidor não retornou a confirmação.")
     }
 
@@ -409,6 +467,7 @@ class CommunityRepository(context: Context) {
             error(insert.bodyAsText().ifBlank { "Falha ao criar a mensagem com o anexo." })
         }
         insert.body<List<CommunityMessage>>().firstOrNull()
+            ?.also { appendMessage(userId, conversationId, it) }
             ?: error("O arquivo foi enviado, mas a mensagem não retornou do servidor.")
     }
 
