@@ -23,3 +23,11 @@ data class CachedBannerEntity(
     val position: Int,
     val payloadJson: String,
 )
+
+
+@Entity(tableName = "cached_videos")
+data class CachedVideoEntity(
+    @PrimaryKey val id: String,
+    val position: Int,
+    val payloadJson: String,
+)
