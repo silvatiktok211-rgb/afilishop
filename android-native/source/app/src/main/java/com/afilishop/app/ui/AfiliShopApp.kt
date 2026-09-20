@@ -99,8 +99,10 @@ fun AfiliShopApp(
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
     val notificationRoute = remember(initialIntent) {
         notificationDestination(
+            initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE),
+        ) ?: notificationDestination(
             initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK),
-        )
+        ) ?: notificationDestination(initialIntent?.dataString)
     }
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
