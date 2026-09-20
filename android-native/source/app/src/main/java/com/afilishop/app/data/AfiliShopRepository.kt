@@ -431,6 +431,9 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadHome(): HomePayload = loadHomeResult().home
 
+    suspend fun shouldRefreshPublicHome(): Boolean =
+        publicContentCache.needsHomeRefresh()
+
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
         if (!configured) return bundledContent.products.filter { it.categoryId == categoryId }
