@@ -52,6 +52,7 @@ data class AfiliShopUiState(
     val isLoading: Boolean = true,
     val isSearching: Boolean = false,
     val isSyncing: Boolean = false,
+    val usingOfflineData: Boolean = false,
     val lastSyncedAt: String? = null,
     val home: HomePayload = HomePayload(),
     val videos: List<SocialVideo> = emptyList(),
@@ -277,8 +278,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refresh(
         showLoading: Boolean = true,
         startupRefresh: Boolean = false,
+        forceRefresh: Boolean = false,
+        manualRefresh: Boolean = false,
     ) {
         viewModelScope.launch {
+            if (manualRefresh) {
+                _uiState.update { it.copy(isSyncing = true) }
+            }
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, error = null) }
             } else {
@@ -286,16 +292,37 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             }
 
             try {
-                val (home, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHome() }
+                // Room is read first. If it contains a previous successful response,
+                // paint it before waiting for any network request.
+                val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
+                _uiState.update { current ->
+                    val hasCachedHome =
+                        cachedHome.products.isNotEmpty() ||
+                            cachedHome.categories.isNotEmpty() ||
+                            cachedHome.banners.isNotEmpty()
+                    if (hasCachedHome) {
+                        current.copy(home = cachedHome, isLoading = false)
+                    } else {
+                        current
+                    }
+                }
+
+                val (homeResult, videos) = coroutineScope {
+                    val homeRequest = async { repository.loadHomeResult(forceRefresh = forceRefresh) }
                     val videosRequest = async { repository.loadVideos() }
                     homeRequest.await() to videosRequest.await()
                 }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        home = home,
-                        videos = videos,
+                        home = homeResult.home,
+                        videos = if (videos.isNotEmpty() || it.videos.isEmpty()) videos else it.videos,
+                        usingOfflineData = homeResult.usingOfflineData,
+                        lastSyncedAt = if (!homeResult.usingOfflineData) {
+                            Instant.now().toString()
+                        } else {
+                            it.lastSyncedAt
+                        },
                     )
                 }
             } finally {
@@ -304,8 +331,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     advanceStartupProgress(85)
                     finishStartupIfReady()
                 }
-                if (_uiState.value.isLoading) {
-                    _uiState.update { it.copy(isLoading = false) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isSyncing = if (manualRefresh) false else it.isSyncing,
+                    )
                 }
             }
         }
