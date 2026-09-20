@@ -15,6 +15,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 private data class FavoriteProductId(
@@ -22,6 +23,16 @@ private data class FavoriteProductId(
 )
 
 class FavoriteProductsRepository(context: Context) {
+    companion object {
+        private val cache = ConcurrentHashMap<String, List<Product>>()
+
+        fun cached(userId: String?): List<Product> =
+            userId?.takeIf(String::isNotBlank)?.let(cache::get).orEmpty()
+
+        private fun putCached(userId: String, products: List<Product>) {
+            cache[userId] = products
+        }
+    }
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
@@ -49,12 +60,15 @@ class FavoriteProductsRepository(context: Context) {
             url.parameters.append("user_id", "eq.$userId")
             url.parameters.append("limit", "500")
         }
-        if (favoritesResponse.status.value !in 200..299) return emptyList()
+        if (favoritesResponse.status.value !in 200..299) return cached(userId)
 
         val ids = favoritesResponse.body<List<FavoriteProductId>>()
             .map { it.productId }
             .distinct()
-        if (ids.isEmpty()) return emptyList()
+        if (ids.isEmpty()) {
+            putCached(userId, emptyList())
+            return emptyList()
+        }
 
         val productsResponse = client.get("$supabaseUrl/rest/v1/products") {
             commonHeaders(session.accessToken)
@@ -66,10 +80,10 @@ class FavoriteProductsRepository(context: Context) {
             url.parameters.append("order", "created_at.desc")
             url.parameters.append("limit", ids.size.coerceAtMost(500).toString())
         }
-        if (productsResponse.status.value !in 200..299) return emptyList()
+        if (productsResponse.status.value !in 200..299) return cached(userId)
 
         val byId = productsResponse.body<List<Product>>().associateBy { it.id }
-        return ids.mapNotNull(byId::get)
+        return ids.mapNotNull(byId::get).also { putCached(userId, it) }
     }
 
     fun close() {
