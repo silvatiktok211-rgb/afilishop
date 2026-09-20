@@ -1,0 +1,226 @@
+package com.afilishop.app.data.cache
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.afilishop.app.model.Banner
+import com.afilishop.app.model.Category
+import com.afilishop.app.model.Product
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+data class PublicCachedValue<T>(
+    val value: T,
+    val hasStoredValue: Boolean,
+    val isFresh: Boolean,
+)
+
+data class PublicRefreshResult<T>(
+    val value: T,
+    val networkRequested: Boolean,
+    val refreshed: Boolean,
+    val offlineFallback: Boolean,
+)
+
+class PublicContentCache(context: Context) {
+    private val database = PublicCacheDatabase.get(context)
+    private val dao = database.publicCacheDao()
+    private val metadata = PublicCacheMetadataStore(context.applicationContext)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+    }
+
+    private val productsMutex = Mutex()
+    private val categoriesMutex = Mutex()
+    private val bannersMutex = Mutex()
+
+    suspend fun readProducts(): PublicCachedValue<List<Product>> {
+        val rows = dao.products()
+        val value = rows.mapNotNull { row ->
+            runCatching { json.decodeFromString<Product>(row.payloadJson) }.getOrNull()
+        }
+        val updatedAt = metadata.updatedAt(PublicCacheKind.PRODUCTS)
+        return PublicCachedValue(
+            value = value,
+            hasStoredValue = updatedAt > 0L,
+            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.PRODUCTS),
+        )
+    }
+
+    suspend fun readCategories(): PublicCachedValue<List<Category>> {
+        val rows = dao.categories()
+        val value = rows.mapNotNull { row ->
+            runCatching { json.decodeFromString<Category>(row.payloadJson) }.getOrNull()
+        }
+        val updatedAt = metadata.updatedAt(PublicCacheKind.CATEGORIES)
+        return PublicCachedValue(
+            value = value,
+            hasStoredValue = updatedAt > 0L,
+            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.CATEGORIES),
+        )
+    }
+
+    suspend fun readBanners(): PublicCachedValue<List<Banner>> {
+        val rows = dao.banners()
+        val value = rows.mapNotNull { row ->
+            runCatching { json.decodeFromString<Banner>(row.payloadJson) }.getOrNull()
+        }
+        val updatedAt = metadata.updatedAt(PublicCacheKind.BANNERS)
+        return PublicCachedValue(
+            value = value,
+            hasStoredValue = updatedAt > 0L,
+            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.BANNERS),
+        )
+    }
+
+    suspend fun products(
+        forceRefresh: Boolean,
+        fallback: List<Product>,
+        fetch: suspend () -> List<Product>,
+    ): PublicRefreshResult<List<Product>> = refresh(
+        kind = PublicCacheKind.PRODUCTS,
+        forceRefresh = forceRefresh,
+        fallback = fallback,
+        mutex = productsMutex,
+        read = ::readProducts,
+        fetch = fetch,
+        save = ::saveProducts,
+    )
+
+    suspend fun categories(
+        forceRefresh: Boolean,
+        fallback: List<Category>,
+        fetch: suspend () -> List<Category>,
+    ): PublicRefreshResult<List<Category>> = refresh(
+        kind = PublicCacheKind.CATEGORIES,
+        forceRefresh = forceRefresh,
+        fallback = fallback,
+        mutex = categoriesMutex,
+        read = ::readCategories,
+        fetch = fetch,
+        save = ::saveCategories,
+    )
+
+    suspend fun banners(
+        forceRefresh: Boolean,
+        fallback: List<Banner>,
+        fetch: suspend () -> List<Banner>,
+    ): PublicRefreshResult<List<Banner>> = refresh(
+        kind = PublicCacheKind.BANNERS,
+        forceRefresh = forceRefresh,
+        fallback = fallback,
+        mutex = bannersMutex,
+        read = ::readBanners,
+        fetch = fetch,
+        save = ::saveBanners,
+    )
+
+    private suspend fun <T> refresh(
+        kind: PublicCacheKind,
+        forceRefresh: Boolean,
+        fallback: T,
+        mutex: Mutex,
+        read: suspend () -> PublicCachedValue<T>,
+        fetch: suspend () -> T,
+        save: suspend (T) -> Unit,
+    ): PublicRefreshResult<T> {
+        val first = read()
+        if (!forceRefresh && first.hasStoredValue && first.isFresh) {
+            return PublicRefreshResult(
+                value = first.value,
+                networkRequested = false,
+                refreshed = false,
+                offlineFallback = false,
+            )
+        }
+
+        return mutex.withLock {
+            val latest = read()
+            if (!forceRefresh && latest.hasStoredValue && latest.isFresh) {
+                return@withLock PublicRefreshResult(
+                    value = latest.value,
+                    networkRequested = false,
+                    refreshed = false,
+                    offlineFallback = false,
+                )
+            }
+
+            runCatching { fetch() }
+                .fold(
+                    onSuccess = { fresh ->
+                        save(fresh)
+                        metadata.markUpdated(kind, System.currentTimeMillis())
+                        PublicRefreshResult(
+                            value = fresh,
+                            networkRequested = true,
+                            refreshed = true,
+                            offlineFallback = false,
+                        )
+                    },
+                    onFailure = {
+                        PublicRefreshResult(
+                            value = if (latest.hasStoredValue) latest.value else fallback,
+                            networkRequested = true,
+                            refreshed = false,
+                            offlineFallback = true,
+                        )
+                    },
+                )
+        }
+    }
+
+    private suspend fun saveProducts(items: List<Product>) {
+        database.withTransaction {
+            dao.clearProducts()
+            if (items.isNotEmpty()) {
+                dao.insertProducts(
+                    items.mapIndexed { index, product ->
+                        CachedProductEntity(
+                            id = product.id,
+                            position = index,
+                            payloadJson = json.encodeToString(product),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    private suspend fun saveCategories(items: List<Category>) {
+        database.withTransaction {
+            dao.clearCategories()
+            if (items.isNotEmpty()) {
+                dao.insertCategories(
+                    items.mapIndexed { index, category ->
+                        CachedCategoryEntity(
+                            id = category.id,
+                            position = index,
+                            payloadJson = json.encodeToString(category),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    private suspend fun saveBanners(items: List<Banner>) {
+        database.withTransaction {
+            dao.clearBanners()
+            if (items.isNotEmpty()) {
+                dao.insertBanners(
+                    items.mapIndexed { index, banner ->
+                        CachedBannerEntity(
+                            id = banner.id,
+                            position = index,
+                            payloadJson = json.encodeToString(banner),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
