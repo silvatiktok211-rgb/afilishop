@@ -33,4 +33,13 @@ interface PublicCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBanners(items: List<CachedBannerEntity>)
+
+    @Query("SELECT * FROM cached_videos ORDER BY position ASC")
+    suspend fun videos(): List<CachedVideoEntity>
+
+    @Query("DELETE FROM cached_videos")
+    suspend fun clearVideos()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVideos(items: List<CachedVideoEntity>)
 }
