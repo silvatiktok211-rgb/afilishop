@@ -122,6 +122,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -208,8 +209,10 @@ fun ConversationScreen(
                     contentType = mime,
                     attachmentType = type,
                     extension = ext,
-                ).onSuccess {
-                    messages = repository.loadMessages(conversationId)
+                ).onSuccess { sentMessage ->
+                    messages = (messages + sentMessage)
+                        .distinctBy { it.id }
+                        .sortedBy { it.createdAt.orEmpty() }
                     if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
                 }.onFailure {
                     snackbarHostState.showSnackbar(it.message ?: "Não foi possível enviar o arquivo.")
@@ -329,13 +332,21 @@ fun ConversationScreen(
         if (text.isNotBlank() && canSendNow && !sending && !uploading) {
             sending = true
             scope.launch {
-                if (repository.sendMessage(conversationId, text)) {
-                    content = ""
-                    messages = repository.loadMessages(conversationId)
-                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-                } else {
-                    snackbarHostState.showSnackbar("Não foi possível enviar a mensagem.")
-                }
+                repository.sendMessage(conversationId, text)
+                    .onSuccess { sentMessage ->
+                        content = ""
+                        messages = (messages + sentMessage)
+                            .distinctBy { it.id }
+                            .sortedBy { it.createdAt.orEmpty() }
+                        if (messages.isNotEmpty()) {
+                            listState.animateScrollToItem(messages.lastIndex)
+                        }
+                    }
+                    .onFailure {
+                        snackbarHostState.showSnackbar(
+                            it.message ?: "Não foi possível enviar a mensagem.",
+                        )
+                    }
                 sending = false
             }
         }
@@ -354,15 +365,41 @@ fun ConversationScreen(
     }
 
     LaunchedEffect(conversationId, lifecycleOwner) {
-        currentUserId = repository.currentUserId()
+        val viewerId = repository.currentUserId()
+        currentUserId = viewerId
+
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            repository.touchLastSeen()
+            // Do not delay the first paint waiting for presence bookkeeping.
+            launch { repository.touchLastSeen() }
+
+            val conversationRequest = async { repository.loadConversation(conversationId) }
+            val messagesRequest = async { repository.loadMessages(conversationId) }
+            conversation = conversationRequest.await()
+            messages = messagesRequest.await()
+            loading = false
+
+            if (messages.any { it.senderId != viewerId && it.readAt == null }) {
+                launch { repository.markRead(conversationId) }
+            }
+
+            var pollCount = 0
             while (true) {
-                conversation = repository.loadConversation(conversationId)
-                messages = repository.loadMessages(conversationId)
-                repository.markRead(conversationId)
-                loading = false
-                delay(3_000)
+                delay(1_500)
+
+                val freshMessages = repository.loadMessages(conversationId)
+                if (freshMessages != messages) {
+                    messages = freshMessages
+                    if (freshMessages.any { it.senderId != viewerId && it.readAt == null }) {
+                        launch { repository.markRead(conversationId) }
+                    }
+                }
+
+                // Conversation metadata/profile changes far less often than messages.
+                // Refresh it every ~9 seconds instead of on every message poll.
+                pollCount += 1
+                if (pollCount % 6 == 0) {
+                    repository.loadConversation(conversationId)?.let { conversation = it }
+                }
             }
         }
     }
