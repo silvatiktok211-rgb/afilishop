@@ -10,6 +10,9 @@ workflows:
         - pattern: 'fix/native-build-safe-2026-09-17'
           include: true
           source: true
+        - pattern: 'feat/smart-app-safe-2026-09-19'
+          include: true
+          source: true
       cancel_previous_builds: true
     environment:
       java: 17
@@ -101,7 +104,8 @@ workflows:
           grep -q 'Camada de gesto acima do AndroidView' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'paused = !paused' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'beyondViewportPageCount = 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'shouldPrefetchAdjacentVideo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'AspectRatioFrameLayout.RESIZE_MODE_FIT' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'setEnableDecoderFallback(true)' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
