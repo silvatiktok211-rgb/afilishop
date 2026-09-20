@@ -124,8 +124,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private var socialProfileLoadJob: Job? = null
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
-    private var lastPublicVideoSyncElapsed: Long = 0L
-    private val publicVideoRefreshWindowMs = 5 * 60_000L
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
@@ -297,13 +295,19 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 // Room is read first. If it contains a previous successful response,
                 // paint it before waiting for any network request.
                 val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
+                val cachedVideos = repository.loadCachedPublicVideos(_uiState.value.videos)
                 _uiState.update { current ->
                     val hasCachedHome =
                         cachedHome.products.isNotEmpty() ||
                             cachedHome.categories.isNotEmpty() ||
                             cachedHome.banners.isNotEmpty()
-                    if (hasCachedHome) {
-                        current.copy(home = cachedHome, isLoading = false)
+                    val hasCachedVideos = cachedVideos.isNotEmpty()
+                    if (hasCachedHome || hasCachedVideos) {
+                        current.copy(
+                            home = if (hasCachedHome) cachedHome else current.home,
+                            videos = if (hasCachedVideos) cachedVideos else current.videos,
+                            isLoading = false,
+                        )
                     } else {
                         current
                     }
@@ -358,10 +362,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
 
                 val shouldRefreshHome = repository.shouldRefreshPublicHome()
-                val nowElapsed = SystemClock.elapsedRealtime()
-                val shouldRefreshVideos =
-                    lastPublicVideoSyncElapsed == 0L ||
-                        nowElapsed - lastPublicVideoSyncElapsed >= publicVideoRefreshWindowMs
+                val shouldRefreshVideos = repository.shouldRefreshPublicVideos()
 
                 if (shouldRefreshHome || shouldRefreshVideos) {
                     val (home, videos) = coroutineScope {
@@ -376,10 +377,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             null
                         }
                         homeRequest?.await() to videosRequest?.await()
-                    }
-
-                    if (shouldRefreshVideos) {
-                        lastPublicVideoSyncElapsed = nowElapsed
                     }
 
                     _uiState.update { current ->
