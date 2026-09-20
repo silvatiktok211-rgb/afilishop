@@ -100,11 +100,15 @@ fun CommunityScreen(
 
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val userId = state.user?.id
     val repository = remember { CommunityRepository(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var conversations by remember { mutableStateOf<List<CommunityConversation>>(emptyList()) }
+    val cachedConversations = remember(userId) {
+        CommunityRepository.cachedConversations(userId)
+    }
+    var loading by remember(userId) { mutableStateOf(cachedConversations.isEmpty()) }
+    var conversations by remember(userId) { mutableStateOf(cachedConversations) }
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(CommunityTab.ALL) }
     var acceptingId by remember { mutableStateOf<String?>(null) }
@@ -122,7 +126,6 @@ fun CommunityScreen(
         }
     }
 
-    val userId = state.user?.id
     val accepted = conversations.filter { it.status == "accepted" }
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
