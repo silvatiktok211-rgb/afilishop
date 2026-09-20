@@ -77,9 +77,13 @@ fun NewMessageScreen(
     DisposableEffect(repository) { onDispose { repository.close() } }
 
     LaunchedEffect(query) {
-        loading = true
-        delay(220)
-        profiles = repository.searchProfiles(query)
+        val keepCurrentResults = profiles.isNotEmpty()
+        loading = !keepCurrentResults
+        if (query.isNotBlank()) delay(180)
+        val fresh = repository.searchProfiles(query)
+        if (fresh.isNotEmpty() || !keepCurrentResults) {
+            profiles = fresh
+        }
         loading = false
     }
 
@@ -152,10 +156,14 @@ fun NewMessageScreen(
             }
 
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    CircularProgressIndicator(
-                        color = NewChatOrange,
-                        modifier = Modifier.padding(top = 36.dp),
+                profiles.isEmpty() && loading -> Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        "Buscando pessoas…",
+                        color = NewChatMuted,
+                        modifier = Modifier.padding(top = 40.dp),
                     )
                 }
 
