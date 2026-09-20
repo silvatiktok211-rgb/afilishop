@@ -12,8 +12,18 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 class ProductSearchRepository {
+    companion object {
+        private val searchCache = ConcurrentHashMap<String, List<Product>>()
+
+        private fun cacheKey(query: String, categoryId: String?): String =
+            query.trim().lowercase() + "|" + categoryId.orEmpty()
+
+        fun cached(query: String, categoryId: String?): List<Product> =
+            searchCache[cacheKey(query, categoryId)].orEmpty()
+    }
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
@@ -37,7 +47,9 @@ class ProductSearchRepository {
     }
 
     suspend fun search(query: String, categoryId: String? = null, limit: Int = 1_000): List<Product> {
-        if (!configured) return emptyList()
+        val key = cacheKey(query, categoryId)
+        val cached = searchCache[key].orEmpty()
+        if (!configured) return cached
 
         return runCatching {
             val requested = limit.coerceIn(1, 5_000)
@@ -69,8 +81,8 @@ class ProductSearchRepository {
                 if (page.size < pageSize) break
                 offset += page.size
             }
-            products
-        }.getOrElse { emptyList() }
+            products.toList().also { searchCache[key] = it }
+        }.getOrElse { cached }
     }
 
     fun close() {
