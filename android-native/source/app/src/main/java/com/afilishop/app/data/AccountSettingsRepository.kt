@@ -196,7 +196,7 @@ class AccountSettingsRepository(context: Context) {
                         token = session.accessToken,
                         params = mapOf(
                             "select" to "id,display_name,avatar_url",
-                            "id" to "in.(\${blockedIds.joinToString(",")})",
+                            "id" to "in.(${blockedIds.joinToString(",")})",
                             "limit" to blockedIds.size.coerceAtMost(100).toString(),
                         ),
                     ).associateBy { it.id }
