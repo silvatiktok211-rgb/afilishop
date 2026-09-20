@@ -385,10 +385,29 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun selectProduct(id: String) {
+        val current = _uiState.value
+        val cachedProduct = sequenceOf(
+            current.selectedProduct?.takeIf { it.id == id },
+            current.home.products.firstOrNull { it.id == id },
+            current.home.premiumProducts.firstOrNull { it.id == id },
+            current.profileProducts.firstOrNull { it.id == id },
+            current.storeProducts.firstOrNull { it.id == id },
+        ).filterNotNull().firstOrNull()
+
+        _uiState.update {
+            it.copy(
+                selectedProduct = cachedProduct,
+                isLoading = cachedProduct == null && it.isLoading,
+            )
+        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
             val product = repository.getProduct(id)
-            _uiState.update { it.copy(isLoading = false, selectedProduct = product) }
+            if (product != null) {
+                _uiState.update { it.copy(selectedProduct = product, isLoading = false) }
+            } else if (cachedProduct == null) {
+                _uiState.update { it.copy(isLoading = false) }
+            }
         }
     }
 
@@ -434,7 +453,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadPoints() {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { _uiState.update { it.copy(points = repository.loadPoints(userId), pointTransactions = repository.loadPointTransactions(userId)) } }
+        viewModelScope.launch {
+            val (points, transactions) = coroutineScope {
+                val pointsRequest = async { repository.loadPoints(userId) }
+                val transactionsRequest = async { repository.loadPointTransactions(userId) }
+                pointsRequest.await() to transactionsRequest.await()
+            }
+            _uiState.update { it.copy(points = points, pointTransactions = transactions) }
+        }
     }
 
     fun loadStore(slug: String) {
@@ -445,7 +471,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadProductExtras(productId: String) {
-        viewModelScope.launch { _uiState.update { it.copy(productOffers = repository.loadProductOffers(productId), priceHistory = repository.loadPriceHistory(productId), productComments = repository.listProductComments(productId)) } }
+        viewModelScope.launch {
+            val extras = coroutineScope {
+                val offersRequest = async { repository.loadProductOffers(productId) }
+                val historyRequest = async { repository.loadPriceHistory(productId) }
+                val commentsRequest = async { repository.listProductComments(productId) }
+                Triple(
+                    offersRequest.await(),
+                    historyRequest.await(),
+                    commentsRequest.await(),
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    productOffers = extras.first,
+                    priceHistory = extras.second,
+                    productComments = extras.third,
+                )
+            }
+        }
     }
 
     fun recordProductClick(productId: String) {
@@ -621,10 +665,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadSavedVideos() {
         val userId = _uiState.value.user?.id ?: return
         val snapshot = videoInteractions.snapshot(userId)
-        _uiState.update { it.copy(isSavedVideosLoading = true) }
+        val hasCachedSavedContent = _uiState.value.savedVideos.isNotEmpty() ||
+            _uiState.value.savedVideoIds.isNotEmpty()
+        _uiState.update { it.copy(isSavedVideosLoading = !hasCachedSavedContent) }
         viewModelScope.launch {
-            val ids = repository.loadSavedVideoIdsSnapshot(userId)
-            val videos = repository.loadSavedVideosSnapshot(userId)
+            val (ids, videos) = coroutineScope {
+                val idsRequest = async { repository.loadSavedVideoIdsSnapshot(userId) }
+                val videosRequest = async { repository.loadSavedVideosSnapshot(userId) }
+                idsRequest.await() to videosRequest.await()
+            }
             _uiState.update { state ->
                 if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
                     state
