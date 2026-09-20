@@ -338,6 +338,7 @@ class CommunityRepository(context: Context) {
     suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
         if (!configured || conversationId.isBlank()) return emptyList()
         val session = sessionStore.read() ?: return emptyList()
+        val userId = session.user?.id ?: return emptyList()
         return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/messages") {
                 commonHeaders(session.accessToken)
