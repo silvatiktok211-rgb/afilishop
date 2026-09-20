@@ -436,36 +436,68 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
-        if (!configured) return bundledContent.products.filter { it.categoryId == categoryId }
+
+        val cached = publicContentCache.readProducts()
+        if (cached.hasStoredValue && cached.isFresh) {
+            return cached.value.filter { it.categoryId == categoryId }
+        }
+
+        if (!configured) {
+            return if (cached.hasStoredValue) {
+                cached.value.filter { it.categoryId == categoryId }
+            } else {
+                bundledContent.products.filter { it.categoryId == categoryId }
+            }
+        }
+
         return runCatching {
             getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                 "category_id" to "eq.$categoryId",
                 "order" to "priority_tier.desc,created_at.desc",
             ))
-        }.getOrElse { emptyList() }
-            .ifEmpty { bundledContent.products.filter { it.categoryId == categoryId } }
+        }.getOrElse {
+            if (cached.hasStoredValue) cached.value.filter { it.categoryId == categoryId } else emptyList()
+        }.ifEmpty {
+            bundledContent.products.filter { it.categoryId == categoryId }
+        }
     }
 
     suspend fun searchProducts(query: String): List<Product> {
-        if (query.isBlank()) return loadHome().products
-        if (!configured) {
-            return bundledContent.products.filter {
-                it.title.contains(query.trim(), ignoreCase = true)
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return loadHome().products
+
+        val cached = publicContentCache.readProducts()
+        if (cached.hasStoredValue && cached.isFresh) {
+            return cached.value.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
             }
         }
+
+        if (!configured) {
+            val source = if (cached.hasStoredValue) cached.value else bundledContent.products
+            return source.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
+
         return runCatching {
             getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
-                "title" to "ilike.*${query.trim()}*",
+                "title" to "ilike.*$normalizedQuery*",
                 "order" to "created_at.desc",
             ), pageSize = 100)
-        }.getOrElse { emptyList() }
-            .ifEmpty {
-                bundledContent.products.filter {
-                    it.title.contains(query.trim(), ignoreCase = true)
-                }
+        }.getOrElse {
+            if (cached.hasStoredValue) {
+                cached.value.filter { it.title.contains(normalizedQuery, ignoreCase = true) }
+            } else {
+                emptyList()
             }
+        }.ifEmpty {
+            bundledContent.products.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
     }
 
     suspend fun getProduct(id: String): Product? {
