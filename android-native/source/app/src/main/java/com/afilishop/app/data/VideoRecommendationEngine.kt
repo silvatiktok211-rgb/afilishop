@@ -53,7 +53,14 @@ class VideoRecommendationEngine(
     fun recordShare(video: SocialVideo) = addSignals(video, multiplier = 3.4f)
     fun recordComment(video: SocialVideo) = addSignals(video, multiplier = 2.8f)
     fun recordProductOpen(video: SocialVideo) = addSignals(video, multiplier = 2.2f)
-    fun recordReplay(video: SocialVideo) = addSignals(video, multiplier = 2.0f)
+
+    fun recordReplay(video: SocialVideo) {
+        val now = System.currentTimeMillis()
+        val lastReplaySignal = preferences.getLong(videoReplaySignalAtKey(video.id), 0L)
+        if (lastReplaySignal > 0L && now - lastReplaySignal < REPLAY_SIGNAL_COOLDOWN_MS) return
+        addSignals(video, multiplier = 2.0f)
+        preferences.edit().putLong(videoReplaySignalAtKey(video.id), now).apply()
+    }
 
     fun recordSkip(video: SocialVideo) {
         addSignals(video, multiplier = -0.45f)
@@ -241,6 +248,7 @@ class VideoRecommendationEngine(
     private fun videoWatchKey(videoId: String): String = "$viewerKey:video:$videoId:watches"
     private fun videoSeenAtKey(videoId: String): String = "$viewerKey:video:$videoId:last_seen"
     private fun videoLikedKey(videoId: String): String = "$viewerKey:video:$videoId:liked"
+    private fun videoReplaySignalAtKey(videoId: String): String = "$viewerKey:video:$videoId:replay_signal_at"
     private fun lastCreatorKey(): String = "$viewerKey:last_creator"
 
     private fun normalize(value: String): String = Normalizer
@@ -254,6 +262,8 @@ class VideoRecommendationEngine(
     )
 
     private companion object {
+        const val REPLAY_SIGNAL_COOLDOWN_MS = 10 * 60_000L
+
         val STOP_WORDS = setOf(
             "para", "com", "uma", "esse", "essa", "este", "esta", "mais", "muito",
             "video", "produto", "oferta", "afili", "shop", "aqui", "voce", "sobre",
