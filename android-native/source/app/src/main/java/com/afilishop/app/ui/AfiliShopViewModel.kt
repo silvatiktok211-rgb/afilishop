@@ -315,7 +315,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
                 val (homeResult, videos) = coroutineScope {
                     val homeRequest = async { repository.loadHomeResult(forceRefresh = forceRefresh) }
-                    val videosRequest = async { repository.loadVideos() }
+                    val videosRequest = async { repository.loadVideos(forceRefresh = forceRefresh) }
                     homeRequest.await() to videosRequest.await()
                 }
                 _uiState.update {
