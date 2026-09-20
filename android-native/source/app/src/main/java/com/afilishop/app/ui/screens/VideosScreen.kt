@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Rational
 import android.view.LayoutInflater
@@ -164,6 +166,7 @@ fun VideosScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val prefetchAdjacentVideo = remember(context) { context.shouldPrefetchAdjacentVideo() }
     val feedRepository = remember(context) { VideoFeedRepository(context) }
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
@@ -300,7 +303,7 @@ fun VideosScreen(
             state = pagerState,
             key = { videos[it].id },
             modifier = Modifier.fillMaxSize().background(Color.Black).clipToBounds(),
-            beyondViewportPageCount = 0,
+            beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0,
             pageSpacing = 0.dp,
         ) { page ->
             val video = videos[page]
@@ -1101,6 +1104,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun Context.shouldPrefetchAdjacentVideo(): Boolean {
+    val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    if (activityManager?.isLowRamDevice == true) return false
+
+    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return false
+    val network = connectivityManager.activeNetwork ?: return false
+    val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
 }
 
 private fun compactCount(value: Int): String = when {
