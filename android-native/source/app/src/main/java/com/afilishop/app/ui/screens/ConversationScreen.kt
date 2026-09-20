@@ -108,6 +108,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.CommunityConversation
@@ -147,6 +148,8 @@ fun ConversationScreen(
     onProduct: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val appState by viewModel.uiState.collectAsStateWithLifecycle()
+    val viewerId = appState.user?.id
     val repository = remember { CommunityRepository(context) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -155,12 +158,18 @@ fun ConversationScreen(
     val chatPrefs = remember {
         context.getSharedPreferences("afilishop_chat_preferences", Context.MODE_PRIVATE)
     }
+    val initialConversation = remember(viewerId, conversationId) {
+        CommunityRepository.cachedConversation(viewerId, conversationId)
+    }
+    val initialMessages = remember(viewerId, conversationId) {
+        CommunityRepository.cachedMessages(viewerId, conversationId)
+    }
 
-    var currentUserId by remember { mutableStateOf<String?>(null) }
-    var conversation by remember { mutableStateOf<CommunityConversation?>(null) }
-    var messages by remember { mutableStateOf<List<CommunityMessage>>(emptyList()) }
+    var currentUserId by remember(viewerId) { mutableStateOf(viewerId) }
+    var conversation by remember(viewerId, conversationId) { mutableStateOf(initialConversation) }
+    var messages by remember(viewerId, conversationId) { mutableStateOf(initialMessages) }
     var content by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember(viewerId, conversationId) { mutableStateOf(initialMessages.isEmpty()) }
     var sending by remember { mutableStateOf(false) }
     var accepting by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
@@ -328,21 +337,36 @@ fun ConversationScreen(
 
     val sendText: () -> Unit = {
         val text = content.trim()
+        val senderId = currentUserId
         val canSendNow = conversation?.status == "accepted" && !blocked
-        if (text.isNotBlank() && canSendNow && !sending && !uploading) {
+        if (text.isNotBlank() && senderId != null && canSendNow && !sending && !uploading) {
+            val localId = "local-${System.nanoTime()}"
+            val optimisticMessage = CommunityMessage(
+                id = localId,
+                conversationId = conversationId,
+                senderId = senderId,
+                content = text,
+                createdAt = Instant.now().toString(),
+            )
+            content = ""
+            messages = (messages + optimisticMessage)
+                .distinctBy { it.id }
+                .sortedBy { it.createdAt.orEmpty() }
             sending = true
+
             scope.launch {
+                if (messages.isNotEmpty()) {
+                    listState.animateScrollToItem(messages.lastIndex)
+                }
                 repository.sendMessage(conversationId, text)
                     .onSuccess { sentMessage ->
-                        content = ""
-                        messages = (messages + sentMessage)
+                        messages = (messages.filterNot { it.id == localId } + sentMessage)
                             .distinctBy { it.id }
                             .sortedBy { it.createdAt.orEmpty() }
-                        if (messages.isNotEmpty()) {
-                            listState.animateScrollToItem(messages.lastIndex)
-                        }
                     }
                     .onFailure {
+                        messages = messages.filterNot { message -> message.id == localId }
+                        if (content.isBlank()) content = text
                         snackbarHostState.showSnackbar(
                             it.message ?: "Não foi possível enviar a mensagem.",
                         )
@@ -364,21 +388,28 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(conversationId, lifecycleOwner) {
-        val viewerId = repository.currentUserId()
-        currentUserId = viewerId
+    LaunchedEffect(conversationId, lifecycleOwner, viewerId) {
+        val activeViewerId = viewerId ?: repository.currentUserId()
+        currentUserId = activeViewerId
 
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Do not delay the first paint waiting for presence bookkeeping.
+            // Presence must never block the chat's first frame.
             launch { repository.touchLastSeen() }
 
             val conversationRequest = async { repository.loadConversation(conversationId) }
             val messagesRequest = async { repository.loadMessages(conversationId) }
-            conversation = conversationRequest.await()
-            messages = messagesRequest.await()
-            loading = false
 
-            if (messages.any { it.senderId != viewerId && it.readAt == null }) {
+            // Messages are painted as soon as they arrive; the header profile can
+            // finish independently. Cached content remains visible during refresh.
+            val loadedMessages = messagesRequest.await()
+            val localPending = messages.filter { it.id.startsWith("local-") }
+            messages = (loadedMessages + localPending)
+                .distinctBy { it.id }
+                .sortedBy { it.createdAt.orEmpty() }
+            loading = false
+            conversationRequest.await()?.let { conversation = it }
+
+            if (messages.any { it.senderId != activeViewerId && it.readAt == null }) {
                 launch { repository.markRead(conversationId) }
             }
 
@@ -387,9 +418,13 @@ fun ConversationScreen(
                 delay(1_500)
 
                 val freshMessages = repository.loadMessages(conversationId)
-                if (freshMessages != messages) {
-                    messages = freshMessages
-                    if (freshMessages.any { it.senderId != viewerId && it.readAt == null }) {
+                val pendingLocal = messages.filter { it.id.startsWith("local-") }
+                val mergedMessages = (freshMessages + pendingLocal)
+                    .distinctBy { it.id }
+                    .sortedBy { it.createdAt.orEmpty() }
+                if (mergedMessages != messages) {
+                    messages = mergedMessages
+                    if (freshMessages.any { it.senderId != activeViewerId && it.readAt == null }) {
                         launch { repository.markRead(conversationId) }
                     }
                 }
@@ -452,35 +487,49 @@ fun ConversationScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable(enabled = otherId != null) {
-                            otherId?.let(onProfile)
-                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = otherId != null) {
+                                otherId?.let(onProfile)
+                            },
                     ) {
-                        ChatAvatar(profile = other, online = online, size = 48)
-                        Column(Modifier.padding(start = 11.dp)) {
+                        ChatAvatar(profile = other, online = online, size = 42)
+                        Column(
+                            modifier = Modifier
+                                .padding(start = 9.dp)
+                                .weight(1f),
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    other?.displayName ?: "Conversa AfiliShop",
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 23.sp,
-                                    fontWeight = FontWeight.Black,
-                                )
+                                val displayName = other?.displayName?.trim().orEmpty()
+                                if (displayName.isNotBlank()) {
+                                    Text(
+                                        displayName,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
                                 if (other?.isVerified == true) {
                                     Icon(
                                         Icons.Default.Verified,
                                         contentDescription = "Conta verificada",
                                         tint = ConversationOrange,
-                                        modifier = Modifier.padding(start = 5.dp).size(18.dp),
+                                        modifier = Modifier.padding(start = 5.dp).size(16.dp),
                                     )
                                 }
                             }
-                            Text(
-                                if (online) "online" else chatLastSeen(other?.lastSeenAt),
-                                fontSize = 14.sp,
-                                color = if (online) Color(0xFF20C77A) else ConversationMuted,
-                            )
+                            if (other != null) {
+                                Text(
+                                    if (online) "online" else chatLastSeen(other.lastSeenAt),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (online) Color(0xFF20C77A) else ConversationMuted,
+                                )
+                            }
                         }
                     }
                 },
@@ -672,9 +721,7 @@ fun ConversationScreen(
                 ChatWallpaper(Modifier.fillMaxSize())
 
                 when {
-                    loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = ConversationOrange)
-                    }
+                    loading && visibleMessages.isEmpty() -> Unit
 
                     visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
