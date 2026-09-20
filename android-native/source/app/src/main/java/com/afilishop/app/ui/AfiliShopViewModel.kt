@@ -124,6 +124,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private var socialProfileLoadJob: Job? = null
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
+    private var lastPublicVideoSyncElapsed: Long = 0L
+    private val publicVideoRefreshWindowMs = 5 * 60_000L
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
 
@@ -348,7 +350,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun syncWithSite() {
         viewModelScope.launch {
             if (!siteSyncMutex.tryLock()) return@launch
-            _uiState.update { it.copy(isSyncing = true) }
 
             try {
                 val synchronizedSession = repository.synchronizeSession()
@@ -356,39 +357,65 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     _uiState.update { it.copy(user = synchronizedSession.user) }
                 }
 
-                val (home, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHome() }
-                    val videosRequest = async { repository.loadVideos() }
-                    homeRequest.await() to videosRequest.await()
-                }
+                val shouldRefreshHome = repository.shouldRefreshPublicHome()
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val shouldRefreshVideos =
+                    lastPublicVideoSyncElapsed == 0L ||
+                        nowElapsed - lastPublicVideoSyncElapsed >= publicVideoRefreshWindowMs
 
-                _uiState.update { current ->
-                    val hasHomeData =
-                        home.products.isNotEmpty() ||
-                            home.premiumProducts.isNotEmpty() ||
-                            home.categories.isNotEmpty() ||
-                            home.banners.isNotEmpty()
-                    val nextHome = if (hasHomeData || current.home == HomePayload()) {
-                        home
-                    } else {
-                        current.home
-                    }
-                    val nextVideos = if (videos.isNotEmpty() || current.videos.isEmpty()) {
-                        videos
-                    } else {
-                        current.videos
+                if (shouldRefreshHome || shouldRefreshVideos) {
+                    val (home, videos) = coroutineScope {
+                        val homeRequest = if (shouldRefreshHome) {
+                            async { repository.loadHome() }
+                        } else {
+                            null
+                        }
+                        val videosRequest = if (shouldRefreshVideos) {
+                            async { repository.loadVideos() }
+                        } else {
+                            null
+                        }
+                        homeRequest?.await() to videosRequest?.await()
                     }
 
-                    current.copy(
-                        home = nextHome,
-                        videos = nextVideos,
-                        lastSyncedAt = Instant.now().toString(),
-                    )
+                    if (shouldRefreshVideos) {
+                        lastPublicVideoSyncElapsed = nowElapsed
+                    }
+
+                    _uiState.update { current ->
+                        val nextHome = home?.let { refreshed ->
+                            val hasHomeData =
+                                refreshed.products.isNotEmpty() ||
+                                    refreshed.premiumProducts.isNotEmpty() ||
+                                    refreshed.categories.isNotEmpty() ||
+                                    refreshed.banners.isNotEmpty()
+                            if (hasHomeData || current.home == HomePayload()) {
+                                refreshed
+                            } else {
+                                current.home
+                            }
+                        } ?: current.home
+
+                        val nextVideos = videos?.let { refreshed ->
+                            if (refreshed.isNotEmpty() || current.videos.isEmpty()) {
+                                refreshed
+                            } else {
+                                current.videos
+                            }
+                        } ?: current.videos
+
+                        current.copy(
+                            home = nextHome,
+                            videos = nextVideos,
+                            lastSyncedAt = Instant.now().toString(),
+                        )
+                    }
                 }
 
+                // Private account data keeps its existing behavior. We do not cache
+                // balances, subscriptions, messages or unread notifications here.
                 if (_uiState.value.user != null) loadAccountData()
             } finally {
-                _uiState.update { it.copy(isSyncing = false) }
                 siteSyncMutex.unlock()
             }
         }
