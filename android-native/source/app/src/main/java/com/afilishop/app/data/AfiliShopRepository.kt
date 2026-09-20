@@ -5,6 +5,7 @@ import android.net.Uri
 import com.afilishop.app.auth.OAuthDeepLink
 import android.util.Base64
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.data.cache.PublicContentCache
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
@@ -97,6 +98,11 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 
+data class HomeLoadResult(
+    val home: HomePayload,
+    val usingOfflineData: Boolean = false,
+)
+
 @Serializable
 internal data class BundledContentSnapshot(
     val generatedAt: String? = null,
@@ -133,6 +139,7 @@ class AfiliShopRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
+    private val publicContentCache = PublicContentCache(appContext)
     private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
         Context.MODE_PRIVATE,
@@ -279,33 +286,76 @@ class AfiliShopRepository(context: Context) {
         response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
-    suspend fun loadHome(): HomePayload {
-        if (!configured) return bundledHome()
+    suspend fun loadCachedPublicHome(current: HomePayload = bundledHome()): HomePayload {
+        val products = publicContentCache.readProducts()
+        val categories = publicContentCache.readCategories()
+        val banners = publicContentCache.readBanners()
+
+        if (!products.hasStoredValue && !categories.hasStoredValue && !banners.hasStoredValue) {
+            return current
+        }
+
+        return current.copy(
+            products = if (products.hasStoredValue) products.value else current.products,
+            categories = if (categories.hasStoredValue) categories.value else current.categories,
+            banners = if (banners.hasStoredValue) banners.value else current.banners,
+        )
+    }
+
+    suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
+        if (!configured) {
+            return HomeLoadResult(
+                home = loadCachedPublicHome(bundledHome()),
+                usingOfflineData = false,
+            )
+        }
+
         return coroutineScope {
             val productsRequest = async {
-                runCatching {
-                    getAllTable<Product>("products", mapOf(
-                        "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
-                        "order" to "priority_tier.desc,created_at.desc",
-                    ), pageSize = 1_000)
-                }.getOrElse { emptyList() }.ifEmpty { bundledContent.products }
+                publicContentCache.products(
+                    forceRefresh = forceRefresh,
+                    fallback = bundledContent.products,
+                ) {
+                    getAllTable<Product>(
+                        "products",
+                        mapOf(
+                            "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                            "order" to "priority_tier.desc,created_at.desc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
             }
             val categoriesRequest = async {
-                runCatching {
-                    getAllTable<Category>("categories", mapOf(
-                        "select" to "id,name,slug,icon",
-                        "order" to "name.asc",
-                    ), pageSize = 1_000)
-                }.getOrElse { emptyList() }.ifEmpty { bundledContent.categories }
+                publicContentCache.categories(
+                    forceRefresh = forceRefresh,
+                    fallback = bundledContent.categories,
+                ) {
+                    getAllTable<Category>(
+                        "categories",
+                        mapOf(
+                            "select" to "id,name,slug,icon",
+                            "order" to "name.asc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
             }
             val bannersRequest = async {
-                runCatching {
-                    getAllTable<Banner>("banners", mapOf(
-                        "select" to "id,type,media_url,title,subtitle,link_url",
-                        "is_active" to "eq.true",
-                        "order" to "sort_order.asc",
-                    ), pageSize = 1_000)
-                }.getOrElse { emptyList() }.ifEmpty { bundledContent.banners }
+                publicContentCache.banners(
+                    forceRefresh = forceRefresh,
+                    fallback = bundledContent.banners,
+                ) {
+                    getAllTable<Banner>(
+                        "banners",
+                        mapOf(
+                            "select" to "id,type,media_url,title,subtitle,link_url",
+                            "is_active" to "eq.true",
+                            "order" to "sort_order.asc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
             }
             val premiumRequest = async {
                 runCatching {
@@ -348,28 +398,38 @@ class AfiliShopRepository(context: Context) {
                 }.getOrElse { emptyList() }
             }
 
+            val productResult = productsRequest.await()
+            val categoryResult = categoriesRequest.await()
+            val bannerResult = bannersRequest.await()
             val boosts = parseProductBoosts(boostsRequest.await()).associateBy(ProductBoost::productId)
-            val products = productsRequest.await().sortedWith(
+            val products = productResult.value.sortedWith(
                 compareByDescending<Product> { boosts[it.id]?.weight ?: 0 }
                     .thenByDescending { it.priorityTier ?: 0 }
                     .thenByDescending { it.createdAt.orEmpty() },
             )
             val premium = premiumRequest.await()
 
-            HomePayload(
-                products = products,
-                categories = categoriesRequest.await(),
-                banners = bannersRequest.await(),
-                premiumProducts = premium.ifEmpty {
-                    products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
-                },
-                presentation = parsePresentation(
-                    siteSettingsRequest.await(),
-                    contentSettingsRequest.await(),
+            HomeLoadResult(
+                home = HomePayload(
+                    products = products,
+                    categories = categoryResult.value,
+                    banners = bannerResult.value,
+                    premiumProducts = premium.ifEmpty {
+                        products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
+                    },
+                    presentation = parsePresentation(
+                        siteSettingsRequest.await(),
+                        contentSettingsRequest.await(),
+                    ),
                 ),
+                usingOfflineData = productResult.offlineFallback ||
+                    categoryResult.offlineFallback ||
+                    bannerResult.offlineFallback,
             )
         }
     }
+
+    suspend fun loadHome(): HomePayload = loadHomeResult().home
 
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
