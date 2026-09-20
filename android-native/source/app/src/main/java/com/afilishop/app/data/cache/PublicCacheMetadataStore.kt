@@ -17,6 +17,7 @@ enum class PublicCacheKind(
     PRODUCTS("products", 5 * 60_000L),
     CATEGORIES("categories", 60 * 60_000L),
     BANNERS("banners", 30 * 60_000L),
+    VIDEOS("videos", 5 * 60_000L),
 }
 
 class PublicCacheMetadataStore(
