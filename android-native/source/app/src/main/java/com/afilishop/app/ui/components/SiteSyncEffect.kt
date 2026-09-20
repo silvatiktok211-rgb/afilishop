@@ -1,9 +1,11 @@
 package com.afilishop.app.ui.components
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -14,15 +16,16 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private const val SITE_SYNC_INTERVAL_MS = 120_000L
+private const val SITE_SYNC_INTERVAL_MS = 300_000L
+private const val BACKGROUND_SYNC_MIN_INTERVAL_MS = 60_000L
 
 /**
  * Mantém o aplicativo alinhado ao site sem competir com a navegação por rede.
  *
  * O ViewModel já carrega conteúdo local/cached no arranque e faz o refresh inicial.
  * Por isso não repetimos uma sincronização completa em ON_START + ON_RESUME.
- * A sincronização acontece quando o app realmente volta do background e existe um
- * fallback periódico mais espaçado enquanto o usuário permanece no aplicativo.
+ * A sincronização acontece após uma volta real do background e existe um fallback
+ * periódico espaçado enquanto o usuário permanece no aplicativo.
  */
 @Composable
 fun SiteSyncEffect(
@@ -35,22 +38,31 @@ fun SiteSyncEffect(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
         )
     }
-    var wentToBackground by remember(lifecycleOwner) { mutableStateOf(false) }
+    var backgroundStartedAt by remember(lifecycleOwner) { mutableLongStateOf(0L) }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     foreground = true
-                    if (wentToBackground) {
-                        wentToBackground = false
+                    val now = SystemClock.elapsedRealtime()
+                    val backgroundDuration = if (backgroundStartedAt > 0L) {
+                        now - backgroundStartedAt
+                    } else {
+                        0L
+                    }
+                    backgroundStartedAt = 0L
+
+                    // Trocas rápidas de app, permissões, câmera e seletores do Android
+                    // não devem disparar outra sincronização completa.
+                    if (backgroundDuration >= BACKGROUND_SYNC_MIN_INTERVAL_MS) {
                         viewModel.syncWithSite()
                     }
                 }
 
                 Lifecycle.Event.ON_STOP -> {
                     foreground = false
-                    wentToBackground = true
+                    backgroundStartedAt = SystemClock.elapsedRealtime()
                 }
 
                 else -> Unit
