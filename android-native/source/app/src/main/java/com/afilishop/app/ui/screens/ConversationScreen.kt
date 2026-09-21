@@ -126,6 +126,7 @@ import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 private val ConversationOrange = Color(0xFFFF6A00)
@@ -414,6 +415,16 @@ fun ConversationScreen(
             // O fallback de 30 s existe só para autocorreção após perda/reconexão de rede.
             launch {
                 repository.observeMessages(conversationId)
+                    .retryWhen { _, attempt ->
+                        val waitMs = when (attempt) {
+                            0L -> 1_000L
+                            1L -> 2_000L
+                            2L -> 5_000L
+                            else -> 10_000L
+                        }
+                        delay(waitMs)
+                        true
+                    }
                     .catch { /* fallback abaixo mantém a conversa consistente */ }
                     .collect { incoming ->
                         val withoutMatchingOptimistic = if (incoming.senderId == activeViewerId) {
