@@ -444,7 +444,6 @@ fun ConversationScreen(
 
                 repository.loadConversation(conversationId)?.let { conversation = it }
             }
-            }
         }
     }
 
