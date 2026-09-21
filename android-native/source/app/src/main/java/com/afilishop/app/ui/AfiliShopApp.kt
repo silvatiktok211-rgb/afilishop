@@ -310,6 +310,9 @@ fun AfiliShopApp(
                         onProduct = { navController.navigate("product/$it") },
                         onExplore = { navController.navigate("explore") },
                         onVideos = { navController.navigate("videos") },
+                        onVideo = { videoId ->
+                            navController.navigate("video/$videoId")
+                        },
                         onVip = {
                             if (state.user == null) pendingPrivateRoute = "vip"
                             navController.navigate(if (state.user == null) "login" else "vip")
@@ -344,6 +347,29 @@ fun AfiliShopApp(
                         onProduct = { productId -> navController.navigate("product/$productId") },
                         onLogin = {
                             pendingPrivateRoute = "videos"
+                            navController.navigate("login")
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                    )
+                }
+                composable(
+                    "video/{videoId}",
+                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+                ) { entry ->
+                    val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                    VideosScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        startVideoId = selectedVideoId,
+                        onBack = { navController.popBackStack() },
+                        onLogin = {
+                            pendingPrivateRoute = "video/$selectedVideoId"
                             navController.navigate("login")
                         },
                         onUseSound = { sound ->
