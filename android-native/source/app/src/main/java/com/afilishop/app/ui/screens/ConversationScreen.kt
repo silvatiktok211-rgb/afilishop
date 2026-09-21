@@ -416,8 +416,22 @@ fun ConversationScreen(
                 repository.observeMessages(conversationId)
                     .catch { /* fallback abaixo mantém a conversa consistente */ }
                     .collect { incoming ->
-                        val pendingLocal = messages.filter { it.id.startsWith("local-") }
-                        messages = (messages + incoming + pendingLocal)
+                        val withoutMatchingOptimistic = if (incoming.senderId == activeViewerId) {
+                            val optimistic = messages.firstOrNull { message ->
+                                message.id.startsWith("local-") &&
+                                    message.senderId == incoming.senderId &&
+                                    message.content == incoming.content
+                            }
+                            if (optimistic != null) {
+                                messages.filterNot { it.id == optimistic.id }
+                            } else {
+                                messages
+                            }
+                        } else {
+                            messages
+                        }
+
+                        messages = (withoutMatchingOptimistic + incoming)
                             .distinctBy { it.id }
                             .sortedBy { it.createdAt.orEmpty() }
 
