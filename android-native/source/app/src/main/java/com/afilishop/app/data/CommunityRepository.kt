@@ -189,13 +189,15 @@ class CommunityRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
-    private val realtimeClient by lazy {
+    private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
             httpEngine = OkHttp.create()
             accessToken = { sessionStore.read()?.accessToken }
             install(Realtime)
         }
     }
+    private val realtimeClient
+        get() = realtimeClientHolder.value
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
         install(HttpTimeout) {
@@ -649,7 +651,9 @@ class CommunityRepository(context: Context) {
     }
 
     fun close() {
-        runCatching { realtimeClient.realtime.disconnect() }
+        if (realtimeClientHolder.isInitialized()) {
+            runCatching { realtimeClient.realtime.disconnect() }
+        }
         client.close()
     }
 
