@@ -179,6 +179,17 @@ class AfiliShopRepository(context: Context) {
 
     fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
+
+    suspend fun warmCommunityCache() {
+        if (!configured) return
+        val communityRepository = CommunityRepository(appContext)
+        try {
+            communityRepository.loadConversations()
+        } finally {
+            communityRepository.close()
+        }
+    }
+
     fun googleOAuthUrl(): String? {
         val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
         if (appUrl.isBlank()) return null
