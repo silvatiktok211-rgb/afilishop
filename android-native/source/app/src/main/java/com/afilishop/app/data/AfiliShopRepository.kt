@@ -177,7 +177,16 @@ class AfiliShopRepository(context: Context) {
     /** Conteúdo real do site empacotado no build para a primeira tela não esperar rede. */
     fun startupHome(): HomePayload = bundledHome()
 
-    fun startupVideos(): List<SocialVideo> = bundledContent.videos
+    fun startupVideos(): List<SocialVideo> {
+        val profiles = bundledContent.profiles.associateBy { it.id }
+        val products = bundledContent.products.associateBy { it.id }
+        return bundledContent.videos.map { video ->
+            video.copy(
+                profile = video.profile ?: video.userId?.let(profiles::get),
+                product = video.product ?: video.productId?.let(products::get),
+            )
+        }
+    }
 
     fun startupPlans(): List<SubscriptionPlan> = bundledContent.plans
 
