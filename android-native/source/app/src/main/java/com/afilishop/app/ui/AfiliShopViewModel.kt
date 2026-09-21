@@ -141,6 +141,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     init {
         val startupHome = repository.startupHome()
         val startupVideos = repository.startupVideos()
+        val startupPlans = repository.startupPlans()
+        val startupPlanFeatures = repository.startupPlanFeatures()
         val hasStartupHome = hasUsableStartupHome(startupHome)
         val hasAnyStartupContent = hasStartupHome ||
             startupHome.categories.isNotEmpty() ||
@@ -152,6 +154,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 isLoading = !hasStartupHome,
                 home = startupHome,
                 videos = startupVideos,
+                plans = startupPlans,
+                planFeatures = startupPlanFeatures,
             )
         }
 
@@ -261,12 +265,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     val storedSession = repository.restoreSession()
                     if (storedSession?.user != null) {
                         _uiState.update { it.copy(user = storedSession.user) }
+                        viewModelScope.launch { repository.warmPrivateScreenCaches() }
                         viewModelScope.launch {
                             val synchronizedSession = repository.synchronizeSession()
                             if (synchronizedSession?.user != null) {
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
                                 loadAccountData()
-                                repository.warmCommunityCache()
+                                repository.warmPrivateScreenCaches()
                             }
                         }
                     }
@@ -282,7 +287,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (synchronizedSession?.user != null) {
                 _uiState.update { it.copy(user = synchronizedSession.user) }
                 loadAccountData()
-                viewModelScope.launch { repository.warmCommunityCache() }
+                viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
         }
     }
