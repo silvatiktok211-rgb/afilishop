@@ -68,6 +68,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 private val ChatOrange = Color(0xFFFF6A00)
@@ -128,6 +129,16 @@ fun CommunityScreen(
 
             launch {
                 repository.observeConversationChanges()
+                    .retryWhen { _, attempt ->
+                        val waitMs = when (attempt) {
+                            0L -> 1_000L
+                            1L -> 2_000L
+                            2L -> 5_000L
+                            else -> 10_000L
+                        }
+                        delay(waitMs)
+                        true
+                    }
                     .catch { /* fallback periódico abaixo mantém a lista consistente */ }
                     .collect {
                         val refreshed = repository.loadConversations()
