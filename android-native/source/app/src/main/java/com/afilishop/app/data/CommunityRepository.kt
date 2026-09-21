@@ -131,12 +131,16 @@ class CommunityRepository(context: Context) {
     companion object {
         private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
         private val messageCache = ConcurrentHashMap<String, List<CommunityMessage>>()
-        private val profileCache = ConcurrentHashMap<String, CommunityProfile>()
-        private val profileCachedAt = ConcurrentHashMap<String, Long>()
+        private val chatProfileCache = ConcurrentHashMap<String, CommunityProfile>()
+        private val chatProfileCachedAt = ConcurrentHashMap<String, Long>()
+        private val publicProfileCache = ConcurrentHashMap<String, CommunityProfile>()
         private const val PROFILE_CACHE_TTL_MS = 60_000L
 
         private fun cacheKey(viewerId: String, conversationId: String) =
             "$viewerId:$conversationId"
+
+        private fun profileCacheKey(viewerId: String, profileId: String) =
+            "$viewerId:$profileId"
 
         fun cachedConversation(viewerId: String?, conversationId: String): CommunityConversation? {
             if (viewerId.isNullOrBlank() || conversationId.isBlank()) return null
@@ -163,7 +167,7 @@ class CommunityRepository(context: Context) {
 
         fun cachedProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
             val needle = query.trim().lowercase()
-            return profileCache.values
+            return publicProfileCache.values
                 .asSequence()
                 .filter { profile ->
                     needle.isBlank() ||
@@ -314,7 +318,7 @@ class CommunityRepository(context: Context) {
 
         if (rows.isEmpty()) return emptyList()
         val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-        val profiles = loadChatProfiles(otherIds, session.accessToken).associateBy { it.id }
+        val profiles = loadChatProfiles(otherIds, session.accessToken, userId).associateBy { it.id }
 
         val conversations = rows.map { row ->
             val isA = row.userA == userId
@@ -363,7 +367,7 @@ class CommunityRepository(context: Context) {
         if (row.userA != userId && row.userB != userId) return null
         val isA = row.userA == userId
         val otherId = if (isA) row.userB else row.userA
-        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken).firstOrNull()
+        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken, userId).firstOrNull()
 
         return CommunityConversation(
             id = row.id,
@@ -400,10 +404,8 @@ class CommunityRepository(context: Context) {
             }
             if (response.status.value in 200..299) {
                 response.body<List<CommunityProfile>>().also { profiles ->
-                    val now = System.currentTimeMillis()
                     profiles.forEach { profile ->
-                        profileCache[profile.id] = profile
-                        profileCachedAt[profile.id] = now
+                        publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
                     }
                 }
             } else {
@@ -683,14 +685,19 @@ class CommunityRepository(context: Context) {
         client.close()
     }
 
-    private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
+    private suspend fun loadChatProfiles(
+        ids: List<String>,
+        token: String,
+        viewerId: String,
+    ): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
 
         val uniqueIds = ids.distinct()
         val now = System.currentTimeMillis()
         val missingIds = uniqueIds.filter { id ->
-            val cachedAt = profileCachedAt[id] ?: 0L
-            profileCache[id] == null || now - cachedAt >= PROFILE_CACHE_TTL_MS
+            val key = profileCacheKey(viewerId, id)
+            val cachedAt = chatProfileCachedAt[key] ?: 0L
+            chatProfileCache[key] == null || now - cachedAt >= PROFILE_CACHE_TTL_MS
         }
 
         if (missingIds.isNotEmpty()) {
@@ -731,12 +738,16 @@ class CommunityRepository(context: Context) {
             }
 
             resolvedProfiles.forEach { profile ->
-                profileCache[profile.id] = profile
-                profileCachedAt[profile.id] = now
+                val key = profileCacheKey(viewerId, profile.id)
+                chatProfileCache[key] = profile
+                chatProfileCachedAt[key] = now
+                publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
             }
         }
 
-        return uniqueIds.mapNotNull(profileCache::get)
+        return uniqueIds.mapNotNull { id ->
+            chatProfileCache[profileCacheKey(viewerId, id)] ?: publicProfileCache[id]
+        }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
