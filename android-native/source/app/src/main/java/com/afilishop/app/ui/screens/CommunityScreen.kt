@@ -67,6 +67,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 private val ChatOrange = Color(0xFFFF6A00)
@@ -115,13 +116,33 @@ fun CommunityScreen(
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, userId) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            repository.touchLastSeen()
+            launch { repository.touchLastSeen() }
+
+            val initial = repository.loadConversations()
+            if (initial.isNotEmpty() || conversations.isEmpty()) {
+                conversations = initial
+            }
+            loading = false
+
+            launch {
+                repository.observeConversationChanges()
+                    .catch { /* fallback periódico abaixo mantém a lista consistente */ }
+                    .collect {
+                        val refreshed = repository.loadConversations()
+                        if (refreshed.isNotEmpty() || conversations.isEmpty()) {
+                            conversations = refreshed
+                        }
+                    }
+            }
+
             while (true) {
-                conversations = repository.loadConversations()
-                loading = false
-                delay(5_000)
+                delay(30_000)
+                val refreshed = repository.loadConversations()
+                if (refreshed.isNotEmpty() || conversations.isEmpty()) {
+                    conversations = refreshed
+                }
             }
         }
     }
