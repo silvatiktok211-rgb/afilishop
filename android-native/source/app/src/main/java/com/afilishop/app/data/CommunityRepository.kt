@@ -648,45 +648,64 @@ class CommunityRepository(context: Context) {
     }
 
     fun close() {
+        runCatching { realtimeClient.realtime.disconnect() }
         client.close()
     }
 
     private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
 
-        val chatProfiles = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityProfile>>()
-            } else {
-                emptyList()
-            }
-        }.getOrElse { emptyList() }
+        val uniqueIds = ids.distinct()
+        val now = System.currentTimeMillis()
+        val missingIds = uniqueIds.filter { id ->
+            val cachedAt = profileCachedAt[id] ?: 0L
+            profileCache[id] == null || now - cachedAt >= PROFILE_CACHE_TTL_MS
+        }
 
-        if (chatProfiles.isNotEmpty()) return chatProfiles
+        if (missingIds.isNotEmpty()) {
+            val chatProfiles = runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
+                    commonHeaders(token)
+                    url.parameters.append(
+                        "select",
+                        "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
+                    )
+                    url.parameters.append("id", "in.(${missingIds.joinToString(",")})")
+                }
+                if (response.status.value in 200..299) {
+                    response.body<List<CommunityProfile>>()
+                } else {
+                    emptyList()
+                }
+            }.getOrElse { emptyList() }
 
-        return runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityProfile>>()
+            val resolvedProfiles = if (chatProfiles.isNotEmpty()) {
+                chatProfiles
             } else {
-                emptyList()
+                runCatching {
+                    val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                        commonHeaders(token)
+                        url.parameters.append(
+                            "select",
+                            "id,display_name,avatar_url,bio,verification_type,is_admin",
+                        )
+                        url.parameters.append("id", "in.(${missingIds.joinToString(",")})")
+                    }
+                    if (response.status.value in 200..299) {
+                        response.body<List<CommunityProfile>>()
+                    } else {
+                        emptyList()
+                    }
+                }.getOrElse { emptyList() }
             }
-        }.getOrElse { emptyList() }
+
+            resolvedProfiles.forEach { profile ->
+                profileCache[profile.id] = profile
+                profileCachedAt[profile.id] = now
+            }
+        }
+
+        return uniqueIds.mapNotNull(profileCache::get)
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
