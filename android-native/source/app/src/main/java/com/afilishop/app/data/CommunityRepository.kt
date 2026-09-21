@@ -214,6 +214,7 @@ class CommunityRepository(context: Context) {
         val channel = realtimeClient.channel("chat-" + conversationId + "-" + UUID.randomUUID())
         val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "messages"
+            filter = "conversation_id=eq.$conversationId"
         }
 
         try {
