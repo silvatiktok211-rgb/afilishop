@@ -160,6 +160,21 @@ class CommunityRepository(context: Context) {
             return messageCache[cacheKey(viewerId, conversationId)].orEmpty()
         }
 
+
+        fun cachedProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
+            val needle = query.trim().lowercase()
+            return profileCache.values
+                .asSequence()
+                .filter { profile ->
+                    needle.isBlank() ||
+                        profile.displayName.orEmpty().lowercase().contains(needle)
+                }
+                .distinctBy { it.id }
+                .sortedBy { it.displayName.orEmpty().lowercase() }
+                .take(limit.coerceIn(1, 50))
+                .toList()
+        }
+
         private fun putConversation(viewerId: String, conversation: CommunityConversation) {
             conversationCache[cacheKey(viewerId, conversation.id)] = conversation
         }
@@ -366,9 +381,10 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
-        if (!configured) return emptyList()
-        val session = sessionStore.read() ?: return emptyList()
-        val userId = session.user?.id ?: return emptyList()
+        val cached = cachedProfiles(query, limit)
+        if (!configured) return cached
+        val session = sessionStore.read() ?: return cached
+        val userId = session.user?.id ?: return cached
         return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 commonHeaders(session.accessToken)
@@ -382,8 +398,18 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("order", "display_name.asc")
                 url.parameters.append("limit", limit.coerceIn(1, 50).toString())
             }
-            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityProfile>>().also { profiles ->
+                    val now = System.currentTimeMillis()
+                    profiles.forEach { profile ->
+                        profileCache[profile.id] = profile
+                        profileCachedAt[profile.id] = now
+                    }
+                }
+            } else {
+                cached
+            }
+        }.getOrElse { cached }
     }
 
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
