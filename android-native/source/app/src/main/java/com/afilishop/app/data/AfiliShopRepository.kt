@@ -179,14 +179,24 @@ class AfiliShopRepository(context: Context) {
 
     fun startupVideos(): List<SocialVideo> = bundledContent.videos
 
+    fun startupPlans(): List<SubscriptionPlan> = bundledContent.plans
 
-    suspend fun warmCommunityCache() {
+    fun startupPlanFeatures(): List<PlanFeature> = bundledContent.planFeatures
+
+    suspend fun warmPrivateScreenCaches() {
         if (!configured) return
         val communityRepository = CommunityRepository(appContext)
+        val settingsRepository = AccountSettingsRepository(appContext)
         try {
-            communityRepository.loadConversations()
+            coroutineScope {
+                val communityRequest = async { communityRepository.loadConversations() }
+                val settingsRequest = async { settingsRepository.load() }
+                communityRequest.await()
+                settingsRequest.await()
+            }
         } finally {
             communityRepository.close()
+            settingsRepository.close()
         }
     }
 
