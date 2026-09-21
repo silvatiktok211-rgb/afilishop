@@ -125,6 +125,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 private val ConversationOrange = Color(0xFFFF6A00)
@@ -170,7 +171,6 @@ fun ConversationScreen(
     var messages by remember(viewerId, conversationId) { mutableStateOf(initialMessages) }
     var content by remember { mutableStateOf("") }
     var loading by remember(viewerId, conversationId) { mutableStateOf(initialMessages.isEmpty()) }
-    var sending by remember { mutableStateOf(false) }
     var accepting by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -339,7 +339,7 @@ fun ConversationScreen(
         val text = content.trim()
         val senderId = currentUserId
         val canSendNow = conversation?.status == "accepted" && !blocked
-        if (text.isNotBlank() && senderId != null && canSendNow && !sending && !uploading) {
+        if (text.isNotBlank() && senderId != null && canSendNow && !uploading) {
             val localId = "local-${System.nanoTime()}"
             val optimisticMessage = CommunityMessage(
                 id = localId,
@@ -352,8 +352,6 @@ fun ConversationScreen(
             messages = (messages + optimisticMessage)
                 .distinctBy { it.id }
                 .sortedBy { it.createdAt.orEmpty() }
-            sending = true
-
             scope.launch {
                 if (messages.isNotEmpty()) {
                     listState.animateScrollToItem(messages.lastIndex)
@@ -371,7 +369,6 @@ fun ConversationScreen(
                             it.message ?: "Não foi possível enviar a mensagem.",
                         )
                     }
-                sending = false
             }
         }
     }
@@ -413,9 +410,25 @@ fun ConversationScreen(
                 launch { repository.markRead(conversationId) }
             }
 
-            var pollCount = 0
+            // Realtime entrega novas mensagens assim que o Supabase confirmar o INSERT.
+            // O fallback de 30 s existe só para autocorreção após perda/reconexão de rede.
+            launch {
+                repository.observeMessages(conversationId)
+                    .catch { /* fallback abaixo mantém a conversa consistente */ }
+                    .collect { incoming ->
+                        val pendingLocal = messages.filter { it.id.startsWith("local-") }
+                        messages = (messages + incoming + pendingLocal)
+                            .distinctBy { it.id }
+                            .sortedBy { it.createdAt.orEmpty() }
+
+                        if (incoming.senderId != activeViewerId && incoming.readAt == null) {
+                            launch { repository.markRead(conversationId) }
+                        }
+                    }
+            }
+
             while (true) {
-                delay(1_500)
+                delay(30_000)
 
                 val freshMessages = repository.loadMessages(conversationId)
                 val pendingLocal = messages.filter { it.id.startsWith("local-") }
@@ -429,12 +442,8 @@ fun ConversationScreen(
                     }
                 }
 
-                // Conversation metadata/profile changes far less often than messages.
-                // Refresh it every ~9 seconds instead of on every message poll.
-                pollCount += 1
-                if (pollCount % 6 == 0) {
-                    repository.loadConversation(conversationId)?.let { conversation = it }
-                }
+                repository.loadConversation(conversationId)?.let { conversation = it }
+            }
             }
         }
     }
@@ -797,7 +806,7 @@ fun ConversationScreen(
                             Box {
                                 IconButton(
                                     onClick = { emojiExpanded = true },
-                                    enabled = canSend && !sending && !uploading,
+                                    enabled = canSend && !uploading,
                                 ) {
                                     Icon(Icons.Default.EmojiEmotions, "Emoji", tint = Color.White)
                                 }
@@ -833,7 +842,7 @@ fun ConversationScreen(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                                         )
                                     },
-                                    enabled = canSend && !sending && !uploading,
+                                    enabled = canSend && !uploading,
                                 ) {
                                     Icon(Icons.Default.AttachFile, "Galeria", tint = Color.White)
                                 }
@@ -850,14 +859,14 @@ fun ConversationScreen(
                                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                         }
                                     },
-                                    enabled = canSend && !sending && !uploading,
+                                    enabled = canSend && !uploading,
                                 ) {
                                     Icon(Icons.Default.CameraAlt, "Câmera", tint = Color.White)
                                 }
                             }
                         },
                         singleLine = true,
-                        enabled = canSend && !sending && !uploading && !recording,
+                        enabled = canSend && !uploading && !recording,
                         shape = RoundedCornerShape(28.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendText() }),
@@ -883,7 +892,7 @@ fun ConversationScreen(
                         IconButton(
                             onClick = {
                                 when {
-                                    uploading || sending -> Unit
+                                    uploading -> Unit
                                     content.isNotBlank() -> sendText()
                                     recording -> stopAudioAndSend()
                                     ContextCompat.checkSelfPermission(
@@ -893,10 +902,10 @@ fun ConversationScreen(
                                     else -> audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            enabled = canSend && !sending && !uploading,
+                            enabled = canSend && !uploading,
                         ) {
                             when {
-                                uploading || sending -> CircularProgressIndicator(
+                                uploading -> CircularProgressIndicator(
                                     modifier = Modifier.size(23.dp),
                                     color = Color.White,
                                     strokeWidth = 2.2.dp,
