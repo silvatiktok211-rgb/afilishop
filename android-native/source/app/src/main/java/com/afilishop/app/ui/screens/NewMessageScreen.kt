@@ -69,8 +69,9 @@ fun NewMessageScreen(
     val repository = remember { CommunityRepository(context) }
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    var profiles by remember { mutableStateOf<List<CommunityProfile>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val cachedProfiles = remember { CommunityRepository.cachedProfiles(limit = 30) }
+    var profiles by remember { mutableStateOf(cachedProfiles) }
+    var loading by remember { mutableStateOf(cachedProfiles.isEmpty()) }
     var startingId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
