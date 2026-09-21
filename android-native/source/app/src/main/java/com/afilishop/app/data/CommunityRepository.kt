@@ -3,6 +3,14 @@ package com.afilishop.app.data
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.BuildConfig
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -22,6 +30,10 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -119,6 +131,9 @@ class CommunityRepository(context: Context) {
     companion object {
         private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
         private val messageCache = ConcurrentHashMap<String, List<CommunityMessage>>()
+        private val profileCache = ConcurrentHashMap<String, CommunityProfile>()
+        private val profileCachedAt = ConcurrentHashMap<String, Long>()
+        private const val PROFILE_CACHE_TTL_MS = 60_000L
 
         private fun cacheKey(viewerId: String, conversationId: String) =
             "$viewerId:$conversationId"
@@ -174,6 +189,13 @@ class CommunityRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val realtimeClient by lazy {
+        createSupabaseClient(supabaseUrl, anonKey) {
+            httpEngine = OkHttp.create()
+            accessToken = { sessionStore.read()?.accessToken }
+            install(Realtime)
+        }
+    }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
         install(HttpTimeout) {
@@ -185,6 +207,59 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun currentUserId(): String? = sessionStore.read()?.user?.id
+
+    fun observeMessages(conversationId: String): Flow<CommunityMessage> = flow {
+        if (!configured || conversationId.isBlank()) return@flow
+
+        val channel = realtimeClient.channel("chat-" + conversationId + "-" + UUID.randomUUID())
+        val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "messages"
+        }
+
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            inserts.collect { action ->
+                val message = action.decodeRecordOrNull<CommunityMessage>() ?: return@collect
+                if (message.conversationId != conversationId) return@collect
+                currentUserId()?.let { viewerId ->
+                    appendMessage(viewerId, conversationId, message)
+                }
+                emit(message)
+            }
+        } finally {
+            runCatching { realtimeClient.realtime.removeChannel(channel) }
+        }
+    }
+
+    fun observeConversationChanges(): Flow<Unit> = flow {
+        if (!configured) return@flow
+
+        val channel = realtimeClient.channel("community-" + UUID.randomUUID())
+        val messageInserts = channel
+            .postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                table = "messages"
+            }
+            .map { Unit }
+        val conversationInserts = channel
+            .postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                table = "conversations"
+            }
+            .map { Unit }
+        val conversationUpdates = channel
+            .postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                table = "conversations"
+            }
+            .map { Unit }
+
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            merge(messageInserts, conversationInserts, conversationUpdates).collect {
+                emit(Unit)
+            }
+        } finally {
+            runCatching { realtimeClient.realtime.removeChannel(channel) }
+        }
+    }
 
     suspend fun touchLastSeen() {
         if (!configured) return
