@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -141,6 +142,7 @@ import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
+import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
@@ -174,6 +176,9 @@ fun VideosScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val prefetchAdjacentVideo = remember(context) { context.shouldPrefetchAdjacentVideo() }
     val feedRepository = remember(context) { VideoFeedRepository(context) }
+    val promotionRepository = remember(context.applicationContext) {
+        VideoPromotionRepository(context.applicationContext)
+    }
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
@@ -267,6 +272,7 @@ fun VideosScreen(
         loading = false
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
+    DisposableEffect(promotionRepository) { onDispose { promotionRepository.close() } }
 
     if (loading) {
         Box(
@@ -305,6 +311,14 @@ fun VideosScreen(
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
 
+    LaunchedEffect(pagerState.currentPage, videos, appInForeground) {
+        if (!appInForeground) return@LaunchedEffect
+        val campaignId = videos.getOrNull(pagerState.currentPage)?.promotionCampaignId
+        if (!campaignId.isNullOrBlank()) {
+            promotionRepository.recordEvent(campaignId, "impression")
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
         VerticalPager(
             state = pagerState,
@@ -328,8 +342,22 @@ fun VideosScreen(
                 autoScrollEnabled = autoScrollEnabled && zoomedVideoId == null,
                 onCleanScreenChange = { cleanScreen = it },
                 onAutoScrollChange = { autoScrollEnabled = it },
-                onProfile = { video.userId?.let(onProfile) },
-                onProduct = onProduct,
+                onProfile = {
+                    video.promotionCampaignId?.let { campaignId ->
+                        pagerScope.launch {
+                            promotionRepository.recordEvent(campaignId, "profile_visit")
+                        }
+                    }
+                    video.userId?.let(onProfile)
+                },
+                onProduct = { productId ->
+                    video.promotionCampaignId?.let { campaignId ->
+                        pagerScope.launch {
+                            promotionRepository.recordEvent(campaignId, "product_click")
+                        }
+                    }
+                    onProduct(productId)
+                },
                 onUseSound = { onUseSound(video) },
                 onComments = {
                     commentsVideoId = video.id
@@ -362,6 +390,19 @@ fun VideosScreen(
                 onQualifiedView = {
                     if (viewedThisSession.add(video.id)) {
                         viewModel.recordVideoView(video.id, video)
+                        video.promotionCampaignId?.let { campaignId ->
+                            pagerScope.launch {
+                                promotionRepository.recordEvent(campaignId, "qualified_view")
+                            }
+                        }
+                        if (state.user?.id != null && state.user?.id != video.userId) {
+                            pagerScope.launch {
+                                val reward = runCatching {
+                                    promotionRepository.rewardView(video.id)
+                                }.getOrNull()
+                                if (reward?.credited == true) viewModel.loadPoints()
+                            }
+                        }
                         if (creatorUserId == null) {
                             recommendationEngine.recordWatch(video)
                             val keepThrough = (page + 1).coerceAtMost(videos.size)
@@ -550,6 +591,7 @@ private fun VideoFeedItem(
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
+    var showPromotion by remember(video.id) { mutableStateOf(false) }
     var showWhy by remember(video.id) { mutableStateOf(false) }
     var infoMessage by remember(video.id) { mutableStateOf<String?>(null) }
     var showProductCard by remember(video.id) { mutableStateOf(false) }
@@ -690,6 +732,13 @@ private fun VideoFeedItem(
                 showDelete = false
                 onDelete()
             },
+        )
+    }
+    if (showPromotion) {
+        VideoPromotionSheet(
+            videoId = video.id,
+            onDismiss = { showPromotion = false },
+            onPointsChanged = viewModel::loadPoints,
         )
     }
     if (showWhy) {
@@ -1028,6 +1077,16 @@ private fun VideoFeedItem(
                             }
                         }
 
+                        if (!video.promotionCampaignId.isNullOrBlank()) {
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                "Patrocinado",
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
                         if (!video.caption.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -1037,6 +1096,46 @@ private fun VideoFeedItem(
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+
+                        if (isOwner) {
+                            Card(
+                                onClick = { showPromotion = true },
+                                modifier = Modifier.padding(top = 10.dp).widthIn(max = 310.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Color.Black.copy(alpha = 0.62f),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.RocketLaunch,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF7A1A),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "Impulsione seu vídeo",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Text(
+                                            "Oferta inicial: 50 moedas • veja a estimativa",
+                                            color = Color.White.copy(alpha = 0.76f),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         AnimatedVisibility(
