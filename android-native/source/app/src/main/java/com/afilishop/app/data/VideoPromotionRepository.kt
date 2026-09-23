@@ -4,7 +4,6 @@ import android.content.Context
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.PromotionCreateReply
 import com.afilishop.app.model.PromotionCreateResult
-import com.afilishop.app.model.PromotionEventReply
 import com.afilishop.app.model.PromotionFeedItem
 import com.afilishop.app.model.PromotionFeedReply
 import com.afilishop.app.model.PromotionOwnerReply
@@ -54,9 +53,9 @@ class VideoPromotionRepository(context: Context) {
         header("Content-Type", "application/json")
     }
 
-    private suspend fun io.ktor.client.request.HttpRequestBuilder.userSupabaseAuth() {
+    private fun io.ktor.client.request.HttpRequestBuilder.userSupabaseAuth(token: String) {
         header("apikey", anonKey)
-        bearerAuth(accessToken())
+        bearerAuth(token)
         header("Content-Type", "application/json")
     }
 
@@ -78,8 +77,9 @@ class VideoPromotionRepository(context: Context) {
     }
 
     suspend fun owner(): PromotionOwnerReply {
+        val token = accessToken()
         val response = client.post(rpcUrl("native_owner_point_video_promotions")) {
-            userSupabaseAuth()
+            userSupabaseAuth(token)
             setBody(buildJsonObject {})
         }
         if (response.status.value !in 200..299) {
@@ -102,8 +102,9 @@ class VideoPromotionRepository(context: Context) {
         costPoints: Int,
         requestId: String,
     ): PromotionCreateReply {
+        val token = accessToken()
         val response = client.post(rpcUrl("native_create_point_video_promotion")) {
-            userSupabaseAuth()
+            userSupabaseAuth(token)
             setBody(
                 buildJsonObject {
                     put("_request_id", requestId)
@@ -122,8 +123,9 @@ class VideoPromotionRepository(context: Context) {
     }
 
     suspend fun rewardView(videoId: String): PromotionRewardReply {
+        val token = accessToken()
         val response = client.post(rpcUrl("native_reward_video_watch")) {
-            userSupabaseAuth()
+            userSupabaseAuth(token)
             setBody(buildJsonObject { put("_video_id", videoId) })
         }
         if (response.status.value !in 200..299) return PromotionRewardReply()
