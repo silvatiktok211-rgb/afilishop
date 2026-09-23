@@ -4,17 +4,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.model.PointTransaction
 import com.afilishop.app.ui.AfiliShopViewModel
 import kotlin.math.max
 
@@ -40,16 +46,26 @@ fun CreatorWalletScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val hasAccountSnapshot = state.profile != null || state.subscription != null || state.points != null
 
-    LaunchedEffect(state.user?.id, hasAccountSnapshot) {
-        if (state.user != null && !hasAccountSnapshot) viewModel.loadAccountData()
+    // A carteira não pode considerar apenas o perfil como snapshot suficiente.
+    // Sempre atualiza saldo, transações e assinatura ao entrar nesta rota.
+    LaunchedEffect(state.user?.id) {
+        if (state.user != null) {
+            viewModel.loadAccountData()
+            viewModel.loadPoints()
+        }
     }
 
-    val totalCredits = state.subscription?.slotsTotal ?: 0
-    val usedCredits = state.subscription?.slotsUsed ?: 0
-    val remainingCredits = max(totalCredits - usedCredits, 0)
+    val totalSlots = state.subscription?.slotsTotal ?: 0
+    val usedSlots = state.subscription?.slotsUsed ?: 0
+    val remainingSlots = max(totalSlots - usedSlots, 0)
     val plan = if (state.subscription?.status == "active") "VIP" else "Free"
+    val transactions = state.pointTransactions
+    val totalEarned = transactions.filter { it.delta > 0 }.sumOf { it.delta }
+    val totalSpent = -transactions.filter { it.delta < 0 }.sumOf { it.delta }
+    val promotionSpent = -transactions
+        .filter { it.delta < 0 && it.reason == "video_promotion" }
+        .sumOf { it.delta }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -64,40 +80,114 @@ fun CreatorWalletScreen(
             )
         },
     ) { inner ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp, vertical = 12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(inner),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.AccountBalanceWallet,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            "Resumo da carteira",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                "Resumo da carteira",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            WalletMetric("Moedas", (state.points?.balance ?: 0).toString())
+                            WalletMetric("Slots", remainingSlots.toString())
+                            WalletMetric("Plano", plan)
+                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(
+                        Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        WalletMetric("Moedas", (state.points?.balance ?: 0).toString())
-                        WalletMetric("Slots", remainingCredits.toString())
-                        WalletMetric("Plano", plan)
+                        Text("Movimentação", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            WalletMetric("Ganhos", "+$totalEarned")
+                            WalletMetric("Gastos", "-$totalSpent")
+                            WalletMetric("Impulso", "-$promotionSpent")
+                        }
                     }
-                    if (totalCredits > 0) {
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(
+                        Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Inventory2, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "Slots do plano",
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text("Disponíveis: $remainingSlots")
+                        Text("Utilizados: $usedSlots")
+                        Text("Total do plano: $totalSlots")
+                        state.subscription?.expiresAt?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                "Validade: ${it.take(10)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(
+                        Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.RocketLaunch, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "Impulsionamento",
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Text(
-                            "$usedCredits de $totalCredits créditos utilizados",
+                            "Abra um vídeo seu e toque em “Impulsione seu vídeo” ou use os três pontinhos > “Impulsionar vídeo”.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "Quando uma campanha é criada, o gasto aparece aqui no histórico como impulsionamento.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -105,30 +195,56 @@ fun CreatorWalletScreen(
                 }
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-            ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.primary)
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Histórico recente",
+                        modifier = Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            if (transactions.isEmpty()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                         Text(
-                            "Como funciona",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 8.dp),
+                            "Ainda não há movimentações de moedas nesta conta.",
+                            modifier = Modifier.padding(18.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        "As moedas usam o saldo de pontos já protegido da sua conta. Você pode ganhá-las com visualizações qualificadas de vídeos de outros criadores, até o limite diário, e usá-las para impulsionar seus próprios vídeos.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "Os slots continuam separados e pertencem ao seu plano VIP. Saldo em dinheiro e Google Play não são misturados com as moedas.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                }
+            } else {
+                items(transactions.take(12), key = PointTransaction::id) { transaction ->
+                    WalletTransactionRow(transaction)
+                }
+            }
+
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "Como funcionam as moedas",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                        Text(
+                            "Moedas e pontos usam o mesmo saldo protegido da conta. Ganhos e gastos aparecem no histórico acima.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "Saldo em dinheiro ainda não é misturado com moedas nem com compras da Google Play.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }
@@ -136,9 +252,68 @@ fun CreatorWalletScreen(
 }
 
 @Composable
+private fun WalletTransactionRow(transaction: PointTransaction) {
+    val positive = transaction.delta >= 0
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        walletReasonLabel(transaction.reason),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    transaction.createdAt?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            it.take(10),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+                Text(
+                    (if (positive) "+" else "") + transaction.delta.toString(),
+                    fontWeight = FontWeight.Black,
+                    color = if (positive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            }
+            if (!transaction.refId.isNullOrBlank()) {
+                HorizontalDivider(Modifier.padding(top = 9.dp, bottom = 7.dp))
+                Text(
+                    "Referência: ${transaction.refId.take(8)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+private fun walletReasonLabel(reason: String): String = when (reason) {
+    "video_watch" -> "Recompensa por assistir vídeo"
+    "video_promotion" -> "Impulsionamento de vídeo"
+    "live_gift" -> "Presente em live"
+    "store_visit" -> "Visita à loja"
+    "purchase" -> "Compra"
+    "ad_watched" -> "Anúncio assistido"
+    else -> reason.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+@Composable
 private fun WalletMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
