@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.res.painterResource
+import com.afilishop.app.R
 import com.afilishop.app.model.Product
 import java.text.NumberFormat
 import java.util.Locale
@@ -108,6 +110,9 @@ fun ProductCard(
         ) {
             AsyncImage(
                 model = product.imageUrl ?: product.images.firstOrNull(),
+                placeholder = painterResource(R.drawable.ic_image_placeholder),
+                error = painterResource(R.drawable.ic_image_placeholder),
+                fallback = painterResource(R.drawable.ic_image_placeholder),
                 contentDescription = product.title,
                 modifier = Modifier
                     .fillMaxSize()

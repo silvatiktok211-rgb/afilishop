@@ -6,6 +6,9 @@ import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
@@ -35,44 +38,47 @@ class PublicContentCache(context: Context) {
         explicitNulls = false
     }
 
-    private val productsMutex = Mutex()
-    private val categoriesMutex = Mutex()
-    private val bannersMutex = Mutex()
-    private val videosMutex = Mutex()
+    // Every repository uses the same Room database; share refresh locks as well.
+    private companion object {
+        val productsMutex = Mutex()
+        val categoriesMutex = Mutex()
+        val bannersMutex = Mutex()
+        val videosMutex = Mutex()
+    }
 
-    suspend fun readProducts(): PublicCachedValue<List<Product>> {
+    suspend fun readProducts(): PublicCachedValue<List<Product>> = withContext(Dispatchers.Default) {
         val rows = dao.products()
         val value = rows.mapNotNull { row ->
             runCatching { json.decodeFromString<Product>(row.payloadJson) }.getOrNull()
         }
         val updatedAt = metadata.updatedAt(PublicCacheKind.PRODUCTS)
-        return PublicCachedValue(
+        PublicCachedValue(
             value = value,
             hasStoredValue = updatedAt > 0L,
             isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.PRODUCTS),
         )
     }
 
-    suspend fun readCategories(): PublicCachedValue<List<Category>> {
+    suspend fun readCategories(): PublicCachedValue<List<Category>> = withContext(Dispatchers.Default) {
         val rows = dao.categories()
         val value = rows.mapNotNull { row ->
             runCatching { json.decodeFromString<Category>(row.payloadJson) }.getOrNull()
         }
         val updatedAt = metadata.updatedAt(PublicCacheKind.CATEGORIES)
-        return PublicCachedValue(
+        PublicCachedValue(
             value = value,
             hasStoredValue = updatedAt > 0L,
             isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.CATEGORIES),
         )
     }
 
-    suspend fun readBanners(): PublicCachedValue<List<Banner>> {
+    suspend fun readBanners(): PublicCachedValue<List<Banner>> = withContext(Dispatchers.Default) {
         val rows = dao.banners()
         val value = rows.mapNotNull { row ->
             runCatching { json.decodeFromString<Banner>(row.payloadJson) }.getOrNull()
         }
         val updatedAt = metadata.updatedAt(PublicCacheKind.BANNERS)
-        return PublicCachedValue(
+        PublicCachedValue(
             value = value,
             hasStoredValue = updatedAt > 0L,
             isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.BANNERS),
@@ -80,13 +86,13 @@ class PublicContentCache(context: Context) {
     }
 
 
-    suspend fun readVideos(): PublicCachedValue<List<SocialVideo>> {
+    suspend fun readVideos(): PublicCachedValue<List<SocialVideo>> = withContext(Dispatchers.Default) {
         val rows = dao.videos()
         val value = rows.mapNotNull { row ->
             runCatching { json.decodeFromString<SocialVideo>(row.payloadJson) }.getOrNull()
         }
         val updatedAt = metadata.updatedAt(PublicCacheKind.VIDEOS)
-        return PublicCachedValue(
+        PublicCachedValue(
             value = value,
             hasStoredValue = updatedAt > 0L,
             isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.VIDEOS),
@@ -150,20 +156,11 @@ class PublicContentCache(context: Context) {
         save = ::saveVideos,
     )
 
-    suspend fun needsHomeRefresh(): Boolean {
-        val products = readProducts()
-        val categories = readCategories()
-        val banners = readBanners()
-        return !products.hasStoredValue || !products.isFresh ||
-            !categories.hasStoredValue || !categories.isFresh ||
-            !banners.hasStoredValue || !banners.isFresh
-    }
+    suspend fun needsHomeRefresh(): Boolean = metadata.needsRefresh(
+        PublicCacheKind.PRODUCTS, PublicCacheKind.CATEGORIES, PublicCacheKind.BANNERS,
+    )
 
-
-    suspend fun needsVideosRefresh(): Boolean {
-        val videos = readVideos()
-        return !videos.hasStoredValue || !videos.isFresh
-    }
+    suspend fun needsVideosRefresh(): Boolean = metadata.needsRefresh(PublicCacheKind.VIDEOS)
 
     private suspend fun <T> refresh(
         kind: PublicCacheKind,
@@ -208,6 +205,7 @@ class PublicContentCache(context: Context) {
                         )
                     },
                     onFailure = {
+                        if (it is CancellationException) throw it
                         PublicRefreshResult(
                             value = if (latest.hasStoredValue) latest.value else fallback,
                             networkRequested = true,

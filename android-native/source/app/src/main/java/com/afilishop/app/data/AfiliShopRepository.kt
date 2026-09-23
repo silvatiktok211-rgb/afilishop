@@ -139,7 +139,7 @@ class AfiliShopRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
-    private val publicContentCache = PublicContentCache(appContext)
+    private val publicContentCache by lazy { PublicContentCache(appContext) }
     private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
         Context.MODE_PRIVATE,
@@ -150,17 +150,20 @@ class AfiliShopRepository(context: Context) {
         isLenient = true
         explicitNulls = false
     }
-    private val client = HttpClient(Android) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 15_000
-            connectTimeoutMillis = 10_000
-            socketTimeoutMillis = 15_000
+    private val clientDelegate = lazy {
+        HttpClient(Android) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 15_000
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 15_000
+            }
+            install(ContentNegotiation) {
+                json(wireJson)
+            }
+            expectSuccess = false
         }
-        install(ContentNegotiation) {
-            json(wireJson)
-        }
-        expectSuccess = false
     }
+    private val client by clientDelegate
     private val bundledContent: BundledContentSnapshot by lazy {
         runCatching {
             appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
@@ -169,7 +172,7 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(BundledContentSnapshot())
     }
 
-    private val videoMembershipRequests = VideoMembershipRequests(client, supabaseUrl, anonKey)
+    private val videoMembershipRequests by lazy { VideoMembershipRequests(client, supabaseUrl, anonKey) }
 
     var session: AuthSession? = null
         private set
@@ -956,7 +959,9 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             setBody(mapOf("target_user_id" to targetUserId))
         }
-        return response.status.value in 200..299
+        return (response.status.value in 200..299).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun recordProductClick(userId: String?, productId: String, source: String = "android"): Boolean {
@@ -988,7 +993,9 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun updateProfile(userId: String, profile: ProfileUpdatePayload): Boolean {
         if (!configured || userId.isBlank()) return false
-        return patchTable("profiles", profile, mapOf("id" to "eq.$userId"))
+        return patchTable("profiles", profile, mapOf("id" to "eq.$userId")).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun loadProfile(userId: String): Profile? {
@@ -1089,7 +1096,9 @@ class AfiliShopRepository(context: Context) {
             "notification_preferences",
             NotificationPreferencesPayload(userId, allowPromo, allowPriceAlerts),
             onConflict = "user_id",
-        )
+        ).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun markNotificationRead(userId: String, notification: NotificationItem): Boolean {
@@ -1476,7 +1485,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     fun close() {
-        client.close()
+        if (clientDelegate.isInitialized()) client.close()
     }
 
     private suspend inline fun <reified T> getAllTable(

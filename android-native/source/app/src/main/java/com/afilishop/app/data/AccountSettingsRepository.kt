@@ -23,7 +23,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
+import com.afilishop.app.data.cache.TimedSnapshotCache
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
@@ -98,136 +102,149 @@ data class AccountSettingsSnapshot(
 
 class AccountSettingsRepository(context: Context) {
     companion object {
-        private val snapshotCache = ConcurrentHashMap<String, AccountSettingsSnapshot>()
+        private val snapshotCache = TimedSnapshotCache<String, AccountSettingsSnapshot>(120_000L)
 
         fun cached(userId: String?): AccountSettingsSnapshot? =
             userId?.takeIf(String::isNotBlank)?.let(snapshotCache::get)
 
-        private fun putCached(userId: String, snapshot: AccountSettingsSnapshot) {
-            snapshotCache[userId] = snapshot
-        }
+        fun invalidate(userId: String) { snapshotCache.invalidate(userId) }
+
+        fun isFresh(userId: String?): Boolean = userId != null && snapshotCache.isFresh(userId)
 
         private fun updateCached(
             userId: String,
             transform: (AccountSettingsSnapshot) -> AccountSettingsSnapshot,
         ) {
-            snapshotCache.computeIfPresent(userId) { _, current -> transform(current) }
+            snapshotCache.update(userId, transform)
         }
 
         private fun clearCached(userId: String) {
-            snapshotCache.remove(userId)
+            snapshotCache.clear(userId)
         }
     }
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(context.applicationContext)
+    private val preferenceStore = AccountPreferencesStore(context.applicationContext)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    private val client = HttpClient(Android) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 10_000
-            socketTimeoutMillis = 30_000
+    private val clientDelegate = lazy {
+        HttpClient(Android) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 30_000
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 30_000
+            }
+            install(ContentNegotiation) { json(json) }
+            expectSuccess = false
         }
-        install(ContentNegotiation) { json(json) }
-        expectSuccess = false
     }
+    private val client by clientDelegate
 
-    suspend fun load(): AccountSettingsSnapshot {
-        val session = sessionStore.read()
+    suspend fun rememberedPreferences(userId: String): AccountSettingsSnapshot? = preferenceStore.read(userId)
+
+    suspend fun load(forceRefresh: Boolean = false): AccountSettingsSnapshot {
+        val session = withContext(Dispatchers.IO) { sessionStore.read() }
         val userId = session?.user?.id
-        val cached = cached(userId)
+        val cachedSnapshot = cached(userId)
 
         if (!configured || session == null || userId.isNullOrBlank()) {
-            return cached ?: AccountSettingsSnapshot()
+            return cachedSnapshot ?: AccountSettingsSnapshot()
         }
 
-        return runCatching {
-            coroutineScope {
-                val profileDeferred = async {
-                    getTable<ProfileSettingsRow>(
-                        table = "profiles",
-                        token = session.accessToken,
-                        params = mapOf(
-                            "select" to "display_name,avatar_url,bio,hide_last_seen,welcome_type,welcome_video_url",
-                            "id" to "eq.$userId",
-                            "limit" to "1",
-                        ),
-                    ).firstOrNull()
-                }
-                val privateProfileDeferred = async {
-                    loadPrivateProfile(session.accessToken)
-                }
-                val notificationDeferred = async {
-                    getTable<NotificationPreferenceRow>(
-                        table = "notification_preferences",
-                        token = session.accessToken,
-                        params = mapOf(
-                            "select" to "allow_promo,allow_price_alerts",
-                            "user_id" to "eq.$userId",
-                            "limit" to "1",
-                        ),
-                    ).firstOrNull()
-                }
-                val blocksDeferred = async {
-                    getTable<BlockedRow>(
-                        table = "blocked_users",
-                        token = session.accessToken,
-                        params = mapOf(
-                            "select" to "blocked_id,created_at",
-                            "blocker_id" to "eq.$userId",
-                            "order" to "created_at.desc",
-                            "limit" to "100",
-                        ),
+        return try {
+            snapshotCache.getOrLoad(userId, forceRefresh) {
+                coroutineScope {
+                    val profileDeferred = async {
+                        getTable<ProfileSettingsRow>(
+                            table = "profiles",
+                            token = session.accessToken,
+                            params = mapOf(
+                                "select" to "display_name,avatar_url,bio,hide_last_seen,welcome_type,welcome_video_url",
+                                "id" to "eq.$userId",
+                                "limit" to "1",
+                            ),
+                        ).firstOrNull()
+                    }
+                    val privateProfileDeferred = async {
+                        loadPrivateProfile(session.accessToken)
+                    }
+                    val notificationDeferred = async {
+                        getTable<NotificationPreferenceRow>(
+                            table = "notification_preferences",
+                            token = session.accessToken,
+                            params = mapOf(
+                                "select" to "allow_promo,allow_price_alerts",
+                                "user_id" to "eq.$userId",
+                                "limit" to "1",
+                            ),
+                        ).firstOrNull()
+                    }
+                    val blocksDeferred = async {
+                        getTable<BlockedRow>(
+                            table = "blocked_users",
+                            token = session.accessToken,
+                            params = mapOf(
+                                "select" to "blocked_id,created_at",
+                                "blocker_id" to "eq.$userId",
+                                "order" to "created_at.desc",
+                                "limit" to "100",
+                            ),
+                        )
+                    }
+
+                    val profile = profileDeferred.await()
+                    val privateProfile = privateProfileDeferred.await()
+                    val notification = notificationDeferred.await()
+                    val blocks = blocksDeferred.await()
+
+                    val blockedIds = blocks.map { it.blockedId }.distinct()
+                    val blockedProfiles = if (blockedIds.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        getTable<BlockedProfileRow>(
+                            table = "profiles_public",
+                            token = session.accessToken,
+                            params = mapOf(
+                                "select" to "id,display_name,avatar_url",
+                                "id" to "in.(${blockedIds.joinToString(",")})",
+                                "limit" to blockedIds.size.coerceAtMost(100).toString(),
+                            ),
+                        ).associateBy { it.id }
+                    }
+
+                    val blockedAccounts = blocks.map { block ->
+                        val blockedProfile = blockedProfiles[block.blockedId]
+                        BlockedAccount(
+                            id = block.blockedId,
+                            displayName = blockedProfile?.displayName?.trim().takeUnless { it.isNullOrBlank() }
+                                ?: "Usuário da AfiliShop",
+                            avatarUrl = blockedProfile?.avatarUrl,
+                            blockedAt = block.createdAt,
+                        )
+                    }
+
+                    AccountSettingsSnapshot(
+                        displayName = profile?.displayName.orEmpty(),
+                        avatarUrl = profile?.avatarUrl,
+                        bio = profile?.bio.orEmpty(),
+                        phone = privateProfile?.phone ?: cachedSnapshot?.phone.orEmpty(),
+                        welcomeType = profile?.welcomeType ?: "animation",
+                        welcomeVideoUrl = profile?.welcomeVideoUrl,
+                        activityStatusEnabled = profile?.hideLastSeen != true,
+                        allowPromo = notification?.allowPromo ?: true,
+                        allowPriceAlerts = notification?.allowPriceAlerts ?: true,
+                        blockedAccounts = blockedAccounts,
                     )
                 }
-
-                val profile = profileDeferred.await()
-                val privateProfile = privateProfileDeferred.await()
-                val notification = notificationDeferred.await()
-                val blocks = blocksDeferred.await()
-
-                val blockedIds = blocks.map { it.blockedId }.distinct()
-                val blockedProfiles = if (blockedIds.isEmpty()) {
-                    emptyMap()
-                } else {
-                    getTable<BlockedProfileRow>(
-                        table = "profiles_public",
-                        token = session.accessToken,
-                        params = mapOf(
-                            "select" to "id,display_name,avatar_url",
-                            "id" to "in.(${blockedIds.joinToString(",")})",
-                            "limit" to blockedIds.size.coerceAtMost(100).toString(),
-                        ),
-                    ).associateBy { it.id }
-                }
-
-                val blockedAccounts = blocks.map { block ->
-                    val blockedProfile = blockedProfiles[block.blockedId]
-                    BlockedAccount(
-                        id = block.blockedId,
-                        displayName = blockedProfile?.displayName?.trim().takeUnless { it.isNullOrBlank() }
-                            ?: "Usuário da AfiliShop",
-                        avatarUrl = blockedProfile?.avatarUrl,
-                        blockedAt = block.createdAt,
-                    )
-                }
-
-                AccountSettingsSnapshot(
-                    displayName = profile?.displayName.orEmpty(),
-                    avatarUrl = profile?.avatarUrl,
-                    bio = profile?.bio.orEmpty(),
-                    phone = privateProfile?.phone.orEmpty(),
-                    welcomeType = profile?.welcomeType ?: "animation",
-                    welcomeVideoUrl = profile?.welcomeVideoUrl,
-                    activityStatusEnabled = profile?.hideLastSeen != true,
-                    allowPromo = notification?.allowPromo ?: true,
-                    allowPriceAlerts = notification?.allowPriceAlerts ?: true,
-                    blockedAccounts = blockedAccounts,
-                ).also { putCached(userId, it) }
+            }.also {
+                // A response invalidated by account removal must not recreate disk preferences.
+                if (cached(userId) == it) persistPreferences(userId, it)
             }
-        }.getOrElse {
-            cached ?: AccountSettingsSnapshot()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            cached(userId) ?: preferenceStore.read(userId) ?: AccountSettingsSnapshot()
         }
     }
 
@@ -284,7 +301,11 @@ class AccountSettingsRepository(context: Context) {
             setBody(json.encodeToString(mapOf("hide_last_seen" to !enabled)))
         }
         val ok = response.status.value in 200..299
-        if (ok) updateCached(userId) { it.copy(activityStatusEnabled = enabled) }
+        if (ok) {
+            updateCached(userId) { it.copy(activityStatusEnabled = enabled) }
+            val base = cached(userId) ?: preferenceStore.read(userId)
+            if (base != null) persistPreferences(userId, base.copy(activityStatusEnabled = enabled))
+        }
         return ok
     }
 
@@ -305,6 +326,8 @@ class AccountSettingsRepository(context: Context) {
                     allowPriceAlerts = allowPriceAlerts,
                 )
             }
+            val base = cached(userId) ?: preferenceStore.read(userId)
+            if (base != null) persistPreferences(userId, base.copy(allowPromo = allowPromo, allowPriceAlerts = allowPriceAlerts))
         }
         return ok
     }
@@ -339,12 +362,19 @@ class AccountSettingsRepository(context: Context) {
         if (response.status.value !in 200..299) {
             error(response.bodyAsText().ifBlank { "Não foi possível excluir a conta." })
         }
-        session.user?.id?.let(::clearCached)
+        session.user?.id?.let {
+            clearCached(it)
+            try { preferenceStore.clear(it) } catch (_: IOException) { }
+        }
         sessionStore.clear()
     }
 
     fun close() {
-        client.close()
+        if (clientDelegate.isInitialized()) client.close()
+    }
+
+    private suspend fun persistPreferences(userId: String, snapshot: AccountSettingsSnapshot) {
+        try { preferenceStore.write(userId, snapshot) } catch (_: IOException) { }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
@@ -362,7 +392,7 @@ class AccountSettingsRepository(context: Context) {
             commonHeaders(token)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
-        if (response.status.value !in 200..299) return emptyList()
+        check(response.status.value in 200..299) { "Não foi possível atualizar as preferências." }
         return response.body()
     }
 

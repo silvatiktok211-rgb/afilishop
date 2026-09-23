@@ -626,7 +626,9 @@ class CommunityRepository(context: Context) {
             header("Content-Type", "application/json")
             setBody(mapOf("target_user_id" to targetUserId))
         }
-        return response.status.value in 200..299
+        return (response.status.value in 200..299).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun setConversationPinned(conversationId: String, pinned: Boolean): Boolean {

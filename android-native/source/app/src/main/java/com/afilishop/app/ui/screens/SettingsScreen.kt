@@ -66,6 +66,7 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.PushRegistrationCard
 import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 private val SettingsDarkColors = darkColorScheme(
     primary = Color(0xFFFF6A00),
@@ -111,6 +112,11 @@ fun SettingsScreen(
         mutableStateOf(cachedSettings ?: AccountSettingsSnapshot())
     }
     var loading by remember(userId) { mutableStateOf(cachedSettings == null && userId != null) }
+    var refreshing by remember(userId) { mutableStateOf(false) }
+    var preferencesAvailable by remember(userId) { mutableStateOf(cachedSettings != null) }
+    var savingPreference by remember(userId) { mutableStateOf(false) }
+    var editRevision by remember(userId) { mutableStateOf(0) }
+    var reloadKey by remember(userId) { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -118,16 +124,47 @@ fun SettingsScreen(
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
 
-    suspend fun reloadSettings() {
-        if (AccountSettingsRepository.cached(userId) == null) loading = userId != null
-        settings = repository.load()
-        loading = false
+    fun savePreference(next: AccountSettingsSnapshot, failureMessage: String, write: suspend () -> Boolean) {
+        val previous = settings
+        editRevision++
+        settings = next
+        savingPreference = true
+        scope.launch {
+            try {
+                val saved = try { write() } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { false }
+                if (!saved) {
+                    settings = previous
+                    message = failureMessage
+                }
+            } finally { savingPreference = false }
+        }
     }
 
-    LaunchedEffect(userId) {
+    LaunchedEffect(userId, reloadKey) {
         if (userId != null) {
-            AccountSettingsRepository.cached(userId)?.let { settings = it }
-            reloadSettings()
+            val revision = editRevision
+            refreshing = !AccountSettingsRepository.isFresh(userId) || reloadKey > 0
+            try {
+                val remembered = AccountSettingsRepository.cached(userId)
+                    ?: repository.rememberedPreferences(userId)
+                if (remembered != null && editRevision == revision) {
+                    settings = remembered
+                    preferencesAvailable = true
+                    loading = false
+                }
+                val fresh = repository.load(forceRefresh = reloadKey > 0)
+                if (editRevision == revision) settings = fresh
+                preferencesAvailable = preferencesAvailable || AccountSettingsRepository.cached(userId) != null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                message = "Não foi possível atualizar as preferências agora."
+            } finally {
+                loading = false
+                refreshing = false
+            }
         } else {
             loading = false
         }
@@ -244,13 +281,18 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (loading) {
+                if (loading || refreshing) {
                     item {
                         Text(
                             "Atualizando preferências em segundo plano…",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelMedium,
                         )
+                    }
+                }
+                if (userId != null && AccountSettingsRepository.cached(userId) == null && !loading && !refreshing) {
+                    item {
+                        TextButton(onClick = { reloadKey++ }) { Text("Carregar preferências novamente") }
                     }
                 }
                 item { SectionTitle("Conta") }
@@ -276,16 +318,12 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.activityStatusEnabled,
-                                    enabled = !loading,
+                                    enabled = preferencesAvailable && !savingPreference,
                                     onCheckedChange = { enabled ->
-                                        val previous = settings
-                                        settings = settings.copy(activityStatusEnabled = enabled)
-                                        scope.launch {
-                                            if (!repository.setActivityStatus(enabled)) {
-                                                settings = previous
-                                                message = "Não foi possível atualizar o status de atividade."
-                                            }
-                                        }
+                                        savePreference(
+                                            settings.copy(activityStatusEnabled = enabled),
+                                            "Não foi possível atualizar o status de atividade.",
+                                        ) { repository.setActivityStatus(enabled) }
                                     },
                                 )
                             },
@@ -293,7 +331,15 @@ fun SettingsScreen(
                         if (settings.blockedAccounts.isEmpty()) {
                             ListItem(
                                 headlineContent = { Text("Contas bloqueadas") },
-                                supportingContent = { Text("Nenhuma conta bloqueada") },
+                                supportingContent = {
+                                    Text(
+                                        when {
+                                            refreshing && AccountSettingsRepository.cached(userId) == null -> "Atualizando contas bloqueadas…"
+                                            AccountSettingsRepository.cached(userId) == null -> "Não foi possível consultar as contas bloqueadas."
+                                            else -> "Nenhuma conta bloqueada"
+                                        },
+                                    )
+                                },
                                 leadingContent = { Icon(Icons.Default.Block, null) },
                             )
                         }
@@ -334,16 +380,11 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.allowPromo,
-                                    enabled = !loading,
+                                    enabled = preferencesAvailable && !savingPreference,
                                     onCheckedChange = { enabled ->
-                                        val previous = settings
                                         val next = settings.copy(allowPromo = enabled)
-                                        settings = next
-                                        scope.launch {
-                                            if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
-                                                settings = previous
-                                                message = "Não foi possível atualizar as notificações."
-                                            }
+                                        savePreference(next, "Não foi possível atualizar as notificações.") {
+                                            repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)
                                         }
                                     },
                                 )
@@ -356,16 +397,11 @@ fun SettingsScreen(
                             trailingContent = {
                                 Switch(
                                     checked = settings.allowPriceAlerts,
-                                    enabled = !loading,
+                                    enabled = preferencesAvailable && !savingPreference,
                                     onCheckedChange = { enabled ->
-                                        val previous = settings
                                         val next = settings.copy(allowPriceAlerts = enabled)
-                                        settings = next
-                                        scope.launch {
-                                            if (!repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)) {
-                                                settings = previous
-                                                message = "Não foi possível atualizar os alertas de preço."
-                                            }
+                                        savePreference(next, "Não foi possível atualizar os alertas de preço.") {
+                                            repository.setNotificationPreferences(next.allowPromo, next.allowPriceAlerts)
                                         }
                                     },
                                 )

@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -90,6 +91,16 @@ fun AfiliShopApp(
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
+    val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
+    LaunchedEffect(currentRoute, startupReady) {
+        if (startupReady || currentRoute.isBlank()) return@LaunchedEffect
+        viewModel.onStartupRouteChanged(currentRoute)
+        if (currentRoute != "home") {
+            withFrameNanos { }
+            withFrameNanos { }
+            viewModel.onStartupSecondaryRoutePresented(currentRoute)
+        }
+    }
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
     val loginRequiredBottomRoutes = setOf("upload", "community", "account")
     val lightRoutes = setOf("home", "product/{id}")
@@ -120,12 +131,12 @@ fun AfiliShopApp(
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
 
-    DisposableEffect(currentRoute, view) {
+    DisposableEffect(currentRoute, view, startupReady) {
         val activity = context as? Activity
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         if (window != null && controller != null && currentRoute.isNotBlank()) {
-            val darkBars = currentRoute !in lightRoutes
+            val darkBars = !startupReady || currentRoute !in lightRoutes
             @Suppress("DEPRECATION")
             run { window.statusBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
             @Suppress("DEPRECATION")

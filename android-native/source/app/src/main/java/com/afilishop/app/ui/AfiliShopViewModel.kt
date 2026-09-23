@@ -34,15 +34,19 @@ import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.time.Instant
@@ -133,40 +137,56 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val _startupProgress = MutableStateFlow(10)
     val startupProgress: StateFlow<Int> = _startupProgress.asStateFlow()
 
+    private val _startupError = MutableStateFlow<String?>(null)
+    val startupError: StateFlow<String?> = _startupError.asStateFlow()
+
     private val startupStartedAt = SystemClock.elapsedRealtime()
-    private var startupSessionComplete = false
-    private var startupContentComplete = false
+    private val startupGate = StartupGate<HomePayload>()
     private var startupFinishing = false
+    private var homeRefreshJob: Job? = null
+    private var homeRefreshGeneration = 0
+    private var publicVideosJob: Job? = null
+    private var accountLoadJob: Job? = null
+    private var accountLoadUserId: String? = null
 
     init {
-        val startupHome = repository.startupHome()
-        val startupVideos = repository.startupVideos()
-        val startupPlans = repository.startupPlans()
-        val startupPlanFeatures = repository.startupPlanFeatures()
-        val hasStartupHome = hasUsableStartupHome(startupHome)
-        val hasAnyStartupContent = hasStartupHome ||
-            startupHome.categories.isNotEmpty() ||
-            startupHome.banners.isNotEmpty() ||
-            startupVideos.isNotEmpty()
+        // Give Compose its first frame before opening and decoding the APK snapshot.
+        restoreSession(startupRestore = true)
+        viewModelScope.launch {
+            val initial = withContext(Dispatchers.IO) {
+                AfiliShopUiState(
+                    home = repository.startupHome(),
+                    videos = repository.startupVideos(),
+                    plans = repository.startupPlans(),
+                    planFeatures = repository.startupPlanFeatures(),
+                )
+            }
+            val startupHome = initial.home
+            val startupVideos = initial.videos
+            val startupPlans = initial.plans
+            val startupPlanFeatures = initial.planFeatures
+            val hasStartupHome = hasUsableStartupHome(startupHome)
+            val hasAnyStartupContent = hasStartupHome ||
+                startupHome.categories.isNotEmpty() ||
+                startupHome.banners.isNotEmpty() ||
+                startupVideos.isNotEmpty()
 
-        if (hasAnyStartupContent) {
-            _uiState.value = _uiState.value.copy(
-                isLoading = !hasStartupHome,
-                home = startupHome,
-                videos = startupVideos,
-                plans = startupPlans,
-                planFeatures = startupPlanFeatures,
+            if (hasAnyStartupContent) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = !hasStartupHome,
+                    home = startupHome,
+                    videos = startupVideos,
+                    plans = startupPlans,
+                    planFeatures = startupPlanFeatures,
+                )
+            }
+
+            updateStartupHome()
+            refresh(
+                showLoading = !hasStartupHome,
+                startupRefresh = true,
             )
         }
-
-        startupContentComplete = hasStartupHome
-        if (hasStartupHome) advanceStartupProgress(45)
-
-        restoreSession(startupRestore = true)
-        refresh(
-            showLoading = !hasStartupHome,
-            startupRefresh = !hasStartupHome,
-        )
     }
 
     private fun hasUsableStartupHome(home: HomePayload): Boolean =
@@ -179,11 +199,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     private fun finishStartupIfReady() {
+        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
         if (
             startupFinishing ||
             _startupReady.value ||
-            !startupSessionComplete ||
-            !startupContentComplete
+            !startupGate.ready
         ) return
 
         startupFinishing = true
@@ -192,10 +212,53 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val elapsed = SystemClock.elapsedRealtime() - startupStartedAt
             val remainingMinimum = (600L - elapsed).coerceAtLeast(0L)
             if (remainingMinimum > 0L) delay(remainingMinimum)
+            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+            if (!startupGate.ready) {
+                startupFinishing = false
+                return@launch
+            }
             _startupProgress.value = 100
             delay(90)
+            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+            if (!startupGate.ready) {
+                _startupProgress.value = 85
+                startupFinishing = false
+                return@launch
+            }
             _startupReady.value = true
+            _startupError.value = null
         }
+    }
+
+    private fun updateStartupHome() {
+        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+        if (startupGate.home != null) {
+            _startupError.value = null
+            advanceStartupProgress(75)
+        }
+    }
+
+    fun onStartupHomePresented(home: HomePayload) {
+        if (_startupReady.value) return
+        updateStartupHome()
+        startupGate.homePresented(home)
+        finishStartupIfReady()
+    }
+
+    fun onStartupRouteChanged(route: String) {
+        if (!_startupReady.value) startupGate.routeChanged(route)
+    }
+
+    fun onStartupSecondaryRoutePresented(route: String) {
+        if (_startupReady.value) return
+        startupGate.secondaryRoutePresented(route)
+        finishStartupIfReady()
+    }
+
+    fun retryStartup() {
+        if (_startupReady.value || homeRefreshJob?.isActive == true) return
+        _startupError.value = null
+        refresh(showLoading = true, startupRefresh = true, forceRefresh = true)
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -262,21 +325,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     // O splash não depende de uma chamada de rede para descobrir quem já
                     // estava logado. A sessão criptografada local libera o primeiro frame;
                     // a validação/renovação continua silenciosamente logo depois.
-                    val storedSession = repository.restoreSession()
+                    val storedSession = withContext(Dispatchers.IO) { repository.restoreSession() }
                     if (storedSession?.user != null) {
                         _uiState.update { it.copy(user = storedSession.user) }
-                        viewModelScope.launch { repository.warmPrivateScreenCaches() }
-                        viewModelScope.launch {
+                        viewModelScope.launch synchronize@{
                             val synchronizedSession = repository.synchronizeSession()
                             if (synchronizedSession?.user != null) {
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
+                                startupReady.first { it }
+                                if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
                                 loadAccountData()
                                 repository.warmPrivateScreenCaches()
                             }
                         }
                     }
                 } finally {
-                    startupSessionComplete = true
+                    startupGate.sessionResolved = true
                     advanceStartupProgress(60)
                     finishStartupIfReady()
                 }
@@ -298,73 +362,77 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         forceRefresh: Boolean = false,
         manualRefresh: Boolean = false,
     ) {
-        viewModelScope.launch {
-            if (manualRefresh) {
-                _uiState.update { it.copy(isSyncing = true) }
+        if (homeRefreshJob?.isActive == true) {
+            if (!forceRefresh) return
+            homeRefreshJob?.cancel()
+        }
+        val generation = ++homeRefreshGeneration
+        homeRefreshJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = showLoading && !hasUsableStartupHome(it.home),
+                    isSyncing = manualRefresh,
+                    error = null,
+                )
             }
-            if (showLoading) {
-                _uiState.update { it.copy(isLoading = true, error = null) }
-            } else {
-                _uiState.update { it.copy(error = null) }
-            }
-
             try {
-                // Room is read first. If it contains a previous successful response,
-                // paint it before waiting for any network request.
-                val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
-                val cachedVideos = repository.loadCachedPublicVideos(_uiState.value.videos)
-                _uiState.update { current ->
-                    val hasCachedHome =
-                        cachedHome.products.isNotEmpty() ||
-                            cachedHome.categories.isNotEmpty() ||
-                            cachedHome.banners.isNotEmpty()
-                    val hasCachedVideos = cachedVideos.isNotEmpty()
-                    if (hasCachedHome || hasCachedVideos) {
-                        current.copy(
-                            home = if (hasCachedHome) cachedHome else current.home,
-                            videos = if (hasCachedVideos) cachedVideos else current.videos,
+                val cachedHome = runCatching {
+                    repository.loadCachedPublicHome(_uiState.value.home)
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    _uiState.value.home
+                }
+                if (hasUsableStartupHome(cachedHome)) {
+                    _uiState.update { it.copy(home = cachedHome, isLoading = false) }
+                    updateStartupHome()
+                    // Let the first useful Home finish its images before background traffic.
+                    if (!startupReady.value) startupReady.first { it }
+                }
+
+                val homeResult = withTimeoutOrNull(20_000L) {
+                    repository.loadHomeResult(forceRefresh = forceRefresh)
+                }
+                if (homeResult != null) {
+                    _uiState.update {
+                        it.copy(
+                            home = homeResult.home,
                             isLoading = false,
+                            usingOfflineData = homeResult.usingOfflineData,
+                            lastSyncedAt = if (!homeResult.usingOfflineData) Instant.now().toString() else it.lastSyncedAt,
                         )
-                    } else {
-                        current
                     }
                 }
-
-                if (startupRefresh && hasUsableStartupHome(cachedHome)) {
-                    startupContentComplete = true
-                    advanceStartupProgress(85)
-                    finishStartupIfReady()
-                }
-
-                val (homeResult, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHomeResult(forceRefresh = forceRefresh) }
-                    val videosRequest = async { repository.loadVideos(forceRefresh = forceRefresh) }
-                    homeRequest.await() to videosRequest.await()
-                }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        home = homeResult.home,
-                        videos = if (videos.isNotEmpty() || it.videos.isEmpty()) videos else it.videos,
-                        usingOfflineData = homeResult.usingOfflineData,
-                        lastSyncedAt = if (!homeResult.usingOfflineData) {
-                            Instant.now().toString()
-                        } else {
-                            it.lastSyncedAt
-                        },
-                    )
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(usingOfflineData = hasUsableStartupHome(it.home)) }
             } finally {
-                if (startupRefresh && hasUsableStartupHome(_uiState.value.home)) {
-                    startupContentComplete = true
-                    advanceStartupProgress(85)
-                    finishStartupIfReady()
+                if (generation == homeRefreshGeneration) {
+                    updateStartupHome()
+                    if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
+                        _startupError.value = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
+                    }
+                    _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isSyncing = if (manualRefresh) false else it.isSyncing,
-                    )
+            }
+        }
+
+        // A slow video request must not delay the Home, its error state, or its retry.
+        if (publicVideosJob?.isActive != true || forceRefresh) {
+            publicVideosJob?.cancel()
+            publicVideosJob = viewModelScope.launch {
+                try {
+                    val cached = repository.loadCachedPublicVideos(_uiState.value.videos)
+                    if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
+                    startupReady.first { it }
+                    val fresh = repository.loadVideos(forceRefresh = forceRefresh)
+                    _uiState.update {
+                        if (fresh.isNotEmpty() || it.videos.isEmpty()) it.copy(videos = fresh) else it
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the snapshot/cache already displayed.
                 }
             }
         }
@@ -1278,9 +1346,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
+        if (accountLoadJob?.isActive == true && accountLoadUserId == userId) return
+        accountLoadJob?.cancel()
+        accountLoadUserId = userId
         val snapshot = videoInteractions.snapshot(userId)
-        _uiState.update { it.copy(isSavedVideosLoading = true) }
-        viewModelScope.launch {
+        accountLoadJob = viewModelScope.launch {
+            startupReady.first { it }
+            if (_uiState.value.user?.id != userId) return@launch
+            _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
             val account = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {

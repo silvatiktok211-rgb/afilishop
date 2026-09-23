@@ -35,6 +35,16 @@ class PublicCacheMetadataStore(
         }
     }
 
+    /** Check timestamps without loading and decoding entire cached tables. */
+    suspend fun needsRefresh(vararg kinds: PublicCacheKind): Boolean {
+        val preferences = context.publicCacheMetadataStore.data.first()
+        val now = System.currentTimeMillis()
+        return kinds.any { kind ->
+            val updatedAt = preferences[updatedAtKey(kind)] ?: 0L
+            updatedAt <= 0L || now < updatedAt || now - updatedAt >= kind.ttlMillis
+        }
+    }
+
     suspend fun isFresh(
         kind: PublicCacheKind,
         nowMillis: Long = System.currentTimeMillis(),
