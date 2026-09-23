@@ -1587,7 +1587,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
                 )
             }
-            if (ok.getOrDefault(false)) refresh()
+            if (ok.getOrDefault(false)) refresh(showLoading = false, forceRefresh = true)
             if (ok.getOrDefault(false)) loadSocialProfile(userId)
         }
     }
