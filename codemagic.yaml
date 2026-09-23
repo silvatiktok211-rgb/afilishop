@@ -20,6 +20,11 @@ workflows:
         PACKAGE_NAME: "com.afilishop.app.debug"
         API_BASE_URL: "https://afilishop.lovable.app"
 
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+
     scripts:
       - name: Carregar backend público do AfiliShop
         script: |
@@ -172,6 +177,22 @@ workflows:
           chmod +x gradlew
           java -version
           ./gradlew --version
+
+      - name: Preparar dependências Gradle com repetição segura
+        script: |
+          set -euo pipefail
+          attempt=1
+          max_attempts=3
+          until ./gradlew --no-daemon help --stacktrace; do
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "ERRO: dependências Gradle não puderam ser baixadas após $max_attempts tentativas." >&2
+              exit 1
+            fi
+            wait_seconds=$((attempt * 20))
+            echo "Download Gradle falhou na tentativa $attempt; tentando novamente em ${wait_seconds}s..."
+            sleep "$wait_seconds"
+            attempt=$((attempt + 1))
+          done
 
       - name: Aplicar compatibilidade Compose no clone de build
         script: |
