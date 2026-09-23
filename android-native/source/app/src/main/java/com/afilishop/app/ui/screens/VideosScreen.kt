@@ -1131,7 +1131,7 @@ private fun VideoFeedItem(
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
                                         Text(
-                                            "Oferta inicial: 50 moedas • veja a estimativa",
+                                            "Veja público, orçamento e estimativa",
                                             color = Color.White.copy(alpha = 0.76f),
                                             style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
