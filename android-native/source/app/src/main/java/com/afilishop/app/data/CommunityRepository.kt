@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.afilishop.app.BuildConfig
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.channel
@@ -235,7 +236,7 @@ class CommunityRepository(context: Context) {
         val channel = realtimeClient.channel("chat-" + conversationId + "-" + UUID.randomUUID())
         val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
             table = "messages"
-            filter = "conversation_id=eq.$conversationId"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
         }
 
         try {
