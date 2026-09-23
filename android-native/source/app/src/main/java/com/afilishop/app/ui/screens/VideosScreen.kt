@@ -134,6 +134,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil3.compose.AsyncImage
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
@@ -1064,6 +1065,7 @@ private fun VideoFeedItem(
                     }
 
                     VideoInteractionRail(
+                        userId = video.userId,
                         avatarUrl = video.profile?.avatarUrl,
                         canOpenProfile = !video.userId.isNullOrBlank(),
                         liked = liked,
@@ -1198,22 +1200,12 @@ private fun VideoCommentsSheet(
                                 ),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!item.profile?.avatarUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = item.profile?.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
-                            }
+                            ProfileFrameAvatar(
+                                userId = item.userId,
+                                avatarUrl = item.profile?.avatarUrl,
+                                displayName = item.profile?.displayName,
+                                modifier = Modifier.size(38.dp),
+                            )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(

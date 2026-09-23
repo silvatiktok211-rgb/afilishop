@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -217,28 +218,12 @@ private fun NewMessageProfileRow(
             .padding(horizontal = 6.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(NewChatSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!profile.avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = profile.avatarUrl,
-                    contentDescription = profile.displayName,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Text(
-                    profile.displayName?.take(1)?.uppercase() ?: "A",
-                    color = NewChatOrange,
-                    fontWeight = FontWeight.Black,
-                )
-            }
-        }
+        ProfileFrameAvatar(
+            userId = profile.id,
+            avatarUrl = profile.avatarUrl,
+            displayName = profile.displayName,
+            modifier = Modifier.size(52.dp),
+        )
 
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

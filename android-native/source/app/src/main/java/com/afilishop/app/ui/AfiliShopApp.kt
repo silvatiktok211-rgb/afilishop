@@ -43,6 +43,7 @@ import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
+import com.afilishop.app.ui.components.ProfileFrameProvider
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
@@ -208,6 +209,7 @@ fun AfiliShopApp(
         if (initialIntent != null && !isRecoveryLink) onIntentConsumed()
     }
 
+    ProfileFrameProvider {
     MaterialTheme(colorScheme = if (darkChrome) AfiliRouteDarkColors else MaterialTheme.colorScheme) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -741,5 +743,6 @@ fun AfiliShopApp(
                 }
             }
         }
+    }
     }
 }

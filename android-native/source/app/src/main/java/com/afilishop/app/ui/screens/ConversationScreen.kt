@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -1211,28 +1212,12 @@ private fun ChatWallpaper(modifier: Modifier = Modifier) {
 @Composable
 private fun ChatAvatar(profile: CommunityProfile?, online: Boolean, size: Int) {
     Box(modifier = Modifier.size(size.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(ConversationIncoming),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!profile?.avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = profile?.avatarUrl,
-                    contentDescription = profile?.displayName,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Text(
-                    profile?.displayName?.take(1)?.uppercase() ?: "A",
-                    color = ConversationOrange,
-                    fontWeight = FontWeight.Black,
-                )
-            }
-        }
+        ProfileFrameAvatar(
+            userId = profile?.id,
+            avatarUrl = profile?.avatarUrl,
+            displayName = profile?.displayName,
+            modifier = Modifier.fillMaxSize(),
+        )
         if (online) {
             Box(
                 modifier = Modifier
