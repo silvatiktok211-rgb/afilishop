@@ -91,8 +91,8 @@ fun CreatorWalletScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        WalletMetric("Pontos", (state.points?.balance ?: 0).toString())
-                        WalletMetric("Créditos", remainingCredits.toString())
+                        WalletMetric("Moedas", (state.points?.balance ?: 0).toString())
+                        WalletMetric("Slots", remainingCredits.toString())
                         WalletMetric("Plano", plan)
                     }
                     if (totalCredits > 0) {
@@ -120,9 +120,14 @@ fun CreatorWalletScreen(
                         )
                     }
                     Text(
-                        "Aqui ficam os pontos, o plano e os créditos/slots realmente vinculados à sua conta. Saldo em dinheiro só será mostrado quando existir uma carteira financeira no backend.",
+                        "As moedas usam o saldo de pontos já protegido da sua conta. Você pode ganhá-las com visualizações qualificadas de vídeos de outros criadores, até o limite diário, e usá-las para impulsionar seus próprios vídeos.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "Os slots continuam separados e pertencem ao seu plano VIP. Saldo em dinheiro e Google Play não são misturados com as moedas.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
