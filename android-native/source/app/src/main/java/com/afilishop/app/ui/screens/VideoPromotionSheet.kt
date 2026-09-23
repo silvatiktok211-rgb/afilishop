@@ -209,7 +209,55 @@ fun VideoPromotionSheet(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("2. Duração", fontWeight = FontWeight.Bold)
+                        Text("2. Público", fontWeight = FontWeight.Bold)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("Automático • Recomendado", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "O AfiliShop distribui o vídeo usando sinais do próprio feed, como interesse no conteúdo, interação e diversidade de criadores.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("3. Orçamento", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            budgets.forEach { points ->
+                                FilterChip(
+                                    selected = costPoints == points,
+                                    onClick = { costPoints = points },
+                                    label = { Text("$points moedas") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        if (pointsBalance < costPoints) {
+                            Text(
+                                "Faltam ${costPoints - pointsBalance} moedas para esta opção.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("4. Duração", fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1, 3, 7).forEach { days ->
                                 FilterChip(
@@ -224,27 +272,29 @@ fun VideoPromotionSheet(
                 }
 
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("3. Investimento", fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            budgets.forEach { points ->
-                                FilterChip(
-                                    selected = costPoints == points,
-                                    onClick = { costPoints = points },
-                                    label = { Text("$points") },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("5. Estimativa", fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                "+$estimatedMin a +$estimatedMax visualizações qualificadas",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Estimativa de distribuição para público automático. O resultado real varia conforme o vídeo e a resposta das pessoas.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Text(
-                            "Estimativa: +$estimatedMin a +$estimatedMax visualizações qualificadas.",
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "É uma estimativa de distribuição, não uma garantia de resultado.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
 
