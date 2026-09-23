@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class PromotionFeedItem(
-    val campaignId: String,
-    val videoId: String,
+    @kotlinx.serialization.SerialName("campaign_id") val campaignId: String,
+    @kotlinx.serialization.SerialName("video_id") val videoId: String,
     val objective: String,
-    val endsAt: String,
+    @kotlinx.serialization.SerialName("ends_at") val endsAt: String,
 )
 
 @Serializable
