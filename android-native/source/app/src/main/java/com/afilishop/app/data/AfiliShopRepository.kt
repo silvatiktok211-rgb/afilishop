@@ -907,7 +907,11 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
+        val published = postTable("social_videos", request)
+        if (published) publicContentCache.invalidateVideos()
+        published
+    }
 
     suspend fun publishPhotoAlbum(request: SocialVideoInsert): Result<Boolean> = runCatching {
         if (!configured || session?.user?.id != request.userId) return@runCatching false
@@ -925,19 +929,23 @@ class AfiliShopRepository(context: Context) {
         if (response.status.value !in 200..299) return@runCatching false
         // A retry uses the same primary key. Confirm ownership and the exact asset
         // bundle rather than treating an ignored conflict as a new publication.
-        getTable<SocialVideo>("social_videos", mapOf(
+        val published = getTable<SocialVideo>("social_videos", mapOf(
             "select" to "id,user_id,video_url", "id" to "eq.${album.publicationId}",
             "user_id" to "eq.${request.userId}", "limit" to "1",
         )).any { it.videoUrl == request.videoUrl && it.userId == request.userId }
+        if (published) publicContentCache.invalidateVideos()
+        published
     }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
         if (videoId.isBlank()) return false
-        return deleteTable(
+        val deleted = deleteTable(
             "social_videos",
             mapOf("id" to "eq.$videoId", "user_id" to "eq.$userId"),
         )
+        if (deleted) publicContentCache.invalidateVideos()
+        return deleted
     }
 
     suspend fun reportVideo(videoId: String, reportedUserId: String, reason: String): Boolean {
