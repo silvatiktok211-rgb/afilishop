@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -59,6 +60,7 @@ internal fun VideoFeedActionsSheet(
     captionsAvailable: Boolean,
     captionsEnabled: Boolean,
     onDismiss: () -> Unit,
+    onPromote: () -> Unit,
     onDelete: () -> Unit,
     onNotInterested: () -> Unit,
     onReport: () -> Unit,
@@ -99,6 +101,13 @@ internal fun VideoFeedActionsSheet(
             ) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     if (isOwner) {
+                        ActionRow(
+                            icon = Icons.Default.RocketLaunch,
+                            label = "Impulsionar vídeo",
+                            supporting = "Alcance mais pessoas com moedas",
+                            labelColor = BrandOrange,
+                            onClick = onPromote,
+                        )
                         ActionRow(
                             icon = Icons.Default.Delete,
                             label = "Excluir vídeo",
