@@ -196,6 +196,13 @@ workflows:
           test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
           test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           test -f app/src/main/java/com/afilishop/app/model/ApiModels.kt
+          test -f app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
+          test -f app/src/main/java/com/afilishop/app/model/PromotionModels.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
+          grep -q 'Impulsione seu vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'Impulsionar vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideoFeedActionsSheet.kt
+          grep -q 'native_create_point_video_promotion' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
+          grep -q 'native_reward_video_watch' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
           test -s app/src/main/assets/afilishop_bootstrap.json
           grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
           grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
