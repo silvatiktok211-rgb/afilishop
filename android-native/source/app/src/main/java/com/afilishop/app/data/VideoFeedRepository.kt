@@ -5,7 +5,6 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.cache.PublicContentCache
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.Profile
-import com.afilishop.app.model.PromotionFeedReply
 import com.afilishop.app.model.SocialVideo
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -22,7 +21,7 @@ class VideoFeedRepository(context: Context) {
     private val publicContentCache = PublicContentCache(context.applicationContext)
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
-    private val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+    private val promotionRepository = VideoPromotionRepository(context.applicationContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(Android) {
@@ -105,15 +104,8 @@ class VideoFeedRepository(context: Context) {
         organic: List<SocialVideo>,
         requestedLimit: Int,
     ): List<SocialVideo> {
-        if (apiBaseUrl.isBlank()) return organic
-
-        val reply = runCatching {
-            val response = client.get("$apiBaseUrl/api/mobile/promotions") {
-                url.parameters.append("feed", "true")
-            }
-            if (response.status.value !in 200..299) PromotionFeedReply()
-            else response.body<PromotionFeedReply>()
-        }.getOrElse { PromotionFeedReply() }
+        val reply = runCatching { promotionRepository.feed() }
+            .getOrElse { com.afilishop.app.model.PromotionFeedReply() }
 
         if (!reply.ok || reply.items.isEmpty()) return organic
 
@@ -209,6 +201,7 @@ class VideoFeedRepository(context: Context) {
     }
 
     fun close() {
+        promotionRepository.close()
         client.close()
     }
 }
