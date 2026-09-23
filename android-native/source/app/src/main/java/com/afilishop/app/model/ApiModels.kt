@@ -105,6 +105,8 @@ data class SocialVideo(
     val profile: Profile? = null,
     val product: Product? = null,
     @Transient val sound: VideoSound? = null,
+    @Transient val promotionCampaignId: String? = null,
+    @Transient val promotionObjective: String? = null,
 )
 
 @Serializable
