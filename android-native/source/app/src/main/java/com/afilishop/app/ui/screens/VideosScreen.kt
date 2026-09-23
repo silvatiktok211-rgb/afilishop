@@ -762,6 +762,10 @@ private fun VideoFeedItem(
             captionsAvailable = captionsAvailable,
             captionsEnabled = captionsEnabled,
             onDismiss = { showActions = false },
+            onPromote = {
+                showActions = false
+                showPromotion = true
+            },
             onDelete = {
                 showActions = false
                 showDelete = true
