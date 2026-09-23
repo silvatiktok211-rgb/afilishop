@@ -2,23 +2,22 @@ package com.afilishop.app.ui.screens
 
 import android.Manifest
 import android.content.ContentResolver
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ZoomState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
-import androidx.camera.video.Quality
-import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -26,6 +25,8 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,8 +74,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,8 +91,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -98,14 +104,19 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.media.PublishMediaComposer
+import com.afilishop.app.media.NativeCameraSession
+import com.afilishop.app.media.openNativeCamera
+import com.afilishop.app.media.awaitCameraResult
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
 private val PublishOrange = Color(0xFFFF6A00)
@@ -161,6 +172,18 @@ fun UploadScreen(
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var cameraSession by remember { mutableStateOf<NativeCameraSession?>(null) }
+    var cameraReady by remember { mutableStateOf(false) }
+    var cameraStarting by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var cameraRetry by remember { mutableIntStateOf(0) }
+    var captureBusy by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var zoomTarget by remember { mutableFloatStateOf(1f) }
+    var minZoom by remember { mutableFloatStateOf(1f) }
+    var maxZoom by remember { mutableFloatStateOf(1f) }
+    var externalCameraActive by rememberSaveable { mutableStateOf(false) }
+    var externalCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val availableSounds = remember(state.videos, initialSound?.id) {
         buildList {
@@ -200,7 +223,7 @@ fun UploadScreen(
         val ownedPrefix = file.name.startsWith("afilishop_photo_") ||
             file.name.startsWith("afilishop_record_") ||
             file.name.startsWith("afilishop_publish_")
-        if (file.parentFile == context.cacheDir && ownedPrefix) {
+        if (file.parentFile in listOf(context.cacheDir, File(context.cacheDir, "captures")) && ownedPrefix) {
             runCatching { file.delete() }
         }
     }
@@ -228,6 +251,42 @@ fun UploadScreen(
         showSounds = false
         localMessage = null
         stage = PublishStage.PREVIEW
+    }
+
+    fun stopRecording() {
+        if (captureBusy) return
+        val recording = activeRecording ?: return
+        captureBusy = true
+        try {
+            recording.stop()
+            // Keep mode/lens changes disabled until CameraX finishes writing the file.
+        } catch (_: Exception) {
+            activeRecording = null
+            isRecording = false
+            captureBusy = false
+            localMessage = "Não foi possível finalizar a gravação. Tente novamente."
+        }
+    }
+
+    fun finishExternalCapture(success: Boolean, mimeType: String) {
+        val file = externalCapturePath?.let(::File)
+        externalCapturePath = null
+        externalCameraActive = false
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            if (mimeType.startsWith("video/") && file.length() > MAX_VIDEO_BYTES) {
+                deleteOwnedDraftFile(Uri.fromFile(file))
+                localMessage = "O vídeo ultrapassa o limite de 500 MB. Grave um vídeo menor."
+            } else useDraft(Uri.fromFile(file), mimeType)
+        } else {
+            file?.let { deleteOwnedDraftFile(Uri.fromFile(it)) }
+        }
+    }
+
+    val devicePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) {
+        finishExternalCapture(it, "image/jpeg")
+    }
+    val deviceVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) {
+        finishExternalCapture(it, "video/mp4")
     }
 
     val galleryPicker = rememberLauncherForActivityResult(
@@ -266,124 +325,139 @@ fun UploadScreen(
         }
     }
 
-    LaunchedEffect(cameraGranted, lensFacing, previewView, stage, captureMode) {
+    // Returning from permissions/settings rechecks the real Android grant.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                audioGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(cameraGranted, lensFacing, previewView, stage, captureMode, cameraRetry, externalCameraActive) {
         val view = previewView ?: return@LaunchedEffect
-        if (!cameraGranted || stage != PublishStage.CAPTURE) return@LaunchedEffect
-
-        val provider = runCatching {
-            withContext(Dispatchers.IO) {
-                ProcessCameraProvider.getInstance(context).get()
+        if (!cameraGranted || stage != PublishStage.CAPTURE || externalCameraActive) return@LaunchedEffect
+        cameraSession?.close()
+        cameraSession = null
+        boundCamera = null
+        imageCapture = null
+        videoCapture = null
+        cameraError = null
+        localMessage = null
+        cameraStarting = true
+        cameraReady = false
+        var opened: NativeCameraSession? = null
+        try {
+            opened = withTimeoutOrNull(15_000L) {
+                openNativeCamera(context, lifecycleOwner, view, lensFacing, captureMode == CaptureMode.PHOTO)
+            } ?: error("A câmera demorou para responder.")
+            cameraSession = opened
+            boundCamera = opened.camera
+            imageCapture = opened.imageCapture
+            videoCapture = opened.videoCapture
+            canSwitchCamera = opened.canSwitchCamera
+            hasFlash = opened.camera.cameraInfo.hasFlashUnit()
+            if (!hasFlash || (captureMode == CaptureMode.VIDEO && flashMode == ImageCapture.FLASH_MODE_AUTO)) {
+                flashMode = ImageCapture.FLASH_MODE_OFF
             }
-        }.getOrElse {
-            boundCamera = null
-            videoCapture = null
-            imageCapture = null
-            canSwitchCamera = false
-            localMessage = "Não foi possível iniciar a câmera neste aparelho."
-            return@LaunchedEffect
-        }
-
-        val hasBackCamera = runCatching {
-            provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
-        }.getOrDefault(false)
-        val hasFrontCamera = runCatching {
-            provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
-        }.getOrDefault(false)
-        canSwitchCamera = hasBackCamera && hasFrontCamera
-
-        val requestedSelector = if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
-            CameraSelector.DEFAULT_FRONT_CAMERA
-        } else {
-            CameraSelector.DEFAULT_BACK_CAMERA
-        }
-        val selector = when {
-            runCatching { provider.hasCamera(requestedSelector) }.getOrDefault(false) -> requestedSelector
-            hasBackCamera -> CameraSelector.DEFAULT_BACK_CAMERA
-            hasFrontCamera -> CameraSelector.DEFAULT_FRONT_CAMERA
-            else -> {
+            zoomTarget = 1f
+            awaitCancellation()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            cameraError = "Não foi possível abrir a câmera agora. Tente novamente ou use a câmera do aparelho."
+            cameraStarting = false
+        } finally {
+            opened?.close()
+            if (cameraSession === opened) {
+                cameraSession = null
                 boundCamera = null
-                videoCapture = null
                 imageCapture = null
-                localMessage = "Este aparelho não disponibilizou uma câmera compatível."
-                return@LaunchedEffect
+                videoCapture = null
+                cameraReady = false
+                cameraStarting = false
+                hasFlash = false
+                canSwitchCamera = false
             }
-        }
-
-        val selectedLens = if (selector == CameraSelector.DEFAULT_FRONT_CAMERA) {
-            CameraSelector.LENS_FACING_FRONT
-        } else {
-            CameraSelector.LENS_FACING_BACK
-        }
-        if (selectedLens != lensFacing) {
-            lensFacing = selectedLens
-            return@LaunchedEffect
-        }
-
-        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-        val photo = if (captureMode == CaptureMode.PHOTO) {
-            ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
-        } else {
-            null
-        }
-        val video = if (captureMode == CaptureMode.VIDEO) {
-            val recorder = Recorder.Builder()
-                .setQualitySelector(
-                    QualitySelector.from(
-                        Quality.HD,
-                        FallbackStrategy.lowerQualityOrHigherThan(Quality.HD),
-                    ),
-                )
-                .build()
-            VideoCapture.withOutput(recorder)
-        } else {
-            null
-        }
-
-        runCatching {
-            provider.unbindAll()
-            val camera = when (captureMode) {
-                CaptureMode.PHOTO -> provider.bindToLifecycle(
-                    lifecycleOwner,
-                    selector,
-                    preview,
-                    requireNotNull(photo),
-                )
-                CaptureMode.VIDEO -> provider.bindToLifecycle(
-                    lifecycleOwner,
-                    selector,
-                    preview,
-                    requireNotNull(video),
-                )
-            }
-            boundCamera = camera
-            hasFlash = camera.cameraInfo.hasFlashUnit()
-            if (!hasFlash) flashMode = ImageCapture.FLASH_MODE_OFF
-            photo?.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
-            videoCapture = video
-            imageCapture = photo
-            localMessage = null
-        }.onFailure {
-            boundCamera = null
-            videoCapture = null
-            imageCapture = null
-            hasFlash = false
-            flashMode = ImageCapture.FLASH_MODE_OFF
-            localMessage = "Não foi possível iniciar este modo da câmera neste aparelho."
         }
     }
 
-    LaunchedEffect(boundCamera, imageCapture, flashMode, captureMode, hasFlash) {
+    DisposableEffect(boundCamera, lifecycleOwner) {
         val camera = boundCamera
-        val photo = imageCapture
-        if (camera == null || photo == null || !hasFlash) {
-            runCatching { camera?.cameraControl?.enableTorch(false) }
-            return@LaunchedEffect
+        val stateObserver = Observer<CameraState> { current ->
+            if (boundCamera !== camera) return@Observer
+            cameraReady = current.type == CameraState.Type.OPEN && current.error == null
+            if (cameraReady) {
+                cameraStarting = false
+                cameraError = null
+            }
+            current.error?.let { error ->
+                cameraStarting = false
+                cameraError = when (error.code) {
+                    CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE ->
+                        "A câmera está ocupada. Feche o outro aplicativo e tente novamente."
+                    CameraState.ERROR_CAMERA_DISABLED ->
+                        "O Android bloqueou o acesso à câmera. Confira as permissões e os controles de privacidade."
+                    else -> "A câmera não abriu neste modo. Tente novamente ou use a câmera do aparelho."
+                }
+            }
         }
-        photo.flashMode = flashMode
-        val torchEnabled = captureMode == CaptureMode.VIDEO && flashMode == ImageCapture.FLASH_MODE_ON
-        runCatching { camera.cameraControl.enableTorch(torchEnabled) }
+        val zoomObserver = Observer<ZoomState> { zoom ->
+            if (boundCamera !== camera) return@Observer
+            zoomRatio = zoom.zoomRatio
+            minZoom = zoom.minZoomRatio
+            maxZoom = zoom.maxZoomRatio
+        }
+        camera?.cameraInfo?.cameraState?.observe(lifecycleOwner, stateObserver)
+        camera?.cameraInfo?.zoomState?.observe(lifecycleOwner, zoomObserver)
+        onDispose {
+            camera?.cameraInfo?.cameraState?.removeObserver(stateObserver)
+            camera?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
+        }
+    }
+
+    LaunchedEffect(boundCamera, cameraReady) {
+        if (boundCamera != null && !cameraReady) {
+            delay(12_000L)
+            if (!cameraReady && cameraError == null) {
+                cameraStarting = false
+                cameraError = "A câmera demorou para abrir. Tente novamente ou use a câmera do aparelho."
+            }
+        }
+    }
+
+    LaunchedEffect(boundCamera, cameraReady, imageCapture, flashMode, captureMode, hasFlash) {
+        val camera = boundCamera ?: return@LaunchedEffect
+        if (!cameraReady || !hasFlash) return@LaunchedEffect
+        try {
+            imageCapture?.flashMode = flashMode
+            // Video uses the torch; it does not have (or need) an ImageCapture use case.
+            camera.cameraControl.enableTorch(
+                captureMode == CaptureMode.VIDEO && flashMode == ImageCapture.FLASH_MODE_ON,
+            ).awaitCameraResult()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            flashMode = ImageCapture.FLASH_MODE_OFF
+            localMessage = "Não foi possível alterar a luz da câmera agora."
+        }
+    }
+
+    LaunchedEffect(boundCamera, cameraReady, zoomTarget) {
+        val camera = boundCamera ?: return@LaunchedEffect
+        if (!cameraReady) return@LaunchedEffect
+        val limits = camera.cameraInfo.zoomState.value ?: return@LaunchedEffect
+        try {
+            camera.cameraControl.setZoomRatio(zoomTarget.coerceIn(limits.minZoomRatio, limits.maxZoomRatio))
+                .awaitCameraResult()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // CameraX can cancel an older zoom request while switching/rebinding cameras.
+        }
     }
 
     LaunchedEffect(isRecording) {
@@ -422,14 +496,58 @@ fun UploadScreen(
         PublishStage.CAPTURE -> CaptureStage(
             padding = padding,
             cameraGranted = cameraGranted,
+            cameraReady = cameraReady,
+            cameraStarting = cameraStarting,
+            cameraError = cameraError,
+            captureBusy = captureBusy,
+            zoomRatio = zoomRatio,
+            minZoom = minZoom,
+            maxZoom = maxZoom,
+            onZoomBy = { factor ->
+                if (cameraReady && factor.isFinite() && factor > 0f) {
+                    zoomTarget = (zoomTarget * factor).coerceIn(minZoom, maxZoom)
+                }
+            },
+            onZoomTo = { zoomTarget = it.coerceIn(minZoom, maxZoom) },
+            onRetryCamera = {
+                if (!cameraGranted) permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                else cameraRetry++
+            },
+            onCameraSettings = {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                }
+            },
+            onDeviceCamera = {
+                if (externalCameraActive || isRecording || captureBusy) return@CaptureStage
+                val photo = captureMode == CaptureMode.PHOTO
+                val directory = File(context.cacheDir, "captures").apply { mkdirs() }
+                val file = File(directory, if (photo) "afilishop_photo_${UUID.randomUUID()}.jpg" else "afilishop_record_${UUID.randomUUID()}.mp4")
+                try {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    cameraSession?.close()
+                    cameraSession = null
+                    boundCamera = null
+                    cameraReady = false
+                    externalCapturePath = file.absolutePath
+                    externalCameraActive = true
+                    if (photo) devicePhoto.launch(uri) else deviceVideo.launch(uri)
+                } catch (_: Exception) {
+                    externalCapturePath = null
+                    externalCameraActive = false
+                    deleteOwnedDraftFile(Uri.fromFile(file))
+                    localMessage = "Não foi possível abrir a câmera do aparelho. Você pode escolher um vídeo na Galeria."
+                    cameraError = localMessage
+                }
+            },
             previewViewChanged = { previewView = it },
             captureMode = captureMode,
-            onCaptureMode = { captureMode = it },
+            onCaptureMode = { if (!isRecording && !captureBusy) captureMode = it },
             flashMode = flashMode,
             hasFlash = hasFlash,
             canSwitchCamera = canSwitchCamera,
             onFlashMode = {
-                if (!isRecording && hasFlash) {
+                if (hasFlash && !captureBusy && (captureMode == CaptureMode.VIDEO || !isRecording)) {
                     flashMode = when (captureMode) {
                         CaptureMode.VIDEO -> if (flashMode == ImageCapture.FLASH_MODE_ON) {
                             ImageCapture.FLASH_MODE_OFF
@@ -457,73 +575,95 @@ fun UploadScreen(
                 showSounds = false
             },
             onClose = {
-                if (isRecording) activeRecording?.stop() else onBack()
+                if (isRecording) stopRecording() else onBack()
             },
             onSwitchCamera = {
-                if (!isRecording && canSwitchCamera) {
+                if (!isRecording && !captureBusy && canSwitchCamera) {
                     runCatching { boundCamera?.cameraControl?.enableTorch(false) }
-                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                    val currentLens = runCatching { boundCamera?.cameraInfo?.lensFacing }.getOrNull() ?: lensFacing
+                    lensFacing = if (currentLens == CameraSelector.LENS_FACING_BACK) {
                         CameraSelector.LENS_FACING_FRONT
                     } else CameraSelector.LENS_FACING_BACK
+                    cameraRetry++
                 }
             },
             onGallery = {
-                if (!isRecording) {
+                if (!isRecording && !captureBusy) {
                     galleryPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                     )
                 }
             },
             onCapture = {
+                if (captureBusy) return@CaptureStage
                 if (!cameraGranted) {
                     permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                     return@CaptureStage
                 }
                 if (captureMode == CaptureMode.PHOTO) {
                     val capture = imageCapture ?: return@CaptureStage
-                    capture.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
+                    if (!cameraReady) return@CaptureStage
+                    captureBusy = true
                     val file = File(context.cacheDir, "afilishop_photo_${System.currentTimeMillis()}.jpg")
-                    val output = ImageCapture.OutputFileOptions.Builder(file).build()
-                    capture.takePicture(
-                        output,
-                        ContextCompat.getMainExecutor(context),
-                        object : ImageCapture.OnImageSavedCallback {
-                            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                useDraft(Uri.fromFile(file), "image/jpeg")
-                            }
+                    try {
+                        capture.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
+                        val output = ImageCapture.OutputFileOptions.Builder(file).build()
+                        capture.takePicture(
+                            output,
+                            ContextCompat.getMainExecutor(context),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    captureBusy = false
+                                    useDraft(Uri.fromFile(file), "image/jpeg")
+                                }
 
-                            override fun onError(exception: ImageCaptureException) {
-                                runCatching { file.delete() }
-                                localMessage = "Não foi possível tirar a foto. Tente novamente."
-                            }
-                        },
-                    )
+                                override fun onError(exception: ImageCaptureException) {
+                                    captureBusy = false
+                                    runCatching { file.delete() }
+                                    localMessage = "Não foi possível tirar a foto. Tente novamente."
+                                }
+                            },
+                        )
+                    } catch (_: Exception) {
+                        captureBusy = false
+                        runCatching { file.delete() }
+                        localMessage = "Não foi possível tirar a foto. Tente novamente."
+                    }
                 } else if (isRecording) {
-                    activeRecording?.stop()
-                    activeRecording = null
-                    isRecording = false
+                    stopRecording()
                 } else {
                     val capture = videoCapture ?: return@CaptureStage
+                    if (!cameraReady) return@CaptureStage
                     val file = File(context.cacheDir, "afilishop_record_${System.currentTimeMillis()}.mp4")
-                    var prepared = capture.output.prepareRecording(
-                        context,
-                        FileOutputOptions.Builder(file).build(),
-                    )
-                    if (audioGranted) prepared = prepared.withAudioEnabled()
-                    activeRecording = prepared.start(ContextCompat.getMainExecutor(context)) { event ->
-                        when (event) {
-                            is VideoRecordEvent.Start -> isRecording = true
-                            is VideoRecordEvent.Finalize -> {
-                                activeRecording = null
-                                isRecording = false
-                                if (!event.hasError()) {
-                                    useDraft(Uri.fromFile(file), "video/mp4")
-                                } else {
-                                    runCatching { file.delete() }
-                                    localMessage = "A gravação não pôde ser concluída. Tente novamente."
+                    isRecording = true
+                    try {
+                        var prepared = capture.output.prepareRecording(
+                            context,
+                            FileOutputOptions.Builder(file).build(),
+                        )
+                        if (audioGranted) prepared = prepared.withAudioEnabled()
+                        activeRecording = prepared.start(ContextCompat.getMainExecutor(context)) { event ->
+                            when (event) {
+                                is VideoRecordEvent.Start -> isRecording = true
+                                is VideoRecordEvent.Finalize -> {
+                                    activeRecording = null
+                                    isRecording = false
+                                    captureBusy = false
+                                    if (!event.hasError()) {
+                                        useDraft(Uri.fromFile(file), "video/mp4")
+                                    } else {
+                                        runCatching { file.delete() }
+                                        localMessage = "A gravação não pôde ser concluída. Tente novamente."
+                                    }
                                 }
                             }
                         }
+                    } catch (_: Exception) {
+                        activeRecording = null
+                        isRecording = false
+                        captureBusy = false
+                        runCatching { file.delete() }
+                        localMessage = "Não foi possível iniciar a gravação. Tente novamente."
                     }
                 }
             },
@@ -631,6 +771,18 @@ fun UploadScreen(
 private fun CaptureStage(
     padding: PaddingValues,
     cameraGranted: Boolean,
+    cameraReady: Boolean,
+    cameraStarting: Boolean,
+    cameraError: String?,
+    captureBusy: Boolean,
+    zoomRatio: Float,
+    minZoom: Float,
+    maxZoom: Float,
+    onZoomBy: (Float) -> Unit,
+    onZoomTo: (Float) -> Unit,
+    onRetryCamera: () -> Unit,
+    onCameraSettings: () -> Unit,
+    onDeviceCamera: () -> Unit,
     previewViewChanged: (PreviewView) -> Unit,
     captureMode: CaptureMode,
     onCaptureMode: (CaptureMode) -> Unit,
@@ -652,6 +804,7 @@ private fun CaptureStage(
     onGallery: () -> Unit,
     onCapture: () -> Unit,
 ) {
+    val zoomGesture = rememberTransformableState { zoom, _, _ -> onZoomBy(zoom) }
     Scaffold(modifier = Modifier.padding(padding)) { inner ->
         Box(Modifier.fillMaxSize().padding(inner).background(Color.Black)) {
             if (cameraGranted) {
@@ -666,6 +819,14 @@ private fun CaptureStage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+
+            Box(
+                Modifier.fillMaxSize().transformable(
+                    state = zoomGesture,
+                    canPan = { false },
+                    enabled = cameraReady && !captureBusy,
+                ),
+            )
 
             Row(
                 modifier = Modifier
@@ -698,7 +859,7 @@ private fun CaptureStage(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onFlashMode,
-                        enabled = hasFlash && !isRecording,
+                        enabled = cameraReady && hasFlash && !captureBusy && (captureMode == CaptureMode.VIDEO || !isRecording),
                     ) {
                         Icon(
                             imageVector = when (flashMode) {
@@ -716,7 +877,7 @@ private fun CaptureStage(
                             } else Color.White.copy(alpha = 0.35f),
                         )
                     }
-                    IconButton(onClick = onSwitchCamera, enabled = canSwitchCamera && !isRecording) {
+                    IconButton(onClick = onSwitchCamera, enabled = canSwitchCamera && !isRecording && !captureBusy) {
                         Icon(Icons.Default.Cameraswitch, "Trocar câmera", tint = Color.White)
                     }
                 }
@@ -742,16 +903,31 @@ private fun CaptureStage(
                 )
             }
 
-            localMessage?.let {
-                Text(
-                    it,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 24.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                )
+            if (cameraStarting || cameraError != null || localMessage != null || !cameraGranted) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
+                        .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(14.dp)).padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (cameraStarting) {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                        Text("Abrindo câmera…", color = Color.White)
+                    } else {
+                        Text(
+                            if (!cameraGranted) "Permita o acesso à câmera para gravar ou tirar uma foto."
+                            else cameraError ?: localMessage.orEmpty(),
+                            color = Color.White,
+                        )
+                    }
+                    if (!cameraGranted) {
+                        Button(onClick = onRetryCamera) { Text("Permitir câmera") }
+                        TextButton(onClick = onCameraSettings) { Text("Configurações do aparelho", color = Color.White) }
+                    } else if (cameraError != null && !isRecording && !captureBusy) {
+                        Button(onClick = onRetryCamera) { Text("Tentar novamente") }
+                        OutlinedButton(onClick = onDeviceCamera) { Text("Usar câmera do aparelho", color = Color.White) }
+                    }
+                }
             }
 
             if (showSounds && sounds.isNotEmpty() && !isRecording) {
@@ -759,7 +935,8 @@ private fun CaptureStage(
                     sounds = sounds,
                     selected = selectedSound,
                     onSound = onSound,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 166.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (cameraReady && maxZoom > minZoom) 216.dp else 166.dp),
                 )
             }
 
@@ -767,6 +944,21 @@ private fun CaptureStage(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (cameraReady && maxZoom > minZoom) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(String.format(Locale.ROOT, "%.1f×", zoomRatio), color = Color.White, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = zoomRatio.coerceIn(minZoom, maxZoom),
+                            onValueChange = onZoomTo,
+                            valueRange = minZoom..maxZoom,
+                            enabled = !captureBusy,
+                            modifier = Modifier.weight(1f).padding(start = 10.dp),
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -778,7 +970,7 @@ private fun CaptureStage(
                             .size(88.dp)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .clickable(enabled = cameraGranted, onClick = onCapture),
+                            .clickable(enabled = !captureBusy && (!cameraGranted || cameraReady || isRecording), onClick = onCapture),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (captureMode == CaptureMode.PHOTO) {
@@ -800,13 +992,13 @@ private fun CaptureStage(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     ModeText("Foto", captureMode == CaptureMode.PHOTO && !isRecording) {
-                        if (!isRecording) onCaptureMode(CaptureMode.PHOTO)
+                        if (!isRecording && !captureBusy) onCaptureMode(CaptureMode.PHOTO)
                     }
                     ModeText("Vídeo", captureMode == CaptureMode.VIDEO) {
-                        if (!isRecording) onCaptureMode(CaptureMode.VIDEO)
+                        if (!isRecording && !captureBusy) onCaptureMode(CaptureMode.VIDEO)
                     }
                     ModeText("Galeria", false) {
-                        if (!isRecording) onGallery()
+                        if (!isRecording && !captureBusy) onGallery()
                     }
                 }
             }

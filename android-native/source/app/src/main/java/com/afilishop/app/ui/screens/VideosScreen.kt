@@ -9,7 +9,6 @@ import android.content.Intent
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.util.Rational
 import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
@@ -24,6 +23,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -107,6 +107,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -114,6 +115,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -142,6 +144,7 @@ import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.MediaZoom
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import com.afilishop.app.util.openHttpUrl
 import com.afilishop.app.util.sharePlainText
@@ -188,6 +191,7 @@ fun VideosScreen(
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
+    var zoomedVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
@@ -305,6 +309,7 @@ fun VideosScreen(
             key = { videos[it].id },
             modifier = Modifier.fillMaxSize().background(Color.Black).clipToBounds(),
             beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0,
+            userScrollEnabled = zoomedVideoId == null,
             pageSpacing = 0.dp,
         ) { page ->
             val video = videos[page]
@@ -313,8 +318,12 @@ fun VideosScreen(
                 viewModel = viewModel,
                 isActive = pagerState.currentPage == page,
                 isAppForeground = appInForeground,
+                onZoomChanged = { zoomed ->
+                    if (zoomed) zoomedVideoId = video.id
+                    else if (zoomedVideoId == video.id) zoomedVideoId = null
+                },
                 cleanScreen = cleanScreen,
-                autoScrollEnabled = autoScrollEnabled,
+                autoScrollEnabled = autoScrollEnabled && zoomedVideoId == null,
                 onCleanScreenChange = { cleanScreen = it },
                 onAutoScrollChange = { autoScrollEnabled = it },
                 onProfile = { video.userId?.let(onProfile) },
@@ -344,7 +353,7 @@ fun VideosScreen(
                 },
                 onRequireLogin = onLogin,
                 onPlaybackEnded = {
-                    if (autoScrollEnabled && page < videos.lastIndex) {
+                    if (autoScrollEnabled && zoomedVideoId == null && page < videos.lastIndex) {
                         pagerScope.launch { pagerState.animateScrollToPage(page + 1) }
                     }
                 },
@@ -460,6 +469,7 @@ private fun VideoFeedItem(
     viewModel: AfiliShopViewModel,
     isActive: Boolean,
     isAppForeground: Boolean,
+    onZoomChanged: (Boolean) -> Unit,
     cleanScreen: Boolean,
     autoScrollEnabled: Boolean,
     onCleanScreenChange: (Boolean) -> Unit,
@@ -484,9 +494,6 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
-    val lowRamDevice = remember(context) {
-        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
-    }
     val player = remember(video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -520,7 +527,17 @@ private fun VideoFeedItem(
     var heartBurst by remember(video.id) { mutableStateOf(false) }
     var heartBurstNonce by remember(video.id) { mutableIntStateOf(0) }
     var showTapFeedback by remember(video.id) { mutableStateOf(false) }
-    var playerView by remember(video.id) { mutableStateOf<AfiliVideoPlayerView?>(null) }
+    var mediaZoom by remember(video.id) { mutableStateOf(MediaZoom()) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val transformState = rememberTransformableState { zoomChange, pan, _ ->
+        if (isActive) {
+            mediaZoom = mediaZoom.transform(zoomChange, pan.x, pan.y, viewport.width, viewport.height)
+        }
+    }
+    LaunchedEffect(mediaZoom.scale, isActive) {
+        onZoomChanged(isActive && mediaZoom.scale > 1.01f)
+    }
+    DisposableEffect(video.id) { onDispose { onZoomChanged(false) } }
     var showActions by remember(video.id) { mutableStateOf(false) }
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
@@ -536,6 +553,7 @@ private fun VideoFeedItem(
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
@@ -554,6 +572,7 @@ private fun VideoFeedItem(
             viewModel.refreshVideoInteractionCounts(video.id)
         } else {
             player.pause()
+            mediaZoom = MediaZoom()
             pictureInPicturePlayback = false
         }
     }
@@ -601,9 +620,7 @@ private fun VideoFeedItem(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                // Preserva 100% do quadro original. Vídeos verticais, quadrados e
-                // horizontais não são ampliados/cortados; o fundo desfocado completa
-                // a tela quando a proporção não coincide com a do aparelho.
+                // The default fits the original frame; only an explicit pinch enlarges it.
                 videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
 
@@ -617,7 +634,7 @@ private fun VideoFeedItem(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playbackError = false
-                if (playbackState == Player.STATE_ENDED && autoScrollEnabled) currentOnPlaybackEnded()
+                if (playbackState == Player.STATE_ENDED && currentAutoScrollEnabled) currentOnPlaybackEnded()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -628,7 +645,6 @@ private fun VideoFeedItem(
         }
         player.addListener(listener)
         onDispose {
-            playerView = null
             player.removeListener(listener)
             player.release()
         }
@@ -772,28 +788,12 @@ private fun VideoFeedItem(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-
+            .clipToBounds()
+            .onSizeChanged {
+                viewport = it
+                mediaZoom = mediaZoom.transform(1f, 0f, 0f, it.width, it.height)
+            }
     ) {
-        if (!lowRamDevice) {
-            val backdropModifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.16f
-                    scaleY = 1.16f
-                }
-                .let { base ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) base.blur(28.dp) else base
-                }
-            AsyncImage(
-                model = video.thumbnailUrl ?: video.videoUrl,
-                contentDescription = null,
-                modifier = backdropModifier,
-                contentScale = ContentScale.Crop,
-                alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.54f else 0.30f,
-            )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
-        }
-
         AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
@@ -805,17 +805,20 @@ private fun VideoFeedItem(
                     isClickable = false
                     isFocusable = false
                     setOnTouchListener { _, _ -> false }
-                    playerView = this
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = mediaZoom.scale
+                scaleY = mediaZoom.scale
+                translationX = mediaZoom.x
+                translationY = mediaZoom.y
+            },
             update = {
                 it.player = player
                 it.useController = false
                 it.isClickable = false
                 it.isFocusable = false
                 it.resizeMode = videoResizeMode
-                playerView = it
             },
         )
 
@@ -824,15 +827,14 @@ private fun VideoFeedItem(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .transformable(state = transformState, canPan = { mediaZoom.scale > 1.01f })
                 .pointerInput(video.id, state.user?.id, liked, likePending) {
                     detectTapGestures(
                         onTap = {
                             paused = !paused
-                            playerView?.revealControls()
                             showTapFeedback = true
                         },
                         onDoubleTap = {
-                            playerView?.revealControls()
                             if (state.user != null) {
                                 if (!liked && !likePending) {
                                     viewModel.toggleVideoLike(video.id, video)
@@ -845,6 +847,17 @@ private fun VideoFeedItem(
                     )
                 },
         )
+
+        if (mediaZoom.scale > 1.01f) {
+            TextButton(
+                onClick = { mediaZoom = MediaZoom() },
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()
+                    .padding(start = 10.dp, top = 52.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
+            ) {
+                Text("${String.format(Locale.ROOT, "%.1f", mediaZoom.scale)}× · Redefinir", color = Color.White)
+            }
+        }
 
         if (playbackError) {
             Column(
