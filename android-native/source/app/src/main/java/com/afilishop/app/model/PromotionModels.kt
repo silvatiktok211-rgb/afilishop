@@ -41,6 +41,7 @@ data class PromotionOwnerReply(
     val campaigns: List<PromotionCampaign> = emptyList(),
     val retryable: Boolean = true,
     val message: String? = null,
+    val backendReady: Boolean = true,
 )
 
 @Serializable
