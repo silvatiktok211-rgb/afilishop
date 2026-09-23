@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -145,6 +146,7 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.MediaZoom
+import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import com.afilishop.app.util.openHttpUrl
 import com.afilishop.app.util.sharePlainText
@@ -494,6 +496,7 @@ private fun VideoFeedItem(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val photoAlbum = remember(video.videoUrl) { PhotoAlbum.fromVideoUrl(video.videoUrl) }
     val player = remember(video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
@@ -506,6 +509,11 @@ private fun VideoFeedItem(
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
+                if (photoAlbum != null) {
+                    // JPEG pages render in Compose; the MP4 supplies only the shared audio.
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+                }
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
                 repeatMode = ExoPlayer.REPEAT_MODE_ONE
                 playWhenReady = false
@@ -794,7 +802,7 @@ private fun VideoFeedItem(
                 mediaZoom = mediaZoom.transform(1f, 0f, 0f, it.width, it.height)
             }
     ) {
-        AndroidView(
+        if (photoAlbum == null) AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
                     useController = false
@@ -824,8 +832,7 @@ private fun VideoFeedItem(
 
         // Camada de gesto acima do AndroidView: garante que o player nativo não engula
         // o toque simples (pausar/continuar) nem o toque duplo (curtir + coração).
-        Box(
-            modifier = Modifier
+        val mediaGestures = Modifier
                 .fillMaxSize()
                 .transformable(state = transformState, canPan = { mediaZoom.scale > 1.01f })
                 .pointerInput(video.id, state.user?.id, liked, likePending) {
@@ -845,8 +852,47 @@ private fun VideoFeedItem(
                         },
                         onLongPress = { showActions = true },
                     )
-                },
-        )
+                }
+
+        if (photoAlbum == null) {
+            Box(modifier = mediaGestures)
+        } else {
+            val photoPager = rememberPagerState(pageCount = { photoAlbum.count })
+            LaunchedEffect(isActive) { if (!isActive) photoPager.scrollToPage(0) }
+            Box(Modifier.fillMaxSize()) {
+                HorizontalPager(
+                    state = photoPager,
+                    userScrollEnabled = mediaZoom.scale <= 1.01f,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                ) { page ->
+                    var failed by remember(page) { mutableStateOf(false) }
+                    var retry by remember(page) { mutableIntStateOf(0) }
+                    Box(mediaGestures.clipToBounds(), contentAlignment = Alignment.Center) {
+                        androidx.compose.runtime.key(retry) {
+                            AsyncImage(
+                                model = photoAlbum.imageUrls[page],
+                                contentDescription = "Foto ${page + 1} de ${photoAlbum.count}",
+                                contentScale = ContentScale.Fit,
+                                onError = { failed = true },
+                                onSuccess = { failed = false },
+                                modifier = Modifier.fillMaxSize().graphicsLayer {
+                                    scaleX = mediaZoom.scale
+                                    scaleY = mediaZoom.scale
+                                    translationX = mediaZoom.x
+                                    translationY = mediaZoom.y
+                                },
+                            )
+                        }
+                        if (failed) TextButton(onClick = { failed = false; retry++ }) { Text("Tentar carregar foto", color = Color.White) }
+                    }
+                }
+            }
+            Text(
+                "${photoPager.currentPage + 1}/${photoAlbum.count}", color = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 56.dp, end = 14.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
 
         if (mediaZoom.scale > 1.01f) {
             TextButton(
@@ -864,7 +910,7 @@ private fun VideoFeedItem(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Não foi possível carregar o vídeo.", color = Color.White)
+                Text(if (photoAlbum == null) "Não foi possível carregar o vídeo." else "Não foi possível carregar o som.", color = Color.White)
                 TextButton(
                     onClick = {
                         playbackError = false

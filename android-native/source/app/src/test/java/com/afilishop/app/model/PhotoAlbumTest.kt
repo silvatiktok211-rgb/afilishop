@@ -1,0 +1,46 @@
+package com.afilishop.app.model
+
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class PhotoAlbumTest {
+    private val user = "12345678-1234-1234-1234-123456789abc"
+    private val id = UUID.fromString("87654321-1234-1234-1234-abcdef123456")
+    private val root = "https://example.supabase.co/storage/v1/object/public/videos"
+
+    @Test fun everySupportedAlbumSizeRoundTripsWithoutExtraMetadataRequests() {
+        for (count in 1..5) {
+            val directory = PhotoAlbum.storageDirectory(user, count, id)
+            val album = requireNotNull(PhotoAlbum.fromVideoUrl("$root/$directory/video.mp4"))
+            assertEquals(count, album.count)
+            assertEquals(id.toString(), album.publicationId)
+            assertEquals((1..count).map { "$root/$directory/$it.jpg" }, album.imageUrls)
+            assertEquals((1..count).map { "$directory/$it.jpg" } + "$directory/video.mp4", album.storagePaths)
+        }
+    }
+
+    @Test fun unsupportedCountsAreRejectedBeforeAnyUpload() {
+        assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 0, id) }
+        assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 6, id) }
+        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v1-6-$id/video.mp4"))
+    }
+
+    @Test fun ordinaryAndUnrecognizedVideosRemainVideos() {
+        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/$id.mp4"))
+        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v2-5-$id/video.mp4"))
+        assertNull(PhotoAlbum.fromVideoUrl("https://example.org/photos-v1-5-$id/video.mp4"))
+        assertNull(PhotoAlbum.fromVideoUrl("not a URL"))
+    }
+
+    @Test fun decoratedOrUntrustedPathsDoNotBecomePhotoAlbums() {
+        val url = "$root/${PhotoAlbum.storageDirectory(user, 2, id)}/video.mp4"
+        assertNull(PhotoAlbum.fromVideoUrl("$url?other=1"))
+        assertNull(PhotoAlbum.fromVideoUrl("$url#other"))
+        assertNull(PhotoAlbum.fromVideoUrl(url.replace("https://", "http://")))
+        assertNull(PhotoAlbum.fromVideoUrl(url.replace(user, "..")))
+        assertNull(PhotoAlbum.fromVideoUrl(url.replace("/videos/", "/other-bucket/")))
+    }
+}

@@ -33,9 +33,12 @@ import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.PhotoAlbum
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,6 +128,7 @@ data class AfiliShopUiState(
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private var mediaUploadJob: Job? = null
+    private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
@@ -1179,6 +1183,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun deleteOwnVideo(videoId: String) {
+        val snapshot = _uiState.value
+        val ownedVideo = (snapshot.videos + snapshot.profileVideos + snapshot.savedVideos)
+            .firstOrNull { it.id == videoId && it.userId == snapshot.user?.id }
+        val photoAlbum = ownedVideo?.videoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
         viewModelScope.launch {
             val ok = repository.deleteOwnVideo(videoId)
             _uiState.update {
@@ -1191,6 +1199,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 } else {
                     it.copy(moderationMessage = "Não foi possível excluir o vídeo.")
                 }
+            }
+            if (ok && photoAlbum != null && photoAlbum.storageDirectory.startsWith("${snapshot.user?.id}/")) {
+                photoAlbum.storagePaths.forEach { repository.deleteStorageObject("videos", it) }
             }
         }
     }
@@ -1559,8 +1570,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val userId = _uiState.value.user?.id ?: return
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
+        val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
         viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
+            val request = SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl)
+            val ok = if (photoAlbum == null) repository.publishVideo(request) else {
+                attemptedPhotoPublications += photoAlbum.storageDirectory
+                repository.publishPhotoAlbum(request)
+            }
             _uiState.update {
                 it.copy(
                     publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
@@ -1590,6 +1606,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
+            val thisJob = coroutineContext[Job]
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
                 val url = repository.uploadObject(bucket, path, uri, contentType)
@@ -1605,14 +1622,69 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             } catch (cancelled: CancellationException) {
-                _uiState.update {
+                if (mediaUploadJob === thisJob) _uiState.update {
                     it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
                 }
                 throw cancelled
+            } catch (_: Exception) {
+                if (mediaUploadJob === thisJob) _uiState.update {
+                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Não foi possível enviar esta mídia.")
+                }
             } finally {
                 deleteTransientPublishFile(uri)
-                activeUploadTarget = null
-                mediaUploadJob = null
+                if (mediaUploadJob === thisJob) {
+                    activeUploadTarget = null
+                    mediaUploadJob = null
+                }
+            }
+        }
+    }
+
+    fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri) {
+        val userId = _uiState.value.user?.id ?: return
+        require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
+        mediaUploadJob?.cancel()
+        activeUploadTarget = null
+        val directory = PhotoAlbum.storageDirectory(userId, frames.size)
+        mediaUploadJob = viewModelScope.launch {
+            val attemptedPaths = mutableListOf<String>()
+            var completed = false
+            val thisJob = coroutineContext[Job]
+            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            try {
+                val images = frames.mapIndexed { index, uri ->
+                    ensureActive()
+                    check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
+                    val path = "$directory/${index + 1}.jpg"
+                    attemptedPaths += path
+                    _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${frames.size}…") }
+                    repository.uploadObject("videos", path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
+                }
+                ensureActive()
+                val path = "$directory/video.mp4"
+                attemptedPaths += path
+                _uiState.update { it.copy(publishMessage = "Finalizando envio das fotos…") }
+                val videoUrl = repository.uploadObject("videos", path, fallbackVideo, "video/mp4")
+                    ?: error("Não foi possível concluir o envio.")
+                ensureActive()
+                check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
+                completed = true
+                _uiState.update {
+                    it.copy(isUploading = false, uploadUrl = videoUrl, uploadedVideoUrl = videoUrl,
+                        uploadedVideoPath = path, uploadedImageUrl = images.first(),
+                        uploadedImagePath = "$directory/1.jpg", publishMessage = null)
+                }
+            } catch (cancelled: CancellationException) {
+                if (mediaUploadJob === thisJob) _uiState.update { it.copy(isUploading = false, publishMessage = "Envio cancelado.") }
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isUploading = false, publishMessage = "Não foi possível enviar as fotos. Tente novamente.") }
+            } finally {
+                if (!completed) withContext(NonCancellable) {
+                    withTimeoutOrNull(12_000L) { attemptedPaths.forEach { repository.deleteStorageObject("videos", it) } }
+                }
+                deleteTransientPublishFile(fallbackVideo)
+                if (mediaUploadJob === thisJob) mediaUploadJob = null
             }
         }
     }
@@ -1632,6 +1704,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun removeDraftVideo() {
         val path = _uiState.value.uploadedVideoPath
+        val album = _uiState.value.uploadedVideoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
         _uiState.update {
             it.copy(
                 uploadedVideoUrl = null,
@@ -1640,7 +1713,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 publishMessage = "Vídeo removido da publicação.",
             )
         }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
+        path?.let {
+            viewModelScope.launch {
+                // A lost response may hide a successful insert. Keep that bundle
+                // for an idempotent retry instead of deleting a published photo.
+                if (album != null && album.storageDirectory in attemptedPhotoPublications) return@launch
+                repository.deleteStorageObject("videos", it)
+                if (album != null) (1..album.count).forEach { page ->
+                    repository.deleteStorageObject("videos", "${it.substringBeforeLast('/')}/$page.jpg")
+                }
+            }
+        }
     }
 
     fun removeDraftCover() {
@@ -1652,7 +1735,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 publishMessage = "Capa removida.",
             )
         }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
+        path?.let {
+            if (it.substringBeforeLast('/') !in attemptedPhotoPublications) {
+                viewModelScope.launch { repository.deleteStorageObject("videos", it) }
+            }
+        }
     }
 
     fun signOut() {
