@@ -162,6 +162,10 @@ class PublicContentCache(context: Context) {
 
     suspend fun needsVideosRefresh(): Boolean = metadata.needsRefresh(PublicCacheKind.VIDEOS)
 
+    suspend fun invalidateVideos() {
+        metadata.invalidate(PublicCacheKind.VIDEOS)
+    }
+
     private suspend fun <T> refresh(
         kind: PublicCacheKind,
         forceRefresh: Boolean,
