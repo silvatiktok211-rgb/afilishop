@@ -1,5 +1,6 @@
 -- Native video promotion using the existing points balance as promotional coins.
--- Keeps financial Play Billing separate from the promotional economy.
+-- Financial Play Billing remains separate from the promotional economy.
+-- Authenticated mutations derive the user from auth.uid(); the client cannot choose another user.
 
 CREATE TABLE IF NOT EXISTS public.video_point_promotion_campaigns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -66,8 +67,76 @@ GRANT ALL ON public.video_point_promotion_campaigns,
   public.video_watch_rewards
 TO service_role;
 
+CREATE OR REPLACE FUNCTION public.native_owner_point_video_promotions()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  _user_id uuid := auth.uid();
+  _balance integer := 0;
+  _count integer := 0;
+  _campaigns jsonb := '[]'::jsonb;
+BEGIN
+  IF _user_id IS NULL THEN
+    RAISE EXCEPTION 'promotion_unauthorized';
+  END IF;
+
+  SELECT COALESCE(balance,0)
+  INTO _balance
+  FROM public.user_points
+  WHERE user_id = _user_id;
+
+  SELECT COUNT(*)
+  INTO _count
+  FROM public.video_point_promotion_campaigns
+  WHERE user_id = _user_id;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'campaignId', c.id,
+        'videoId', c.video_id,
+        'objective', c.objective,
+        'durationDays', c.duration_days,
+        'costPoints', c.cost_points,
+        'status', CASE
+          WHEN c.status = 'active' AND c.ends_at <= now() THEN 'completed'
+          ELSE c.status
+        END,
+        'startsAt', c.starts_at,
+        'endsAt', c.ends_at,
+        'impressions', c.impressions,
+        'qualifiedViews', c.qualified_views,
+        'profileVisits', c.profile_visits,
+        'productClicks', c.product_clicks,
+        'createdAt', c.created_at
+      )
+      ORDER BY c.created_at DESC
+    ),
+    '[]'::jsonb
+  )
+  INTO _campaigns
+  FROM (
+    SELECT *
+    FROM public.video_point_promotion_campaigns
+    WHERE user_id = _user_id
+    ORDER BY created_at DESC
+    LIMIT 30
+  ) c;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'pointsBalance', COALESCE(_balance,0),
+    'firstBoostOfferAvailable', _count = 0,
+    'campaigns', _campaigns,
+    'retryable', true
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.native_create_point_video_promotion(
-  _user_id uuid,
   _request_id uuid,
   _video_id uuid,
   _objective text,
@@ -79,13 +148,17 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
+  _user_id uuid := auth.uid();
   previous public.video_point_promotion_campaigns%ROWTYPE;
   owned_video public.social_videos%ROWTYPE;
   current_balance integer := 0;
   campaigns_count integer := 0;
   campaign public.video_point_promotion_campaigns%ROWTYPE;
 BEGIN
-  IF _user_id IS NULL OR _request_id IS NULL OR _video_id IS NULL THEN
+  IF _user_id IS NULL THEN
+    RAISE EXCEPTION 'promotion_unauthorized';
+  END IF;
+  IF _request_id IS NULL OR _video_id IS NULL THEN
     RAISE EXCEPTION 'promotion_invalid_request';
   END IF;
   IF _objective NOT IN ('views','profile','product') THEN
@@ -95,14 +168,16 @@ BEGIN
     RAISE EXCEPTION 'promotion_invalid_budget';
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtext('promotion-points|' || _user_id::text)::bigint);
+  -- Same lock namespace used by gift spending, preventing simultaneous overspend.
+  PERFORM pg_advisory_xact_lock(hashtext('points|' || _user_id::text)::bigint);
 
   SELECT * INTO previous
   FROM public.video_point_promotion_campaigns
   WHERE user_id = _user_id AND request_id = _request_id;
 
   IF previous.id IS NOT NULL THEN
-    SELECT COALESCE(balance,0) INTO current_balance
+    SELECT COALESCE(balance,0)
+    INTO current_balance
     FROM public.user_points
     WHERE user_id = _user_id;
 
@@ -120,18 +195,16 @@ BEGIN
     );
   END IF;
 
-  SELECT COUNT(*) INTO campaigns_count
+  SELECT COUNT(*)
+  INTO campaigns_count
   FROM public.video_point_promotion_campaigns
   WHERE user_id = _user_id;
 
-  IF _cost_points = 50 AND campaigns_count > 0 THEN
-    RAISE EXCEPTION 'promotion_first_offer_unavailable';
-  END IF;
   IF campaigns_count = 0 AND _cost_points <> 50 THEN
     RAISE EXCEPTION 'promotion_invalid_budget';
   END IF;
   IF campaigns_count > 0 AND _cost_points NOT IN (150,300,600) THEN
-    RAISE EXCEPTION 'promotion_invalid_budget';
+    RAISE EXCEPTION 'promotion_first_offer_unavailable';
   END IF;
 
   SELECT * INTO owned_video
@@ -162,7 +235,8 @@ BEGIN
     RAISE EXCEPTION 'promotion_already_active';
   END IF;
 
-  SELECT COALESCE(balance,0) INTO current_balance
+  SELECT COALESCE(balance,0)
+  INTO current_balance
   FROM public.user_points
   WHERE user_id = _user_id
   FOR UPDATE;
@@ -285,7 +359,6 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.native_reward_video_watch(
-  _user_id uuid,
   _video_id uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql
@@ -293,14 +366,19 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
+  _user_id uuid := auth.uid();
   current_balance integer := 0;
   rewarded_today integer := 0;
   inserted_id uuid;
   video_owner uuid;
   daily_cap integer := 20;
 BEGIN
-  IF _user_id IS NULL OR _video_id IS NULL THEN
+  IF _user_id IS NULL THEN
+    RAISE EXCEPTION 'promotion_unauthorized';
+  END IF;
+  IF _video_id IS NULL THEN
     RETURN jsonb_build_object(
+      'ok', true,
       'credited', false,
       'delta', 0,
       'pointsBalance', 0,
@@ -308,17 +386,20 @@ BEGIN
     );
   END IF;
 
-  SELECT user_id INTO video_owner
+  SELECT user_id
+  INTO video_owner
   FROM public.social_videos
   WHERE id = _video_id
     AND is_active = true;
 
-  IF video_owner IS NULL OR video_owner = _user_id THEN
-    SELECT COALESCE(balance,0) INTO current_balance
-    FROM public.user_points
-    WHERE user_id = _user_id;
+  SELECT COALESCE(balance,0)
+  INTO current_balance
+  FROM public.user_points
+  WHERE user_id = _user_id;
 
+  IF video_owner IS NULL OR video_owner = _user_id THEN
     RETURN jsonb_build_object(
+      'ok', true,
       'credited', false,
       'delta', 0,
       'pointsBalance', COALESCE(current_balance,0),
@@ -328,17 +409,15 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtext('watch-reward|' || _user_id::text)::bigint);
 
-  SELECT COUNT(*) INTO rewarded_today
+  SELECT COUNT(*)
+  INTO rewarded_today
   FROM public.video_watch_rewards
   WHERE user_id = _user_id
     AND reward_day = current_date;
 
-  SELECT COALESCE(balance,0) INTO current_balance
-  FROM public.user_points
-  WHERE user_id = _user_id;
-
   IF rewarded_today >= daily_cap THEN
     RETURN jsonb_build_object(
+      'ok', true,
       'credited', false,
       'delta', 0,
       'pointsBalance', COALESCE(current_balance,0),
@@ -353,6 +432,7 @@ BEGIN
 
   IF inserted_id IS NULL THEN
     RETURN jsonb_build_object(
+      'ok', true,
       'credited', false,
       'delta', 0,
       'pointsBalance', COALESCE(current_balance,0),
@@ -364,6 +444,7 @@ BEGIN
   VALUES (_user_id, 1, 'video_watch', _video_id);
 
   RETURN jsonb_build_object(
+    'ok', true,
     'credited', true,
     'delta', 1,
     'pointsBalance', COALESCE(current_balance,0) + 1,
@@ -373,15 +454,28 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION
-  public.native_create_point_video_promotion(uuid,uuid,uuid,text,integer,integer),
+  public.native_owner_point_video_promotions(),
+  public.native_create_point_video_promotion(uuid,uuid,text,integer,integer),
   public.native_active_point_video_promotions(integer),
   public.native_record_point_promotion_event(uuid,uuid,text),
-  public.native_reward_video_watch(uuid,uuid)
+  public.native_reward_video_watch(uuid)
 FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION
-  public.native_create_point_video_promotion(uuid,uuid,uuid,text,integer,integer),
+  public.native_owner_point_video_promotions(),
+  public.native_create_point_video_promotion(uuid,uuid,text,integer,integer),
+  public.native_reward_video_watch(uuid)
+TO authenticated;
+
+GRANT EXECUTE ON FUNCTION
+  public.native_active_point_video_promotions(integer),
+  public.native_record_point_promotion_event(uuid,uuid,text)
+TO anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION
+  public.native_owner_point_video_promotions(),
+  public.native_create_point_video_promotion(uuid,uuid,text,integer,integer),
   public.native_active_point_video_promotions(integer),
   public.native_record_point_promotion_event(uuid,uuid,text),
-  public.native_reward_video_watch(uuid,uuid)
+  public.native_reward_video_watch(uuid)
 TO service_role;
