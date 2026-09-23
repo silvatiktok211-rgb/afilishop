@@ -3,10 +3,11 @@ package com.afilishop.app.data
 import android.content.Context
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.PromotionCreateReply
+import com.afilishop.app.model.PromotionCreateResult
 import com.afilishop.app.model.PromotionEventReply
+import com.afilishop.app.model.PromotionFeedItem
 import com.afilishop.app.model.PromotionFeedReply
 import com.afilishop.app.model.PromotionOwnerReply
-import com.afilishop.app.model.PromotionRequest
 import com.afilishop.app.model.PromotionRewardReply
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -14,13 +15,14 @@ import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.serialization.kotlinx.json.json
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class PromotionFailure(message: String, val retryable: Boolean = true) : Exception(message)
 
@@ -28,7 +30,8 @@ class VideoPromotionRepository(context: Context) {
     private val appContext = context.applicationContext
     private val sessionStore = SessionStore(appContext)
     private val prefs = appContext.getSharedPreferences("video_promotion_viewer", Context.MODE_PRIVATE)
-    private val endpoint = "${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/promotions"
+    private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
+    private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(json) }
@@ -40,8 +43,22 @@ class VideoPromotionRepository(context: Context) {
         expectSuccess = false
     }
 
-    private fun accessToken(): String =
+    private suspend fun accessToken(): String =
         requireNotNull(sessionStore.read()?.accessToken) { "Entre na sua conta para continuar." }
+
+    private fun rpcUrl(name: String): String = "$supabaseUrl/rest/v1/rpc/$name"
+
+    private fun io.ktor.client.request.HttpRequestBuilder.publicSupabaseAuth() {
+        header("apikey", anonKey)
+        bearerAuth(anonKey)
+        header("Content-Type", "application/json")
+    }
+
+    private suspend fun io.ktor.client.request.HttpRequestBuilder.userSupabaseAuth() {
+        header("apikey", anonKey)
+        bearerAuth(accessToken())
+        header("Content-Type", "application/json")
+    }
 
     fun viewerKey(): String {
         prefs.getString("viewer_key", null)?.let { return it }
@@ -51,21 +68,31 @@ class VideoPromotionRepository(context: Context) {
     }
 
     suspend fun feed(): PromotionFeedReply {
-        val response = client.get(endpoint) { url.parameters.append("feed", "true") }
+        if (supabaseUrl.isBlank() || anonKey.isBlank()) return PromotionFeedReply()
+        val response = client.post(rpcUrl("native_active_point_video_promotions")) {
+            publicSupabaseAuth()
+            setBody(buildJsonObject { put("_limit", 8) })
+        }
         if (response.status.value !in 200..299) return PromotionFeedReply()
-        return response.body()
+        return PromotionFeedReply(ok = true, items = response.body<List<PromotionFeedItem>>())
     }
 
     suspend fun owner(): PromotionOwnerReply {
-        val response = client.get(endpoint) { bearerAuth(accessToken()) }
-        val reply = response.body<PromotionOwnerReply>()
-        if (response.status.value !in 200..299 || !reply.ok) {
-            throw PromotionFailure(
-                reply.message ?: "Não foi possível carregar seus impulsionamentos.",
-                reply.retryable,
-            )
+        val response = client.post(rpcUrl("native_owner_point_video_promotions")) {
+            userSupabaseAuth()
+            setBody(buildJsonObject {})
         }
-        return reply
+        if (response.status.value !in 200..299) {
+            throw PromotionFailure("Não foi possível carregar seus impulsionamentos.", true)
+        }
+        return response.body<PromotionOwnerReply>().also {
+            if (!it.ok) {
+                throw PromotionFailure(
+                    it.message ?: "Não foi possível carregar seus impulsionamentos.",
+                    it.retryable,
+                )
+            }
+        }
     }
 
     suspend fun create(
@@ -75,54 +102,47 @@ class VideoPromotionRepository(context: Context) {
         costPoints: Int,
         requestId: String,
     ): PromotionCreateReply {
-        val response = client.post(endpoint) {
-            bearerAuth(accessToken())
-            header("Content-Type", "application/json")
+        val response = client.post(rpcUrl("native_create_point_video_promotion")) {
+            userSupabaseAuth()
             setBody(
-                PromotionRequest(
-                    action = "create",
-                    requestId = requestId,
-                    videoId = videoId,
-                    objective = objective,
-                    durationDays = durationDays,
-                    costPoints = costPoints,
-                ),
+                buildJsonObject {
+                    put("_request_id", requestId)
+                    put("_video_id", videoId)
+                    put("_objective", objective)
+                    put("_duration_days", durationDays)
+                    put("_cost_points", costPoints)
+                },
             )
         }
-        val reply = response.body<PromotionCreateReply>()
-        if (response.status.value !in 200..299 || !reply.ok || reply.campaign == null) {
-            throw PromotionFailure(
-                reply.message ?: "Não foi possível iniciar o impulsionamento.",
-                reply.retryable,
-            )
+        if (response.status.value !in 200..299) {
+            throw PromotionFailure("Não foi possível iniciar o impulsionamento.", response.status.value >= 500)
         }
-        return reply
+        val campaign = response.body<PromotionCreateResult>()
+        return PromotionCreateReply(ok = true, campaign = campaign)
     }
 
     suspend fun rewardView(videoId: String): PromotionRewardReply {
-        val response = client.post(endpoint) {
-            bearerAuth(accessToken())
-            header("Content-Type", "application/json")
-            setBody(PromotionRequest(action = "reward_view", videoId = videoId))
+        val response = client.post(rpcUrl("native_reward_video_watch")) {
+            userSupabaseAuth()
+            setBody(buildJsonObject { put("_video_id", videoId) })
         }
         if (response.status.value !in 200..299) return PromotionRewardReply()
         return response.body()
     }
 
     suspend fun recordEvent(campaignId: String, event: String): Boolean {
-        val response = client.post(endpoint) {
-            header("Content-Type", "application/json")
+        val response = client.post(rpcUrl("native_record_point_promotion_event")) {
+            publicSupabaseAuth()
             setBody(
-                PromotionRequest(
-                    action = "event",
-                    campaignId = campaignId,
-                    viewerKey = viewerKey(),
-                    event = event,
-                ),
+                buildJsonObject {
+                    put("_campaign_id", campaignId)
+                    put("_viewer_key", viewerKey())
+                    put("_event_type", event)
+                },
             )
         }
         if (response.status.value !in 200..299) return false
-        return runCatching { response.body<PromotionEventReply>().counted }.getOrDefault(false)
+        return runCatching { response.body<Boolean>() }.getOrDefault(false)
     }
 
     fun close() = client.close()
