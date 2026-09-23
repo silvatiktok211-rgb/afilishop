@@ -2,6 +2,7 @@ package com.afilishop.app.data
 
 import android.content.Context
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.model.PointBalance
 import com.afilishop.app.model.PromotionCreateReply
 import com.afilishop.app.model.PromotionCreateResult
 import com.afilishop.app.model.PromotionFeedItem
@@ -14,6 +15,7 @@ import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -77,22 +79,53 @@ class VideoPromotionRepository(context: Context) {
     }
 
     suspend fun owner(): PromotionOwnerReply {
-        val token = accessToken()
+        val session = sessionStore.read()
+            ?: throw PromotionFailure("Entre na sua conta para continuar.", false)
+        val token = session.accessToken
         val response = client.post(rpcUrl("native_owner_point_video_promotions")) {
             userSupabaseAuth(token)
             setBody(buildJsonObject {})
         }
-        if (response.status.value !in 200..299) {
-            throw PromotionFailure("Não foi possível carregar seus impulsionamentos.", true)
-        }
-        return response.body<PromotionOwnerReply>().also {
-            if (!it.ok) {
-                throw PromotionFailure(
-                    it.message ?: "Não foi possível carregar seus impulsionamentos.",
-                    it.retryable,
-                )
+        if (response.status.value in 200..299) {
+            return response.body<PromotionOwnerReply>().also {
+                if (!it.ok) {
+                    throw PromotionFailure(
+                        it.message ?: "Não foi possível carregar seus impulsionamentos.",
+                        it.retryable,
+                    )
+                }
             }
         }
+
+        // Se a migration de promoções ainda não estiver instalada, a carteira
+        // continua mostrando o saldo real já existente em user_points e a UI
+        // informa que somente a ativação do servidor está pendente.
+        val userId = session.user?.id
+        val pointsBalance = if (userId.isNullOrBlank()) {
+            0
+        } else {
+            runCatching {
+                val pointsResponse = client.get("$supabaseUrl/rest/v1/user_points") {
+                    header("apikey", anonKey)
+                    bearerAuth(token)
+                    url.parameters.append("select", "balance,updated_at")
+                    url.parameters.append("user_id", "eq.$userId")
+                    url.parameters.append("limit", "1")
+                }
+                if (pointsResponse.status.value !in 200..299) 0
+                else pointsResponse.body<List<PointBalance>>().firstOrNull()?.balance ?: 0
+            }.getOrDefault(0)
+        }
+
+        return PromotionOwnerReply(
+            ok = true,
+            pointsBalance = pointsBalance,
+            firstBoostOfferAvailable = false,
+            campaigns = emptyList(),
+            retryable = false,
+            message = "O impulsionamento ainda precisa ser ativado no servidor do AfiliShop.",
+            backendReady = false,
+        )
     }
 
     suspend fun create(
@@ -116,7 +149,15 @@ class VideoPromotionRepository(context: Context) {
             )
         }
         if (response.status.value !in 200..299) {
-            throw PromotionFailure("Não foi possível iniciar o impulsionamento.", response.status.value >= 500)
+            val backendMissing = response.status.value == 404 || response.status.value == 400
+            throw PromotionFailure(
+                if (backendMissing) {
+                    "O servidor de impulsionamento ainda não está ativado para este projeto."
+                } else {
+                    "Não foi possível iniciar o impulsionamento."
+                },
+                response.status.value >= 500,
+            )
         }
         val campaign = response.body<PromotionCreateResult>()
         return PromotionCreateReply(ok = true, campaign = campaign)
