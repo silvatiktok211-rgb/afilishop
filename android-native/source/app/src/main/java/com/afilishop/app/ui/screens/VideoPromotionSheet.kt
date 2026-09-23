@@ -120,7 +120,7 @@ fun VideoPromotionSheet(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Escolha objetivo, duração e investimento em moedas.",
+                            "Escolha objetivo, público, orçamento e duração.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -145,6 +145,33 @@ fun VideoPromotionSheet(
 
             active?.let { campaign ->
                 item { ActivePromotionCard(campaign) }
+            }
+
+            if (!loading && owner?.backendReady == false) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        Column(
+                            Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text("Ativação do servidor pendente", fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                owner?.message ?: "O impulsionamento ainda não está liberado no servidor.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "Seu saldo de moedas continua sendo carregado normalmente e nenhuma moeda será descontada enquanto essa ativação não existir.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
             if (!loading && owner != null && active == null) {
@@ -326,14 +353,21 @@ fun VideoPromotionSheet(
                                 }
                             }
                         },
-                        enabled = !sending && pointsBalance >= costPoints,
+                        enabled = owner?.backendReady == true && !sending && pointsBalance >= costPoints,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (sending) {
                             CircularProgressIndicator(strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Default.Campaign, null)
-                            Text("Impulsionar por $costPoints moedas", Modifier.padding(start = 8.dp))
+                            Text(
+                                if (owner?.backendReady == false) {
+                                    "Aguardando ativação do servidor"
+                                } else {
+                                    "Impulsionar por $costPoints moedas"
+                                },
+                                Modifier.padding(start = 8.dp),
+                            )
                         }
                     }
                 }
