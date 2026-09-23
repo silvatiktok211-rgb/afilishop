@@ -35,6 +35,12 @@ class PublicCacheMetadataStore(
         }
     }
 
+    suspend fun invalidate(kind: PublicCacheKind) {
+        context.publicCacheMetadataStore.edit { preferences ->
+            preferences.remove(updatedAtKey(kind))
+        }
+    }
+
     /** Check timestamps without loading and decoding entire cached tables. */
     suspend fun needsRefresh(vararg kinds: PublicCacheKind): Boolean {
         val preferences = context.publicCacheMetadataStore.data.first()
