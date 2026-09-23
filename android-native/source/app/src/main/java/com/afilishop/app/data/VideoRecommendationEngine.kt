@@ -72,6 +72,22 @@ class VideoRecommendationEngine(
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
 
+        val sponsoredByPosition = videos.mapIndexedNotNull { index, video ->
+            video.takeIf { !it.promotionCampaignId.isNullOrBlank() }?.let { index to it }
+        }.toMap()
+        if (sponsoredByPosition.isEmpty()) return rankOrganic(videos)
+
+        val rankedOrganic = rankOrganic(
+            videos.filter { it.promotionCampaignId.isNullOrBlank() },
+        ).iterator()
+        return List(videos.size) { index ->
+            sponsoredByPosition[index] ?: rankedOrganic.next()
+        }
+    }
+
+    private fun rankOrganic(videos: List<SocialVideo>): List<SocialVideo> {
+        if (videos.size < 2) return videos
+
         val lastCreator = preferences.getString(lastCreatorKey(), null)
         val scored = videos.mapIndexed { index, video ->
             val interest = topics(video)
