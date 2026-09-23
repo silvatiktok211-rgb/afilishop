@@ -1,0 +1,335 @@
+package com.afilishop.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.afilishop.app.data.PromotionFailure
+import com.afilishop.app.data.VideoPromotionRepository
+import com.afilishop.app.model.PromotionCampaign
+import com.afilishop.app.model.PromotionOwnerReply
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private data class PromotionObjective(val id: String, val label: String, val detail: String)
+
+private val promotionObjectives = listOf(
+    PromotionObjective("views", "Mais visualizações", "Levar o vídeo para mais pessoas no feed."),
+    PromotionObjective("profile", "Mais visitas ao perfil", "Priorizar pessoas com chance de conhecer seu perfil."),
+    PromotionObjective("product", "Mais cliques no produto", "Use em vídeos com produto vinculado."),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoPromotionSheet(
+    videoId: String,
+    onDismiss: () -> Unit,
+    onPointsChanged: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val repository = remember(context.applicationContext) {
+        VideoPromotionRepository(context.applicationContext)
+    }
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var owner by remember(videoId) { mutableStateOf<PromotionOwnerReply?>(null) }
+    var loading by remember(videoId) { mutableStateOf(true) }
+    var sending by remember(videoId) { mutableStateOf(false) }
+    var message by remember(videoId) { mutableStateOf<String?>(null) }
+    var objective by remember(videoId) { mutableStateOf("views") }
+    var duration by remember(videoId) { mutableIntStateOf(1) }
+    var costPoints by remember(videoId) { mutableIntStateOf(150) }
+
+    suspend fun refresh() {
+        loading = true
+        try {
+            owner = repository.owner()
+            if (owner?.firstBoostOfferAvailable == true) costPoints = 50
+            message = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            message = error.message ?: "Não foi possível carregar o impulsionamento."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(videoId) { refresh() }
+    DisposableEffect(repository) { onDispose { repository.close() } }
+
+    val active = owner?.campaigns?.firstOrNull {
+        it.videoId == videoId && it.status == "active"
+    }
+    val pointsBalance = owner?.pointsBalance ?: 0
+    val budgets = if (owner?.firstBoostOfferAvailable == true) listOf(50, 150, 300) else listOf(150, 300, 600)
+    val estimatedMin = costPoints * 3
+    val estimatedMax = costPoints * 6
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 720.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.RocketLaunch, null, tint = MaterialTheme.colorScheme.primary)
+                    Column {
+                        Text(
+                            "Impulsione seu vídeo",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "Escolha objetivo, duração e investimento em moedas.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            if (loading) item { CircularProgressIndicator() }
+
+            message?.let { text ->
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(text)
+                            TextButton(
+                                onClick = { scope.launch { refresh() } },
+                                enabled = !loading && !sending,
+                            ) { Text("Tentar novamente") }
+                        }
+                    }
+                }
+            }
+
+            active?.let { campaign ->
+                item { ActivePromotionCard(campaign) }
+            }
+
+            if (!loading && owner != null && active == null) {
+                item {
+                    Card(shape = RoundedCornerShape(18.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Default.Savings, null)
+                            Column {
+                                Text("Moedas disponíveis", fontWeight = FontWeight.Bold)
+                                Text(
+                                    pointsBalance.toString(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (owner?.firstBoostOfferAvailable == true) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("Oferta de estreia", fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    "Seu primeiro impulsionamento começa em 50 moedas para você experimentar o recurso.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("1. Objetivo", fontWeight = FontWeight.Bold)
+                        promotionObjectives.forEach { option ->
+                            FilterChip(
+                                selected = objective == option.id,
+                                onClick = { objective = option.id },
+                                label = {
+                                    Column(Modifier.padding(vertical = 3.dp)) {
+                                        Text(option.label, fontWeight = FontWeight.SemiBold)
+                                        Text(option.detail, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("2. Duração", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 3, 7).forEach { days ->
+                                FilterChip(
+                                    selected = duration == days,
+                                    onClick = { duration = days },
+                                    label = { Text(if (days == 1) "1 dia" else "$days dias") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("3. Investimento", fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            budgets.forEach { points ->
+                                FilterChip(
+                                    selected = costPoints == points,
+                                    onClick = { costPoints = points },
+                                    label = { Text("$points") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Text(
+                            "Estimativa: +$estimatedMin a +$estimatedMax visualizações qualificadas.",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "É uma estimativa de distribuição, não uma garantia de resultado.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                item {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                sending = true
+                                message = null
+                                try {
+                                    repository.create(
+                                        videoId = videoId,
+                                        objective = objective,
+                                        durationDays = duration,
+                                        costPoints = costPoints,
+                                        requestId = UUID.randomUUID().toString(),
+                                    )
+                                    onPointsChanged()
+                                    refresh()
+                                    message = "Campanha criada. Seu vídeo já entrou na fila de impulsionamento."
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: PromotionFailure) {
+                                    message = error.message
+                                } catch (error: Exception) {
+                                    message = error.message ?: "Não foi possível iniciar a campanha."
+                                } finally {
+                                    sending = false
+                                }
+                            }
+                        },
+                        enabled = !sending && pointsBalance >= costPoints,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (sending) {
+                            CircularProgressIndicator(strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Campaign, null)
+                            Text("Impulsionar por $costPoints moedas", Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
+
+            item {
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text("Fechar")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivePromotionCard(campaign: PromotionCampaign) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Impulsionamento ativo", fontWeight = FontWeight.Bold)
+            Text(
+                "${campaign.costPoints} moedas • ${campaign.durationDays} " +
+                    if (campaign.durationDays == 1) "dia" else "dias",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                PromotionMetric("Exibições", campaign.impressions)
+                PromotionMetric("Views", campaign.qualifiedViews)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                PromotionMetric("Perfil", campaign.profileVisits)
+                PromotionMetric("Produto", campaign.productClicks)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromotionMetric(label: String, value: Long) {
+    Column {
+        Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
