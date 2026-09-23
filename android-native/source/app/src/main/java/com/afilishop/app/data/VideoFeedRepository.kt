@@ -5,6 +5,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.cache.PublicContentCache
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.Profile
+import com.afilishop.app.model.PromotionFeedReply
 import com.afilishop.app.model.SocialVideo
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -21,6 +22,7 @@ class VideoFeedRepository(context: Context) {
     private val publicContentCache = PublicContentCache(context.applicationContext)
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
+    private val apiBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(Android) {
@@ -60,7 +62,7 @@ class VideoFeedRepository(context: Context) {
             ) {
                 fetchVideos(limit = limit)
             }.value
-            return attachCachedProducts(cached)
+            return blendPromotedVideos(attachCachedProducts(cached), limit)
         }
 
         return fetchVideos(
@@ -98,6 +100,56 @@ class VideoFeedRepository(context: Context) {
         val videos = response.body<List<SocialVideo>>()
         attachProducts(attachProfiles(videos))
     }.getOrElse { emptyList() }
+
+    private suspend fun blendPromotedVideos(
+        organic: List<SocialVideo>,
+        requestedLimit: Int,
+    ): List<SocialVideo> {
+        if (apiBaseUrl.isBlank()) return organic
+
+        val reply = runCatching {
+            val response = client.get("$apiBaseUrl/api/mobile/promotions") {
+                url.parameters.append("feed", "true")
+            }
+            if (response.status.value !in 200..299) PromotionFeedReply()
+            else response.body<PromotionFeedReply>()
+        }.getOrElse { PromotionFeedReply() }
+
+        if (!reply.ok || reply.items.isEmpty()) return organic
+
+        val existing = organic.associateBy { it.id }
+        val sponsored = reply.items
+            .take(4)
+            .mapNotNull { item ->
+                val base = existing[item.videoId]
+                    ?: runCatching { fetchVideos(1, videoId = item.videoId).firstOrNull() }.getOrNull()
+                base?.copy(
+                    isFeatured = true,
+                    promotionCampaignId = item.campaignId,
+                    promotionObjective = item.objective,
+                )
+            }
+            .distinctBy { it.id }
+
+        if (sponsored.isEmpty()) return organic
+
+        val sponsoredIds = sponsored.mapTo(mutableSetOf()) { it.id }
+        val normal = organic.filterNot { it.id in sponsoredIds }
+        val result = mutableListOf<SocialVideo>()
+        var sponsoredIndex = 0
+
+        normal.forEachIndexed { index, video ->
+            result += video
+            val shouldInsert = index == 1 || ((index + 1) > 2 && (index + 1) % 6 == 0)
+            if (shouldInsert && sponsoredIndex < sponsored.size) {
+                result += sponsored[sponsoredIndex++]
+            }
+        }
+        while (sponsoredIndex < sponsored.size && result.size < requestedLimit) {
+            result += sponsored[sponsoredIndex++]
+        }
+        return result.take(requestedLimit.coerceIn(1, 100))
+    }
 
     private suspend fun attachCachedProducts(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.isEmpty()) return videos
