@@ -72,6 +72,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -125,6 +126,26 @@ private data class VideoShareEventInsert(
     @SerialName("video_id") val videoId: String,
     @SerialName("user_id") val userId: String? = null,
     val channel: String = "android",
+)
+
+@Serializable
+private data class R2UploadUrlRequest(
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val path: String,
+)
+
+@Serializable
+private data class R2UploadUrlResponse(
+    val uploadUrl: String,
+    val playbackUrl: String,
+    val objectKey: String,
+)
+
+@Serializable
+private data class R2DeleteRequest(
+    val path: String,
 )
 
 class AfiliShopRepository(context: Context) {
@@ -1033,6 +1054,13 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
+
+        // Vídeos publicados usam o R2. Avatares, capas e demais mídias continuam
+        // exatamente no Supabase Storage para não alterar fluxos já estáveis.
+        if (bucket == "videos" && contentType.lowercase().startsWith("video/")) {
+            return uploadVideoToR2(path, contentUri, contentType)
+        }
+
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
         val objectLength = runCatching {
@@ -1063,12 +1091,80 @@ class AfiliShopRepository(context: Context) {
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
     }
 
+    private suspend fun uploadVideoToR2(path: String, contentUri: Uri, contentType: String): String? {
+        val activeSession = synchronizeSession() ?: return null
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it > 0 } }
+        }.getOrNull() ?: return null
+
+        val presign = client.post("$R2_BRIDGE_BASE_URL/r2-upload-url") {
+            bearerAuth(activeSession.accessToken)
+            header("Content-Type", "application/json")
+            timeout {
+                requestTimeoutMillis = 30_000
+                socketTimeoutMillis = 30_000
+            }
+            setBody(
+                R2UploadUrlRequest(
+                    fileName = path.substringAfterLast('/'),
+                    contentType = contentType.lowercase(),
+                    sizeBytes = objectLength,
+                    path = path,
+                ),
+            )
+        }
+        if (presign.status.value !in 200..299) return null
+        val target = runCatching { presign.body<R2UploadUrlResponse>() }.getOrNull() ?: return null
+        if (target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) return null
+
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Video.Any)
+        val upload = client.put(target.uploadUrl) {
+            timeout {
+                requestTimeoutMillis = 10 * 60_000
+                socketTimeoutMillis = 10 * 60_000
+            }
+            setBody(
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = resolvedContentType
+                    override val contentLength: Long = objectLength
+
+                    override fun readFrom(): ByteReadChannel {
+                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                            ?: error("Não foi possível abrir o vídeo selecionado.")
+                        return stream.toByteReadChannel()
+                    }
+                },
+            )
+        }
+
+        return target.playbackUrl.takeIf { upload.status.value in 200..299 }
+    }
+
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
         if (!configured || bucket.isBlank() || path.isBlank()) return false
+
+        if (bucket == "videos" && "/posts/" in path) {
+            return deleteR2Video(path)
+        }
+
         return runCatching {
             val response = client.delete("$supabaseUrl/storage/v1/object/$bucket/$path") {
                 header("apikey", anonKey)
                 session?.accessToken?.let { bearerAuth(it) }
+            }
+            response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
+        }.getOrDefault(false)
+    }
+
+    private suspend fun deleteR2Video(path: String): Boolean {
+        val activeSession = synchronizeSession() ?: return false
+        return runCatching {
+            val response = client.post("$R2_BRIDGE_BASE_URL/r2-delete") {
+                bearerAuth(activeSession.accessToken)
+                header("Content-Type", "application/json")
+                setBody(R2DeleteRequest(path))
             }
             response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
         }.getOrDefault(false)
@@ -1362,5 +1458,6 @@ class AfiliShopRepository(context: Context) {
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
+        const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
