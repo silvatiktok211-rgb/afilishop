@@ -60,6 +60,7 @@ import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.PushTokenStore
+import com.afilishop.app.notifications.VideoUploadNotificationManager
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -94,6 +95,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
@@ -148,12 +151,44 @@ private data class R2DeleteRequest(
     val path: String,
 )
 
+private class UploadProgressInputStream(
+    input: InputStream,
+    private val totalBytes: Long,
+    private val onProgress: (Int) -> Unit,
+) : FilterInputStream(input) {
+    private var bytesRead = 0L
+    private var lastProgress = -1
+
+    override fun read(): Int {
+        val value = super.read()
+        if (value >= 0) report(1)
+        return value
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val count = super.read(buffer, offset, length)
+        if (count > 0) report(count)
+        return count
+    }
+
+    private fun report(count: Int) {
+        bytesRead += count
+        if (totalBytes <= 0L) return
+        val progress = ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        if (progress != lastProgress) {
+            lastProgress = progress
+            onProgress(progress)
+        }
+    }
+}
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
+    private val videoUploadNotifications = VideoUploadNotificationManager(appContext)
     private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
         Context.MODE_PRIVATE,
@@ -1052,13 +1087,19 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
+    suspend fun uploadObject(
+        bucket: String,
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        onProgress: (Int) -> Unit = {},
+    ): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
 
         // Vídeos publicados usam o R2. Avatares, capas e demais mídias continuam
         // exatamente no Supabase Storage para não alterar fluxos já estáveis.
         if (bucket == "videos" && contentType.lowercase().startsWith("video/")) {
-            return uploadVideoToR2(path, contentUri, contentType)
+            return uploadVideoToR2(path, contentUri, contentType, onProgress)
         }
 
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
@@ -1091,12 +1132,20 @@ class AfiliShopRepository(context: Context) {
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
     }
 
-    private suspend fun uploadVideoToR2(path: String, contentUri: Uri, contentType: String): String? {
+    private suspend fun uploadVideoToR2(
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        onProgress: (Int) -> Unit,
+    ): String? {
         val activeSession = synchronizeSession() ?: return null
         val objectLength = runCatching {
             appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
                 ?.use { descriptor -> descriptor.length.takeIf { it > 0 } }
         }.getOrNull() ?: return null
+
+        onProgress(0)
+        videoUploadNotifications.showStarted()
 
         val presign = client.post("$R2_BRIDGE_BASE_URL/r2-upload-url") {
             bearerAuth(activeSession.accessToken)
@@ -1114,32 +1163,57 @@ class AfiliShopRepository(context: Context) {
                 ),
             )
         }
-        if (presign.status.value !in 200..299) return null
-        val target = runCatching { presign.body<R2UploadUrlResponse>() }.getOrNull() ?: return null
-        if (target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) return null
+        if (presign.status.value !in 200..299) {
+            videoUploadNotifications.showFailed()
+            return null
+        }
+        val target = runCatching { presign.body<R2UploadUrlResponse>() }.getOrNull()
+        if (target == null || target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) {
+            videoUploadNotifications.showFailed()
+            return null
+        }
 
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
-        val upload = client.put(target.uploadUrl) {
-            timeout {
-                requestTimeoutMillis = 10 * 60_000
-                socketTimeoutMillis = 10 * 60_000
-            }
-            setBody(
-                object : OutgoingContent.ReadChannelContent() {
-                    override val contentType: ContentType = resolvedContentType
-                    override val contentLength: Long = objectLength
+        val upload = runCatching {
+            client.put(target.uploadUrl) {
+                timeout {
+                    requestTimeoutMillis = 10 * 60_000
+                    socketTimeoutMillis = 10 * 60_000
+                }
+                setBody(
+                    object : OutgoingContent.ReadChannelContent() {
+                        override val contentType: ContentType = resolvedContentType
+                        override val contentLength: Long = objectLength
 
-                    override fun readFrom(): ByteReadChannel {
-                        val stream = appContext.contentResolver.openInputStream(contentUri)
-                            ?: error("Não foi possível abrir o vídeo selecionado.")
-                        return stream.toByteReadChannel()
-                    }
-                },
-            )
+                        override fun readFrom(): ByteReadChannel {
+                            val stream = appContext.contentResolver.openInputStream(contentUri)
+                                ?: error("Não foi possível abrir o vídeo selecionado.")
+                            return UploadProgressInputStream(stream, objectLength) { progress ->
+                                onProgress(progress)
+                                videoUploadNotifications.showProgress(progress)
+                            }.toByteReadChannel()
+                        }
+                    },
+                )
+            }
+        }.getOrElse {
+            videoUploadNotifications.showFailed()
+            return null
         }
 
-        return target.playbackUrl.takeIf { upload.status.value in 200..299 }
+        return if (upload.status.value in 200..299) {
+            onProgress(100)
+            videoUploadNotifications.showCompleted()
+            target.playbackUrl
+        } else {
+            videoUploadNotifications.showFailed()
+            null
+        }
+    }
+
+    fun cancelVideoUploadNotification() {
+        videoUploadNotifications.cancel()
     }
 
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
