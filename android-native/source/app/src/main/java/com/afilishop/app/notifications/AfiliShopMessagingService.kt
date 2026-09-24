@@ -53,10 +53,10 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             val sound = Settings.System.DEFAULT_NOTIFICATION_URI
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Notificações da AfiliShop",
+                "AfiliShop • Atualizações",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Ofertas, mensagens, avisos da conta e novidades da AfiliShop"
+                description = "Mensagens, atividades da conta e novidades importantes do AfiliShop"
                 enableLights(true)
                 lightColor = Color.rgb(255, 105, 48)
                 enableVibration(true)
@@ -81,7 +81,9 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
+            .setSubText("AfiliShop")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setColor(0xFFFF6A00.toInt())
@@ -95,6 +97,7 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             )
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(NOTIFICATION_GROUP)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .build()
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             NotificationManagerCompat.from(this).notify(tag, requestCode, notification)
