@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,13 +34,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.afilishop.app.R
 import com.afilishop.app.data.PromotionFailure
 import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.model.PromotionCampaign
@@ -52,7 +52,7 @@ private data class PromotionObjective(
     val id: String,
     val label: String,
     val detail: String,
-    val iconRes: Int,
+    val iconAsset: String,
 )
 
 private val promotionObjectives = listOf(
@@ -60,19 +60,19 @@ private val promotionObjectives = listOf(
         "views",
         "Mais visualizações",
         "Levar o vídeo para mais pessoas no feed.",
-        R.drawable.promotion_views,
+        "promotion/promotion_views.png",
     ),
     PromotionObjective(
         "profile",
         "Mais visitas ao perfil",
         "Priorizar pessoas com chance de conhecer seu perfil.",
-        R.drawable.promotion_audience,
+        "promotion/promotion_audience.png",
     ),
     PromotionObjective(
         "product",
         "Mais cliques no produto",
         "Use em vídeos com produto vinculado.",
-        R.drawable.promotion_clicks,
+        "promotion/promotion_clicks.png",
     ),
 )
 
@@ -138,7 +138,7 @@ fun VideoPromotionSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PromotionArtIcon(
-                        drawableRes = R.drawable.promotion_rocket,
+                        assetPath = "promotion/promotion_rocket.png",
                         contentDescription = "Impulsionar vídeo",
                         size = 48.dp,
                     )
@@ -211,7 +211,7 @@ fun VideoPromotionSheet(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             PromotionArtIcon(
-                                drawableRes = R.drawable.promotion_coins,
+                                assetPath = "promotion/promotion_coins.png",
                                 contentDescription = "Moedas",
                                 size = 44.dp,
                             )
@@ -262,7 +262,7 @@ fun VideoPromotionSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         PromotionArtIcon(
-                                            drawableRes = option.iconRes,
+                                            assetPath = option.iconAsset,
                                             contentDescription = option.label,
                                             size = 36.dp,
                                         )
@@ -282,7 +282,7 @@ fun VideoPromotionSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PromotionSectionTitle(
                             title = "2. Público",
-                            iconRes = R.drawable.promotion_audience,
+                            iconAsset = "promotion/promotion_audience.png",
                         )
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -297,7 +297,7 @@ fun VideoPromotionSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 PromotionArtIcon(
-                                    drawableRes = R.drawable.promotion_settings,
+                                    assetPath = "promotion/promotion_settings.png",
                                     contentDescription = "Público automático",
                                     size = 40.dp,
                                 )
@@ -318,7 +318,7 @@ fun VideoPromotionSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PromotionSectionTitle(
                             title = "3. Orçamento",
-                            iconRes = R.drawable.promotion_coins,
+                            iconAsset = "promotion/promotion_coins.png",
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             budgets.forEach { points ->
@@ -344,7 +344,7 @@ fun VideoPromotionSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PromotionSectionTitle(
                             title = "4. Duração",
-                            iconRes = R.drawable.promotion_duration,
+                            iconAsset = "promotion/promotion_duration.png",
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1, 3, 7).forEach { days ->
@@ -373,7 +373,7 @@ fun VideoPromotionSheet(
                         ) {
                             PromotionSectionTitle(
                                 title = "5. Estimativa",
-                                iconRes = R.drawable.promotion_sales,
+                                iconAsset = "promotion/promotion_sales.png",
                             )
                             Text(
                                 "+$estimatedMin a +$estimatedMax visualizações qualificadas",
@@ -424,7 +424,7 @@ fun VideoPromotionSheet(
                             CircularProgressIndicator(strokeWidth = 2.dp)
                         } else {
                             PromotionArtIcon(
-                                drawableRes = R.drawable.promotion_rocket,
+                                assetPath = "promotion/promotion_rocket.png",
                                 contentDescription = "Impulsionar agora",
                                 size = 28.dp,
                             )
@@ -470,24 +470,24 @@ private fun ActivePromotionCard(campaign: PromotionCampaign) {
                 PromotionMetric(
                     label = "Exibições",
                     value = campaign.impressions,
-                    iconRes = R.drawable.promotion_views,
+                    iconAsset = "promotion/promotion_views.png",
                 )
                 PromotionMetric(
                     label = "Views",
                     value = campaign.qualifiedViews,
-                    iconRes = R.drawable.promotion_views,
+                    iconAsset = "promotion/promotion_views.png",
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 PromotionMetric(
                     label = "Perfil",
                     value = campaign.profileVisits,
-                    iconRes = R.drawable.promotion_audience,
+                    iconAsset = "promotion/promotion_audience.png",
                 )
                 PromotionMetric(
                     label = "Produto",
                     value = campaign.productClicks,
-                    iconRes = R.drawable.promotion_clicks,
+                    iconAsset = "promotion/promotion_clicks.png",
                 )
             }
         }
@@ -498,14 +498,14 @@ private fun ActivePromotionCard(campaign: PromotionCampaign) {
 private fun PromotionMetric(
     label: String,
     value: Long,
-    iconRes: Int,
+    iconAsset: String,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PromotionArtIcon(
-            drawableRes = iconRes,
+            assetPath = iconAsset,
             contentDescription = label,
             size = 30.dp,
         )
@@ -519,14 +519,14 @@ private fun PromotionMetric(
 @Composable
 private fun PromotionSectionTitle(
     title: String,
-    iconRes: Int,
+    iconAsset: String,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PromotionArtIcon(
-            drawableRes = iconRes,
+            assetPath = iconAsset,
             contentDescription = title,
             size = 30.dp,
         )
@@ -536,12 +536,20 @@ private fun PromotionSectionTitle(
 
 @Composable
 private fun PromotionArtIcon(
-    drawableRes: Int,
+    assetPath: String,
     contentDescription: String,
     size: Dp,
 ) {
+    val context = LocalContext.current
+    val bitmap = remember(assetPath) {
+        context.assets.open(assetPath).use { stream ->
+            requireNotNull(BitmapFactory.decodeStream(stream)) {
+                "Não foi possível carregar o ícone de impulsionamento: $assetPath"
+            }.asImageBitmap()
+        }
+    }
     Image(
-        painter = painterResource(drawableRes),
+        bitmap = bitmap,
         contentDescription = contentDescription,
         modifier = Modifier.size(size),
         contentScale = ContentScale.Fit,
