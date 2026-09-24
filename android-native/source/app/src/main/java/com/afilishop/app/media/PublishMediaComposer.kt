@@ -136,7 +136,8 @@ object PublishMediaComposer {
 
     private fun scaledPresentation(context: Context, uri: Uri): Presentation? {
         val dimensions = runCatching {
-            MediaMetadataRetriever().use { retriever ->
+            val retriever = MediaMetadataRetriever()
+            try {
                 retriever.setDataSource(context, uri)
                 val width = retriever
                     .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
@@ -146,6 +147,8 @@ object PublishMediaComposer {
                     ?.toIntOrNull()
                 if (width == null || height == null || width <= 0 || height <= 0) null
                 else width to height
+            } finally {
+                retriever.release()
             }
         }.getOrNull() ?: return null
 
