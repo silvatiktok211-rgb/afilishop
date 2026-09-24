@@ -53,7 +53,7 @@ class VideoUploadNotificationManager(context: Context) {
         notifications.notify(
             NOTIFICATION_ID,
             builder()
-                .setContentTitle("Vídeo recebido ✓")
+                .setContentTitle("Vídeo recebido")
                 .setContentText("Tudo certo. Sua publicação está pronta para aparecer no AfiliShop.")
                 .setProgress(0, 0, false)
                 .setOngoing(false)
