@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,19 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -34,10 +31,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.afilishop.app.R
 import com.afilishop.app.data.PromotionFailure
 import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.model.PromotionCampaign
@@ -46,12 +48,32 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private data class PromotionObjective(val id: String, val label: String, val detail: String)
+private data class PromotionObjective(
+    val id: String,
+    val label: String,
+    val detail: String,
+    val iconRes: Int,
+)
 
 private val promotionObjectives = listOf(
-    PromotionObjective("views", "Mais visualizações", "Levar o vídeo para mais pessoas no feed."),
-    PromotionObjective("profile", "Mais visitas ao perfil", "Priorizar pessoas com chance de conhecer seu perfil."),
-    PromotionObjective("product", "Mais cliques no produto", "Use em vídeos com produto vinculado."),
+    PromotionObjective(
+        "views",
+        "Mais visualizações",
+        "Levar o vídeo para mais pessoas no feed.",
+        R.drawable.promotion_views,
+    ),
+    PromotionObjective(
+        "profile",
+        "Mais visitas ao perfil",
+        "Priorizar pessoas com chance de conhecer seu perfil.",
+        R.drawable.promotion_audience,
+    ),
+    PromotionObjective(
+        "product",
+        "Mais cliques no produto",
+        "Use em vídeos com produto vinculado.",
+        R.drawable.promotion_clicks,
+    ),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,8 +133,15 @@ fun VideoPromotionSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.RocketLaunch, null, tint = MaterialTheme.colorScheme.primary)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PromotionArtIcon(
+                        drawableRes = R.drawable.promotion_rocket,
+                        contentDescription = "Impulsionar vídeo",
+                        size = 48.dp,
+                    )
                     Column {
                         Text(
                             "Impulsione seu vídeo",
@@ -181,7 +210,11 @@ fun VideoPromotionSheet(
                             Modifier.fillMaxWidth().padding(16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Default.Savings, null)
+                            PromotionArtIcon(
+                                drawableRes = R.drawable.promotion_coins,
+                                contentDescription = "Moedas",
+                                size = 44.dp,
+                            )
                             Column {
                                 Text("Moedas disponíveis", fontWeight = FontWeight.Bold)
                                 Text(
@@ -223,9 +256,20 @@ fun VideoPromotionSheet(
                                 selected = objective == option.id,
                                 onClick = { objective = option.id },
                                 label = {
-                                    Column(Modifier.padding(vertical = 3.dp)) {
-                                        Text(option.label, fontWeight = FontWeight.SemiBold)
-                                        Text(option.detail, style = MaterialTheme.typography.bodySmall)
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        PromotionArtIcon(
+                                            drawableRes = option.iconRes,
+                                            contentDescription = option.label,
+                                            size = 36.dp,
+                                        )
+                                        Column {
+                                            Text(option.label, fontWeight = FontWeight.SemiBold)
+                                            Text(option.detail, style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -236,7 +280,10 @@ fun VideoPromotionSheet(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("2. Público", fontWeight = FontWeight.Bold)
+                        PromotionSectionTitle(
+                            title = "2. Público",
+                            iconRes = R.drawable.promotion_audience,
+                        )
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -244,16 +291,24 @@ fun VideoPromotionSheet(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             ),
                         ) {
-                            Column(
-                                Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Automático • Recomendado", fontWeight = FontWeight.Bold)
-                                Text(
-                                    "O AfiliShop distribui o vídeo usando sinais do próprio feed, como interesse no conteúdo, interação e diversidade de criadores.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                PromotionArtIcon(
+                                    drawableRes = R.drawable.promotion_settings,
+                                    contentDescription = "Público automático",
+                                    size = 40.dp,
                                 )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Automático • Recomendado", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "O AfiliShop distribui o vídeo usando sinais do próprio feed, como interesse no conteúdo, interação e diversidade de criadores.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -261,7 +316,10 @@ fun VideoPromotionSheet(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("3. Orçamento", fontWeight = FontWeight.Bold)
+                        PromotionSectionTitle(
+                            title = "3. Orçamento",
+                            iconRes = R.drawable.promotion_coins,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             budgets.forEach { points ->
                                 FilterChip(
@@ -284,7 +342,10 @@ fun VideoPromotionSheet(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("4. Duração", fontWeight = FontWeight.Bold)
+                        PromotionSectionTitle(
+                            title = "4. Duração",
+                            iconRes = R.drawable.promotion_duration,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1, 3, 7).forEach { days ->
                                 FilterChip(
@@ -310,7 +371,10 @@ fun VideoPromotionSheet(
                             Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("5. Estimativa", fontWeight = FontWeight.ExtraBold)
+                            PromotionSectionTitle(
+                                title = "5. Estimativa",
+                                iconRes = R.drawable.promotion_sales,
+                            )
                             Text(
                                 "+$estimatedMin a +$estimatedMax visualizações qualificadas",
                                 style = MaterialTheme.typography.titleMedium,
@@ -359,7 +423,11 @@ fun VideoPromotionSheet(
                         if (sending) {
                             CircularProgressIndicator(strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.Campaign, null)
+                            PromotionArtIcon(
+                                drawableRes = R.drawable.promotion_rocket,
+                                contentDescription = "Impulsionar agora",
+                                size = 28.dp,
+                            )
                             Text(
                                 if (owner?.backendReady == false) {
                                     "Aguardando ativação do servidor"
@@ -399,21 +467,83 @@ private fun ActivePromotionCard(campaign: PromotionCampaign) {
                     if (campaign.durationDays == 1) "dia" else "dias",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PromotionMetric("Exibições", campaign.impressions)
-                PromotionMetric("Views", campaign.qualifiedViews)
+                PromotionMetric(
+                    label = "Exibições",
+                    value = campaign.impressions,
+                    iconRes = R.drawable.promotion_views,
+                )
+                PromotionMetric(
+                    label = "Views",
+                    value = campaign.qualifiedViews,
+                    iconRes = R.drawable.promotion_views,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PromotionMetric("Perfil", campaign.profileVisits)
-                PromotionMetric("Produto", campaign.productClicks)
+                PromotionMetric(
+                    label = "Perfil",
+                    value = campaign.profileVisits,
+                    iconRes = R.drawable.promotion_audience,
+                )
+                PromotionMetric(
+                    label = "Produto",
+                    value = campaign.productClicks,
+                    iconRes = R.drawable.promotion_clicks,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PromotionMetric(label: String, value: Long) {
-    Column {
-        Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.bodySmall)
+private fun PromotionMetric(
+    label: String,
+    value: Long,
+    iconRes: Int,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PromotionArtIcon(
+            drawableRes = iconRes,
+            contentDescription = label,
+            size = 30.dp,
+        )
+        Column {
+            Text(value.toString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
     }
+}
+
+@Composable
+private fun PromotionSectionTitle(
+    title: String,
+    iconRes: Int,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PromotionArtIcon(
+            drawableRes = iconRes,
+            contentDescription = title,
+            size = 30.dp,
+        )
+        Text(title, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PromotionArtIcon(
+    drawableRes: Int,
+    contentDescription: String,
+    size: Dp,
+) {
+    Image(
+        painter = painterResource(drawableRes),
+        contentDescription = contentDescription,
+        modifier = Modifier.size(size),
+        contentScale = ContentScale.Fit,
+    )
 }
