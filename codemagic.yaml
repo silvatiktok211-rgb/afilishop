@@ -220,6 +220,9 @@ workflows:
           test -f app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
           test -f app/src/main/java/com/afilishop/app/model/PromotionModels.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VideoBoostReferenceScreen.kt
+          test -s app/src/main/assets/promotion/promotion_header.webp
+          grep -q 'VideoBoostReferenceScreen(' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'Impulsione seu vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'Impulsionar vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideoFeedActionsSheet.kt
           grep -q 'native_create_point_video_promotion' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt

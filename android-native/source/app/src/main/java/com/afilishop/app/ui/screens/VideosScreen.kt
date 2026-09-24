@@ -735,7 +735,7 @@ private fun VideoFeedItem(
         )
     }
     if (showPromotion) {
-        VideoPromotionSheet(
+        VideoBoostReferenceScreen(
             videoId = video.id,
             onDismiss = { showPromotion = false },
             onPointsChanged = viewModel::loadPoints,
