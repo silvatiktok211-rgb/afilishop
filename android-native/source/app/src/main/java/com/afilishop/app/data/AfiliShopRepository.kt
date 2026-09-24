@@ -1119,7 +1119,7 @@ class AfiliShopRepository(context: Context) {
         if (target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) return null
 
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
-            .getOrDefault(ContentType.Video.Any)
+            .getOrDefault(ContentType.Application.OctetStream)
         val upload = client.put(target.uploadUrl) {
             timeout {
                 requestTimeoutMillis = 10 * 60_000
