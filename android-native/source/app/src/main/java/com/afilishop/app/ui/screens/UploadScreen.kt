@@ -101,7 +101,7 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay
 
-private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
+private const val MAX_VIDEO_BYTES = 40L * 1024L * 1024L
 private val PublishOrange = Color(0xFFFF6A00)
 private val PublishSurface = Color(0xFF16181D)
 
@@ -1161,7 +1161,7 @@ private fun validateVideo(resolver: ContentResolver, uri: Uri): String? {
         val index = cursor.getColumnIndex(OpenableColumns.SIZE)
         if (index >= 0 && cursor.moveToFirst()) cursor.getLong(index) else null
     }
-    if (size != null && size > MAX_VIDEO_BYTES) return "O vídeo pode ter no máximo 500 MB."
+    if (size != null && size > MAX_VIDEO_BYTES) return "O vídeo pode ter no máximo 40 MB."
     return null
 }
 
