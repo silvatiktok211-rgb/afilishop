@@ -59,6 +59,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -131,7 +132,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 
-private const val MAX_VIDEO_BYTES = 500L * 1024L * 1024L
+private const val MAX_SOURCE_VIDEO_BYTES = 500L * 1024L * 1024L
+private const val MAX_UPLOAD_VIDEO_BYTES = 40L * 1024L * 1024L
 private val PublishOrange = Color(0xFFFF6A00)
 private val PublishSurface = Color(0xFF16181D)
 
@@ -355,7 +357,7 @@ fun UploadScreen(
         externalCapturePath = null
         externalCameraActive = false
         if (success && file != null && file.exists() && file.length() > 0L) {
-            if (mimeType.startsWith("video/") && file.length() > MAX_VIDEO_BYTES) {
+            if (mimeType.startsWith("video/") && file.length() > MAX_SOURCE_VIDEO_BYTES) {
                 deleteOwnedDraftFile(Uri.fromFile(file))
                 localMessage = "O vídeo ultrapassa o limite de 500 MB. Grave um vídeo menor."
             } else useDraft(Uri.fromFile(file), mimeType)
@@ -381,7 +383,7 @@ fun UploadScreen(
                 types.all { it.startsWith("image/") } -> importPhotos(uris, append = false)
                 uris.size == 1 && types.first().startsWith("video/") -> {
                     val uri = uris.first()
-                    val error = validateVideo(context.contentResolver, uri)
+                    val error = validateSourceVideo(context.contentResolver, uri)
                     if (error == null) useDraft(uri, types.first())
                     else localMessage = error
                 }
@@ -859,6 +861,7 @@ fun UploadScreen(
                 onAcceptedGuidelines = { acceptedGuidelines = it },
                 message = localMessage ?: state.publishMessage,
                 busy = processingMedia || state.isUploading || waitingForVideoUpload || publishingPost,
+                uploadProgress = if (state.isUploading) state.uploadProgress else null,
                 publishing = publishingPost,
                 onBack = { stage = PublishStage.PREVIEW },
                 onRemove = { clearLocalDraft() },
@@ -910,7 +913,7 @@ fun UploadScreen(
                             )
                             if (uploadError == null) {
                                 waitingForVideoUpload = true
-                                localMessage = null
+                                localMessage = "Estamos recebendo seu vídeo…"
                             } else {
                                 deleteOwnedDraftFile(finalUri)
                                 localMessage = uploadError
@@ -1514,6 +1517,7 @@ private fun DetailsStage(
     onAcceptedGuidelines: (Boolean) -> Unit,
     message: String?,
     busy: Boolean,
+    uploadProgress: Int?,
     publishing: Boolean,
     onBack: () -> Unit,
     onRemove: () -> Unit,
@@ -1675,6 +1679,26 @@ private fun DetailsStage(
             }
 
             message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            uploadProgress?.let { progress ->
+                val safeProgress = progress.coerceIn(0, 100)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Estamos recebendo seu vídeo", fontWeight = FontWeight.Bold)
+                        Text(
+                            "$safeProgress%",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { safeProgress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             Spacer(Modifier.weight(1f))
 
             if (busy && !publishing) {
@@ -1704,7 +1728,12 @@ private fun DetailsStage(
                     Icon(Icons.Default.Send, null)
                 }
                 Text(
-                    if (publishing) "Publicando…" else if (busy) "Preparando…" else "Publicar agora",
+                    when {
+                        publishing -> "Publicando…"
+                        uploadProgress != null -> "Enviando ${uploadProgress.coerceIn(0, 100)}%"
+                        busy -> "Preparando…"
+                        else -> "Publicar agora"
+                    },
                     modifier = Modifier.padding(start = 8.dp),
                     fontWeight = FontWeight.Black,
                 )
@@ -1755,14 +1784,37 @@ private fun resolvePickedMediaType(resolver: ContentResolver, uri: Uri): String 
     return reported
 }
 
-private fun validateVideo(resolver: ContentResolver, uri: Uri): String? {
-    val size = if (uri.scheme == "file") uri.path?.let { File(it).length() } else runCatching {
+private fun videoSize(resolver: ContentResolver, uri: Uri): Long? {
+    if (uri.scheme == "file") {
+        return uri.path?.let(::File)?.length()?.takeIf { it >= 0 }
+    }
+    val queried = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (index >= 0 && cursor.moveToFirst()) cursor.getLong(index) else null
+            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getLong(index).takeIf { it >= 0 } else null
         }
     }.getOrNull()
-    if (size != null && size > MAX_VIDEO_BYTES) return "O vídeo pode ter no máximo 500 MB."
+    if (queried != null) return queried
+    return runCatching {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+            descriptor.length.takeIf { it >= 0 }
+        }
+    }.getOrNull()
+}
+
+private fun validateSourceVideo(resolver: ContentResolver, uri: Uri): String? {
+    val size = videoSize(resolver, uri)
+    if (size != null && size > MAX_SOURCE_VIDEO_BYTES) {
+        return "Escolha um vídeo de até 500 MB. O AfiliShop vai otimizar antes do envio."
+    }
+    return null
+}
+
+private fun validateUploadVideo(resolver: ContentResolver, uri: Uri): String? {
+    val size = videoSize(resolver, uri)
+    if (size != null && size > MAX_UPLOAD_VIDEO_BYTES) {
+        return "Não foi possível reduzir este vídeo abaixo de 40 MB. Tente um vídeo mais curto."
+    }
     return null
 }
 
@@ -1773,7 +1825,7 @@ private fun prepareVideoUpload(
     viewModel: AfiliShopViewModel,
     photoFrames: List<Uri> = emptyList(),
 ): String? {
-    val validation = validateVideo(resolver, uri)
+    val validation = validateUploadVideo(resolver, uri)
     if (validation != null) return validation
     if (userId != viewModel.uiState.value.user?.id) return "Entre novamente para publicar."
 

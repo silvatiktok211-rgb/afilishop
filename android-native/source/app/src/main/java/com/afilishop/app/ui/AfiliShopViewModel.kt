@@ -111,6 +111,7 @@ data class AfiliShopUiState(
     val uploadedImageUrl: String? = null,
     val uploadedImagePath: String? = null,
     val isUploading: Boolean = false,
+    val uploadProgress: Int = 0,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
@@ -1607,28 +1608,59 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
             val thisJob = coroutineContext[Job]
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isUploading = true,
+                    uploadProgress = 0,
+                    uploadUrl = null,
+                    publishMessage = null,
+                )
+            }
             try {
-                val url = repository.uploadObject(bucket, path, uri, contentType)
-                _uiState.update {
-                    it.copy(
-                        isUploading = false,
-                        uploadUrl = url,
-                        uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
-                        uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
-                        uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
-                        uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
-                        publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
-                    )
+                val url = repository.uploadObject(bucket, path, uri, contentType) { progress ->
+                    if (mediaUploadJob === thisJob) {
+                        _uiState.update { state ->
+                            state.copy(uploadProgress = progress.coerceIn(0, 100))
+                        }
+                    }
+                }
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = if (url != null) 100 else 0,
+                            uploadUrl = url,
+                            uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
+                            uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
+                            uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
+                            uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
+                            publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
-                if (mediaUploadJob === thisJob) _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                repository.cancelVideoUploadNotification()
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = 0,
+                            uploadUrl = null,
+                            publishMessage = "Envio cancelado.",
+                        )
+                    }
                 }
                 throw cancelled
             } catch (_: Exception) {
-                if (mediaUploadJob === thisJob) _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Não foi possível enviar esta mídia.")
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = 0,
+                            uploadUrl = null,
+                            publishMessage = "Não foi possível enviar esta mídia.",
+                        )
+                    }
                 }
             } finally {
                 deleteTransientPublishFile(uri)
@@ -1694,8 +1726,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         mediaUploadJob = null
         activeUploadTarget = null
+        repository.cancelVideoUploadNotification()
         _uiState.update {
-            it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+            it.copy(
+                isUploading = false,
+                uploadProgress = 0,
+                uploadUrl = null,
+                publishMessage = "Envio cancelado.",
+            )
         }
         target?.let { (bucket, path) ->
             viewModelScope.launch { repository.deleteStorageObject(bucket, path) }

@@ -222,6 +222,13 @@ workflows:
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoBoostReferenceScreen.kt
           test -s app/src/main/assets/promotion/promotion_header.webp
+          test -f app/src/main/java/com/afilishop/app/notifications/VideoUploadNotificationManager.kt
+          grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'uploadVideoToR2' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'uploadProgress' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          grep -q 'COMPRESSION_TRIGGER_BYTES' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
+          grep -q 'TARGET_VIDEO_BITRATE' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
+          grep -q 'MAX_UPLOAD_VIDEO_BYTES' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
           grep -q 'VideoBoostReferenceScreen(' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'Impulsione seu vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'Impulsionar vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideoFeedActionsSheet.kt
@@ -295,7 +302,14 @@ workflows:
       - name: Lint Android
         script: |
           set -euo pipefail
-          ./gradlew --no-daemon lintDebug --stacktrace
+          if ! ./gradlew --no-daemon lintDebug --stacktrace; then
+            echo "===== Android Lint diagnostics ====="
+            find app/build/reports -maxdepth 2 -type f -name 'lint-results-debug*' -print || true
+            if [ -f app/build/reports/lint-results-debug.txt ]; then
+              cat app/build/reports/lint-results-debug.txt
+            fi
+            exit 1
+          fi
 
       - name: Compilar APK debug e preview
         script: |
