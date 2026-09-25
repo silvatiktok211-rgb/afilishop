@@ -89,6 +89,24 @@ const MONETIZATION_DEFINITIONS = [
     min: 1,
     max: 1000000,
   },
+  {
+    key: "video_watch_reward_points",
+    label: "Moedas por vídeo assistido",
+    description: "Quantidade de moedas creditadas quando uma visualização de vídeo é recompensada.",
+    defaultValue: 1,
+    valueType: "integer",
+    min: 1,
+    max: 1000,
+  },
+  {
+    key: "video_watch_daily_cap",
+    label: "Limite diário de recompensas",
+    description: "Quantidade máxima de vídeos recompensados por usuário a cada dia.",
+    defaultValue: 20,
+    valueType: "integer",
+    min: 1,
+    max: 10000,
+  },
 ] as const;
 
 const numericSettingValue = (value: unknown, fallback: number) => {

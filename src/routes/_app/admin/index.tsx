@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, Suspense, useRef } from "react";
-import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut, Crown, Bot, Gift } from "lucide-react";
+import { Plus, Edit, Trash2, FolderTree, ImageIcon, Bell, Users, Image as BannerIcon, BarChart3, TrendingUp, MousePointer2, Settings as SettingsIcon, Type, Megaphone, Link as LinkIcon, Sparkles, LogOut, Crown, Bot, Gift, CircleDollarSign } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -213,6 +213,13 @@ function AdminDashboard() {
           </div>
           <p className="font-bold">Planos Premium</p>
           <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Solicitações e Slots</p>
+        </Link>
+        <Link to="/admin/monetizacao" className="group p-4 rounded-2xl border-2 border-orange-400/60 bg-gradient-to-br from-zinc-950 to-zinc-900 text-white hover:border-orange-400 transition-all shadow-md">
+          <div className="h-10 w-10 rounded-xl bg-orange-500/15 text-orange-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <CircleDollarSign className="h-6 w-6" />
+          </div>
+          <p className="font-bold">Monetização</p>
+          <p className="text-[10px] text-zinc-400 uppercase font-bold tracking-wider">Preços, receitas e anúncios</p>
         </Link>
         <Link to="/admin/integracoes/ml" className="group p-4 rounded-2xl border-2 border-yellow-400 bg-gradient-to-br from-yellow-100 to-amber-50 hover:border-yellow-600 transition-all shadow-md">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-yellow-500 to-amber-500 text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
