@@ -142,7 +142,7 @@ class VipAssistantRepository(context: Context) {
             socketTimeoutMillis = 45_000
         }
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
+            json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false; coerceInputValues = true })
         }
         expectSuccess = false
     }
