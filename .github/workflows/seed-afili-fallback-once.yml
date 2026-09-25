@@ -1,0 +1,68 @@
+name: Recover AfiliShop Android bootstrap fallback once
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/seed-afili-fallback-once.yml
+
+permissions:
+  contents: write
+
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout target feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/smart-app-safe-2026-09-19
+          fetch-depth: 1
+
+      - name: Download private validated APK and extract bootstrap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=/tmp/AfiliShop-Final-v1.4.10.apk
+          target=android-native/source/app/src/main/assets/afilishop_bootstrap.fallback.json
+          mkdir -p "$(dirname "$target")"
+          gh release download android-native-v1.4.10 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'AfiliShop-Final-v1.4.10.apk' \
+            --output "$apk" \
+            --clobber
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          apk = pathlib.Path('/tmp/AfiliShop-Final-v1.4.10.apk')
+          target = pathlib.Path('android-native/source/app/src/main/assets/afilishop_bootstrap.fallback.json')
+          with zipfile.ZipFile(apk) as z:
+              raw = z.read('assets/afilishop_bootstrap.json')
+          data = json.loads(raw)
+          required = {
+              'products': 300, 'categories': 20, 'banners': 1,
+              'premiumProducts': 10, 'videos': 1, 'profiles': 1,
+              'plans': 1, 'planFeatures': 1,
+          }
+          for key, minimum in required.items():
+              rows = data.get(key)
+              if not isinstance(rows, list) or len(rows) < minimum:
+                  raise SystemExit(f'bad fallback {key}: {len(rows) if isinstance(rows, list) else "missing"}')
+          target.write_bytes(raw)
+          print('Recovered:', len(data['products']), 'products,', len(data['videos']), 'videos,', len(data['profiles']), 'profiles')
+          PY
+
+      - name: Commit recovered fallback only to feature branch
+        run: |
+          set -euo pipefail
+          target=android-native/source/app/src/main/assets/afilishop_bootstrap.fallback.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$target"
+          if git diff --cached --quiet; then
+            echo 'Fallback already matches validated APK.'
+            exit 0
+          fi
+          git commit -m 'chore(android): pin validated bootstrap fallback'
+          git push origin HEAD:feat/smart-app-safe-2026-09-19
