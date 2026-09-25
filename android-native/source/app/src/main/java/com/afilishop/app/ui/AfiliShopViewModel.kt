@@ -26,6 +26,7 @@ import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
 import com.afilishop.app.model.CommercialAccountApplication
+import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
@@ -115,8 +116,12 @@ data class AfiliShopUiState(
     val uploadProgress: Int = 0,
     val billingMessage: String? = null,
     val commercialAccount: CommercialAccountApplication? = null,
+    val commercialDocuments: List<CommercialAccountDocument> = emptyList(),
     val isCommercialAccountLoading: Boolean = false,
+    val isCommercialDocumentUploading: Boolean = false,
     val commercialAccountMessage: String? = null,
+    val commercialDocumentOpenUrl: String? = null,
+    val commercialDocumentOpenContentType: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
@@ -1657,13 +1662,86 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isCommercialAccountLoading = true) }
-            val account = repository.loadCommercialAccount(userId)
+            val (account, documents) = coroutineScope {
+                val accountRequest = async { repository.loadCommercialAccount(userId) }
+                val documentsRequest = async { repository.loadCommercialDocuments(userId) }
+                accountRequest.await() to documentsRequest.await()
+            }
             _uiState.update {
                 it.copy(
                     commercialAccount = account,
+                    commercialDocuments = documents,
                     isCommercialAccountLoading = false,
                 )
             }
+        }
+    }
+
+    fun uploadCommercialDocument(
+        kind: String,
+        uri: Uri,
+        fileName: String,
+        contentType: String,
+        sizeBytes: Long,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialDocumentUploading = true,
+                    commercialAccountMessage = "Enviando documento…",
+                )
+            }
+            repository.uploadCommercialDocument(
+                kind = kind,
+                contentUri = uri,
+                fileName = fileName,
+                contentType = contentType,
+                sizeBytes = sizeBytes,
+            ).onSuccess {
+                val userId = _uiState.value.user?.id
+                val documents = userId?.let { repository.loadCommercialDocuments(it) }.orEmpty()
+                _uiState.update {
+                    it.copy(
+                        commercialDocuments = documents,
+                        isCommercialDocumentUploading = false,
+                        commercialAccountMessage = "Documento enviado com segurança.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialDocumentUploading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível enviar o documento.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCommercialDocument(document: CommercialAccountDocument) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(commercialAccountMessage = "Abrindo documento…") }
+            val signedUrl = repository.createCommercialDocumentSignedUrl(document.storagePath)
+            _uiState.update {
+                it.copy(
+                    commercialDocumentOpenUrl = signedUrl,
+                    commercialDocumentOpenContentType = if (signedUrl == null) null else document.contentType,
+                    commercialAccountMessage = if (signedUrl == null) {
+                        "Não foi possível abrir este documento."
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    fun clearCommercialDocumentOpenRequest() {
+        _uiState.update {
+            it.copy(
+                commercialDocumentOpenUrl = null,
+                commercialDocumentOpenContentType = null,
+            )
         }
     }
 
@@ -1688,9 +1766,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 website = website,
                 segment = segment,
             ).onSuccess { account ->
+                val documents = repository.loadCommercialDocuments(account.userId)
                 _uiState.update {
                     it.copy(
                         commercialAccount = account,
+                        commercialDocuments = documents,
                         isCommercialAccountLoading = false,
                         commercialAccountMessage = "Solicitação enviada para o painel administrativo.",
                     )

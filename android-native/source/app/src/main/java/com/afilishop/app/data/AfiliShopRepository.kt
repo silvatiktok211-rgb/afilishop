@@ -28,6 +28,7 @@ import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AdminStats
 import com.afilishop.app.model.AdminUser
 import com.afilishop.app.model.CommercialAccountApplication
+import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.AuthUserUpdateRequest
 import com.afilishop.app.model.FavoriteRow
 import com.afilishop.app.model.FollowPayload
@@ -109,6 +110,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.UUID
 
 data class HomeLoadResult(
     val home: HomePayload,
@@ -1111,6 +1113,159 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull()
     }
 
+    suspend fun loadCommercialDocuments(userId: String): List<CommercialAccountDocument> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<CommercialAccountDocument>(
+                "commercial_account_documents",
+                mapOf(
+                    "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                    "user_id" to "eq.$userId",
+                    "order" to "created_at.asc",
+                    "limit" to "20",
+                ),
+            )
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun uploadCommercialDocument(
+        kind: String,
+        contentUri: Uri,
+        fileName: String,
+        contentType: String,
+        sizeBytes: Long,
+    ): Result<CommercialAccountDocument> = runCatching {
+        val userId = session?.user?.id ?: error("Faça login para enviar os documentos.")
+        val safeKind = kind.takeIf {
+            it in setOf("responsible_id", "activity_proof", "address_proof")
+        } ?: error("Tipo de documento inválido.")
+        val normalizedType = contentType.lowercase()
+        if (normalizedType !in setOf(
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "application/pdf",
+            )
+        ) {
+            error("Formato inválido. Envie PDF, JPG, PNG ou WebP.")
+        }
+        if (sizeBytes <= 0L || sizeBytes > 10L * 1024L * 1024L) {
+            error("O documento deve ter no máximo 10 MB.")
+        }
+
+        val previous = loadCommercialDocuments(userId).firstOrNull { it.kind == safeKind }
+        val extension = when (normalizedType) {
+            "application/pdf" -> "pdf"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val storagePath = "$userId/$safeKind-${UUID.randomUUID()}.$extension"
+        val uploaded = uploadPrivateObject(
+            bucket = "commercial-documents",
+            path = storagePath,
+            contentUri = contentUri,
+            contentType = normalizedType,
+            maxBytes = 10L * 1024L * 1024L,
+        )
+        if (!uploaded) error("Não foi possível enviar o documento.")
+
+        val safeFileName = fileName.trim().take(180).ifBlank { "$safeKind.$extension" }
+        val metadataSaved = postTable(
+            "commercial_account_documents",
+            JsonObject(
+                mapOf(
+                    "user_id" to JsonPrimitive(userId),
+                    "kind" to JsonPrimitive(safeKind),
+                    "storage_path" to JsonPrimitive(storagePath),
+                    "file_name" to JsonPrimitive(safeFileName),
+                    "content_type" to JsonPrimitive(normalizedType),
+                    "size_bytes" to JsonPrimitive(sizeBytes),
+                ),
+            ),
+            onConflict = "user_id,kind",
+        )
+        if (!metadataSaved) {
+            deleteStorageObject("commercial-documents", storagePath)
+            error("Não foi possível registrar o documento.")
+        }
+
+        previous?.storagePath
+            ?.takeIf { it.isNotBlank() && it != storagePath }
+            ?.let { oldPath ->
+                runCatching { deleteStorageObject("commercial-documents", oldPath) }
+            }
+
+        loadCommercialDocuments(userId)
+            .firstOrNull { it.kind == safeKind }
+            ?: error("Documento enviado, mas não foi possível sincronizar o cadastro.")
+    }
+
+    suspend fun createCommercialDocumentSignedUrl(storagePath: String): String? {
+        if (!configured || storagePath.isBlank()) return null
+        val token = session?.accessToken ?: return null
+        return runCatching {
+            val response = client.post(
+                "$supabaseUrl/storage/v1/object/sign/commercial-documents/$storagePath",
+            ) {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(JsonObject(mapOf("expiresIn" to JsonPrimitive(600))))
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            val payload = response.body<JsonObject>()
+            val signed = payload["signedURL"]?.contentOrNull
+                ?: payload["signedUrl"]?.contentOrNull
+                ?: return@runCatching null
+            if (signed.startsWith("http://") || signed.startsWith("https://")) {
+                signed
+            } else {
+                "$supabaseUrl/storage/v1$signed"
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun uploadPrivateObject(
+        bucket: String,
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        maxBytes: Long,
+    ): Boolean {
+        val token = session?.accessToken ?: return false
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it >= 0L } }
+        }.getOrNull() ?: return false
+        if (objectLength <= 0L || objectLength > maxBytes) return false
+
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+        val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("x-upsert", "false")
+            timeout {
+                requestTimeoutMillis = 2 * 60_000
+                socketTimeoutMillis = 2 * 60_000
+            }
+            setBody(
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = resolvedContentType
+                    override val contentLength: Long = objectLength
+
+                    override fun readFrom(): ByteReadChannel {
+                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                            ?: error("Não foi possível abrir o documento selecionado.")
+                        return stream.toByteReadChannel()
+                    }
+                },
+            )
+        }
+        return response.status.value in 200..299
+    }
+
     suspend fun submitCommercialAccount(
         accountType: String,
         companyName: String,
@@ -1258,6 +1413,18 @@ class AfiliShopRepository(context: Context) {
                     )
                 }.getOrElse { emptyList() }
             }
+            val commercialDocumentsDeferred = async {
+                runCatching {
+                    getTable<CommercialAccountDocument>(
+                        "commercial_account_documents",
+                        mapOf(
+                            "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                            "order" to "created_at.asc",
+                            "limit" to "1000",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
 
             val users = usersDeferred.await()
             val settings = settingsDeferred.await().associateBy {
@@ -1304,6 +1471,7 @@ class AfiliShopRepository(context: Context) {
                             }
                         }.thenByDescending { it.createdAt.orEmpty() },
                     ),
+                commercialDocuments = commercialDocumentsDeferred.await(),
                 monetization = listOf(
                     setting("premium_extra_slot_price", "Slot extra VIP", "Preço unitário de um slot adicional de produto.", 4.90),
                     setting("vip_extra_search_price", "Busca extra da IA VIP", "Preço de cada busca adicional da IA.", 3.00),
@@ -1418,6 +1586,33 @@ class AfiliShopRepository(context: Context) {
             }
             "approve_commercial_account" -> {
                 val targetUserId = request.userId ?: return false
+                val pendingRequest = runCatching {
+                    getTable<JsonObject>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,status",
+                            "user_id" to "eq.$targetUserId",
+                            "status" to "eq.pending",
+                            "limit" to "1",
+                        ),
+                    ).isNotEmpty()
+                }.getOrDefault(false)
+                if (!pendingRequest) return false
+
+                val requiredDocuments = runCatching {
+                    getTable<CommercialAccountDocument>(
+                        "commercial_account_documents",
+                        mapOf(
+                            "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                            "user_id" to "eq.$targetUserId",
+                            "kind" to "in.(responsible_id,activity_proof)",
+                            "limit" to "10",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+                val kinds = requiredDocuments.map { it.kind }.toSet()
+                if (!kinds.containsAll(setOf("responsible_id", "activity_proof"))) return false
+
                 val saved = patchTable(
                     "commercial_accounts",
                     JsonObject(
@@ -1428,7 +1623,10 @@ class AfiliShopRepository(context: Context) {
                             "review_note" to JsonPrimitive(request.reviewNote ?: ""),
                         ),
                     ),
-                    mapOf("user_id" to "eq.$targetUserId"),
+                    mapOf(
+                        "user_id" to "eq.$targetUserId",
+                        "status" to "eq.pending",
+                    ),
                 )
                 if (saved) {
                     runCatching {
@@ -1451,6 +1649,19 @@ class AfiliShopRepository(context: Context) {
             }
             "reject_commercial_account" -> {
                 val targetUserId = request.userId ?: return false
+                val pendingRequest = runCatching {
+                    getTable<JsonObject>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,status",
+                            "user_id" to "eq.$targetUserId",
+                            "status" to "eq.pending",
+                            "limit" to "1",
+                        ),
+                    ).isNotEmpty()
+                }.getOrDefault(false)
+                if (!pendingRequest) return false
+
                 val note = request.reviewNote ?: "Solicitação não aprovada. Revise os dados e envie novamente."
                 val saved = patchTable(
                     "commercial_accounts",
@@ -1462,7 +1673,10 @@ class AfiliShopRepository(context: Context) {
                             "review_note" to JsonPrimitive(note),
                         ),
                     ),
-                    mapOf("user_id" to "eq.$targetUserId"),
+                    mapOf(
+                        "user_id" to "eq.$targetUserId",
+                        "status" to "eq.pending",
+                    ),
                 )
                 if (saved) {
                     runCatching {

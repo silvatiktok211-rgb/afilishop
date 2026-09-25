@@ -2,6 +2,10 @@ package com.afilishop.app.ui.screens
 
 import android.app.Activity
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.R
 import com.afilishop.app.data.PlayBillingManager
 import com.afilishop.app.data.PlayBillingSkus
+import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.SitePresentation
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
@@ -302,8 +307,11 @@ fun CommercialAccountScreen(
                 CommercialPage.FORM -> CommercialApplicationForm(
                     modifier = Modifier.padding(inner),
                     initial = application,
+                    documents = state.commercialDocuments,
                     submitting = state.isCommercialAccountLoading,
+                    documentUploading = state.isCommercialDocumentUploading,
                     message = state.commercialAccountMessage,
+                    onUploadDocument = viewModel::uploadCommercialDocument,
                     onSubmit = { submitted ->
                         application = submitted
                         viewModel.submitCommercialAccount(
@@ -602,8 +610,11 @@ private fun CommercialBenefit(
 private fun CommercialApplicationForm(
     modifier: Modifier,
     initial: CommercialApplication,
+    documents: List<CommercialAccountDocument>,
     submitting: Boolean,
+    documentUploading: Boolean,
     message: String?,
+    onUploadDocument: (String, Uri, String, String, Long) -> Unit,
     onSubmit: (CommercialApplication) -> Unit,
 ) {
     var accountType by rememberSaveable { mutableStateOf(initial.accountType) }
@@ -611,6 +622,85 @@ private fun CommercialApplicationForm(
     var cnpj by rememberSaveable { mutableStateOf(initial.cnpj) }
     var website by rememberSaveable { mutableStateOf(initial.website) }
     var segment by rememberSaveable { mutableStateOf(initial.segment) }
+    val context = LocalContext.current
+    var pendingDocumentKind by remember { mutableStateOf<String?>(null) }
+    var uploadingDocumentKind by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(documentUploading) {
+        if (!documentUploading) uploadingDocumentKind = null
+    }
+
+    val responsibleDocument = documents.firstOrNull { it.kind == "responsible_id" }
+    val activityDocument = documents.firstOrNull { it.kind == "activity_proof" }
+    val addressDocument = documents.firstOrNull { it.kind == "address_proof" }
+    val requiredDocumentsReady = responsibleDocument != null && activityDocument != null
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val kind = pendingDocumentKind
+        pendingDocumentKind = null
+        if (uri == null || kind == null) return@rememberLauncherForActivityResult
+        uploadingDocumentKind = kind
+
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+
+        var fileName = "documento"
+        var sizeBytes = 0L
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                        fileName = cursor.getString(nameIndex)
+                    }
+                    if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                        sizeBytes = cursor.getLong(sizeIndex)
+                    }
+                }
+            }
+        }
+        if (sizeBytes <= 0L) {
+            sizeBytes = runCatching {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")
+                    ?.use { descriptor -> descriptor.length.coerceAtLeast(0L) }
+            }.getOrNull() ?: 0L
+        }
+        val contentType = context.contentResolver.getType(uri)
+            ?: when (fileName.substringAfterLast('.', "").lowercase()) {
+                "pdf" -> "application/pdf"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
+
+        onUploadDocument(kind, uri, fileName, contentType, sizeBytes)
+    }
+
+    fun pickDocument(kind: String) {
+        if (documentUploading) return
+        pendingDocumentKind = kind
+        documentPicker.launch(
+            arrayOf(
+                "application/pdf",
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+            ),
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Color.Black),
@@ -681,6 +771,49 @@ private fun CommercialApplicationForm(
             )
         }
         item {
+            Text(
+                "Documentos para análise",
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                "PDF, JPG, PNG ou WebP • até 10 MB por arquivo. Os documentos ficam privados e só podem ser vistos por você e pela administração.",
+                color = CommercialMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        item {
+            CommercialDocumentUploadCard(
+                title = "Documento do responsável",
+                subtitle = "RG, CNH ou documento oficial com foto",
+                required = true,
+                document = responsibleDocument,
+                uploading = documentUploading && uploadingDocumentKind == "responsible_id",
+                onClick = { pickDocument("responsible_id") },
+            )
+        }
+        item {
+            CommercialDocumentUploadCard(
+                title = "Comprovante da empresa/atividade",
+                subtitle = "Cartão CNPJ, contrato social, MEI ou comprovante da atividade",
+                required = true,
+                document = activityDocument,
+                uploading = documentUploading && uploadingDocumentKind == "activity_proof",
+                onClick = { pickDocument("activity_proof") },
+            )
+        }
+        item {
+            CommercialDocumentUploadCard(
+                title = "Comprovante de endereço",
+                subtitle = "Opcional • conta ou documento recente",
+                required = false,
+                document = addressDocument,
+                uploading = documentUploading && uploadingDocumentKind == "address_proof",
+                onClick = { pickDocument("address_proof") },
+            )
+        }
+        item {
             Surface(
                 color = CommercialSurfaceAlt,
                 shape = RoundedCornerShape(16.dp),
@@ -689,12 +822,21 @@ private fun CommercialApplicationForm(
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Default.Info, null, tint = CommercialOrange, modifier = Modifier.size(20.dp))
                     Text(
-                        "A solicitação passa por análise. A conta só recebe acesso aos anúncios após aprovação.",
+                        "A solicitação e os documentos vão para Análise de empresas no painel ADM. A conta só segue para pagamento após aprovação.",
                         color = CommercialMuted,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(start = 10.dp),
                     )
                 }
+            }
+        }
+        if (!requiredDocumentsReady) {
+            item {
+                Text(
+                    "Envie o documento do responsável e o comprovante da empresa/atividade para liberar o envio para análise.",
+                    color = CommercialOrange,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         item {
@@ -712,7 +854,11 @@ private fun CommercialApplicationForm(
                         ),
                     )
                 },
-                enabled = !submitting && companyName.isNotBlank() && segment.isNotBlank(),
+                enabled = !submitting &&
+                    !documentUploading &&
+                    companyName.isNotBlank() &&
+                    segment.isNotBlank() &&
+                    requiredDocumentsReady,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
@@ -737,6 +883,81 @@ private fun CommercialApplicationForm(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CommercialDocumentUploadCard(
+    title: String,
+    subtitle: String,
+    required: Boolean,
+    document: CommercialAccountDocument?,
+    uploading: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !uploading, onClick = onClick)
+            .border(
+                width = 1.dp,
+                color = if (document != null) CommercialGreen.copy(alpha = 0.65f) else Color(0xFF333333),
+                shape = RoundedCornerShape(16.dp),
+            ),
+        color = CommercialSurface,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(
+                        if (document != null) CommercialGreen.copy(alpha = 0.10f)
+                        else CommercialOrange.copy(alpha = 0.10f),
+                        RoundedCornerShape(13.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (document != null) Icons.Default.Check else Icons.Default.Description,
+                    contentDescription = null,
+                    tint = if (document != null) CommercialGreen else CommercialOrange,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+                    if (required) {
+                        Text(
+                            "  obrigatório",
+                            color = CommercialOrange,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+                Text(
+                    when {
+                        uploading -> "Enviando com segurança…"
+                        document != null -> document.fileName
+                        else -> subtitle
+                    },
+                    color = if (document != null) Color(0xFFB9EFD5) else CommercialMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                if (document != null) "Trocar" else "Enviar",
+                color = CommercialOrange,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }
@@ -818,9 +1039,10 @@ private fun CommercialPending(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             TimelineStep(true, "Solicitação enviada", application.requestedAt.ifBlank { "Agora" })
-            TimelineStep(true, "Em análise", "Nossa equipe está verificando suas informações.")
-            TimelineStep(false, "Aprovar conta", "Aguardando revisão.")
-            TimelineStep(false, "Conta comercial ativada", "O painel será liberado após aprovação.")
+            TimelineStep(true, "Documentos recebidos", "O cadastro entrou na fila Análise de empresas.")
+            TimelineStep(false, "Revisão do administrador", "Dados e documentos serão aprovados ou negados.")
+            TimelineStep(false, "Pagamento Google Play", "Liberado somente depois da aprovação.")
+            TimelineStep(false, "Conta comercial ativada", "O painel e os anúncios são liberados após o pagamento confirmado.")
         }
 
         Spacer(Modifier.weight(1f))

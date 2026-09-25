@@ -240,6 +240,11 @@ workflows:
           grep -q 'Solicitações de conta comercial' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
           grep -q 'Assinar pela Google Play' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'R.drawable.commercial_bag_growth' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Documentos para análise' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Análise de empresas' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'commercial_account_documents' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'commercial_required_documents_missing' ../../src/routes/api/mobile/admin.ts
+          test -f ../../supabase/migrations/20260925003000_company_analysis_documents.sql
           test -s app/src/main/res/drawable-nodpi/commercial_bag_growth.webp
           test -f ../../src/lib/srv/commercial-billing-core.ts
           test -f ../../src/routes/api/mobile/commercial/billing/activate.ts

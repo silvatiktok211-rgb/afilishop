@@ -375,6 +375,19 @@ data class AdminMonetizationSetting(
 )
 
 @Serializable
+data class CommercialAccountDocument(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val kind: String,
+    @SerialName("storage_path") val storagePath: String,
+    @SerialName("file_name") val fileName: String,
+    @SerialName("content_type") val contentType: String,
+    @SerialName("size_bytes") val sizeBytes: Long = 0L,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
 data class CommercialAccountApplication(
     @SerialName("user_id") val userId: String,
     @SerialName("account_type") val accountType: String = "Empresa / Loja",
@@ -403,6 +416,7 @@ data class AdminResponse(
     val plans: List<SubscriptionPlan> = emptyList(),
     val monetization: List<AdminMonetizationSetting> = emptyList(),
     val commercialAccounts: List<CommercialAccountApplication> = emptyList(),
+    val commercialDocuments: List<CommercialAccountDocument> = emptyList(),
 )
 
 @Serializable

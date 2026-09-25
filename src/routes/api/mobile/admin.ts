@@ -188,7 +188,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
         if (!auth) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const adminDb = supabaseAdmin as any;
-        const [products, videos, profiles, banners, notifications, lives, plans, pricingRows, commercialAccounts] = await Promise.all([
+        const [products, videos, profiles, banners, notifications, lives, plans, pricingRows, commercialAccounts, commercialDocuments] = await Promise.all([
           supabaseAdmin.from("products").select("id", { count: "exact", head: true }),
           supabaseAdmin.from("social_videos").select("id", { count: "exact", head: true }).eq("is_active", true),
           supabaseAdmin.from("profiles").select("id,display_name,avatar_url,created_at").order("created_at", { ascending: false }).limit(100),
@@ -208,6 +208,11 @@ export const Route = createFileRoute("/api/mobile/admin")({
             .select("user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at")
             .order("created_at", { ascending: false })
             .limit(200),
+          adminDb
+            .from("commercial_account_documents")
+            .select("id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at")
+            .order("created_at", { ascending: true })
+            .limit(1000),
         ]);
         const pricingMap = new Map(
           (pricingRows.data || []).map((row: any) => [String(row.key), row.value]),
@@ -237,6 +242,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
             if (statusDiff !== 0) return statusDiff;
             return String(b.created_at || "").localeCompare(String(a.created_at || ""));
           }),
+          commercialDocuments: commercialDocuments.data || [],
         });
       },
       POST: async ({ request }) => {
@@ -376,6 +382,20 @@ export const Route = createFileRoute("/api/mobile/admin")({
               );
             if (error) throw error;
           } else if (payload.action === "approve_commercial_account") {
+            const { data: requiredDocuments, error: documentError } = await adminDb
+              .from("commercial_account_documents")
+              .select("kind")
+              .eq("user_id", payload.userId)
+              .in("kind", ["responsible_id", "activity_proof"]);
+            if (documentError) throw documentError;
+            const requiredKinds = new Set((requiredDocuments || []).map((item: any) => String(item.kind)));
+            if (!requiredKinds.has("responsible_id") || !requiredKinds.has("activity_proof")) {
+              return Response.json(
+                { ok: false, error: "commercial_required_documents_missing" },
+                { status: 400 },
+              );
+            }
+
             const now = new Date().toISOString();
             const { data: updated, error } = await adminDb
               .from("commercial_accounts")
@@ -386,6 +406,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
                 review_note: optionalText(payload.reviewNote) ?? null,
               })
               .eq("user_id", payload.userId)
+              .eq("status", "pending")
               .select("user_id,company_name")
               .maybeSingle();
             if (error) throw error;
@@ -415,6 +436,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
                 approved_by: null,
               })
               .eq("user_id", payload.userId)
+              .eq("status", "pending")
               .select("user_id")
               .maybeSingle();
             if (error) throw error;
