@@ -1215,8 +1215,8 @@ class AfiliShopRepository(context: Context) {
             }
             if (response.status.value !in 200..299) return@runCatching null
             val payload = response.body<JsonObject>()
-            val signed = payload["signedURL"]?.contentOrNull
-                ?: payload["signedUrl"]?.contentOrNull
+            val signed = (payload["signedURL"] as? JsonPrimitive)?.contentOrNull
+                ?: (payload["signedUrl"] as? JsonPrimitive)?.contentOrNull
                 ?: return@runCatching null
             if (signed.startsWith("http://") || signed.startsWith("https://")) {
                 signed
@@ -1428,7 +1428,7 @@ class AfiliShopRepository(context: Context) {
 
             val users = usersDeferred.await()
             val settings = settingsDeferred.await().associateBy {
-                it["key"]?.contentOrNull.orEmpty()
+                (it["key"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             }
 
             fun setting(
