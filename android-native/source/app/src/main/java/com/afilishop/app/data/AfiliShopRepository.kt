@@ -767,9 +767,19 @@ class AfiliShopRepository(context: Context) {
         return runCatching { getTable<Store>("stores", mapOf("select" to "id,name,slug,description,logo_url,banner_url,owner_id,is_verified,rating_avg,rating_count", "slug" to "eq.$slug", "is_active" to "eq.true", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
-    suspend fun loadStoreProducts(storeId: String): List<Product> {
-        if (!configured || storeId.isBlank()) return emptyList()
-        return runCatching { getTable<Product>("products", mapOf("select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,store_id", "store_id" to "eq.$storeId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+    suspend fun loadStoreProducts(ownerId: String): List<Product> {
+        if (!configured || ownerId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<Product>(
+                "products",
+                mapOf(
+                    "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                    "created_by" to "eq.$ownerId",
+                    "order" to "created_at.desc",
+                    "limit" to "100",
+                ),
+            )
+        }.getOrElse { emptyList() }
     }
 
     suspend fun loadProductOffers(productId: String): List<ProductOffer> {
