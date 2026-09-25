@@ -1490,7 +1490,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         accountLoadJob = viewModelScope.launch {
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
-            val account = coroutineScope {
+            val (directAccount, siteAccount) = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {
                     repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
@@ -1506,6 +1506,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
                 val points = async { repository.loadPoints(userId) }
                 val pointTransactions = async { repository.loadPointTransactions(userId) }
+                val siteSnapshot = async { repository.loadSiteAccountSnapshot(userId) }
+
                 AccountSnapshot(
                     notifications = notifications.await(),
                     notificationPreferences = notificationPreferences.await(),
@@ -1520,8 +1522,41 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     savedVideos = savedVideos.await(),
                     points = points.await(),
                     pointTransactions = pointTransactions.await(),
-                )
+                ) to siteSnapshot.await()
             }
+
+            val account = directAccount.copy(
+                notifications = directAccount.notifications.ifEmpty {
+                    siteAccount?.notifications.orEmpty()
+                },
+                notificationPreferences =
+                    siteAccount?.notificationPreferences ?: directAccount.notificationPreferences,
+                conversations = directAccount.conversations.ifEmpty {
+                    siteAccount?.conversations.orEmpty()
+                },
+                subscription = directAccount.subscription ?: siteAccount?.subscription,
+                isAdmin = directAccount.isAdmin || siteAccount?.isAdmin == true,
+                effectiveTier = maxOf(
+                    directAccount.effectiveTier,
+                    siteAccount?.effectiveTier ?: 0,
+                ),
+                profile = directAccount.profile ?: siteAccount?.profile,
+                favoriteIds = directAccount.favoriteIds.ifEmpty {
+                    siteAccount?.favoriteIds.orEmpty().toSet()
+                },
+                likedVideoIds = directAccount.likedVideoIds
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: siteAccount?.likedVideoIds?.toSet()
+                    ?: directAccount.likedVideoIds,
+                savedVideoIds = directAccount.savedVideoIds
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: siteAccount?.savedVideoIds?.toSet()
+                    ?: directAccount.savedVideoIds,
+                points = directAccount.points ?: siteAccount?.points,
+                pointTransactions = directAccount.pointTransactions.ifEmpty {
+                    siteAccount?.pointTransactions.orEmpty()
+                },
+            )
             _uiState.update { state ->
                 if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
                     state
