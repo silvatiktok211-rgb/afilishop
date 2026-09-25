@@ -215,8 +215,12 @@ workflows:
                   len(premium), "Premium.",
               )
           except Exception as exc:
-              print(f"AVISO: conteúdo ao vivo indisponível no build ({exc}).")
-              print("Usando contrato offline; o app tentará sincronizar no aparelho.")
+              print(f"ERRO: não foi possível carregar o catálogo real no build ({exc}).")
+              print("O CodeMagic não deve publicar um APK vazio; corrija a conexão/consulta antes de gerar o artefato.")
+              raise
+
+          if not snapshot.get("products"):
+              raise RuntimeError("Catálogo real vazio: build interrompido para impedir APK vazio.")
 
           target.write_text(
               json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
