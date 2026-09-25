@@ -16,6 +16,9 @@ workflows:
         - pattern: 'fix/runtime-load-safe-2026-09-25'
           include: true
           source: true
+        - pattern: 'fix/codemagic-supabase-r2-dual-2026-09-25'
+          include: true
+          source: true
       cancel_previous_builds: true
 
     environment:
@@ -44,6 +47,7 @@ workflows:
 
           SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
           SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
+          R2_BRIDGE_BASE_URL="${R2_BRIDGE_BASE_URL:-https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1}"
 
           if [ -z "${SUPABASE_URL:-}" ]; then
             echo "ERRO: SUPABASE_URL/VITE_SUPABASE_URL ausente" >&2
@@ -69,6 +73,9 @@ workflows:
           } >> "$CM_ENV"
 
           echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
+          echo "API do site: ${API_BASE_URL}"
+          echo "Ponte R2: ${R2_BRIDGE_BASE_URL}"
+          echo "Arquitetura: Supabase/site para autenticação e dados; R2 somente para arquivos de vídeo."
           echo "A compilação não depende de consultar o Supabase; a conexão real acontece no aplicativo."
 
       - name: Preparar conteúdo inicial resiliente do APK
