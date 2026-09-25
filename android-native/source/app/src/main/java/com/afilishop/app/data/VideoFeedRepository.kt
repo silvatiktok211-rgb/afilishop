@@ -101,6 +101,9 @@ class VideoFeedRepository(context: Context) {
             error("Supabase social_videos ${response.status.value}")
         }
         val videos = response.body<List<SocialVideo>>()
+        if (creatorUserId.isNullOrBlank() && videoId.isNullOrBlank() && videos.isEmpty()) {
+            error("Feed público vazio inesperadamente.")
+        }
         return attachProducts(attachProfiles(videos))
     }
 
@@ -176,7 +179,9 @@ class VideoFeedRepository(context: Context) {
         }
         val profiles = response.body<List<Profile>>()
 
-        if (profiles.isEmpty()) return videos
+        if (profiles.isEmpty()) {
+            error("Perfis públicos indisponíveis para o feed.")
+        }
         val byId = profiles.associateBy { it.id }
         return videos.map { video ->
             video.copy(profile = video.userId?.let(byId::get))
@@ -201,7 +206,9 @@ class VideoFeedRepository(context: Context) {
         }
         val products = response.body<List<Product>>()
 
-        if (products.isEmpty()) return videos
+        if (products.isEmpty()) {
+            error("Produtos vinculados indisponíveis para o feed.")
+        }
         val byId = products.associateBy(Product::id)
         return videos.map { video -> video.copy(product = video.productId?.let(byId::get)) }
     }
