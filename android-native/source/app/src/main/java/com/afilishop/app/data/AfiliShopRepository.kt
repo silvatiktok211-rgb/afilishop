@@ -437,7 +437,9 @@ class AfiliShopRepository(context: Context) {
                             "order" to "priority_tier.desc,created_at.desc",
                         ),
                         pageSize = 1_000,
-                    )
+                    ).also { fresh ->
+                        if (fresh.isEmpty()) error("Catálogo público vazio inesperadamente.")
+                    }
                 }
             }
             val categoriesRequest = async {
@@ -452,7 +454,9 @@ class AfiliShopRepository(context: Context) {
                             "order" to "name.asc",
                         ),
                         pageSize = 1_000,
-                    )
+                    ).also { fresh ->
+                        if (fresh.isEmpty()) error("Categorias públicas vazias inesperadamente.")
+                    }
                 }
             }
             val bannersRequest = async {
@@ -468,7 +472,9 @@ class AfiliShopRepository(context: Context) {
                             "order" to "sort_order.asc",
                         ),
                         pageSize = 1_000,
-                    )
+                    ).also { fresh ->
+                        if (fresh.isEmpty()) error("Banners ativos vazios inesperadamente.")
+                    }
                 }
             }
             val premiumRequest = async {
@@ -651,6 +657,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
                 "limit" to "40"
             ))
+            if (videos.isEmpty()) error("Feed público vazio inesperadamente.")
             attachVideoProfiles(videos)
         }.value
     }
@@ -724,12 +731,11 @@ class AfiliShopRepository(context: Context) {
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
         val userIds = videos.mapNotNull { it.userId }.distinct()
         if (userIds.isEmpty()) return videos
-        val profiles = runCatching {
-            getTable<Profile>("profiles_public", mapOf(
-                "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                "id" to "in.(${userIds.joinToString(",")})",
-            ))
-        }.getOrElse { emptyList() }
+        val profiles = getTable<Profile>("profiles_public", mapOf(
+            "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+            "id" to "in.(${userIds.joinToString(",")})",
+        ))
+        if (profiles.isEmpty()) error("Perfis públicos indisponíveis para o feed.")
         val byId = profiles.associateBy { it.id }
         return videos.map { video -> video.copy(profile = video.userId?.let(byId::get)) }
     }
