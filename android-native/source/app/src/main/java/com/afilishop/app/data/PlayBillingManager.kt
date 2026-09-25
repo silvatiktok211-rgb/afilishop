@@ -14,6 +14,13 @@ import java.util.Locale
 
 /** SKUs reais publicados no Google Play para cada código de plano da AfiliShop. */
 object PlayBillingSkus {
+    /**
+     * Produto de assinatura da conta comercial.
+     * Crie este mesmo Product ID na Play Console quando a conta de desenvolvedor
+     * estiver disponível. Até lá, a consulta retorna ITEM_UNAVAILABLE sem liberar acesso.
+     */
+    const val COMMERCIAL_MONTHLY = "conta_comercial_monthly"
+
     private val byPlanCode = mapOf(
         "empreendedor" to "empreendedor_monthly",
         "professional" to "profissional_monthly",

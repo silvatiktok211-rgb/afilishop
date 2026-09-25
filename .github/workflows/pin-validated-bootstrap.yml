@@ -1,0 +1,91 @@
+name: Pin validated AfiliShop bootstrap
+
+on:
+  push:
+    branches:
+      - feat/smart-app-safe-2026-09-19
+    paths:
+      - .github/workflows/pin-validated-bootstrap.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pin-bootstrap:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/smart-app-safe-2026-09-19
+          fetch-depth: 1
+
+      - name: Download validated private release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=/tmp/AfiliShop-Final-v1.4.10.apk
+          target=android-native/source/app/src/main/assets/afilishop_bootstrap.json
+          mkdir -p "$(dirname "$target")"
+
+          gh release download android-native-v1.4.10 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'AfiliShop-Final-v1.4.10.apk' \
+            --output "$apk" \
+            --clobber
+
+          echo "dc2193f69472ac9e7739f8fa775999107424f0211ffad0b665efe483ffebd98a  $apk" | sha256sum -c -
+
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import zipfile
+
+          apk = pathlib.Path('/tmp/AfiliShop-Final-v1.4.10.apk')
+          target = pathlib.Path('android-native/source/app/src/main/assets/afilishop_bootstrap.json')
+          with zipfile.ZipFile(apk) as archive:
+              raw = archive.read('assets/afilishop_bootstrap.json')
+
+          data = json.loads(raw)
+          required = {
+              'products': 300,
+              'categories': 20,
+              'banners': 1,
+              'premiumProducts': 10,
+              'videos': 1,
+              'profiles': 1,
+              'plans': 1,
+              'planFeatures': 1,
+          }
+          for key, minimum in required.items():
+              value = data.get(key)
+              if not isinstance(value, list) or len(value) < minimum:
+                  raise SystemExit(f'invalid bootstrap: {key}')
+
+          if any(not str(v.get('video_url') or '').strip() for v in data['videos']):
+              raise SystemExit('bootstrap contains video without URL')
+
+          target.write_bytes(raw)
+          print(
+              'validated bootstrap:',
+              len(data['products']), 'products,',
+              len(data['videos']), 'videos,',
+              len(data['profiles']), 'profiles'
+          )
+          PY
+
+      - name: Commit validated bootstrap
+        run: |
+          set -euo pipefail
+          target=android-native/source/app/src/main/assets/afilishop_bootstrap.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$target"
+          if git diff --cached --quiet; then
+            echo 'Validated bootstrap is already current.'
+            exit 0
+          fi
+          git commit -m 'chore(android): pin validated bootstrap for offline-safe builds'
+          git push origin HEAD:feat/smart-app-safe-2026-09-19

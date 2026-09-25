@@ -1,6 +1,8 @@
 package com.afilishop.app.data
 
+import android.content.Context
 import com.afilishop.app.BuildConfig
+import com.afilishop.app.data.cache.PublicContentCache
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.SocialVideo
@@ -15,9 +17,11 @@ import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
-class VideoFeedRepository {
+class VideoFeedRepository(context: Context) {
+    private val publicContentCache = PublicContentCache(context.applicationContext)
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
+    private val promotionRepository = VideoPromotionRepository(context.applicationContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(Android) {
@@ -45,33 +49,109 @@ class VideoFeedRepository {
         limit: Int = 40,
         creatorUserId: String? = null,
         videoId: String? = null,
+        forceRefresh: Boolean = false,
     ): List<SocialVideo> {
         if (!configured) return emptyList()
 
-        return runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/social_videos") {
-                header("apikey", anonKey)
-                bearerAuth(anonKey)
-                // Os campos de som reutilizável só podem entrar aqui depois que
-                // video_sounds.sql estiver implantado no Supabase ativo. Pedir
-                // colunas inexistentes faz o PostgREST rejeitar todo o feed.
-                url.parameters.append(
-                    "select",
-                    "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-                )
-                url.parameters.append("is_active", "eq.true")
-                videoId?.let { url.parameters.append("id", "eq.$it") }
-                creatorUserId?.takeIf { it.isNotBlank() }?.let {
-                    url.parameters.append("user_id", "eq.$it")
-                }
-                url.parameters.append("order", "created_at.desc")
-                url.parameters.append("limit", limit.coerceIn(1, 100).toString())
-            }
+        val isGeneralFeed = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
+        if (isGeneralFeed) {
+            val cached = publicContentCache.videos(
+                forceRefresh = forceRefresh,
+                fallback = emptyList(),
+            ) {
+                fetchVideos(limit = limit)
+            }.value
+            return blendPromotedVideos(attachCachedProducts(cached), limit)
+        }
 
-            if (response.status.value !in 200..299) return@runCatching emptyList()
-            val videos = response.body<List<SocialVideo>>()
-            attachProducts(attachProfiles(videos))
-        }.getOrElse { emptyList() }
+        return fetchVideos(
+            limit = limit,
+            creatorUserId = creatorUserId,
+            videoId = videoId,
+        )
+    }
+
+    private suspend fun fetchVideos(
+        limit: Int,
+        creatorUserId: String? = null,
+        videoId: String? = null,
+    ): List<SocialVideo> = runCatching {
+        val response = client.get("$supabaseUrl/rest/v1/social_videos") {
+            header("apikey", anonKey)
+            bearerAuth(anonKey)
+            // Os campos de som reutilizável só podem entrar aqui depois que
+            // video_sounds.sql estiver implantado no Supabase ativo. Pedir
+            // colunas inexistentes faz o PostgREST rejeitar todo o feed.
+            url.parameters.append(
+                "select",
+                "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+            )
+            url.parameters.append("is_active", "eq.true")
+            videoId?.let { url.parameters.append("id", "eq.$it") }
+            creatorUserId?.takeIf { it.isNotBlank() }?.let {
+                url.parameters.append("user_id", "eq.$it")
+            }
+            url.parameters.append("order", "created_at.desc")
+            url.parameters.append("limit", limit.coerceIn(1, 100).toString())
+        }
+
+        if (response.status.value !in 200..299) return@runCatching emptyList()
+        val videos = response.body<List<SocialVideo>>()
+        attachProducts(attachProfiles(videos))
+    }.getOrElse { emptyList() }
+
+    private suspend fun blendPromotedVideos(
+        organic: List<SocialVideo>,
+        requestedLimit: Int,
+    ): List<SocialVideo> {
+        val reply = runCatching { promotionRepository.feed() }
+            .getOrElse { com.afilishop.app.model.PromotionFeedReply() }
+
+        if (!reply.ok || reply.items.isEmpty()) return organic
+
+        val existing = organic.associateBy { it.id }
+        val sponsored = reply.items
+            .take(4)
+            .mapNotNull { item ->
+                val base = existing[item.videoId]
+                    ?: runCatching { fetchVideos(1, videoId = item.videoId).firstOrNull() }.getOrNull()
+                base?.copy(
+                    isFeatured = true,
+                    promotionCampaignId = item.campaignId,
+                    promotionObjective = item.objective,
+                )
+            }
+            .distinctBy { it.id }
+
+        if (sponsored.isEmpty()) return organic
+
+        val sponsoredIds = sponsored.mapTo(mutableSetOf()) { it.id }
+        val normal = organic.filterNot { it.id in sponsoredIds }
+        val result = mutableListOf<SocialVideo>()
+        var sponsoredIndex = 0
+
+        normal.forEachIndexed { index, video ->
+            result += video
+            val shouldInsert = index == 1 || ((index + 1) > 2 && (index + 1) % 6 == 0)
+            if (shouldInsert && sponsoredIndex < sponsored.size) {
+                result += sponsored[sponsoredIndex++]
+            }
+        }
+        while (sponsoredIndex < sponsored.size && result.size < requestedLimit) {
+            result += sponsored[sponsoredIndex++]
+        }
+        return result.take(requestedLimit.coerceIn(1, 100))
+    }
+
+    private suspend fun attachCachedProducts(videos: List<SocialVideo>): List<SocialVideo> {
+        if (videos.isEmpty()) return videos
+        val cachedProducts = publicContentCache.readProducts()
+        if (!cachedProducts.hasStoredValue || cachedProducts.value.isEmpty()) return videos
+        val byId = cachedProducts.value.associateBy(Product::id)
+        return videos.map { video ->
+            if (video.product != null) video
+            else video.copy(product = video.productId?.let(byId::get))
+        }
     }
 
     private suspend fun attachProfiles(videos: List<SocialVideo>): List<SocialVideo> {
@@ -121,6 +201,7 @@ class VideoFeedRepository {
     }
 
     fun close() {
+        promotionRepository.close()
         client.close()
     }
 }

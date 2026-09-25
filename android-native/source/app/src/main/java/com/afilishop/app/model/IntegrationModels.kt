@@ -366,12 +366,57 @@ data class AdminBanner(
 )
 
 @Serializable
+data class AdminMonetizationSetting(
+    val key: String,
+    val label: String,
+    val description: String? = null,
+    val value: Double = 0.0,
+    val valueType: String = "currency",
+)
+
+@Serializable
+data class CommercialAccountDocument(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val kind: String,
+    @SerialName("storage_path") val storagePath: String,
+    @SerialName("file_name") val fileName: String,
+    @SerialName("content_type") val contentType: String,
+    @SerialName("size_bytes") val sizeBytes: Long = 0L,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class CommercialAccountApplication(
+    @SerialName("user_id") val userId: String,
+    @SerialName("account_type") val accountType: String = "Empresa / Loja",
+    @SerialName("company_name") val companyName: String,
+    val cnpj: String? = null,
+    val website: String? = null,
+    val segment: String? = null,
+    val status: String = "pending",
+    @SerialName("billing_status") val billingStatus: String = "inactive",
+    @SerialName("billing_expires_at") val billingExpiresAt: String? = null,
+    @SerialName("billing_provider") val billingProvider: String? = null,
+    @SerialName("review_note") val reviewNote: String? = null,
+    @SerialName("approved_at") val approvedAt: String? = null,
+    @SerialName("approved_by") val approvedBy: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
 data class AdminResponse(
     val ok: Boolean = false,
     val error: String? = null,
     val stats: AdminStats? = null,
     val users: List<AdminUser> = emptyList(),
-    val banners: List<AdminBanner> = emptyList()
+    val banners: List<AdminBanner> = emptyList(),
+    val plans: List<SubscriptionPlan> = emptyList(),
+    val monetization: List<AdminMonetizationSetting> = emptyList(),
+    val commercialAccounts: List<CommercialAccountApplication> = emptyList(),
+    val commercialDocuments: List<CommercialAccountDocument> = emptyList(),
 )
 
 @Serializable
@@ -386,7 +431,13 @@ data class AdminActionRequest(
     val mediaUrl: String? = null,
     val linkUrl: String? = null,
     val isActive: Boolean? = null,
-    val sortOrder: Int? = null
+    val sortOrder: Int? = null,
+    val priceBrl: Double? = null,
+    val slots: Int? = null,
+    val durationDays: Int? = null,
+    val key: String? = null,
+    val numericValue: Double? = null,
+    val reviewNote: String? = null,
 )
 
 @Serializable

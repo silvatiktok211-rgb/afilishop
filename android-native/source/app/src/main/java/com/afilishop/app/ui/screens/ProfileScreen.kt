@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.PersonAdd
@@ -58,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
@@ -88,6 +90,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.util.sharePlainText
 import java.text.Normalizer
 import java.text.NumberFormat
@@ -123,6 +126,7 @@ fun ProfileScreen(
     onProduct: (String) -> Unit,
     onWallet: (() -> Unit)? = null,
     onAnalytics: (() -> Unit)? = null,
+    onCommercialAccount: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
@@ -160,6 +164,7 @@ fun ProfileScreen(
     }
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var showFrames by rememberSaveable(profileUserId) { mutableStateOf(false) }
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     DisposableEffect(view) {
@@ -202,7 +207,11 @@ fun ProfileScreen(
     val profileVideos = state.profileVideos
     val profileProducts = state.profileProducts
     val totalLikes = profileVideos.sumOf { it.likesCount ?: 0 }
-    val tier = if (isOwn) state.effectiveTier else 0
+    val activeSubscriptionTier = state.subscription
+        ?.takeIf { it.status.equals("active", ignoreCase = true) }
+        ?.tier
+        ?: 0
+    val tier = if (isOwn) maxOf(state.effectiveTier, activeSubscriptionTier) else 0
     val tierLabel = when {
         tier >= 3 -> "VIP"
         tier >= 2 -> "PRO"
@@ -220,6 +229,9 @@ fun ProfileScreen(
     }
 
     MaterialTheme(colorScheme = ProfileDarkColors) {
+        if (showFrames && isOwn && profileUserId != null) {
+            ProfileFramePicker(profileUserId, profile?.avatarUrl, onDismiss = { showFrames = false })
+        }
         Scaffold(
             modifier = Modifier.padding(padding),
             containerColor = Color.Black,
@@ -256,6 +268,21 @@ fun ProfileScreen(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
                                 ) {
+                                    onCommercialAccount?.let { action ->
+                                        DropdownMenuItem(
+                                            text = { Text("Conta comercial") },
+                                            leadingIcon = { Icon(Icons.Default.Storefront, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Moldura de perfil") },
+                                        leadingIcon = { Icon(Icons.Default.WorkspacePremium, null) },
+                                        onClick = { menuExpanded = false; showFrames = true },
+                                    )
                                     onWallet?.let { action ->
                                         DropdownMenuItem(
                                             text = { Text("Carteira") },
@@ -324,33 +351,12 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(contentAlignment = Alignment.BottomEnd) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(avatarSize)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF171717))
-                                        .border(2.dp, ProfileOrange, CircleShape)
-                                        .padding(2.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (!profile?.avatarUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = profile?.avatarUrl,
-                                            contentDescription = "Foto de perfil",
-                                            modifier = Modifier
-                                                .size(avatarSize - 4.dp)
-                                                .clip(CircleShape),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Default.AccountCircle,
-                                            null,
-                                            tint = Color(0xFFE7E7E7),
-                                            modifier = Modifier.size(avatarSize - 6.dp),
-                                        )
-                                    }
-                                }
+                                ProfileFrameAvatar(
+                                    userId = profileUserId,
+                                    avatarUrl = profile?.avatarUrl,
+                                    displayName = profile?.displayName,
+                                    modifier = Modifier.size(avatarSize),
+                                )
 
                                 if (isOwn) {
                                     IconButton(
@@ -612,6 +618,10 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFFAFAFAF),
                                     )
+                                    TextButton(onClick = { showFrames = true }) {
+                                        Icon(Icons.Default.WorkspacePremium, null, Modifier.size(18.dp))
+                                        Text("Escolher moldura", Modifier.padding(start = 6.dp))
+                                    }
                                     OutlinedTextField(
                                         value = displayName,
                                         onValueChange = { displayName = it.take(50) },

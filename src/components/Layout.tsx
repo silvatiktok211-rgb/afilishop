@@ -80,6 +80,13 @@ export function Layout() {
   const logo = settings.site_logo;
   const whatsapp = settings.whatsapp_config as
     { number?: string; enabled?: boolean } | undefined;
+  const configuredExtraSearchPrice = Number(settings.vip_extra_search_price ?? 3);
+  const extraSearchPrice = Number.isFinite(configuredExtraSearchPrice) && configuredExtraSearchPrice > 0
+    ? configuredExtraSearchPrice
+    : 3;
+  const extraSearchPriceLabel = extraSearchPrice
+    .toFixed(2)
+    .replace(".", ",");
 
   // Conclui somente logins que foram iniciados pelo APK. O Google gerenciado
   // retorna ao domínio HTTPS exato da AfiliShop; depois que o site restaura a
@@ -276,7 +283,8 @@ export function Layout() {
   const isVideos = path.startsWith("/videos");
   const isChatDetail = /^\/mensagens\/[^/]+/.test(path);
   const isPostar = path.startsWith("/postar");
-  const hideOverlays = isVideos || isChatDetail || isPostar;
+  const isAdminMonetization = path.startsWith("/admin/monetizacao");
+  const hideOverlays = isVideos || isChatDetail || isPostar || isAdminMonetization;
   const showExtraSearchButton = Boolean(user) && path.startsWith("/planos") && !hideOverlays;
 
   // Push notifications pull Firebase into the browser. Load that optional chunk
@@ -313,7 +321,7 @@ export function Layout() {
 
   return (
     <div
-      className={`min-h-screen min-w-0 overflow-x-clip bg-background ${isVideos || isChatDetail || isPostar ? "" : "pb-20 md:pb-0"}`}
+      className={`min-h-screen min-w-0 overflow-x-clip bg-background ${hideOverlays ? "" : "pb-20 md:pb-0"}`}
     >
       {canManageProducts && !hideOverlays && (
         <div
@@ -340,7 +348,7 @@ export function Layout() {
           <Zap className="h-4 w-4 text-orange-400" fill="currentColor" />
           <span>Comprar extras</span>
           <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[10px] text-orange-300">
-            R$ 3/busca
+            R$ {extraSearchPriceLabel}/busca
           </span>
         </button>
       )}
@@ -499,7 +507,9 @@ export function Layout() {
         className={
           isVideos
             ? "min-w-0"
-            : "mx-auto w-full min-w-0 max-w-6xl xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]"
+            : isAdminMonetization
+              ? "w-full min-w-0 max-w-none"
+              : "mx-auto w-full min-w-0 max-w-6xl xl:max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[1800px]"
         }
       >
         <AnimatePresence mode="wait" initial={false}>

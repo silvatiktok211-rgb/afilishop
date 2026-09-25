@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -391,29 +392,12 @@ fun ProductDetailScreen(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (!item.profile?.avatarUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = item.profile?.avatarUrl,
-                                    contentDescription = "Foto de ${item.profile?.displayName ?: "usuário"}",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
+                        ProfileFrameAvatar(
+                            userId = item.userId,
+                            avatarUrl = item.profile?.avatarUrl,
+                            displayName = item.profile?.displayName,
+                            modifier = Modifier.size(42.dp),
+                        )
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
                             Text(
                                 item.profile?.displayName?.takeIf(String::isNotBlank) ?: "Usuário AfiliShop",

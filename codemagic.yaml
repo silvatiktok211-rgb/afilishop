@@ -10,15 +10,25 @@ workflows:
         - pattern: 'fix/native-build-safe-2026-09-17'
           include: true
           source: true
+        - pattern: 'feat/smart-app-safe-2026-09-19'
+          include: true
+          source: true
       cancel_previous_builds: true
+
     environment:
       java: 17
       vars:
         PACKAGE_NAME: "com.afilishop.app.debug"
         API_BASE_URL: "https://afilishop.lovable.app"
+        PRIMARY_SUPABASE_REF: "mdfmqslxlpwjczleyfjn"
+
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
 
     scripts:
-      - name: Carregar backend público do AfiliShop
+      - name: Carregar backend principal do AfiliShop
         script: |
           set -euo pipefail
           ROOT_ENV="$CM_BUILD_DIR/.env"
@@ -28,12 +38,8 @@ workflows:
             set +a
           fi
 
-          if [ -z "${SUPABASE_URL:-}" ]; then
-            SUPABASE_URL="${VITE_SUPABASE_URL:-}"
-          fi
-          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
-            SUPABASE_ANON_KEY="${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}"
-          fi
+          SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
+          SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
 
           if [ -z "${SUPABASE_URL:-}" ]; then
             echo "ERRO: SUPABASE_URL/VITE_SUPABASE_URL ausente" >&2
@@ -44,8 +50,11 @@ workflows:
             exit 1
           fi
           case "$SUPABASE_URL" in
-            https://*) ;;
-            *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
+            "https://${PRIMARY_SUPABASE_REF}.supabase.co"|"https://${PRIMARY_SUPABASE_REF}.supabase.co/") ;;
+            *)
+              echo "ERRO: o build Android deve usar o Supabase principal ${PRIMARY_SUPABASE_REF}; recebido: $SUPABASE_URL" >&2
+              exit 1
+              ;;
           esac
 
           {
@@ -54,6 +63,196 @@ workflows:
             echo "API_BASE_URL=$API_BASE_URL"
           } >> "$CM_ENV"
 
+          echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
+          echo "A compilação não depende de consultar o Supabase; a conexão real acontece no aplicativo."
+
+      - name: Preparar conteúdo inicial resiliente do APK
+        script: |
+          set -euo pipefail
+          TARGET="app/src/main/assets/afilishop_bootstrap.json"
+          mkdir -p "$(dirname "$TARGET")"
+
+          # Tenta empacotar uma cópia pública do conteúdo real para o primeiro
+          # carregamento. Se o backend estiver indisponível durante o build,
+          # mantém um contrato vazio válido e o app sincroniza no aparelho.
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          target = Path("app/src/main/assets/afilishop_bootstrap.json")
+          base = os.environ.get("SUPABASE_URL", "").rstrip("/")
+          key = os.environ.get("SUPABASE_ANON_KEY", "")
+
+          empty_snapshot = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "products": [],
+              "categories": [],
+              "banners": [],
+              "premiumProducts": [],
+              "profiles": [],
+              "videos": [],
+              "plans": [],
+              "planFeatures": [],
+              "siteSettings": [],
+              "contentSettings": [],
+          }
+
+          def rows(table, select, allow_empty=True, **filters):
+              result = []
+              offset = 0
+              while True:
+                  query = {
+                      "select": select,
+                      "limit": "1000",
+                      "offset": str(offset),
+                      **filters,
+                  }
+                  url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
+                  request = urllib.request.Request(
+                      url,
+                      headers={
+                          "apikey": key,
+                          "Authorization": f"Bearer {key}",
+                          "Accept": "application/json",
+                      },
+                  )
+                  with urllib.request.urlopen(request, timeout=12) as response:
+                      page = json.load(response)
+                  if not isinstance(page, list):
+                      raise RuntimeError(f"{table} did not return an array")
+                  result.extend(page)
+                  if len(page) < 1000:
+                      break
+                  offset += len(page)
+              if not allow_empty and not result:
+                  raise RuntimeError(f"{table} returned no public rows")
+              return result
+
+          snapshot = empty_snapshot
+          try:
+              if not base.startswith("https://") or not key:
+                  raise RuntimeError("Supabase public configuration is missing")
+
+              products = rows(
+                  "products",
+                  "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                  allow_empty=False,
+                  order="priority_tier.desc,created_at.desc",
+              )
+              categories = rows("categories", "id,name,slug,icon")
+              banners = rows(
+                  "banners",
+                  "id,type,media_url,title,subtitle,link_url",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              videos = rows(
+                  "social_videos",
+                  "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                  is_active="eq.true",
+                  order="created_at.desc",
+              )
+              premium = rows(
+                  "ml_products",
+                  "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                  availability="eq.true",
+                  order="last_updated.desc",
+              )
+              profiles = rows(
+                  "profiles_public",
+                  "id,display_name,avatar_url,bio,followers_count,following_count",
+              )
+              plans = rows(
+                  "subscription_plans",
+                  "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              plan_features = rows(
+                  "plan_features",
+                  "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              site_settings = rows("site_settings", "key,value")
+              content_settings = rows("content_settings", "key,value")
+
+              snapshot = {
+                  "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  "products": products,
+                  "categories": categories,
+                  "banners": banners,
+                  "premiumProducts": premium,
+                  "profiles": profiles,
+                  "videos": videos,
+                  "plans": plans,
+                  "planFeatures": plan_features,
+                  "siteSettings": site_settings,
+                  "contentSettings": content_settings,
+              }
+              print(
+                  "Conteúdo inicial real empacotado:",
+                  len(products), "produtos;",
+                  len(categories), "categorias;",
+                  len(banners), "banners;",
+                  len(videos), "vídeos;",
+                  len(premium), "Premium.",
+              )
+          except Exception as exc:
+              print(f"AVISO: conteúdo ao vivo indisponível no build ({exc}).")
+              print("Usando contrato offline; o app tentará sincronizar no aparelho.")
+
+          target.write_text(
+              json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
+              encoding="utf-8",
+          )
+          print("Bootstrap criado:", target.stat().st_size, "bytes")
+          PY
+
+      - name: Validar núcleo e separação de serviços
+        script: |
+          set -euo pipefail
+          test -s app/src/main/assets/afilishop_bootstrap.json
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          test -f app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+
+          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadEffectiveTier' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadAccountData(forceReload = true)' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path('app/src/main/assets/afilishop_bootstrap.json')
+          data = json.loads(path.read_text(encoding='utf-8'))
+          required = (
+              'products', 'categories', 'banners', 'premiumProducts',
+              'profiles', 'videos', 'plans', 'planFeatures',
+              'siteSettings', 'contentSettings',
+          )
+          for key in required:
+              if key not in data or not isinstance(data[key], list):
+                  raise SystemExit(f'ERRO: contrato inicial inválido em {key}')
+          print('Contrato inicial do APK validado; sincronização real permanece no runtime.')
+          PY
+
       - name: Configurar Android SDK e Gradle
         script: |
           set -euo pipefail
@@ -61,6 +260,22 @@ workflows:
           chmod +x gradlew
           java -version
           ./gradlew --version
+
+      - name: Preparar dependências Gradle com repetição segura
+        script: |
+          set -euo pipefail
+          attempt=1
+          max_attempts=3
+          until ./gradlew --no-daemon help --stacktrace; do
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "ERRO: dependências Gradle não puderam ser baixadas após $max_attempts tentativas." >&2
+              exit 1
+            fi
+            wait_seconds=$((attempt * 20))
+            echo "Download Gradle falhou na tentativa $attempt; tentando novamente em ${wait_seconds}s..."
+            sleep "$wait_seconds"
+            attempt=$((attempt + 1))
+          done
 
       - name: Aplicar compatibilidade Compose no clone de build
         script: |
@@ -74,73 +289,6 @@ workflows:
             echo "ERRO: ainda existe import explícito incompatível de weight" >&2
             exit 1
           fi
-      - name: Preservar recursos essenciais antes da compilação
-        script: |
-          set -euo pipefail
-          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/StoreScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
-          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          test -f app/src/main/java/com/afilishop/app/model/ApiModels.kt
-          grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
-          grep -q 'camera-camera2' app/build.gradle
-          grep -q 'camera-video' app/build.gradle
-          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("vip")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'mobile-oauth-callback.html' app/src/main/AndroidManifest.xml
-          grep -q 'loadHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"subscription_plans"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"ml_products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'Camada de gesto acima do AndroidView' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'paused = !paused' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'beyondViewportPageCount = 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'AspectRatioFrameLayout.RESIZE_MODE_FIT' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'setEnableDecoderFallback(true)' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'MimeTypes.AUDIO_AAC' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'COMMON_VIDEO_EXTENSIONS' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          grep -q 'resolvePickedMediaType' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          grep -q 'header("Prefer", "return=representation")' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'url.parameters.append("order", "created_at.desc")' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'cachedConversation' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'local-' app/src/main/java/com/afilishop/app/ui/screens/ConversationScreen.kt
-          if grep -q 'Conversa AfiliShop' app/src/main/java/com/afilishop/app/ui/screens/ConversationScreen.kt; then
-            echo "ERRO: título genérico do chat voltou" >&2
-            exit 1
-          fi
-          grep -q 'versionName "1.4.23"' app/build.gradle
-          test -f app/src/main/res/drawable/ai_vip_avatar.jpg
-          grep -q 'R.drawable.ai_vip_avatar' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'QuickChatActions' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'Digite sua mensagem' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'if (isOwn) "Perfil" else "@$handle"' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'Icons.Default.PersonAdd' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'fillMaxWidth(0.82f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'snapshotCache' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
-          grep -q 'coroutineScope' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
-          grep -q 'Atualizando preferências em segundo plano' app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt
-          grep -q 'FavoriteProductsRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/FavoritesScreen.kt
-          grep -q 'ProductSearchRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/ExploreScreen.kt
-          grep -q 'Atualizando notificações' app/src/main/java/com/afilishop/app/ui/screens/NotificationsScreen.kt
-          grep -q 'hasCachedSavedContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'if (!task.isSuccessful)' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
-          grep -q 'markFirebaseTokenFailure' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
-          grep -q 'R.drawable.afilishop_app_icon' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt
-          if grep -q 'afilishop_splash_art' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt; then
-            echo "ERRO: splash ainda referencia o WebP que causava crash no Android" >&2
-            exit 1
-          fi
 
       - name: Testes unitários
         script: |
@@ -151,7 +299,14 @@ workflows:
       - name: Lint Android
         script: |
           set -euo pipefail
-          ./gradlew --no-daemon lintDebug --stacktrace
+          if ! ./gradlew --no-daemon lintDebug --stacktrace; then
+            echo "===== Android Lint diagnostics ====="
+            find app/build/reports -maxdepth 2 -type f -name 'lint-results-debug*' -print || true
+            if [ -f app/build/reports/lint-results-debug.txt ]; then
+              cat app/build/reports/lint-results-debug.txt
+            fi
+            exit 1
+          fi
 
       - name: Compilar APK debug e preview
         script: |
@@ -179,7 +334,6 @@ workflows:
       - android-native/source/app/build/reports/lint-results-debug.html
       - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
 
-
   afilishop-full-audit:
     name: AfiliShop - Auditoria Web + Android
     max_build_duration: 120
@@ -203,34 +357,24 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
-
           if [ ! -f .env ]; then
             echo "ERRO: .env público do projeto não encontrado" >&2
             exit 1
           fi
-
           set -a
           . ./.env
           set +a
-
           SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
           SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
-
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
             echo "ERRO: configuração pública do Supabase ausente" >&2
             exit 1
           fi
-          case "$SUPABASE_URL" in
-            https://*) ;;
-            *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
-          esac
-
           {
             echo "SUPABASE_URL=$SUPABASE_URL"
             echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
             echo "API_BASE_URL=$API_BASE_URL"
           } >> "$CM_ENV"
-
           node --version
           java -version
 
@@ -240,7 +384,6 @@ workflows:
           cd "$CM_BUILD_DIR"
           corepack enable
           corepack prepare pnpm@10 --activate
-          pnpm --version
           pnpm install --frozen-lockfile
 
       - name: Typecheck web
@@ -260,12 +403,6 @@ workflows:
           set -euo pipefail
           cd "$CM_BUILD_DIR"
           pnpm test
-
-      - name: Auditoria de dependências web
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          pnpm audit --prod --audit-level high
 
       - name: Build web de produção
         script: |

@@ -101,9 +101,13 @@ fun VipScreen(
     }
 
     val plans = state.plans.sortedBy { it.tier }
-    val hasVipAccess = state.effectiveTier >= 1
+    val activeSubscriptionTier = state.subscription
+        ?.takeIf { it.status.equals("active", ignoreCase = true) }
+        ?.tier
+        ?: 0
+    val currentTier = maxOf(state.effectiveTier, activeSubscriptionTier)
+    val hasVipAccess = currentTier >= 1
     val paidPlans = plans.filter { it.code != "free" && it.priceBrl > 0 }
-    val currentTier = state.subscription?.tier ?: state.effectiveTier
     val currentPlan = plans.firstOrNull { it.id == state.subscription?.planId }
         ?: plans.firstOrNull { it.tier == currentTier }
     val visiblePlans = if (hasVipAccess) paidPlans.filter { it.tier > currentTier } else paidPlans

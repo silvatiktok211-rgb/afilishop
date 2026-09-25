@@ -7,6 +7,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Locale
 import kotlin.math.ln
+import kotlin.math.pow
 
 /**
  * Ordena somente o feed "Para você" usando sinais leves mantidos por conta.
@@ -52,7 +53,14 @@ class VideoRecommendationEngine(
     fun recordShare(video: SocialVideo) = addSignals(video, multiplier = 3.4f)
     fun recordComment(video: SocialVideo) = addSignals(video, multiplier = 2.8f)
     fun recordProductOpen(video: SocialVideo) = addSignals(video, multiplier = 2.2f)
-    fun recordReplay(video: SocialVideo) = addSignals(video, multiplier = 2.0f)
+
+    fun recordReplay(video: SocialVideo) {
+        val now = System.currentTimeMillis()
+        val lastReplaySignal = preferences.getLong(videoReplaySignalAtKey(video.id), 0L)
+        if (lastReplaySignal > 0L && now - lastReplaySignal < REPLAY_SIGNAL_COOLDOWN_MS) return
+        addSignals(video, multiplier = 2.0f)
+        preferences.edit().putLong(videoReplaySignalAtKey(video.id), now).apply()
+    }
 
     fun recordSkip(video: SocialVideo) {
         addSignals(video, multiplier = -0.45f)
@@ -62,6 +70,22 @@ class VideoRecommendationEngine(
     }
 
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
+        if (videos.size < 2) return videos
+
+        val sponsoredByPosition = videos.mapIndexedNotNull { index, video ->
+            video.takeIf { !it.promotionCampaignId.isNullOrBlank() }?.let { index to it }
+        }.toMap()
+        if (sponsoredByPosition.isEmpty()) return rankOrganic(videos)
+
+        val rankedOrganic = rankOrganic(
+            videos.filter { it.promotionCampaignId.isNullOrBlank() },
+        ).iterator()
+        return List(videos.size) { index ->
+            sponsoredByPosition[index] ?: rankedOrganic.next()
+        }
+    }
+
+    private fun rankOrganic(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
 
         val lastCreator = preferences.getString(lastCreatorKey(), null)
@@ -74,11 +98,12 @@ class VideoRecommendationEngine(
             val seenPenalty = seenPenalty(video.id)
             val likedBonus = if (preferences.getBoolean(videoLikedKey(video.id), false)) 2.2f else 0f
             val creatorRepeatPenalty = if (!lastCreator.isNullOrBlank() && video.userId == lastCreator) 2.0f else 0f
+            val featuredBonus = if (video.isFeatured == true) 0.45f else 0f
 
             RankedVideo(
                 originalIndex = index,
                 video = video,
-                score = interest + engagement + freshness + likedBonus - seenPenalty - creatorRepeatPenalty,
+                score = interest + engagement + freshness + likedBonus + featuredBonus - seenPenalty - creatorRepeatPenalty,
             )
         }
 
@@ -97,19 +122,34 @@ class VideoRecommendationEngine(
         val remaining = input.toMutableList()
         val result = ArrayList<RankedVideo>(input.size)
         var previousCreator: String? = null
+        var previousTheme: String? = null
 
         while (remaining.isNotEmpty()) {
-            val preferredIndex = remaining.indexOfFirst { candidate ->
+            val diverseIndex = remaining.indexOfFirst { candidate ->
+                val creator = candidate.video.userId
+                val theme = primaryTheme(candidate.video)
+                (creator.isNullOrBlank() || creator != previousCreator) &&
+                    (theme == null || theme != previousTheme)
+            }
+            val creatorDiverseIndex = remaining.indexOfFirst { candidate ->
                 val creator = candidate.video.userId
                 creator.isNullOrBlank() || creator != previousCreator
             }
-            val index = if (preferredIndex >= 0) preferredIndex else 0
+            val index = when {
+                diverseIndex >= 0 -> diverseIndex
+                creatorDiverseIndex >= 0 -> creatorDiverseIndex
+                else -> 0
+            }
             val chosen = remaining.removeAt(index)
             result += chosen
             previousCreator = chosen.video.userId?.takeIf { it.isNotBlank() }
+            previousTheme = primaryTheme(chosen.video)
         }
         return result
     }
+
+    private fun primaryTheme(video: SocialVideo): String? =
+        topics(video).firstOrNull { it.startsWith("theme:") }
 
     private fun addSignals(video: SocialVideo, multiplier: Float) {
         val editor = preferences.edit()
@@ -122,6 +162,7 @@ class VideoRecommendationEngine(
             val current = signalScore(topic)
             val next = (current * 0.985f + weight).coerceIn(-45f, 120f)
             editor.putFloat(preferenceKey(topic), next)
+            editor.putLong(signalUpdatedAtKey(topic), System.currentTimeMillis())
         }
         editor.apply()
     }
@@ -204,12 +245,26 @@ class VideoRecommendationEngine(
     }
 
     private fun watchedCount(videoId: String): Int = preferences.getInt(videoWatchKey(videoId), 0)
-    private fun signalScore(topic: String): Float = preferences.getFloat(preferenceKey(topic), 0f)
+
+    private fun signalScore(topic: String): Float {
+        val raw = preferences.getFloat(preferenceKey(topic), 0f)
+        if (raw == 0f) return 0f
+
+        val updatedAt = preferences.getLong(signalUpdatedAtKey(topic), 0L)
+        if (updatedAt <= 0L) return raw
+
+        val ageMillis = (System.currentTimeMillis() - updatedAt).coerceAtLeast(0L)
+        val ageDays = ageMillis / 86_400_000.0
+        val decay = 0.5.pow(ageDays / 30.0).toFloat().coerceAtLeast(0.18f)
+        return raw * decay
+    }
 
     private fun preferenceKey(topic: String): String = "$viewerKey:$topic"
+    private fun signalUpdatedAtKey(topic: String): String = "$viewerKey:$topic:updated_at"
     private fun videoWatchKey(videoId: String): String = "$viewerKey:video:$videoId:watches"
     private fun videoSeenAtKey(videoId: String): String = "$viewerKey:video:$videoId:last_seen"
     private fun videoLikedKey(videoId: String): String = "$viewerKey:video:$videoId:liked"
+    private fun videoReplaySignalAtKey(videoId: String): String = "$viewerKey:video:$videoId:replay_signal_at"
     private fun lastCreatorKey(): String = "$viewerKey:last_creator"
 
     private fun normalize(value: String): String = Normalizer
@@ -223,6 +278,8 @@ class VideoRecommendationEngine(
     )
 
     private companion object {
+        const val REPLAY_SIGNAL_COOLDOWN_MS = 10 * 60_000L
+
         val STOP_WORDS = setOf(
             "para", "com", "uma", "esse", "essa", "este", "esta", "mais", "muito",
             "video", "produto", "oferta", "afili", "shop", "aqui", "voce", "sobre",

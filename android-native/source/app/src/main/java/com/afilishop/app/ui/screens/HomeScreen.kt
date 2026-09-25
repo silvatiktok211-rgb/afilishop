@@ -3,9 +3,6 @@ package com.afilishop.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.view.LayoutInflater
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +48,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -72,12 +70,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -99,9 +100,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.model.Banner
@@ -112,14 +116,17 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
 import com.afilishop.app.util.openHttpUrl
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.NumberFormat
 import java.util.Locale
 
 private const val BRAND_LOGO_PATH =
     "/__l5e/assets-v1/b06324b1-2b94-482a-a63a-6c1ece841fae/afilishop-light.png"
-
-private val AppleRevealEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 private val CATEGORY_ARTWORK_BY_SLUG = mapOf(
     "automotivo" to "/categories/automotivo.webp",
@@ -158,6 +165,7 @@ fun HomeScreen(
     onProduct: (String) -> Unit,
     onExplore: () -> Unit,
     onVideos: () -> Unit,
+    onVideo: (String) -> Unit,
     onVip: () -> Unit,
     onAccount: () -> Unit,
     onNotifications: () -> Unit,
@@ -165,15 +173,9 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var searchText by rememberSaveable { mutableStateOf("") }
-    var entered by remember { mutableStateOf(false) }
-    val reveal by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(700, easing = AppleRevealEase),
-        label = "home-apple-reveal",
-    )
-    LaunchedEffect(Unit) { entered = true }
     val presentation = state.home.presentation
     val logoUrl = presentation.logoUrl
         ?.let(::resolvedSiteUrl)
@@ -194,11 +196,71 @@ fun HomeScreen(
     val catalogProducts = remember(state.home.products, premiumIds) {
         state.home.products.filterNot { it.id in premiumIds }
     }
+    val premiumHomeVideos = remember(state.videos) {
+        state.videos
+            .asSequence()
+            .filter(SocialVideo::hasHomeLinkedProduct)
+            .filter { it.homePreviewUrl() != null }
+            .filter(SocialVideo::hasHomeEngagement)
+            .sortedByDescending(SocialVideo::homeEngagementScore)
+            .take(10)
+            .toList()
+    }
     val hasContent = state.home.products.isNotEmpty() ||
         premiumProducts.isNotEmpty() ||
         state.home.categories.isNotEmpty() ||
         state.home.banners.isNotEmpty()
     val unreadNotifications = state.notifications.count { !it.isRead }
+
+    // Gate only the first usable viewport. The remaining catalog keeps loading normally.
+    val previewUrls = remember(premiumProducts, state.home.products) {
+        (premiumProducts.ifEmpty { state.home.products }).take(2)
+            .mapNotNull { it.imageUrl ?: it.images.firstOrNull() }
+            .filter(String::isNotBlank).distinct()
+    }
+    val heroMedia = state.home.banners.firstOrNull()?.let { it.mediaUrl to it.isVideo() }
+    var homeLaidOut by remember { mutableStateOf(false) }
+    var previewsSettled by remember(previewUrls) { mutableStateOf(previewUrls.isEmpty()) }
+    var heroSettled by remember(heroMedia) { mutableStateOf(heroMedia?.first.isNullOrBlank()) }
+    var heroFallback by remember(heroMedia) { mutableStateOf(false) }
+    LaunchedEffect(previewUrls, hasContent, startupReady) {
+        if (startupReady || !hasContent) return@LaunchedEffect
+        // Coil shares these cached images with the cards; no full videos are downloaded here.
+        try {
+            withTimeoutOrNull(5_000L) {
+                coroutineScope {
+                    previewUrls.map { url ->
+                        async {
+                            SingletonImageLoader.get(context).execute(
+                                ImageRequest.Builder(context).data(url).size(512).build(),
+                            )
+                        }
+                    }.awaitAll()
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Cards retain a visible placeholder when an image cannot be decoded.
+        }
+        previewsSettled = true
+    }
+    LaunchedEffect(heroMedia, hasContent, startupReady) {
+        if (startupReady || !hasContent) return@LaunchedEffect
+        delay(6_500L)
+        if (!heroSettled) {
+            // A visible branded fallback is preferable to an endless splash on a broken URL.
+            heroFallback = true
+            heroSettled = true
+        }
+    }
+    LaunchedEffect(state.home, startupReady, homeLaidOut, previewsSettled, heroSettled) {
+        if (!startupReady && hasContent && homeLaidOut && previewsSettled && heroSettled) {
+            withFrameNanos { }
+            withFrameNanos { }
+            viewModel.onStartupHomePresented(state.home)
+        }
+    }
 
     val buyProduct: (Product) -> Unit = { product ->
         val href = product.affiliateUrl ?: product.originalAffiliateUrl
@@ -229,9 +291,7 @@ fun HomeScreen(
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .graphicsLayer {
-                                            scaleX = 0.92f + (reveal * 0.08f)
-                                            scaleY = 0.92f + (reveal * 0.08f)
-                                            shadowElevation = reveal * 12f
+                                            shadowElevation = 12f
                                         },
                                     contentScale = ContentScale.Crop,
                                 )
@@ -380,10 +440,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 10.dp)
-                .graphicsLayer {
-                    alpha = reveal
-                    translationY = (30.dp.toPx()) * (1f - reveal)
-                },
+                .onGloballyPositioned { homeLaidOut = true },
             contentPadding = PaddingValues(
                 top = inner.calculateTopPadding() + 10.dp,
                 bottom = 28.dp,
@@ -418,6 +475,12 @@ fun HomeScreen(
                         BannerCarousel(
                             banners = state.home.banners,
                             onProduct = onProduct,
+                            playbackAllowed = startupReady,
+                            showMediaFallback = heroFallback,
+                            onActiveMediaSettled = { success ->
+                                heroSettled = true
+                                heroFallback = !success
+                            },
                         )
                     } else {
                         WelcomeHero(
@@ -477,11 +540,12 @@ fun HomeScreen(
                     }
                 }
 
-                if (state.videos.isNotEmpty()) {
+                if (premiumHomeVideos.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         PremiumVideosRail(
-                            videos = state.videos.take(10),
+                            videos = premiumHomeVideos,
                             onSeeAll = onVideos,
+                            onVideo = onVideo,
                         )
                     }
                 }
@@ -766,6 +830,7 @@ private fun ProductRail(
 private fun PremiumVideosRail(
     videos: List<SocialVideo>,
     onSeeAll: () -> Unit,
+    onVideo: (String) -> Unit,
 ) {
     Column {
         Row(
@@ -807,7 +872,7 @@ private fun PremiumVideosRail(
         ) {
             items(videos, key = { it.id }) { video ->
                 Card(
-                    onClick = onSeeAll,
+                    onClick = { onVideo(video.id) },
                     modifier = Modifier
                         .width(130.dp)
                         .aspectRatio(9f / 14f),
@@ -815,15 +880,12 @@ private fun PremiumVideosRail(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF151515)),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        val preview = video.thumbnailUrl ?: video.productImage
-                        if (!preview.isNullOrBlank()) {
-                            AsyncImage(
-                                model = preview,
-                                contentDescription = video.caption ?: "Vídeo AfiliShop",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
+                        AsyncImage(
+                            model = video.homePreviewUrl(),
+                            contentDescription = "Abrir vídeo",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -832,40 +894,36 @@ private fun PremiumVideosRail(
                                         listOf(
                                             Color.Transparent,
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.82f),
+                                            Color.Black.copy(alpha = 0.42f),
                                         ),
                                     ),
                                 ),
                         )
                         Surface(
-                            modifier = Modifier.align(Alignment.Center),
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.45f),
-                        ) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                null,
-                                tint = Color.White,
-                                modifier = Modifier.padding(9.dp),
-                            )
-                        }
-                        Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(9.dp),
+                                .padding(8.dp),
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.42f),
                         ) {
-                            Text(
-                                video.profile?.displayName ?: "Criador AfiliShop",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                            Text(
-                                formatCount(video.viewsCount) + " visualizações",
-                                color = Color.White.copy(alpha = 0.78f),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    formatCount(video.viewsCount),
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -878,18 +936,21 @@ private fun PremiumVideosRail(
 private fun BannerCarousel(
     banners: List<Banner>,
     onProduct: (String) -> Unit,
+    playbackAllowed: Boolean,
+    showMediaFallback: Boolean,
+    onActiveMediaSettled: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val carouselScope = rememberCoroutineScope()
-    var bannerMuted by rememberSaveable { mutableStateOf(true) }
+    var soundVideosRemaining by rememberSaveable { mutableIntStateOf(0) }
     val activeIndex = listState.firstVisibleItemIndex.coerceIn(0, banners.lastIndex.coerceAtLeast(0))
 
-    LaunchedEffect(banners, activeIndex) {
-        if (banners.size < 2) return@LaunchedEffect
+    LaunchedEffect(banners, activeIndex, playbackAllowed) {
+        if (!playbackAllowed || banners.size < 2) return@LaunchedEffect
         val activeBanner = banners.getOrNull(activeIndex) ?: return@LaunchedEffect
         if (!activeBanner.isVideo()) {
-            delay(5_000)
+            delay(7_000)
             if (listState.firstVisibleItemIndex != activeIndex) return@LaunchedEffect
             val next = (activeIndex + 1) % banners.size
             listState.animateScrollToItem(next)
@@ -926,14 +987,26 @@ private fun BannerCarousel(
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             val media = banner.mediaUrl
+                            var mediaSucceeded by remember(media) { mutableStateOf<Boolean?>(null) }
                             if (!media.isNullOrBlank()) {
                                 if (banner.isVideo()) {
+                                    val mutedForThisVideo = soundVideosRemaining <= 0
                                     BannerVideo(
                                         url = media,
                                         isActive = index == listState.firstVisibleItemIndex,
-                                        muted = bannerMuted,
-                                        onToggleMuted = { bannerMuted = !bannerMuted },
+                                        playbackAllowed = playbackAllowed,
+                                        onMediaSettled = { success ->
+                                            mediaSucceeded = success
+                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(success)
+                                        },
+                                        muted = mutedForThisVideo,
+                                        onToggleMuted = {
+                                            soundVideosRemaining = if (mutedForThisVideo) 2 else 0
+                                        },
                                         onEnded = {
+                                            if (soundVideosRemaining > 0) {
+                                                soundVideosRemaining -= 1
+                                            }
                                             if (banners.size > 1 && index == listState.firstVisibleItemIndex) {
                                                 carouselScope.launch {
                                                     listState.animateScrollToItem((index + 1) % banners.size)
@@ -947,7 +1020,25 @@ private fun BannerCarousel(
                                         contentDescription = banner.title ?: "Banner AfiliShop",
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
+                                        onSuccess = {
+                                            mediaSucceeded = true
+                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(true)
+                                        },
+                                        onError = {
+                                            mediaSucceeded = false
+                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(false)
+                                        },
                                     )
+                                }
+                            }
+                            if (mediaSucceeded == false ||
+                                (showMediaFallback && mediaSucceeded != true && index == listState.firstVisibleItemIndex)
+                            ) {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color(0xFF242424)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("AfiliShop", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Box(
@@ -1024,6 +1115,8 @@ private fun BannerCarousel(
 private fun BannerVideo(
     url: String,
     isActive: Boolean,
+    playbackAllowed: Boolean,
+    onMediaSettled: (Boolean) -> Unit,
     muted: Boolean,
     onToggleMuted: () -> Unit,
     onEnded: () -> Unit,
@@ -1035,6 +1128,7 @@ private fun BannerVideo(
     }
     var wasActive by remember(url) { mutableStateOf(false) }
     val currentOnEnded by rememberUpdatedState(onEnded)
+    val currentOnMediaSettled by rememberUpdatedState(onMediaSettled)
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
@@ -1055,15 +1149,17 @@ private fun BannerVideo(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(player, isActive, muted, appInForeground) {
+    LaunchedEffect(player, isActive, muted, appInForeground, playbackAllowed) {
         player.volume = if (muted) 0f else 1f
-        if (isActive && !wasActive) player.seekTo(0)
-        wasActive = isActive
-        player.playWhenReady = isActive && appInForeground
-        if (isActive && appInForeground) player.play() else player.pause()
+        if (isActive && playbackAllowed && !wasActive) player.seekTo(0)
+        wasActive = isActive && playbackAllowed
+        player.playWhenReady = isActive && appInForeground && playbackAllowed
+        if (player.playWhenReady) player.play() else player.pause()
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { currentOnMediaSettled(true) }
+            override fun onPlayerError(error: PlaybackException) { currentOnMediaSettled(false) }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) currentOnEnded()
             }
@@ -1304,6 +1400,41 @@ private fun categoryArtworkUrl(category: Category): String? {
         raw.startsWith("/") -> siteUrl(raw)
         else -> null
     }
+}
+
+private fun SocialVideo.hasHomeLinkedProduct(): Boolean =
+    product != null ||
+        !productId.isNullOrBlank() ||
+        !productExternalUrl.isNullOrBlank()
+
+private fun SocialVideo.homePreviewUrl(): String? =
+    product?.imageUrl?.takeIf(String::isNotBlank)
+        ?: productImage?.takeIf(String::isNotBlank)
+        ?: coverUrl?.takeIf(String::isNotBlank)
+        ?: thumbnailUrl?.takeIf(String::isNotBlank)
+
+private fun SocialVideo.homeEngagementScore(): Long {
+    val likes = likesCount?.coerceAtLeast(0) ?: 0
+    val comments = commentsCount?.coerceAtLeast(0) ?: 0
+    val saves = savesCount?.coerceAtLeast(0) ?: 0
+    val shares = sharesCount.coerceAtLeast(0)
+    val views = viewsCount.coerceAtLeast(0)
+
+    return views.toLong() +
+        likes * 12L +
+        comments * 24L +
+        saves * 30L +
+        shares * 36L +
+        if (isFeatured) 1_000L else 0L
+}
+
+private fun SocialVideo.hasHomeEngagement(): Boolean {
+    val interactions =
+        (likesCount?.coerceAtLeast(0) ?: 0) +
+            (commentsCount?.coerceAtLeast(0) ?: 0) +
+            (savesCount?.coerceAtLeast(0) ?: 0) +
+            sharesCount.coerceAtLeast(0)
+    return isFeatured || viewsCount >= 100 || interactions >= 10
 }
 
 private fun Banner.isVideo(): Boolean {

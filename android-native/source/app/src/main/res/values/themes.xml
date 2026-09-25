@@ -10,8 +10,11 @@
     </style>
 
     <style name="Theme.AfiliShop.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/afili_icon_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/afilishop_app_icon</item>
+        <item name="windowSplashScreenBackground">@android:color/black</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launch_placeholder</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="postSplashScreenTheme">@style/Theme.AfiliShop</item>
     </style>
 </resources>

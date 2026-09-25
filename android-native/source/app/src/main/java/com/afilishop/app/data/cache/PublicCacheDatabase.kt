@@ -10,8 +10,9 @@ import androidx.room.RoomDatabase
         CachedProductEntity::class,
         CachedCategoryEntity::class,
         CachedBannerEntity::class,
+        CachedVideoEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class PublicCacheDatabase : RoomDatabase() {
@@ -27,7 +28,10 @@ abstract class PublicCacheDatabase : RoomDatabase() {
                     context.applicationContext,
                     PublicCacheDatabase::class.java,
                     "afilishop_public_cache.db",
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

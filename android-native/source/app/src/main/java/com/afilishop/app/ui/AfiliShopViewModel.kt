@@ -25,6 +25,8 @@ import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.CommercialAccountApplication
+import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
@@ -33,16 +35,23 @@ import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
+import com.afilishop.app.model.PhotoAlbum
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.time.Instant
@@ -104,7 +113,15 @@ data class AfiliShopUiState(
     val uploadedImageUrl: String? = null,
     val uploadedImagePath: String? = null,
     val isUploading: Boolean = false,
+    val uploadProgress: Int = 0,
     val billingMessage: String? = null,
+    val commercialAccount: CommercialAccountApplication? = null,
+    val commercialDocuments: List<CommercialAccountDocument> = emptyList(),
+    val isCommercialAccountLoading: Boolean = false,
+    val isCommercialDocumentUploading: Boolean = false,
+    val commercialAccountMessage: String? = null,
+    val commercialDocumentOpenUrl: String? = null,
+    val commercialDocumentOpenContentType: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
@@ -113,6 +130,8 @@ data class AfiliShopUiState(
     val isAdminBannerUploading: Boolean = false,
     val isAdminBannerSaving: Boolean = false,
     val adminBannerMessage: String? = null,
+    val isAdminPricingSaving: Boolean = false,
+    val adminPricingMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
     val moderationMessage: String? = null,
@@ -121,6 +140,7 @@ data class AfiliShopUiState(
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private var mediaUploadJob: Job? = null
+    private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
@@ -133,46 +153,60 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val _startupProgress = MutableStateFlow(10)
     val startupProgress: StateFlow<Int> = _startupProgress.asStateFlow()
 
+    private val _startupError = MutableStateFlow<String?>(null)
+    val startupError: StateFlow<String?> = _startupError.asStateFlow()
+
     private val startupStartedAt = SystemClock.elapsedRealtime()
-    private var startupSessionComplete = false
-    private var startupContentComplete = false
+    private val startupGate = StartupGate<HomePayload>()
     private var startupFinishing = false
+    private var homeRefreshJob: Job? = null
+    private var homeRefreshGeneration = 0
+    private var publicVideosJob: Job? = null
+    private var accountLoadJob: Job? = null
+    private var accountLoadUserId: String? = null
 
     init {
-        val startupHome = repository.startupHome()
-        val startupVideos = repository.startupVideos()
-        val hasStartupContent = startupHome.products.isNotEmpty() ||
-            startupHome.premiumProducts.isNotEmpty() ||
-            startupHome.categories.isNotEmpty() ||
-            startupHome.banners.isNotEmpty() ||
-            startupVideos.isNotEmpty()
-
-        if (hasStartupContent) {
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                home = startupHome,
-                videos = startupVideos,
-            )
-            startupContentComplete = true
-            advanceStartupProgress(35)
-        }
-
+        // Give Compose its first frame before opening and decoding the APK snapshot.
         restoreSession(startupRestore = true)
-        refresh(
-            showLoading = !hasStartupContent,
-            startupRefresh = !hasStartupContent,
-        )
-
-        // Com cache, a abertura continua rápida. Na primeira abertura sem cache,
-        // damos um pouco mais de tempo para a Home ficar realmente pronta antes de revelar.
         viewModelScope.launch {
-            delay(if (hasStartupContent) 1_500L else 2_500L)
-            if (!_startupReady.value) {
-                _startupProgress.value = 100
-                _startupReady.value = true
+            val initial = withContext(Dispatchers.IO) {
+                AfiliShopUiState(
+                    home = repository.startupHome(),
+                    videos = repository.startupVideos(),
+                    plans = repository.startupPlans(),
+                    planFeatures = repository.startupPlanFeatures(),
+                )
             }
+            val startupHome = initial.home
+            val startupVideos = initial.videos
+            val startupPlans = initial.plans
+            val startupPlanFeatures = initial.planFeatures
+            val hasStartupHome = hasUsableStartupHome(startupHome)
+            val hasAnyStartupContent = hasStartupHome ||
+                startupHome.categories.isNotEmpty() ||
+                startupHome.banners.isNotEmpty() ||
+                startupVideos.isNotEmpty()
+
+            if (hasAnyStartupContent) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = !hasStartupHome,
+                    home = startupHome,
+                    videos = startupVideos,
+                    plans = startupPlans,
+                    planFeatures = startupPlanFeatures,
+                )
+            }
+
+            updateStartupHome()
+            refresh(
+                showLoading = !hasStartupHome,
+                startupRefresh = true,
+            )
         }
     }
+
+    private fun hasUsableStartupHome(home: HomePayload): Boolean =
+        home.products.isNotEmpty() || home.premiumProducts.isNotEmpty()
 
     private fun advanceStartupProgress(target: Int) {
         if (target > _startupProgress.value) {
@@ -181,13 +215,47 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     private fun finishStartupIfReady() {
+        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
         if (
             startupFinishing ||
             _startupReady.value ||
-            !startupSessionComplete ||
-            !startupContentComplete
+            !startupGate.ready
         ) return
 
+        startupFinishing = true
+        viewModelScope.launch {
+            advanceStartupProgress(90)
+            val elapsed = SystemClock.elapsedRealtime() - startupStartedAt
+            val remainingMinimum = (600L - elapsed).coerceAtLeast(0L)
+            if (remainingMinimum > 0L) delay(remainingMinimum)
+            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+            if (!startupGate.ready) {
+                startupFinishing = false
+                return@launch
+            }
+            _startupProgress.value = 100
+            delay(90)
+            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+            if (!startupGate.ready) {
+                _startupProgress.value = 85
+                startupFinishing = false
+                return@launch
+            }
+            _startupReady.value = true
+            _startupError.value = null
+        }
+    }
+
+    private fun updateStartupHome() {
+        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
+        if (startupGate.home != null) {
+            _startupError.value = null
+            advanceStartupProgress(75)
+        }
+    }
+
+    private fun finishStartupWithoutHome() {
+        if (_startupReady.value || startupFinishing) return
         startupFinishing = true
         viewModelScope.launch {
             advanceStartupProgress(90)
@@ -197,7 +265,32 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _startupProgress.value = 100
             delay(90)
             _startupReady.value = true
+            _startupError.value = null
+            startupFinishing = false
         }
+    }
+
+    fun onStartupHomePresented(home: HomePayload) {
+        if (_startupReady.value) return
+        updateStartupHome()
+        startupGate.homePresented(home)
+        finishStartupIfReady()
+    }
+
+    fun onStartupRouteChanged(route: String) {
+        if (!_startupReady.value) startupGate.routeChanged(route)
+    }
+
+    fun onStartupSecondaryRoutePresented(route: String) {
+        if (_startupReady.value) return
+        startupGate.secondaryRoutePresented(route)
+        finishStartupIfReady()
+    }
+
+    fun retryStartup() {
+        if (_startupReady.value || homeRefreshJob?.isActive == true) return
+        _startupError.value = null
+        refresh(showLoading = true, startupRefresh = true, forceRefresh = true)
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -259,18 +352,37 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun restoreSession(startupRestore: Boolean = false) {
         viewModelScope.launch {
-            try {
-                val session = repository.synchronizeSession()
-                if (session?.user != null) {
-                    _uiState.update { it.copy(user = session.user) }
-                    loadAccountData()
-                }
-            } finally {
-                if (startupRestore) {
-                    startupSessionComplete = true
-                    advanceStartupProgress(55)
+            if (startupRestore) {
+                try {
+                    // O splash não depende de uma chamada de rede para descobrir quem já
+                    // estava logado. A sessão criptografada local libera o primeiro frame;
+                    // a validação/renovação continua silenciosamente logo depois.
+                    val storedSession = withContext(Dispatchers.IO) { repository.restoreSession() }
+                    if (storedSession?.user != null) {
+                        _uiState.update { it.copy(user = storedSession.user) }
+                        viewModelScope.launch synchronize@{
+                            val synchronizedSession = repository.synchronizeSession()
+                            if (synchronizedSession?.user != null) {
+                                _uiState.update { it.copy(user = synchronizedSession.user) }
+                                if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
+                                loadAccountData(forceReload = true)
+                                repository.warmPrivateScreenCaches()
+                            }
+                        }
+                    }
+                } finally {
+                    startupGate.sessionResolved = true
+                    advanceStartupProgress(60)
                     finishStartupIfReady()
                 }
+                return@launch
+            }
+
+            val synchronizedSession = repository.synchronizeSession()
+            if (synchronizedSession?.user != null) {
+                _uiState.update { it.copy(user = synchronizedSession.user) }
+                loadAccountData(forceReload = true)
+                viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
         }
     }
@@ -281,61 +393,79 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         forceRefresh: Boolean = false,
         manualRefresh: Boolean = false,
     ) {
-        viewModelScope.launch {
-            if (manualRefresh) {
-                _uiState.update { it.copy(isSyncing = true) }
+        if (homeRefreshJob?.isActive == true) {
+            if (!forceRefresh) return
+            homeRefreshJob?.cancel()
+        }
+        val generation = ++homeRefreshGeneration
+        homeRefreshJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = showLoading && !hasUsableStartupHome(it.home),
+                    isSyncing = manualRefresh,
+                    error = null,
+                )
             }
-            if (showLoading) {
-                _uiState.update { it.copy(isLoading = true, error = null) }
-            } else {
-                _uiState.update { it.copy(error = null) }
-            }
-
             try {
-                // Room is read first. If it contains a previous successful response,
-                // paint it before waiting for any network request.
-                val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
-                _uiState.update { current ->
-                    val hasCachedHome =
-                        cachedHome.products.isNotEmpty() ||
-                            cachedHome.categories.isNotEmpty() ||
-                            cachedHome.banners.isNotEmpty()
-                    if (hasCachedHome) {
-                        current.copy(home = cachedHome, isLoading = false)
-                    } else {
-                        current
+                val cachedHome = runCatching {
+                    repository.loadCachedPublicHome(_uiState.value.home)
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    _uiState.value.home
+                }
+                if (hasUsableStartupHome(cachedHome)) {
+                    _uiState.update { it.copy(home = cachedHome, isLoading = false) }
+                    updateStartupHome()
+                }
+
+                val startupHomeTimeout = if (startupRefresh && !_startupReady.value) 8_000L else 20_000L
+                val homeResult = withTimeoutOrNull(startupHomeTimeout) {
+                    repository.loadHomeResult(forceRefresh = forceRefresh)
+                }
+                if (homeResult != null) {
+                    _uiState.update {
+                        it.copy(
+                            home = homeResult.home,
+                            isLoading = false,
+                            usingOfflineData = homeResult.usingOfflineData,
+                            lastSyncedAt = if (!homeResult.usingOfflineData) Instant.now().toString() else it.lastSyncedAt,
+                        )
                     }
                 }
-
-                val (homeResult, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHomeResult(forceRefresh = forceRefresh) }
-                    val videosRequest = async { repository.loadVideos() }
-                    homeRequest.await() to videosRequest.await()
-                }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        home = homeResult.home,
-                        videos = if (videos.isNotEmpty() || it.videos.isEmpty()) videos else it.videos,
-                        usingOfflineData = homeResult.usingOfflineData,
-                        lastSyncedAt = if (!homeResult.usingOfflineData) {
-                            Instant.now().toString()
-                        } else {
-                            it.lastSyncedAt
-                        },
-                    )
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(usingOfflineData = hasUsableStartupHome(it.home)) }
             } finally {
-                if (startupRefresh) {
-                    startupContentComplete = true
-                    advanceStartupProgress(85)
-                    finishStartupIfReady()
+                if (generation == homeRefreshGeneration) {
+                    updateStartupHome()
+                    if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
+                        _startupError.value = "Não foi possível carregar a Home. Abrindo o app para você tentar novamente."
+                        if (startupRefresh && !_startupReady.value) {
+                            finishStartupWithoutHome()
+                        }
+                    }
+                    _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isSyncing = if (manualRefresh) false else it.isSyncing,
-                    )
+            }
+        }
+
+        // A slow video request must not delay the Home, its error state, or its retry.
+        if (publicVideosJob?.isActive != true || forceRefresh) {
+            publicVideosJob?.cancel()
+            publicVideosJob = viewModelScope.launch {
+                try {
+                    val cached = repository.loadCachedPublicVideos(_uiState.value.videos)
+                    if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
+                    startupReady.first { it }
+                    val fresh = repository.loadVideos(forceRefresh = forceRefresh)
+                    _uiState.update {
+                        if (fresh.isNotEmpty() || it.videos.isEmpty()) it.copy(videos = fresh) else it
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Keep the snapshot/cache already displayed.
                 }
             }
         }
@@ -348,7 +478,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun syncWithSite() {
         viewModelScope.launch {
             if (!siteSyncMutex.tryLock()) return@launch
-            _uiState.update { it.copy(isSyncing = true) }
 
             try {
                 val synchronizedSession = repository.synchronizeSession()
@@ -356,39 +485,58 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     _uiState.update { it.copy(user = synchronizedSession.user) }
                 }
 
-                val (home, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHome() }
-                    val videosRequest = async { repository.loadVideos() }
-                    homeRequest.await() to videosRequest.await()
-                }
+                val shouldRefreshHome = repository.shouldRefreshPublicHome()
+                val shouldRefreshVideos = repository.shouldRefreshPublicVideos()
 
-                _uiState.update { current ->
-                    val hasHomeData =
-                        home.products.isNotEmpty() ||
-                            home.premiumProducts.isNotEmpty() ||
-                            home.categories.isNotEmpty() ||
-                            home.banners.isNotEmpty()
-                    val nextHome = if (hasHomeData || current.home == HomePayload()) {
-                        home
-                    } else {
-                        current.home
-                    }
-                    val nextVideos = if (videos.isNotEmpty() || current.videos.isEmpty()) {
-                        videos
-                    } else {
-                        current.videos
+                if (shouldRefreshHome || shouldRefreshVideos) {
+                    val (home, videos) = coroutineScope {
+                        val homeRequest = if (shouldRefreshHome) {
+                            async { repository.loadHome() }
+                        } else {
+                            null
+                        }
+                        val videosRequest = if (shouldRefreshVideos) {
+                            async { repository.loadVideos() }
+                        } else {
+                            null
+                        }
+                        homeRequest?.await() to videosRequest?.await()
                     }
 
-                    current.copy(
-                        home = nextHome,
-                        videos = nextVideos,
-                        lastSyncedAt = Instant.now().toString(),
-                    )
+                    _uiState.update { current ->
+                        val nextHome = home?.let { refreshed ->
+                            val hasHomeData =
+                                refreshed.products.isNotEmpty() ||
+                                    refreshed.premiumProducts.isNotEmpty() ||
+                                    refreshed.categories.isNotEmpty() ||
+                                    refreshed.banners.isNotEmpty()
+                            if (hasHomeData || current.home == HomePayload()) {
+                                refreshed
+                            } else {
+                                current.home
+                            }
+                        } ?: current.home
+
+                        val nextVideos = videos?.let { refreshed ->
+                            if (refreshed.isNotEmpty() || current.videos.isEmpty()) {
+                                refreshed
+                            } else {
+                                current.videos
+                            }
+                        } ?: current.videos
+
+                        current.copy(
+                            home = nextHome,
+                            videos = nextVideos,
+                            lastSyncedAt = Instant.now().toString(),
+                        )
+                    }
                 }
 
+                // Private account data keeps its existing behavior. We do not cache
+                // balances, subscriptions, messages or unread notifications here.
                 if (_uiState.value.user != null) loadAccountData()
             } finally {
-                _uiState.update { it.copy(isSyncing = false) }
                 siteSyncMutex.unlock()
             }
         }
@@ -1064,6 +1212,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun deleteOwnVideo(videoId: String) {
+        val snapshot = _uiState.value
+        val ownedVideo = (snapshot.videos + snapshot.profileVideos + snapshot.savedVideos)
+            .firstOrNull { it.id == videoId && it.userId == snapshot.user?.id }
+        val photoAlbum = ownedVideo?.videoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
         viewModelScope.launch {
             val ok = repository.deleteOwnVideo(videoId)
             _uiState.update {
@@ -1076,6 +1228,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 } else {
                     it.copy(moderationMessage = "Não foi possível excluir o vídeo.")
                 }
+            }
+            if (ok && photoAlbum != null && photoAlbum.storageDirectory.startsWith("${snapshot.user?.id}/")) {
+                photoAlbum.storagePaths.forEach { repository.deleteStorageObject("videos", it) }
             }
         }
     }
@@ -1225,15 +1380,99 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun adminUpdatePlanPricing(
+        planId: String,
+        priceBrl: Double,
+        slots: Int,
+        durationDays: Int,
+        isActive: Boolean,
+    ) {
+        if (!_uiState.value.isAdmin || planId.isBlank()) return
+        if (priceBrl < 0.0 || slots < 0 || durationDays < 1) {
+            _uiState.update { it.copy(adminPricingMessage = "Revise os valores do plano antes de salvar.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isAdminPricingSaving = true, adminPricingMessage = "Salvando plano…")
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "update_plan_pricing",
+                    id = planId,
+                    priceBrl = priceBrl,
+                    slots = slots,
+                    durationDays = durationDays,
+                    isActive = isActive,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(isAdminPricingSaving = false, adminPricingMessage = "Plano atualizado.")
+                }
+                loadAdminData()
+                loadPlans()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isAdminPricingSaving = false,
+                        adminPricingMessage = error.message ?: "Não foi possível atualizar o plano.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun adminUpdateMonetizationSetting(key: String, value: Double) {
+        if (!_uiState.value.isAdmin || key.isBlank()) return
+        if (!value.isFinite() || value < 0.0) {
+            _uiState.update { it.copy(adminPricingMessage = "Informe um valor válido.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isAdminPricingSaving = true, adminPricingMessage = "Salvando preço…")
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "update_monetization_setting",
+                    key = key,
+                    numericValue = value,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(isAdminPricingSaving = false, adminPricingMessage = "Valor atualizado.")
+                }
+                loadAdminData()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isAdminPricingSaving = false,
+                        adminPricingMessage = error.message ?: "Não foi possível atualizar o valor.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAdminPricingMessage() {
+        _uiState.update { it.copy(adminPricingMessage = null) }
+    }
+
     fun clearAdminBannerMessage() {
         _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
-    fun loadAccountData() {
+    fun loadAccountData(forceReload: Boolean = false) {
         val userId = _uiState.value.user?.id ?: return
+        if (!forceReload && accountLoadJob?.isActive == true && accountLoadUserId == userId) return
+        accountLoadJob?.cancel()
+        accountLoadUserId = userId
         val snapshot = videoInteractions.snapshot(userId)
-        _uiState.update { it.copy(isSavedVideosLoading = true) }
-        viewModelScope.launch {
+        accountLoadJob = viewModelScope.launch {
+            if (_uiState.value.user?.id != userId) return@launch
+            _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
             val account = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {
@@ -1288,16 +1527,39 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             state.savedVideos
                         },
                         isSavedVideosLoading = false,
-                        notifications = account.notifications,
+                        notifications = if (account.notifications.isNotEmpty() || state.notifications.isEmpty()) {
+                            account.notifications
+                        } else {
+                            state.notifications
+                        },
                         notificationPreferences = account.notificationPreferences,
-                        conversations = account.conversations,
-                        subscription = account.subscription,
-                        isAdmin = account.isAdmin,
-                        effectiveTier = account.effectiveTier,
-                        profile = account.profile,
-                        favoriteIds = account.favoriteIds,
-                        points = account.points,
-                        pointTransactions = account.pointTransactions,
+                        conversations = if (account.conversations.isNotEmpty() || state.conversations.isEmpty()) {
+                            account.conversations
+                        } else {
+                            state.conversations
+                        },
+                        subscription = account.subscription ?: state.subscription,
+                        isAdmin = account.isAdmin || state.isAdmin,
+                        effectiveTier = maxOf(
+                            account.effectiveTier,
+                            account.subscription
+                                ?.takeIf { it.status.equals("active", ignoreCase = true) }
+                                ?.tier
+                                ?: 0,
+                            state.effectiveTier,
+                        ),
+                        profile = account.profile ?: state.profile,
+                        favoriteIds = if (account.favoriteIds.isNotEmpty() || state.favoriteIds.isEmpty()) {
+                            account.favoriteIds
+                        } else {
+                            state.favoriteIds
+                        },
+                        points = account.points ?: state.points,
+                        pointTransactions = if (account.pointTransactions.isNotEmpty() || state.pointTransactions.isEmpty()) {
+                            account.pointTransactions
+                        } else {
+                            state.pointTransactions
+                        },
                     )
                 }
             }
@@ -1435,12 +1697,222 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun loadCommercialAccount() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCommercialAccountLoading = true) }
+            val (account, documents) = coroutineScope {
+                val accountRequest = async { repository.loadCommercialAccount(userId) }
+                val documentsRequest = async { repository.loadCommercialDocuments(userId) }
+                accountRequest.await() to documentsRequest.await()
+            }
+            _uiState.update {
+                it.copy(
+                    commercialAccount = account,
+                    commercialDocuments = documents,
+                    isCommercialAccountLoading = false,
+                )
+            }
+        }
+    }
+
+    fun uploadCommercialDocument(
+        kind: String,
+        uri: Uri,
+        fileName: String,
+        contentType: String,
+        sizeBytes: Long,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialDocumentUploading = true,
+                    commercialAccountMessage = "Enviando documento…",
+                )
+            }
+            repository.uploadCommercialDocument(
+                kind = kind,
+                contentUri = uri,
+                fileName = fileName,
+                contentType = contentType,
+                sizeBytes = sizeBytes,
+            ).onSuccess {
+                val userId = _uiState.value.user?.id
+                val documents = userId?.let { repository.loadCommercialDocuments(it) }.orEmpty()
+                _uiState.update {
+                    it.copy(
+                        commercialDocuments = documents,
+                        isCommercialDocumentUploading = false,
+                        commercialAccountMessage = "Documento enviado com segurança.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialDocumentUploading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível enviar o documento.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCommercialDocument(document: CommercialAccountDocument) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(commercialAccountMessage = "Abrindo documento…") }
+            val signedUrl = repository.createCommercialDocumentSignedUrl(document.storagePath)
+            _uiState.update {
+                it.copy(
+                    commercialDocumentOpenUrl = signedUrl,
+                    commercialDocumentOpenContentType = if (signedUrl == null) null else document.contentType,
+                    commercialAccountMessage = if (signedUrl == null) {
+                        "Não foi possível abrir este documento."
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    fun clearCommercialDocumentOpenRequest() {
+        _uiState.update {
+            it.copy(
+                commercialDocumentOpenUrl = null,
+                commercialDocumentOpenContentType = null,
+            )
+        }
+    }
+
+    fun submitCommercialAccount(
+        accountType: String,
+        companyName: String,
+        cnpj: String?,
+        website: String?,
+        segment: String,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialAccountLoading = true,
+                    commercialAccountMessage = "Enviando solicitação para análise…",
+                )
+            }
+            repository.submitCommercialAccount(
+                accountType = accountType,
+                companyName = companyName,
+                cnpj = cnpj,
+                website = website,
+                segment = segment,
+            ).onSuccess { account ->
+                val documents = repository.loadCommercialDocuments(account.userId)
+                _uiState.update {
+                    it.copy(
+                        commercialAccount = account,
+                        commercialDocuments = documents,
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = "Solicitação enviada para o painel administrativo.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível enviar a solicitação.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun activateCommercialPlayBilling(
+        sku: String,
+        purchaseToken: String,
+        acknowledge: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialAccountLoading = true,
+                    commercialAccountMessage = "Validando assinatura comercial com o Google Play…",
+                )
+            }
+            repository.activateCommercialPlayBilling(sku, purchaseToken).onSuccess {
+                acknowledge()
+                val userId = _uiState.value.user?.id
+                val account = userId?.let { repository.loadCommercialAccount(it) }
+                _uiState.update {
+                    it.copy(
+                        commercialAccount = account ?: it.commercialAccount,
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = "Conta comercial ativada com sucesso.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível ativar a assinatura comercial.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun adminReviewCommercialAccount(
+        userId: String,
+        approve: Boolean,
+        reviewNote: String? = null,
+    ) {
+        if (!_uiState.value.isAdmin || userId.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    commercialAccountMessage = if (approve) {
+                        "Aprovando conta comercial…"
+                    } else {
+                        "Rejeitando solicitação…"
+                    },
+                )
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = if (approve) "approve_commercial_account" else "reject_commercial_account",
+                    userId = userId,
+                    reviewNote = reviewNote,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        commercialAccountMessage = if (approve) {
+                            "Conta aprovada. O usuário agora deve concluir o pagamento pela Google Play."
+                        } else {
+                            "Solicitação rejeitada."
+                        },
+                    )
+                }
+                loadAdminData()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        commercialAccountMessage = error.message ?: "Não foi possível revisar a solicitação.",
+                    )
+                }
+            }
+        }
+    }
+
     fun publishVideo(description: String, product: Product? = null) {
         val userId = _uiState.value.user?.id ?: return
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
+        val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
         viewModelScope.launch {
-            val ok = repository.publishVideo(SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl))
+            val request = SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl)
+            val ok = if (photoAlbum == null) repository.publishVideo(request) else {
+                attemptedPhotoPublications += photoAlbum.storageDirectory
+                repository.publishPhotoAlbum(request)
+            }
             _uiState.update {
                 it.copy(
                     publishMessage = if (ok.getOrDefault(false)) "Publicação criada." else "Não foi possível criar a publicação.",
@@ -1451,7 +1923,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     uploadUrl = if (ok.getOrDefault(false)) null else it.uploadUrl,
                 )
             }
-            if (ok.getOrDefault(false)) refresh()
+            if (ok.getOrDefault(false)) refresh(showLoading = false, forceRefresh = true)
             if (ok.getOrDefault(false)) loadSocialProfile(userId)
         }
     }
@@ -1470,29 +1942,116 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         activeUploadTarget = bucket to path
         mediaUploadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            val thisJob = coroutineContext[Job]
+            _uiState.update {
+                it.copy(
+                    isUploading = true,
+                    uploadProgress = 0,
+                    uploadUrl = null,
+                    publishMessage = null,
+                )
+            }
             try {
-                val url = repository.uploadObject(bucket, path, uri, contentType)
-                _uiState.update {
-                    it.copy(
-                        isUploading = false,
-                        uploadUrl = url,
-                        uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
-                        uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
-                        uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
-                        uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
-                        publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
-                    )
+                val url = repository.uploadObject(bucket, path, uri, contentType) { progress ->
+                    if (mediaUploadJob === thisJob) {
+                        _uiState.update { state ->
+                            state.copy(uploadProgress = progress.coerceIn(0, 100))
+                        }
+                    }
+                }
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = if (url != null) 100 else 0,
+                            uploadUrl = url,
+                            uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
+                            uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
+                            uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
+                            uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
+                            publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
-                _uiState.update {
-                    it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+                repository.cancelVideoUploadNotification()
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = 0,
+                            uploadUrl = null,
+                            publishMessage = "Envio cancelado.",
+                        )
+                    }
                 }
                 throw cancelled
+            } catch (_: Exception) {
+                if (mediaUploadJob === thisJob) {
+                    _uiState.update {
+                        it.copy(
+                            isUploading = false,
+                            uploadProgress = 0,
+                            uploadUrl = null,
+                            publishMessage = "Não foi possível enviar esta mídia.",
+                        )
+                    }
+                }
             } finally {
                 deleteTransientPublishFile(uri)
-                activeUploadTarget = null
-                mediaUploadJob = null
+                if (mediaUploadJob === thisJob) {
+                    activeUploadTarget = null
+                    mediaUploadJob = null
+                }
+            }
+        }
+    }
+
+    fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri) {
+        val userId = _uiState.value.user?.id ?: return
+        require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
+        mediaUploadJob?.cancel()
+        activeUploadTarget = null
+        val directory = PhotoAlbum.storageDirectory(userId, frames.size)
+        mediaUploadJob = viewModelScope.launch {
+            val attemptedPaths = mutableListOf<String>()
+            var completed = false
+            val thisJob = coroutineContext[Job]
+            _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
+            try {
+                val images = frames.mapIndexed { index, uri ->
+                    ensureActive()
+                    check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
+                    val path = "$directory/${index + 1}.jpg"
+                    attemptedPaths += path
+                    _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${frames.size}…") }
+                    repository.uploadObject("videos", path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
+                }
+                ensureActive()
+                val path = "$directory/video.mp4"
+                attemptedPaths += path
+                _uiState.update { it.copy(publishMessage = "Finalizando envio das fotos…") }
+                val videoUrl = repository.uploadObject("videos", path, fallbackVideo, "video/mp4")
+                    ?: error("Não foi possível concluir o envio.")
+                ensureActive()
+                check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
+                completed = true
+                _uiState.update {
+                    it.copy(isUploading = false, uploadUrl = videoUrl, uploadedVideoUrl = videoUrl,
+                        uploadedVideoPath = path, uploadedImageUrl = images.first(),
+                        uploadedImagePath = "$directory/1.jpg", publishMessage = null)
+                }
+            } catch (cancelled: CancellationException) {
+                if (mediaUploadJob === thisJob) _uiState.update { it.copy(isUploading = false, publishMessage = "Envio cancelado.") }
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isUploading = false, publishMessage = "Não foi possível enviar as fotos. Tente novamente.") }
+            } finally {
+                if (!completed) withContext(NonCancellable) {
+                    withTimeoutOrNull(12_000L) { attemptedPaths.forEach { repository.deleteStorageObject("videos", it) } }
+                }
+                deleteTransientPublishFile(fallbackVideo)
+                if (mediaUploadJob === thisJob) mediaUploadJob = null
             }
         }
     }
@@ -1502,8 +2061,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         mediaUploadJob?.cancel()
         mediaUploadJob = null
         activeUploadTarget = null
+        repository.cancelVideoUploadNotification()
         _uiState.update {
-            it.copy(isUploading = false, uploadUrl = null, publishMessage = "Envio cancelado.")
+            it.copy(
+                isUploading = false,
+                uploadProgress = 0,
+                uploadUrl = null,
+                publishMessage = "Envio cancelado.",
+            )
         }
         target?.let { (bucket, path) ->
             viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
@@ -1512,6 +2077,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun removeDraftVideo() {
         val path = _uiState.value.uploadedVideoPath
+        val album = _uiState.value.uploadedVideoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
         _uiState.update {
             it.copy(
                 uploadedVideoUrl = null,
@@ -1520,7 +2086,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 publishMessage = "Vídeo removido da publicação.",
             )
         }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
+        path?.let {
+            viewModelScope.launch {
+                // A lost response may hide a successful insert. Keep that bundle
+                // for an idempotent retry instead of deleting a published photo.
+                if (album != null && album.storageDirectory in attemptedPhotoPublications) return@launch
+                repository.deleteStorageObject("videos", it)
+                if (album != null) (1..album.count).forEach { page ->
+                    repository.deleteStorageObject("videos", "${it.substringBeforeLast('/')}/$page.jpg")
+                }
+            }
+        }
     }
 
     fun removeDraftCover() {
@@ -1532,7 +2108,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 publishMessage = "Capa removida.",
             )
         }
-        path?.let { viewModelScope.launch { repository.deleteStorageObject("videos", it) } }
+        path?.let {
+            if (it.substringBeforeLast('/') !in attemptedPhotoPublications) {
+                viewModelScope.launch { repository.deleteStorageObject("videos", it) }
+            }
+        }
     }
 
     fun signOut() {

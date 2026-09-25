@@ -22,7 +22,13 @@ import com.afilishop.app.model.NotificationUserState
 import com.afilishop.app.model.NotificationUserStatePayload
 import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.AdminActionRequest
+import com.afilishop.app.model.AdminBanner
+import com.afilishop.app.model.AdminMonetizationSetting
 import com.afilishop.app.model.AdminResponse
+import com.afilishop.app.model.AdminStats
+import com.afilishop.app.model.AdminUser
+import com.afilishop.app.model.CommercialAccountApplication
+import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.AuthUserUpdateRequest
 import com.afilishop.app.model.FavoriteRow
 import com.afilishop.app.model.FollowPayload
@@ -36,6 +42,7 @@ import com.afilishop.app.model.ProductCommentInsert
 import com.afilishop.app.model.ProductOffer
 import com.afilishop.app.model.RankingEntry
 import com.afilishop.app.model.SocialVideoInsert
+import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.model.Store
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.model.VideoComment
@@ -61,6 +68,7 @@ import com.afilishop.app.model.SignInRequest
 import com.afilishop.app.model.SignUpRequest
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.PushTokenStore
+import com.afilishop.app.notifications.VideoUploadNotificationManager
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -73,6 +81,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -84,19 +93,24 @@ import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.UUID
 
 data class HomeLoadResult(
     val home: HomePayload,
@@ -133,13 +147,65 @@ private data class VideoShareEventInsert(
     val channel: String = "android",
 )
 
+@Serializable
+private data class R2UploadUrlRequest(
+    val fileName: String,
+    val contentType: String,
+    val sizeBytes: Long,
+    val path: String,
+)
+
+@Serializable
+private data class R2UploadUrlResponse(
+    val uploadUrl: String,
+    val playbackUrl: String,
+    val objectKey: String,
+)
+
+@Serializable
+private data class R2DeleteRequest(
+    val path: String,
+)
+
+private class UploadProgressInputStream(
+    input: InputStream,
+    private val totalBytes: Long,
+    private val onProgress: (Int) -> Unit,
+) : FilterInputStream(input) {
+    private var bytesRead = 0L
+    private var lastProgress = -1
+
+    override fun read(): Int {
+        val value = super.read()
+        if (value >= 0) report(1)
+        return value
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val count = super.read(buffer, offset, length)
+        if (count > 0) report(count)
+        return count
+    }
+
+    private fun report(count: Int) {
+        bytesRead += count
+        if (totalBytes <= 0L) return
+        val progress = ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
+        if (progress != lastProgress) {
+            lastProgress = progress
+            onProgress(progress)
+        }
+    }
+}
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
-    private val publicContentCache = PublicContentCache(appContext)
+    private val videoUploadNotifications = VideoUploadNotificationManager(appContext)
+    private val publicContentCache by lazy { PublicContentCache(appContext) }
     private val oauthPreferences = appContext.getSharedPreferences(
         "afilishop_oauth",
         Context.MODE_PRIVATE,
@@ -150,17 +216,20 @@ class AfiliShopRepository(context: Context) {
         isLenient = true
         explicitNulls = false
     }
-    private val client = HttpClient(Android) {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 15_000
-            connectTimeoutMillis = 10_000
-            socketTimeoutMillis = 15_000
+    private val clientDelegate = lazy {
+        HttpClient(Android) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 15_000
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 15_000
+            }
+            install(ContentNegotiation) {
+                json(wireJson)
+            }
+            expectSuccess = false
         }
-        install(ContentNegotiation) {
-            json(wireJson)
-        }
-        expectSuccess = false
     }
+    private val client by clientDelegate
     private val bundledContent: BundledContentSnapshot by lazy {
         runCatching {
             appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
@@ -169,7 +238,7 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(BundledContentSnapshot())
     }
 
-    private val videoMembershipRequests = VideoMembershipRequests(client, supabaseUrl, anonKey)
+    private val videoMembershipRequests by lazy { VideoMembershipRequests(client, supabaseUrl, anonKey) }
 
     var session: AuthSession? = null
         private set
@@ -177,7 +246,37 @@ class AfiliShopRepository(context: Context) {
     /** Conteúdo real do site empacotado no build para a primeira tela não esperar rede. */
     fun startupHome(): HomePayload = bundledHome()
 
-    fun startupVideos(): List<SocialVideo> = bundledContent.videos
+    fun startupVideos(): List<SocialVideo> {
+        val profiles = bundledContent.profiles.associateBy { it.id }
+        val products = bundledContent.products.associateBy { it.id }
+        return bundledContent.videos.map { video ->
+            video.copy(
+                profile = video.profile ?: video.userId?.let(profiles::get),
+                product = video.product ?: video.productId?.let(products::get),
+            )
+        }
+    }
+
+    fun startupPlans(): List<SubscriptionPlan> = bundledContent.plans
+
+    fun startupPlanFeatures(): List<PlanFeature> = bundledContent.planFeatures
+
+    suspend fun warmPrivateScreenCaches() {
+        if (!configured) return
+        val communityRepository = CommunityRepository(appContext)
+        val settingsRepository = AccountSettingsRepository(appContext)
+        try {
+            coroutineScope {
+                val communityRequest = async { communityRepository.loadConversations() }
+                val settingsRequest = async { settingsRepository.load() }
+                communityRequest.await()
+                settingsRequest.await()
+            }
+        } finally {
+            communityRepository.close()
+            settingsRepository.close()
+        }
+    }
 
     fun googleOAuthUrl(): String? {
         val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
@@ -431,38 +530,73 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadHome(): HomePayload = loadHomeResult().home
 
+    suspend fun shouldRefreshPublicHome(): Boolean =
+        publicContentCache.needsHomeRefresh()
+
     suspend fun loadProductsByCategory(categoryId: String): List<Product> {
         if (categoryId.isBlank()) return loadHome().products
-        if (!configured) return bundledContent.products.filter { it.categoryId == categoryId }
+
+        val cached = publicContentCache.readProducts()
+        if (cached.hasStoredValue && cached.isFresh) {
+            return cached.value.filter { it.categoryId == categoryId }
+        }
+
+        if (!configured) {
+            return if (cached.hasStoredValue) {
+                cached.value.filter { it.categoryId == categoryId }
+            } else {
+                bundledContent.products.filter { it.categoryId == categoryId }
+            }
+        }
+
         return runCatching {
             getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                 "category_id" to "eq.$categoryId",
                 "order" to "priority_tier.desc,created_at.desc",
             ))
-        }.getOrElse { emptyList() }
-            .ifEmpty { bundledContent.products.filter { it.categoryId == categoryId } }
+        }.getOrElse {
+            if (cached.hasStoredValue) cached.value.filter { it.categoryId == categoryId } else emptyList()
+        }.ifEmpty {
+            bundledContent.products.filter { it.categoryId == categoryId }
+        }
     }
 
     suspend fun searchProducts(query: String): List<Product> {
-        if (query.isBlank()) return loadHome().products
-        if (!configured) {
-            return bundledContent.products.filter {
-                it.title.contains(query.trim(), ignoreCase = true)
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return loadHome().products
+
+        val cached = publicContentCache.readProducts()
+        if (cached.hasStoredValue && cached.isFresh) {
+            return cached.value.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
             }
         }
+
+        if (!configured) {
+            val source = if (cached.hasStoredValue) cached.value else bundledContent.products
+            return source.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
+
         return runCatching {
             getAllTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
-                "title" to "ilike.*${query.trim()}*",
+                "title" to "ilike.*$normalizedQuery*",
                 "order" to "created_at.desc",
             ), pageSize = 100)
-        }.getOrElse { emptyList() }
-            .ifEmpty {
-                bundledContent.products.filter {
-                    it.title.contains(query.trim(), ignoreCase = true)
-                }
+        }.getOrElse {
+            if (cached.hasStoredValue) {
+                cached.value.filter { it.title.contains(normalizedQuery, ignoreCase = true) }
+            } else {
+                emptyList()
             }
+        }.ifEmpty {
+            bundledContent.products.filter {
+                it.title.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
     }
 
     suspend fun getProduct(id: String): Product? {
@@ -482,9 +616,20 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull() ?: bundledProduct(id)
     }
 
-    suspend fun loadVideos(): List<SocialVideo> {
-        if (!configured) return bundledContent.videos
-        return runCatching {
+    suspend fun loadCachedPublicVideos(
+        current: List<SocialVideo> = bundledContent.videos,
+    ): List<SocialVideo> {
+        val cached = publicContentCache.readVideos()
+        return if (cached.hasStoredValue) cached.value else current
+    }
+
+    suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
+        if (!configured) return loadCachedPublicVideos(bundledContent.videos)
+
+        return publicContentCache.videos(
+            forceRefresh = forceRefresh,
+            fallback = bundledContent.videos,
+        ) {
             val videos = getTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
@@ -492,8 +637,11 @@ class AfiliShopRepository(context: Context) {
                 "limit" to "40"
             ))
             attachVideoProfiles(videos)
-        }.getOrElse { emptyList() }.ifEmpty { bundledContent.videos }
+        }.value
     }
+
+    suspend fun shouldRefreshPublicVideos(): Boolean =
+        publicContentCache.needsVideosRefresh()
 
     /**
      * Perfil social não pode depender do recorte do feed geral. Esta consulta é
@@ -824,15 +972,45 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching { postTable("social_videos", request) }
+    suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
+        val published = postTable("social_videos", request)
+        if (published) publicContentCache.invalidateVideos()
+        published
+    }
+
+    suspend fun publishPhotoAlbum(request: SocialVideoInsert): Result<Boolean> = runCatching {
+        if (!configured || session?.user?.id != request.userId) return@runCatching false
+        val album = PhotoAlbum.fromVideoUrl(request.videoUrl) ?: return@runCatching false
+        if (!album.storageDirectory.startsWith("${request.userId}/")) return@runCatching false
+        val fields = wireJson.parseToJsonElement(wireJson.encodeToString(request)) as JsonObject
+        val payload = JsonObject(fields + ("id" to JsonPrimitive(album.publicationId)))
+        val response = client.post("$supabaseUrl/rest/v1/social_videos") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            header("Prefer", "resolution=ignore-duplicates,return=minimal")
+            setBody(wireJson.encodeToString(payload))
+        }
+        if (response.status.value !in 200..299) return@runCatching false
+        // A retry uses the same primary key. Confirm ownership and the exact asset
+        // bundle rather than treating an ignored conflict as a new publication.
+        val published = getTable<SocialVideo>("social_videos", mapOf(
+            "select" to "id,user_id,video_url", "id" to "eq.${album.publicationId}",
+            "user_id" to "eq.${request.userId}", "limit" to "1",
+        )).any { it.videoUrl == request.videoUrl && it.userId == request.userId }
+        if (published) publicContentCache.invalidateVideos()
+        published
+    }
 
     suspend fun deleteOwnVideo(videoId: String): Boolean {
         val userId = session?.user?.id ?: return false
         if (videoId.isBlank()) return false
-        return deleteTable(
+        val deleted = deleteTable(
             "social_videos",
             mapOf("id" to "eq.$videoId", "user_id" to "eq.$userId"),
         )
+        if (deleted) publicContentCache.invalidateVideos()
+        return deleted
     }
 
     suspend fun reportVideo(videoId: String, reportedUserId: String, reason: String): Boolean {
@@ -877,7 +1055,9 @@ class AfiliShopRepository(context: Context) {
             header("Content-Type", "application/json")
             setBody(mapOf("target_user_id" to targetUserId))
         }
-        return response.status.value in 200..299
+        return (response.status.value in 200..299).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun recordProductClick(userId: String?, productId: String, source: String = "android"): Boolean {
@@ -909,28 +1089,663 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun updateProfile(userId: String, profile: ProfileUpdatePayload): Boolean {
         if (!configured || userId.isBlank()) return false
-        return patchTable("profiles", profile, mapOf("id" to "eq.$userId"))
+        return patchTable("profiles", profile, mapOf("id" to "eq.$userId")).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+
+        val bundled = bundledContent.profiles.firstOrNull { it.id == userId }
+        val publicProfile = runCatching {
+            getTable<Profile>(
+                "profiles_public",
+                mapOf(
+                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                    "id" to "eq.$userId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()
+        }.getOrNull()
+
+        val ownPrivateProfile = if (session?.user?.id == userId) {
+            runCatching {
+                getTable<Profile>(
+                    "profiles",
+                    mapOf(
+                        "select" to "id,display_name,avatar_url,bio,verification_type,is_admin",
+                        "id" to "eq.$userId",
+                        "limit" to "1",
+                    ),
+                ).firstOrNull()
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val base = ownPrivateProfile ?: publicProfile ?: bundled ?: return null
+        return base.copy(
+            displayName = ownPrivateProfile?.displayName?.takeIf { it.isNotBlank() }
+                ?: publicProfile?.displayName?.takeIf { it.isNotBlank() }
+                ?: bundled?.displayName,
+            avatarUrl = ownPrivateProfile?.avatarUrl?.takeIf { it.isNotBlank() }
+                ?: publicProfile?.avatarUrl?.takeIf { it.isNotBlank() }
+                ?: bundled?.avatarUrl,
+            bio = ownPrivateProfile?.bio?.takeIf { it.isNotBlank() }
+                ?: publicProfile?.bio?.takeIf { it.isNotBlank() }
+                ?: bundled?.bio,
+            verificationType = ownPrivateProfile?.verificationType
+                ?: publicProfile?.verificationType
+                ?: bundled?.verificationType,
+            isAdmin = ownPrivateProfile?.isAdmin == true ||
+                publicProfile?.isAdmin == true ||
+                bundled?.isAdmin == true,
+            followersCount = publicProfile?.followersCount ?: bundled?.followersCount ?: 0,
+            followingCount = publicProfile?.followingCount ?: bundled?.followingCount ?: 0,
+        )
+    }
+
+    suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching {
+            getTable<CommercialAccountApplication>(
+                "commercial_accounts",
+                mapOf(
+                    "select" to "user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at",
+                    "user_id" to "eq.$userId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()
+        }.getOrNull()
+    }
+
+    suspend fun loadCommercialDocuments(userId: String): List<CommercialAccountDocument> {
+        if (!configured || userId.isBlank()) return emptyList()
+        return runCatching {
+            getTable<CommercialAccountDocument>(
+                "commercial_account_documents",
+                mapOf(
+                    "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                    "user_id" to "eq.$userId",
+                    "order" to "created_at.asc",
+                    "limit" to "20",
+                ),
+            )
+        }.getOrElse { emptyList() }
+    }
+
+    suspend fun uploadCommercialDocument(
+        kind: String,
+        contentUri: Uri,
+        fileName: String,
+        contentType: String,
+        sizeBytes: Long,
+    ): Result<CommercialAccountDocument> = runCatching {
+        val userId = session?.user?.id ?: error("Faça login para enviar os documentos.")
+        val safeKind = kind.takeIf {
+            it in setOf("responsible_id", "activity_proof", "address_proof")
+        } ?: error("Tipo de documento inválido.")
+        val normalizedType = contentType.lowercase()
+        if (normalizedType !in setOf(
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "application/pdf",
+            )
+        ) {
+            error("Formato inválido. Envie PDF, JPG, PNG ou WebP.")
+        }
+        if (sizeBytes <= 0L || sizeBytes > 10L * 1024L * 1024L) {
+            error("O documento deve ter no máximo 10 MB.")
+        }
+
+        val previous = loadCommercialDocuments(userId).firstOrNull { it.kind == safeKind }
+        val extension = when (normalizedType) {
+            "application/pdf" -> "pdf"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val storagePath = "$userId/$safeKind-${UUID.randomUUID()}.$extension"
+        val uploaded = uploadPrivateObject(
+            bucket = "commercial-documents",
+            path = storagePath,
+            contentUri = contentUri,
+            contentType = normalizedType,
+            maxBytes = 10L * 1024L * 1024L,
+        )
+        if (!uploaded) error("Não foi possível enviar o documento.")
+
+        val safeFileName = fileName.trim().take(180).ifBlank { "$safeKind.$extension" }
+        val metadataSaved = postTable(
+            "commercial_account_documents",
+            JsonObject(
+                mapOf(
+                    "user_id" to JsonPrimitive(userId),
+                    "kind" to JsonPrimitive(safeKind),
+                    "storage_path" to JsonPrimitive(storagePath),
+                    "file_name" to JsonPrimitive(safeFileName),
+                    "content_type" to JsonPrimitive(normalizedType),
+                    "size_bytes" to JsonPrimitive(sizeBytes),
+                ),
+            ),
+            onConflict = "user_id,kind",
+        )
+        if (!metadataSaved) {
+            deleteStorageObject("commercial-documents", storagePath)
+            error("Não foi possível registrar o documento.")
+        }
+
+        previous?.storagePath
+            ?.takeIf { it.isNotBlank() && it != storagePath }
+            ?.let { oldPath ->
+                runCatching { deleteStorageObject("commercial-documents", oldPath) }
+            }
+
+        loadCommercialDocuments(userId)
+            .firstOrNull { it.kind == safeKind }
+            ?: error("Documento enviado, mas não foi possível sincronizar o cadastro.")
+    }
+
+    suspend fun createCommercialDocumentSignedUrl(storagePath: String): String? {
+        if (!configured || storagePath.isBlank()) return null
+        val token = session?.accessToken ?: return null
+        return runCatching {
+            val response = client.post(
+                "$supabaseUrl/storage/v1/object/sign/commercial-documents/$storagePath",
+            ) {
+                header("apikey", anonKey)
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(JsonObject(mapOf("expiresIn" to JsonPrimitive(600))))
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            val payload = response.body<JsonObject>()
+            val signed = (payload["signedURL"] as? JsonPrimitive)?.contentOrNull
+                ?: (payload["signedUrl"] as? JsonPrimitive)?.contentOrNull
+                ?: return@runCatching null
+            if (signed.startsWith("http://") || signed.startsWith("https://")) {
+                signed
+            } else {
+                "$supabaseUrl/storage/v1$signed"
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun uploadPrivateObject(
+        bucket: String,
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        maxBytes: Long,
+    ): Boolean {
+        val token = session?.accessToken ?: return false
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it >= 0L } }
+        }.getOrNull() ?: return false
+        if (objectLength <= 0L || objectLength > maxBytes) return false
+
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+        val response = client.post("$supabaseUrl/storage/v1/object/$bucket/$path") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("x-upsert", "false")
+            timeout {
+                requestTimeoutMillis = 2 * 60_000
+                socketTimeoutMillis = 2 * 60_000
+            }
+            setBody(
+                object : OutgoingContent.ReadChannelContent() {
+                    override val contentType: ContentType = resolvedContentType
+                    override val contentLength: Long = objectLength
+
+                    override fun readFrom(): ByteReadChannel {
+                        val stream = appContext.contentResolver.openInputStream(contentUri)
+                            ?: error("Não foi possível abrir o documento selecionado.")
+                        return stream.toByteReadChannel()
+                    }
+                },
+            )
+        }
+        return response.status.value in 200..299
+    }
+
+    suspend fun submitCommercialAccount(
+        accountType: String,
+        companyName: String,
+        cnpj: String?,
+        website: String?,
+        segment: String,
+    ): Result<CommercialAccountApplication> = runCatching {
+        val userId = session?.user?.id ?: error("Faça login para solicitar a conta comercial.")
+        val token = session?.accessToken ?: error("Sessão expirada.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/submit_commercial_account") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(
+                mapOf(
+                    "_account_type" to accountType.trim().take(40),
+                    "_company_name" to companyName.trim().take(120),
+                    "_cnpj" to cnpj?.filter(Char::isDigit)?.take(14),
+                    "_website" to website?.trim()?.take(300),
+                    "_segment" to segment.trim().take(80),
+                ),
+            )
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Não foi possível enviar a solicitação." })
+        }
+        loadCommercialAccount(userId) ?: error("Solicitação enviada, mas o status ainda não foi sincronizado.")
     }
 
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
         val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-        val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token) }
-        val body = response.body<AdminResponse>()
-        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Acesso administrativo negado.")
-        body
+
+        // Prefer the server endpoint when it is deployed and recognizes the
+        // current session. Older/stale deployments may answer 403 even though
+        // the same account is an admin in user_roles. In that case use the
+        // Supabase RLS-protected path instead of leaving the native panel empty.
+        val remote = runCatching {
+            val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
+                bearerAuth(token)
+            }
+            val body = response.body<AdminResponse>()
+            if (response.status.value !in 200..299 || !body.ok) {
+                error(body.error ?: "Acesso administrativo negado.")
+            }
+            body
+        }.getOrNull()
+
+        remote ?: loadAdminDataDirect()
+    }
+
+    private suspend fun loadAdminDataDirect(): AdminResponse {
+        val userId = session?.user?.id ?: error("Sessão administrativa ausente.")
+        if (!isAdmin(userId)) error("Acesso administrativo negado.")
+
+        return coroutineScope {
+            val productsDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "products",
+                        mapOf("select" to "id", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val videosDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "social_videos",
+                        mapOf("select" to "id", "is_active" to "eq.true", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val usersDeferred = async {
+                runCatching {
+                    getTable<AdminUser>(
+                        "profiles",
+                        mapOf(
+                            "select" to "id,display_name,avatar_url,created_at",
+                            "order" to "created_at.desc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val bannersDeferred = async {
+                runCatching {
+                    getTable<AdminBanner>(
+                        "banners",
+                        mapOf(
+                            "select" to "id,type,title,subtitle,media_url,link_url,is_active,sort_order",
+                            "order" to "sort_order.asc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val unreadDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "notifications",
+                        mapOf("select" to "id", "read_at" to "is.null", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val livesDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "lives",
+                        mapOf("select" to "id", "is_live" to "eq.true", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val plansDeferred = async {
+                runCatching {
+                    getTable<SubscriptionPlan>(
+                        "subscription_plans",
+                        mapOf(
+                            "select" to "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
+                            "order" to "tier.asc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val settingsDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "site_settings",
+                        mapOf(
+                            "select" to "key,value",
+                            "key" to "in.(premium_extra_slot_price,vip_extra_search_price,commercial_monthly_price,commercial_base_slots,commercial_extra_slot_price,commercial_qualified_view_price,commercial_min_campaign_budget,video_watch_reward_points,video_watch_daily_cap)",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val commercialAccountsDeferred = async {
+                runCatching {
+                    getTable<CommercialAccountApplication>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at",
+                            "order" to "created_at.desc",
+                            "limit" to "200",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val commercialDocumentsDeferred = async {
+                runCatching {
+                    getTable<CommercialAccountDocument>(
+                        "commercial_account_documents",
+                        mapOf(
+                            "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                            "order" to "created_at.asc",
+                            "limit" to "1000",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+
+            val users = usersDeferred.await()
+            val settings = settingsDeferred.await().associateBy {
+                (it["key"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            }
+
+            fun setting(
+                key: String,
+                label: String,
+                description: String,
+                defaultValue: Double,
+                type: String = "currency",
+            ): AdminMonetizationSetting {
+                val value = settings[key]?.get("value").doubleFrom() ?: defaultValue
+                return AdminMonetizationSetting(
+                    key = key,
+                    label = label,
+                    description = description,
+                    value = value,
+                    valueType = type,
+                )
+            }
+
+            AdminResponse(
+                ok = true,
+                stats = AdminStats(
+                    products = productsDeferred.await(),
+                    videos = videosDeferred.await(),
+                    users = users.size,
+                    unreadNotifications = unreadDeferred.await(),
+                    activeLives = livesDeferred.await(),
+                ),
+                users = users,
+                banners = bannersDeferred.await(),
+                plans = plansDeferred.await(),
+                commercialAccounts = commercialAccountsDeferred.await()
+                    .sortedWith(
+                        compareBy<CommercialAccountApplication> {
+                            when (it.status.lowercase()) {
+                                "pending" -> 0
+                                "approved" -> 1
+                                "rejected" -> 2
+                                else -> 3
+                            }
+                        }.thenByDescending { it.createdAt.orEmpty() },
+                    ),
+                commercialDocuments = commercialDocumentsDeferred.await(),
+                monetization = listOf(
+                    setting("premium_extra_slot_price", "Slot extra VIP", "Preço unitário de um slot adicional de produto.", 4.90),
+                    setting("vip_extra_search_price", "Busca extra da IA VIP", "Preço de cada busca adicional da IA.", 3.00),
+                    setting("commercial_monthly_price", "Conta comercial mensal", "Mensalidade da conta comercial.", 19.90),
+                    setting("commercial_base_slots", "Slots incluídos", "Quantidade de anúncios simultâneos incluídos.", 3.0, "integer"),
+                    setting("commercial_extra_slot_price", "Slot extra comercial", "Preço mensal por slot adicional.", 4.90),
+                    setting("commercial_qualified_view_price", "Visualização qualificada", "Valor cobrado por visualização qualificada.", 0.02),
+                    setting("commercial_min_campaign_budget", "Orçamento mínimo", "Valor mínimo para iniciar uma campanha.", 10.00),
+                    setting("video_watch_reward_points", "Moedas por vídeo", "Moedas creditadas por visualização recompensada.", 1.0, "integer"),
+                    setting("video_watch_daily_cap", "Limite diário de recompensas", "Máximo diário de vídeos recompensados por usuário.", 20.0, "integer"),
+                ),
+            )
+        }
     }
 
     suspend fun adminAction(request: AdminActionRequest): Result<Boolean> = runCatching {
         val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token); header("Content-Type", "application/json"); setBody(request) }
-        val body = response.body<AdminResponse>()
-        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Ação administrativa rejeitada.")
-        true
+        val remoteResult = runCatching {
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(request)
+            }
+            val body = response.body<AdminResponse>()
+            if (response.status.value !in 200..299 || !body.ok) {
+                error(body.error ?: "Ação administrativa rejeitada.")
+            }
+            true
+        }
+
+        if (remoteResult.getOrDefault(false)) {
+            true
+        } else if (adminActionDirect(request)) {
+            true
+        } else {
+            error(remoteResult.exceptionOrNull()?.message ?: "Ação administrativa rejeitada.")
+        }
+    }
+
+    private suspend fun adminActionDirect(request: AdminActionRequest): Boolean {
+        val userId = session?.user?.id ?: return false
+        if (!isAdmin(userId)) return false
+
+        return when (request.action) {
+            "deactivate_video" -> {
+                val id = request.id ?: return false
+                patchTable(
+                    "social_videos",
+                    JsonObject(mapOf("is_active" to JsonPrimitive(false))),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "create_banner" -> {
+                val mediaUrl = request.mediaUrl ?: return false
+                val payload = linkedMapOf<String, JsonElement>(
+                    "type" to JsonPrimitive(request.type ?: "image"),
+                    "media_url" to JsonPrimitive(mediaUrl),
+                    "is_active" to JsonPrimitive(request.isActive ?: true),
+                    "sort_order" to JsonPrimitive(request.sortOrder ?: 0),
+                )
+                request.title?.takeIf { it.isNotBlank() }?.let { payload["title"] = JsonPrimitive(it) }
+                request.subtitle?.takeIf { it.isNotBlank() }?.let { payload["subtitle"] = JsonPrimitive(it) }
+                request.linkUrl?.takeIf { it.isNotBlank() }?.let { payload["link_url"] = JsonPrimitive(it) }
+                postTable("banners", JsonObject(payload))
+            }
+            "update_banner" -> {
+                val id = request.id ?: return false
+                val payload = linkedMapOf<String, JsonElement>()
+                request.isActive?.let { payload["is_active"] = JsonPrimitive(it) }
+                request.type?.let { payload["type"] = JsonPrimitive(it) }
+                request.title?.let { payload["title"] = JsonPrimitive(it) }
+                request.subtitle?.let { payload["subtitle"] = JsonPrimitive(it) }
+                request.mediaUrl?.let { payload["media_url"] = JsonPrimitive(it) }
+                request.linkUrl?.let { payload["link_url"] = JsonPrimitive(it) }
+                request.sortOrder?.let { payload["sort_order"] = JsonPrimitive(it) }
+                payload.isNotEmpty() && patchTable(
+                    "banners",
+                    JsonObject(payload),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "delete_banner" -> {
+                val id = request.id ?: return false
+                deleteTable("banners", mapOf("id" to "eq.$id"))
+            }
+            "update_plan_pricing" -> {
+                val id = request.id ?: return false
+                val payload = linkedMapOf<String, JsonElement>()
+                request.priceBrl?.let { payload["price_brl"] = JsonPrimitive(it) }
+                request.slots?.let { payload["slots"] = JsonPrimitive(it) }
+                request.durationDays?.let { payload["duration_days"] = JsonPrimitive(it) }
+                request.isActive?.let { payload["is_active"] = JsonPrimitive(it) }
+                payload.isNotEmpty() && patchTable(
+                    "subscription_plans",
+                    JsonObject(payload),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "update_monetization_setting" -> {
+                val key = request.key ?: return false
+                val value = request.numericValue ?: return false
+                postTable(
+                    "site_settings",
+                    JsonObject(
+                        mapOf(
+                            "key" to JsonPrimitive(key),
+                            "value" to JsonPrimitive(value),
+                        ),
+                    ),
+                    onConflict = "key",
+                )
+            }
+            "approve_commercial_account" -> {
+                val targetUserId = request.userId ?: return false
+                val pendingRequest = runCatching {
+                    getTable<JsonObject>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,status",
+                            "user_id" to "eq.$targetUserId",
+                            "status" to "eq.pending",
+                            "limit" to "1",
+                        ),
+                    ).isNotEmpty()
+                }.getOrDefault(false)
+                if (!pendingRequest) return false
+
+                val requiredDocuments = runCatching {
+                    getTable<CommercialAccountDocument>(
+                        "commercial_account_documents",
+                        mapOf(
+                            "select" to "id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at",
+                            "user_id" to "eq.$targetUserId",
+                            "kind" to "in.(responsible_id,activity_proof)",
+                            "limit" to "10",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+                val kinds = requiredDocuments.map { it.kind }.toSet()
+                if (!kinds.containsAll(setOf("responsible_id", "activity_proof"))) return false
+
+                val saved = patchTable(
+                    "commercial_accounts",
+                    JsonObject(
+                        mapOf(
+                            "status" to JsonPrimitive("approved"),
+                            "approved_at" to JsonPrimitive(Instant.now().toString()),
+                            "approved_by" to JsonPrimitive(userId),
+                            "review_note" to JsonPrimitive(request.reviewNote ?: ""),
+                        ),
+                    ),
+                    mapOf(
+                        "user_id" to "eq.$targetUserId",
+                        "status" to "eq.pending",
+                    ),
+                )
+                if (saved) {
+                    runCatching {
+                        postTable(
+                            "notifications",
+                            JsonObject(
+                                mapOf(
+                                    "user_id" to JsonPrimitive(targetUserId),
+                                    "title" to JsonPrimitive("Conta comercial aprovada"),
+                                    "body" to JsonPrimitive("Sua solicitação foi aprovada. Abra Conta comercial e finalize a assinatura pela Google Play."),
+                                    "type" to JsonPrimitive("admin"),
+                                    "link" to JsonPrimitive("commercial-account"),
+                                    "is_system_protected" to JsonPrimitive(true),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                saved
+            }
+            "reject_commercial_account" -> {
+                val targetUserId = request.userId ?: return false
+                val pendingRequest = runCatching {
+                    getTable<JsonObject>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,status",
+                            "user_id" to "eq.$targetUserId",
+                            "status" to "eq.pending",
+                            "limit" to "1",
+                        ),
+                    ).isNotEmpty()
+                }.getOrDefault(false)
+                if (!pendingRequest) return false
+
+                val note = request.reviewNote ?: "Solicitação não aprovada. Revise os dados e envie novamente."
+                val saved = patchTable(
+                    "commercial_accounts",
+                    JsonObject(
+                        mapOf(
+                            "status" to JsonPrimitive("rejected"),
+                            "approved_at" to JsonNull,
+                            "approved_by" to JsonNull,
+                            "review_note" to JsonPrimitive(note),
+                        ),
+                    ),
+                    mapOf(
+                        "user_id" to "eq.$targetUserId",
+                        "status" to "eq.pending",
+                    ),
+                )
+                if (saved) {
+                    runCatching {
+                        postTable(
+                            "notifications",
+                            JsonObject(
+                                mapOf(
+                                    "user_id" to JsonPrimitive(targetUserId),
+                                    "title" to JsonPrimitive("Solicitação comercial revisada"),
+                                    "body" to JsonPrimitive(note),
+                                    "type" to JsonPrimitive("admin"),
+                                    "link" to JsonPrimitive("commercial-account"),
+                                    "is_system_protected" to JsonPrimitive(true),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                saved
+            }
+            else -> false
+        }
     }
 
     suspend fun isAdmin(userId: String): Boolean {
@@ -945,7 +1760,8 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadEffectiveTier(userId: String): Int {
         val token = session?.accessToken
         if (!configured || userId.isBlank() || token.isNullOrBlank()) return 0
-        return runCatching {
+
+        val authoritativeTier = runCatching {
             val response = client.post("$supabaseUrl/rest/v1/rpc/effective_tier") {
                 header("apikey", anonKey)
                 bearerAuth(token)
@@ -954,7 +1770,17 @@ class AfiliShopRepository(context: Context) {
             }
             if (response.status.value !in 200..299) error("Não foi possível validar o acesso VIP.")
             response.body<Int>().coerceAtLeast(0)
-        }.getOrDefault(0)
+        }.getOrNull()
+
+        if (authoritativeTier != null) return authoritativeTier
+
+        // A falha temporária da RPC não pode rebaixar visualmente um assinante
+        // que o próprio backend ainda marca como ativo.
+        return loadSubscription(userId)
+            ?.takeIf { it.status.equals("active", ignoreCase = true) }
+            ?.tier
+            ?.coerceAtLeast(0)
+            ?: 0
     }
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
@@ -1010,7 +1836,9 @@ class AfiliShopRepository(context: Context) {
             "notification_preferences",
             NotificationPreferencesPayload(userId, allowPromo, allowPriceAlerts),
             onConflict = "user_id",
-        )
+        ).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun markNotificationRead(userId: String, notification: NotificationItem): Boolean {
@@ -1091,8 +1919,21 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    suspend fun uploadObject(bucket: String, path: String, contentUri: Uri, contentType: String): String? {
+    suspend fun uploadObject(
+        bucket: String,
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        onProgress: (Int) -> Unit = {},
+    ): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
+
+        // Vídeos publicados usam Cloudflare R2. Fotos, capas, avatar e demais
+        // mídias continuam no Supabase Storage para preservar os fluxos atuais.
+        if (bucket == "videos" && contentType.lowercase().startsWith("video/")) {
+            return uploadVideoToR2(path, contentUri, contentType, onProgress)
+        }
+
         val resolvedContentType = runCatching { ContentType.parse(contentType) }
             .getOrDefault(ContentType.Application.OctetStream)
         val objectLength = runCatching {
@@ -1123,12 +1964,119 @@ class AfiliShopRepository(context: Context) {
         return if (response.status.value in 200..299) "$supabaseUrl/storage/v1/object/public/$bucket/$path" else null
     }
 
+    private suspend fun uploadVideoToR2(
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        onProgress: (Int) -> Unit,
+    ): String? {
+        val activeSession = synchronizeSession() ?: return null
+        val objectLength = runCatching {
+            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+                ?.use { descriptor -> descriptor.length.takeIf { it > 0 } }
+        }.getOrNull() ?: return null
+
+        onProgress(0)
+        videoUploadNotifications.showStarted()
+
+        val presign = client.post("$R2_BRIDGE_BASE_URL/r2-upload-url") {
+            bearerAuth(activeSession.accessToken)
+            header("Content-Type", "application/json")
+            timeout {
+                requestTimeoutMillis = 30_000
+                socketTimeoutMillis = 30_000
+            }
+            setBody(
+                R2UploadUrlRequest(
+                    fileName = path.substringAfterLast('/'),
+                    contentType = contentType.lowercase(),
+                    sizeBytes = objectLength,
+                    path = path,
+                ),
+            )
+        }
+        if (presign.status.value !in 200..299) {
+            videoUploadNotifications.showFailed()
+            return null
+        }
+
+        val target = runCatching { presign.body<R2UploadUrlResponse>() }.getOrNull()
+        if (target == null || target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) {
+            videoUploadNotifications.showFailed()
+            return null
+        }
+
+        val resolvedContentType = runCatching { ContentType.parse(contentType) }
+            .getOrDefault(ContentType.Application.OctetStream)
+
+        val upload = runCatching {
+            client.put(target.uploadUrl) {
+                timeout {
+                    requestTimeoutMillis = 10 * 60_000
+                    socketTimeoutMillis = 10 * 60_000
+                }
+                setBody(
+                    object : OutgoingContent.ReadChannelContent() {
+                        override val contentType: ContentType = resolvedContentType
+                        override val contentLength: Long = objectLength
+
+                        override fun readFrom(): ByteReadChannel {
+                            val stream = appContext.contentResolver.openInputStream(contentUri)
+                                ?: error("Não foi possível abrir o vídeo selecionado.")
+                            return UploadProgressInputStream(stream, objectLength) { progress ->
+                                onProgress(progress)
+                                videoUploadNotifications.showProgress(progress)
+                            }.toByteReadChannel()
+                        }
+                    },
+                )
+            }
+        }.getOrElse {
+            videoUploadNotifications.showFailed()
+            return null
+        }
+
+        return if (upload.status.value in 200..299) {
+            onProgress(100)
+            videoUploadNotifications.showCompleted()
+            target.playbackUrl
+        } else {
+            videoUploadNotifications.showFailed()
+            null
+        }
+    }
+
+    fun cancelVideoUploadNotification() {
+        videoUploadNotifications.cancel()
+    }
+
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
         if (!configured || bucket.isBlank() || path.isBlank()) return false
+
+        val extension = path.substringAfterLast('.', "").lowercase()
+        val isR2Video = bucket == "videos" &&
+            "/posts/" in path &&
+            extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "3g2", "ts", "mts", "m2ts")
+        if (isR2Video) {
+            return deleteR2Video(path)
+        }
+
         return runCatching {
             val response = client.delete("$supabaseUrl/storage/v1/object/$bucket/$path") {
                 header("apikey", anonKey)
                 session?.accessToken?.let { bearerAuth(it) }
+            }
+            response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
+        }.getOrDefault(false)
+    }
+
+    private suspend fun deleteR2Video(path: String): Boolean {
+        val activeSession = synchronizeSession() ?: return false
+        return runCatching {
+            val response = client.post("$R2_BRIDGE_BASE_URL/r2-delete") {
+                bearerAuth(activeSession.accessToken)
+                header("Content-Type", "application/json")
+                setBody(R2DeleteRequest(path))
             }
             response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
         }.getOrDefault(false)
@@ -1191,6 +2139,19 @@ class AfiliShopRepository(context: Context) {
             setBody(Json.encodeToString(PlayBillingActivationRequest(sku, purchaseToken)))
         }
         if (response.status.value !in 200..299) error(response.bodyAsText().ifBlank { "Falha ao ativar o plano VIP." })
+        response.bodyAsText()
+    }
+
+    suspend fun activateCommercialPlayBilling(sku: String, purchaseToken: String): Result<String> = runCatching {
+        val token = session?.accessToken ?: error("Faça login para ativar a conta comercial.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/commercial/billing/activate") {
+            header("Authorization", "Bearer $token")
+            header("Content-Type", "application/json")
+            setBody(Json.encodeToString(PlayBillingActivationRequest(sku, purchaseToken)))
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Falha ao validar a assinatura comercial." })
+        }
         response.bodyAsText()
     }
 
@@ -1290,6 +2251,20 @@ class AfiliShopRepository(context: Context) {
             systemAlertMessage = alert.stringFrom("message", "text", "description", "content"),
             welcomeTitle = welcome.stringFrom("title", "heading", "message"),
             welcomeSubtitle = welcome.stringFrom("subtitle", "description", "text"),
+            premiumExtraSlotPriceBrl = site["premium_extra_slot_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 4.90,
+            vipExtraSearchPriceBrl = site["vip_extra_search_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 3.00,
+            commercialMonthlyPriceBrl = site["commercial_monthly_price"].doubleFrom()
+                ?.coerceIn(0.0, 100000.0) ?: 19.90,
+            commercialBaseSlots = site["commercial_base_slots"].intFrom()
+                ?.coerceIn(1, 1000) ?: 3,
+            commercialExtraSlotPriceBrl = site["commercial_extra_slot_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 4.90,
+            commercialQualifiedViewPriceBrl = site["commercial_qualified_view_price"].doubleFrom()
+                ?.coerceIn(0.001, 100.0) ?: 0.02,
+            commercialMinCampaignBudgetBrl = site["commercial_min_campaign_budget"].doubleFrom()
+                ?.coerceIn(1.0, 1000000.0) ?: 10.00,
         )
     }
 
@@ -1367,6 +2342,17 @@ class AfiliShopRepository(context: Context) {
         return keys.firstNotNullOfOrNull { key -> objectValue[key]?.intFrom() }
     }
 
+    private fun JsonElement?.doubleFrom(vararg keys: String): Double? {
+        val value = this ?: return null
+        if (value is JsonPrimitive) {
+            return value.doubleOrNull ?: value.contentOrNull
+                ?.replace(',', '.')
+                ?.toDoubleOrNull()
+        }
+        val objectValue = value as? JsonObject ?: return null
+        return keys.firstNotNullOfOrNull { key -> objectValue[key]?.doubleFrom() }
+    }
+
     private fun JsonElement.asString(): String? =
         (this as? JsonPrimitive)?.contentOrNull
 
@@ -1397,7 +2383,7 @@ class AfiliShopRepository(context: Context) {
     }
 
     fun close() {
-        client.close()
+        if (clientDelegate.isInitialized()) client.close()
     }
 
     private suspend inline fun <reified T> getAllTable(
@@ -1436,5 +2422,6 @@ class AfiliShopRepository(context: Context) {
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
+        const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }

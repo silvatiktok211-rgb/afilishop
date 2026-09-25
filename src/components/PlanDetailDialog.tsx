@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import type { Plan } from "@/hooks/useSubscription";
 import type { PlanFeatureCatalogRow } from "@/lib/entitlements";
+import { useSettings } from "@/hooks/useSettings";
 
 const TIER_STYLES: Record<number, { grad: string; Icon: any; label: string }> = {
   0: { grad: "from-zinc-500 to-zinc-700", Icon: ShieldCheck, label: "Gratuito" },
@@ -28,6 +29,13 @@ export function PlanDetailDialog({
   loading?: boolean;
   features: PlanFeatureCatalogRow[];
 }) {
+  const { settings } = useSettings();
+  const configuredExtraSearchPrice = Number(settings.vip_extra_search_price ?? 3);
+  const extraSearchPrice = Number.isFinite(configuredExtraSearchPrice) && configuredExtraSearchPrice > 0
+    ? configuredExtraSearchPrice
+    : 3;
+  const extraSearchPriceLabel = extraSearchPrice.toFixed(2).replace(".", ",");
+
   if (!plan) return null;
   const style = TIER_STYLES[plan.tier] ?? TIER_STYLES[0];
   const Icon = style.Icon;
@@ -84,7 +92,7 @@ export function PlanDetailDialog({
                   <Zap className="h-3 w-3 text-orange-500" />
                 </div>
                 <span>
-                  Buscas extras por <strong>R$ 3,00 cada</strong> quando o limite acabar
+                  Buscas extras por <strong>R$ {extraSearchPriceLabel} cada</strong> quando o limite acabar
                 </span>
               </li>
               {features.map((feature) => (

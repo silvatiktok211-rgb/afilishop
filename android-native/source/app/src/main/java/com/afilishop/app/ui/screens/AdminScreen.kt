@@ -1,9 +1,15 @@
 package com.afilishop.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +18,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,18 +66,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
+import com.afilishop.app.model.AdminMonetizationSetting
+import com.afilishop.app.model.CommercialAccountApplication
+import com.afilishop.app.model.CommercialAccountDocument
+import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.ui.AfiliShopViewModel
 
 private const val MAX_BANNER_BYTES = 50L * 1024L * 1024L
@@ -87,6 +115,8 @@ fun AdminScreen(
     var isActive by remember { mutableStateOf(true) }
     var localMessage by remember { mutableStateOf<String?>(null) }
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
+    var commercialReviewAccount by remember { mutableStateOf<CommercialAccountApplication?>(null) }
+    var selectedAdminSection by rememberSaveable { mutableStateOf("Visão geral") }
 
     LaunchedEffect(state.isAdmin) {
         if (state.isAdmin) viewModel.loadAdminData()
@@ -153,16 +183,85 @@ fun AdminScreen(
         )
     }
 
+    LaunchedEffect(state.commercialDocumentOpenUrl) {
+        val url = state.commercialDocumentOpenUrl ?: return@LaunchedEffect
+        val uri = Uri.parse(url)
+        val contentType = state.commercialDocumentOpenContentType
+        val opened = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, contentType ?: "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+        }.isSuccess
+        if (!opened) {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }
+        }
+        viewModel.clearCommercialDocumentOpenRequest()
+    }
+
+    commercialReviewAccount?.let { account ->
+        val documents = state.adminData?.commercialDocuments
+            .orEmpty()
+            .filter { it.userId == account.userId }
+        CommercialAccountReviewDialog(
+            account = account,
+            documents = documents,
+            onOpenDocument = viewModel::openCommercialDocument,
+            onApprove = { note ->
+                viewModel.adminReviewCommercialAccount(
+                    userId = account.userId,
+                    approve = true,
+                    reviewNote = note.takeIf { it.isNotBlank() },
+                )
+                commercialReviewAccount = null
+            },
+            onReject = { note ->
+                viewModel.adminReviewCommercialAccount(
+                    userId = account.userId,
+                    approve = false,
+                    reviewNote = note.ifBlank {
+                        "Solicitação não aprovada. Revise os documentos e envie novamente."
+                    },
+                )
+                commercialReviewAccount = null
+            },
+            onDismiss = { commercialReviewAccount = null },
+        )
+    }
+
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = Color(0xFF050607),
         topBar = {
             TopAppBar(
-                title = { Text("Administração") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Voltar")
+                title = {
+                    Column {
+                        Text("AfiliShop", fontWeight = FontWeight.Black, color = Color.White)
+                        Text(
+                            "ADMINISTRAÇÃO",
+                            color = Color(0xFFFF6A00),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::loadAdminData) {
+                        Icon(Icons.Default.Refresh, "Atualizar", tint = Color.White)
+                    }
+                },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF050607),
+                ),
             )
         },
     ) { inner ->
@@ -179,54 +278,333 @@ fun AdminScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
-                .padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    ),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(22.dp),
                 ) {
-                    Column(
-                        Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF2E1104),
+                                        Color(0xFF15171B),
+                                        Color(0xFF0E1013),
+                                    ),
+                                ),
+                            )
+                            .padding(16.dp),
                     ) {
-                        Icon(
-                            Icons.Default.AdminPanelSettings,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text("Painel protegido", style = MaterialTheme.typography.headlineSmall)
-                        Text("A conta é validada pelo backend antes de qualquer alteração.")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(Color(0x22FF6A00), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.AdminPanelSettings,
+                                    null,
+                                    tint = Color(0xFFFF6A00),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Central de administração",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    "Gestão protegida do AfiliShop",
+                                    color = Color(0xFF9A9DA4),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Surface(
+                                color = Color(0x2231D88B),
+                                shape = CircleShape,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .background(Color(0xFF31D88B), CircleShape),
+                                    )
+                                    Text(
+                                        "  PROTEGIDO",
+                                        color = Color(0xFF31D88B),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             item {
-                OutlinedButton(
-                    onClick = viewModel::loadAdminData,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Atualizar painel")
-                }
+                AdminMetricGrid(
+                    products = admin?.stats?.products ?: state.home.products.size,
+                    videos = admin?.stats?.videos ?: state.videos.size,
+                    users = admin?.stats?.users ?: 0,
+                    lives = admin?.stats?.activeLives ?: 0,
+                )
             }
 
             item {
+                AdminSectionSelector(
+                    selected = selectedAdminSection,
+                    onSelected = { selectedAdminSection = it },
+                )
+            }
+
+            if (selectedAdminSection == "Visão geral") {
+                item {
+                    Text(
+                        "Acesso rápido",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.MonetizationOn,
+                        title = "Preços e monetização",
+                        subtitle = "Planos VIP, conta comercial, slots e anúncios.",
+                        onClick = { selectedAdminSection = "Monetização" },
+                    )
+                }
+                item {
+                    val pendingCommercial = admin?.commercialAccounts
+                        ?.count { it.status.equals("pending", ignoreCase = true) }
+                        ?: 0
+                    AdminShortcutCard(
+                        icon = Icons.Default.Storefront,
+                        title = if (pendingCommercial > 0) {
+                            "Contas comerciais • $pendingCommercial pendente(s)"
+                        } else {
+                            "Contas comerciais"
+                        },
+                        subtitle = "Analise solicitações, aprove ou rejeite antes de liberar o pagamento.",
+                        onClick = { selectedAdminSection = "Análise de empresas" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.Image,
+                        title = "Banners da Home",
+                        subtitle = "Mídia promocional separada do restante do painel.",
+                        onClick = { selectedAdminSection = "Banners" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.VideoLibrary,
+                        title = "Moderação",
+                        subtitle = "Vídeos recentes, métricas e desativação de publicação.",
+                        onClick = { selectedAdminSection = "Moderação" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.Groups,
+                        title = "Usuários",
+                        subtitle = "Contas recentes retornadas pelo backend administrativo.",
+                        onClick = { selectedAdminSection = "Usuários" },
+                    )
+                }
+            }
+
+            if (selectedAdminSection == "Análise de empresas") {
+                val commercialAccounts = admin?.commercialAccounts.orEmpty()
+                val pendingCompanies = commercialAccounts.count { it.status.equals("pending", ignoreCase = true) }
+                val approvedCompanies = commercialAccounts.count { it.status.equals("approved", ignoreCase = true) }
+                val rejectedCompanies = commercialAccounts.count { it.status.equals("rejected", ignoreCase = true) }
+
+                item {
+                    Text(
+                        "Análise de empresas",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        "Revise cadastro e documentos antes de aprovar. A aprovação apenas libera o pagamento; os anúncios só são liberados após a Google Play confirmar a assinatura.",
+                        color = Color(0xFF9A9DA4),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CommercialReviewMetric(
+                            modifier = Modifier.weight(1f),
+                            value = pendingCompanies,
+                            label = "Em análise",
+                            color = Color(0xFFFFA347),
+                        )
+                        CommercialReviewMetric(
+                            modifier = Modifier.weight(1f),
+                            value = approvedCompanies,
+                            label = "Aprovadas",
+                            color = Color(0xFF31D88B),
+                        )
+                        CommercialReviewMetric(
+                            modifier = Modifier.weight(1f),
+                            value = rejectedCompanies,
+                            label = "Negadas",
+                            color = Color(0xFFFF7777),
+                        )
+                    }
+                }
+
+                if (commercialAccounts.isEmpty()) {
+                    item {
+                        AdminEmptyState(
+                            "Nenhuma solicitação comercial",
+                            "Quando um usuário enviar cadastro e documentos, o pedido aparecerá aqui automaticamente.",
+                        )
+                    }
+                } else {
+                    items(
+                        commercialAccounts,
+                        key = { "commercial-account-" + it.userId },
+                    ) { account ->
+                        val documentCount = admin?.commercialDocuments
+                            .orEmpty()
+                            .count { it.userId == account.userId }
+                        CommercialAccountAdminCard(
+                            account = account,
+                            documentCount = documentCount,
+                            onAnalyze = { commercialReviewAccount = account },
+                        )
+                    }
+                }
+
+                state.commercialAccountMessage?.let { message ->
+                    item {
+                        Text(
+                            message,
+                            color = if (message.contains("não", ignoreCase = true)) {
+                                Color(0xFFFF7777)
+                            } else {
+                                Color(0xFF31D88B)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            if (selectedAdminSection == "Monetização") {
+            item {
                 Text(
-                    "Produtos: ${admin?.stats?.products ?: state.home.products.size}  •  " +
-                        "Vídeos ativos: ${admin?.stats?.videos ?: state.videos.size}",
+                    "Preços e monetização",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
                 )
                 Text(
-                    "Usuários: ${admin?.stats?.users ?: 0}  •  " +
-                        "Lives ativas: ${admin?.stats?.activeLives ?: 0}",
+                    "Controle os valores cobrados pelo AfiliShop sem precisar alterar o APK.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.MonetizationOn, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Central de receita", fontWeight = FontWeight.Black)
+                        Text(
+                            "Planos VIP, extras e preços da conta comercial usam estes valores. " +
+                                "O preço cobrado pela assinatura dentro do Google Play também precisa ser alterado no Play Console.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (admin?.plans.isNullOrEmpty()) {
+                item {
+                    Text(
+                        "Os planos ainda não foram retornados pelo backend administrativo.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                items(admin?.plans.orEmpty(), key = { "plan-${it.id}" }) { plan ->
+                    AdminPlanPricingCard(
+                        plan = plan,
+                        saving = state.isAdminPricingSaving,
+                        onSave = viewModel::adminUpdatePlanPricing,
+                    )
+                }
+            }
+
+            if (admin?.monetization.isNullOrEmpty()) {
+                item {
+                    Text(
+                        "Os preços extras ainda não foram retornados pelo backend.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                items(admin?.monetization.orEmpty(), key = { "price-${it.key}" }) { setting ->
+                    AdminMonetizationCard(
+                        setting = setting,
+                        saving = state.isAdminPricingSaving,
+                        onSave = viewModel::adminUpdateMonetizationSetting,
+                    )
+                }
+            }
+
+            state.adminPricingMessage?.let { message ->
+                item {
+                    Text(
+                        message,
+                        color = if (message.contains("não", ignoreCase = true) ||
+                            message.contains("revise", ignoreCase = true) ||
+                            message.contains("inválido", ignoreCase = true)
+                        ) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            }
+
+            if (selectedAdminSection == "Banners") {
             item {
                 Text(
                     "Banner da Home",
@@ -497,23 +875,130 @@ fun AdminScreen(
                 }
             }
 
+            }
+
+            if (selectedAdminSection == "Moderação") {
             item {
                 Text(
-                    "Vídeos recentes",
+                    "Moderação de vídeos",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
             }
             items(state.videos.take(20), key = { it.id }) { video ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(video.caption ?: video.id)
-                        Text("Curtidas: ${video.likesCount ?: 0} • Visualizações: ${video.viewsCount}")
-                        Button(onClick = { viewModel.adminDeactivateVideo(video.id) }) {
-                            Text("Desativar publicação")
+                        AsyncImage(
+                            model = video.thumbnailUrl ?: video.coverUrl,
+                            contentDescription = video.caption,
+                            modifier = Modifier
+                                .width(78.dp)
+                                .aspectRatio(9f / 16f)
+                                .background(Color(0xFF1A1D22), RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo sem descrição",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${video.viewsCount} visualizações  •  ${video.likesCount ?: 0} curtidas",
+                                color = Color(0xFF9A9DA4),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.adminDeactivateVideo(video.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Desativar publicação", color = Color(0xFFFF7777))
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            if (selectedAdminSection == "Usuários") {
+                item {
+                    Text(
+                        "Usuários",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        "Contas recentes retornadas pela área administrativa.",
+                        color = Color(0xFF9A9DA4),
+                    )
+                }
+                if (admin?.users.isNullOrEmpty()) {
+                    item {
+                        AdminEmptyState(
+                            "Usuários ainda não carregados",
+                            "Atualize o painel para consultar as contas reais.",
+                        )
+                    }
+                } else {
+                    items(admin?.users.orEmpty(), key = { "admin-user-" + it.id }) { user ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (user.avatarUrl.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .background(Color(0xFF1A1D22), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Default.People, null, tint = Color(0xFF9A9DA4))
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = user.avatarUrl,
+                                        contentDescription = user.displayName,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .background(Color(0xFF1A1D22), CircleShape),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        user.displayName ?: "Usuário",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        user.createdAt ?: "Conta cadastrada",
+                                        color = Color(0xFF9A9DA4),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -521,3 +1006,634 @@ fun AdminScreen(
         }
     }
 }
+
+@Composable
+private fun AdminMetricGrid(
+    products: Int,
+    videos: Int,
+    users: Int,
+    lives: Int,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.ShoppingBag, products.toString(), "Produtos")
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.VideoLibrary, videos.toString(), "Vídeos ativos")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.People, users.toString(), "Usuários")
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.Campaign, lives.toString(), "Lives ativas")
+        }
+    }
+}
+
+@Composable
+private fun AdminMetricCard(
+    modifier: Modifier,
+    icon: ImageVector,
+    value: String,
+    label: String,
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .background(Color(0x22FF6A00), RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = Color(0xFFFF6A00), modifier = Modifier.size(18.dp))
+            }
+            Text(
+                value,
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(label, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun AdminSectionSelector(
+    selected: String,
+    onSelected: (String) -> Unit,
+) {
+    val sections = listOf(
+        Triple("Visão geral", Icons.Default.Home, "overview"),
+        Triple("Análise de empresas", Icons.Default.Storefront, "commercial"),
+        Triple("Monetização", Icons.Default.MonetizationOn, "money"),
+        Triple("Banners", Icons.Default.Image, "banners"),
+        Triple("Moderação", Icons.Default.VideoLibrary, "moderation"),
+        Triple("Usuários", Icons.Default.People, "users"),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        sections.forEach { (label, icon, _) ->
+            val active = selected == label
+            Surface(
+                modifier = Modifier.clickable { onSelected(label) },
+                color = if (active) Color(0xFFFF6A00) else Color(0xFF111317),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(
+                        icon,
+                        null,
+                        tint = if (active) Color.Black else Color.White,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        label,
+                        color = if (active) Color.Black else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminShortcutCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .background(Color(0x22FF6A00), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = Color(0xFFFF6A00))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    subtitle,
+                    color = Color(0xFF9A9DA4),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminEmptyState(
+    title: String,
+    subtitle: String,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CommercialReviewMetric(
+    modifier: Modifier,
+    value: Int,
+    label: String,
+    color: Color,
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                value.toString(),
+                color = color,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(label, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun CommercialAccountAdminCard(
+    account: CommercialAccountApplication,
+    documentCount: Int,
+    onAnalyze: () -> Unit,
+) {
+    val status = account.status.lowercase()
+    val statusColor = when (status) {
+        "approved" -> Color(0xFF31D88B)
+        "rejected" -> Color(0xFFFF7777)
+        "suspended" -> Color(0xFFFFB24A)
+        else -> Color(0xFFFFA347)
+    }
+    val statusLabel = when (status) {
+        "approved" -> "APROVADA"
+        "rejected" -> "NEGADA"
+        "suspended" -> "SUSPENSA"
+        else -> "EM ANÁLISE"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(Color(0x22FF6A00), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Storefront, null, tint = Color(0xFFFF6A00))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        account.companyName,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        account.segment?.takeIf { it.isNotBlank() } ?: account.accountType,
+                        color = Color(0xFF9A9DA4),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Surface(
+                    color = statusColor.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        statusLabel,
+                        color = statusColor,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            Text(
+                "$documentCount documento(s) anexado(s) • enviada ${account.createdAt ?: "sem data"}",
+                color = Color(0xFF777C84),
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            if (status == "approved") {
+                Text(
+                    if (account.billingStatus.equals("active", ignoreCase = true)) {
+                        "Pagamento confirmado • conta comercial ativa"
+                    } else {
+                        "Aguardando assinatura pela Google Play"
+                    },
+                    color = if (account.billingStatus.equals("active", ignoreCase = true)) {
+                        Color(0xFF31D88B)
+                    } else {
+                        Color(0xFFFFA347)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            Button(
+                onClick = onAnalyze,
+                modifier = Modifier.fillMaxWidth(),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = if (status == "pending") Color(0xFFFF6A00) else Color(0xFF22262C),
+                    contentColor = if (status == "pending") Color.Black else Color.White,
+                ),
+                shape = RoundedCornerShape(13.dp),
+            ) {
+                Text(
+                    if (status == "pending") "Analisar empresa" else "Ver análise",
+                    fontWeight = FontWeight.Black,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommercialAccountReviewDialog(
+    account: CommercialAccountApplication,
+    documents: List<CommercialAccountDocument>,
+    onOpenDocument: (CommercialAccountDocument) -> Unit,
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var note by remember(account.userId, account.reviewNote) {
+        mutableStateOf(account.reviewNote.orEmpty())
+    }
+    val pending = account.status.equals("pending", ignoreCase = true)
+    val requiredDocumentsReady =
+        documents.any { it.kind == "responsible_id" } &&
+            documents.any { it.kind == "activity_proof" }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Análise da empresa", fontWeight = FontWeight.Black)
+                Text(
+                    account.companyName,
+                    color = Color(0xFFFF6A00),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ReviewInfoLine("Tipo", account.accountType)
+                ReviewInfoLine("Segmento", account.segment ?: "Não informado")
+                ReviewInfoLine("CNPJ", account.cnpj?.takeIf { it.isNotBlank() } ?: "Não informado")
+                ReviewInfoLine("Site", account.website?.takeIf { it.isNotBlank() } ?: "Não informado")
+                ReviewInfoLine("Enviada em", account.createdAt ?: "Data indisponível")
+
+                Text(
+                    "Documentos",
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+
+                if (documents.isEmpty()) {
+                    Text(
+                        "Nenhum documento anexado. Não aprove este cadastro.",
+                        color = Color(0xFFFF7777),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    documents.sortedBy { it.kind }.forEach { document ->
+                        CommercialReviewDocumentRow(
+                            document = document,
+                            onOpen = { onOpenDocument(document) },
+                        )
+                    }
+                }
+
+                if (!requiredDocumentsReady) {
+                    Text(
+                        "Faltam documentos obrigatórios: documento do responsável e comprovante da empresa/atividade.",
+                        color = Color(0xFFFFA347),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(500) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Observação da análise") },
+                    placeholder = { Text("Explique o motivo caso negue o pedido.") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                )
+
+                account.billingStatus.takeIf { account.status == "approved" }?.let { billing ->
+                    ReviewInfoLine(
+                        "Pagamento",
+                        if (billing.equals("active", ignoreCase = true)) {
+                            "Ativo"
+                        } else {
+                            "Aguardando Google Play"
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (pending) {
+                Button(
+                    onClick = { onApprove(note) },
+                    enabled = requiredDocumentsReady,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF6A00),
+                        contentColor = Color.Black,
+                    ),
+                ) {
+                    Text("Aprovar", fontWeight = FontWeight.Black)
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Fechar") }
+            }
+        },
+        dismissButton = {
+            if (pending) {
+                TextButton(
+                    onClick = { onReject(note) },
+                    enabled = note.isNotBlank(),
+                ) {
+                    Text("Negar", color = Color(0xFFFF7777), fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ReviewInfoLine(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "$label:",
+            color = Color(0xFF8F949C),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.width(92.dp),
+        )
+        Text(
+            value,
+            color = Color.White,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun CommercialReviewDocumentRow(
+    document: CommercialAccountDocument,
+    onOpen: () -> Unit,
+) {
+    val label = when (document.kind) {
+        "responsible_id" -> "Documento do responsável"
+        "activity_proof" -> "Comprovante da empresa/atividade"
+        "address_proof" -> "Comprovante de endereço"
+        else -> "Documento"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF191C21)),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                Icons.Default.Security,
+                null,
+                tint = Color(0xFFFF6A00),
+                modifier = Modifier.size(22.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    document.fileName,
+                    color = Color(0xFF9A9DA4),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(onClick = onOpen) {
+                Text("Abrir")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPlanPricingCard(
+    plan: SubscriptionPlan,
+    saving: Boolean,
+    onSave: (String, Double, Int, Int, Boolean) -> Unit,
+) {
+    var price by remember(plan.id, plan.priceBrl) {
+        mutableStateOf(String.format(Locale.US, "%.2f", plan.priceBrl))
+    }
+    var slots by remember(plan.id, plan.slots) { mutableStateOf(plan.slots.toString()) }
+    var days by remember(plan.id, plan.durationDays) {
+        mutableStateOf((plan.durationDays ?: 30).toString())
+    }
+    var active by remember(plan.id, plan.isActive) { mutableStateOf(plan.isActive) }
+    var localError by remember(plan.id) { mutableStateOf<String?>(null) }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(plan.name, fontWeight = FontWeight.Black)
+                    Text(
+                        "Plano ${plan.code} • tier ${plan.tier}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = active, onCheckedChange = { active = it })
+            }
+            OutlinedTextField(
+                value = price,
+                onValueChange = { price = adminDecimalInput(it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Preço do plano (R$)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = slots,
+                    onValueChange = { slots = it.filter(Char::isDigit).take(5) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Slots") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = days,
+                    onValueChange = { days = it.filter(Char::isDigit).take(4) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Dias") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+            }
+            localError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = {
+                    val priceValue = parseAdminDecimal(price)
+                    val slotsValue = slots.toIntOrNull()
+                    val daysValue = days.toIntOrNull()
+                    if (priceValue == null || priceValue < 0.0 ||
+                        slotsValue == null || slotsValue < 0 ||
+                        daysValue == null || daysValue < 1
+                    ) {
+                        localError = "Revise preço, slots e duração."
+                    } else {
+                        localError = null
+                        onSave(plan.id, priceValue, slotsValue, daysValue, active)
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (saving) "Salvando…" else "Salvar plano")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMonetizationCard(
+    setting: AdminMonetizationSetting,
+    saving: Boolean,
+    onSave: (String, Double) -> Unit,
+) {
+    val integerValue = setting.valueType == "integer"
+    var value by remember(setting.key, setting.value) {
+        mutableStateOf(
+            if (integerValue) setting.value.toInt().toString()
+            else String.format(Locale.US, "%.2f", setting.value),
+        )
+    }
+    var localError by remember(setting.key) { mutableStateOf<String?>(null) }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(setting.label, fontWeight = FontWeight.Bold)
+            setting.description?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            OutlinedTextField(
+                value = value,
+                onValueChange = {
+                    value = if (integerValue) it.filter(Char::isDigit).take(7) else adminDecimalInput(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (integerValue) "Quantidade" else "Valor (R$)") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (integerValue) KeyboardType.Number else KeyboardType.Decimal,
+                ),
+                singleLine = true,
+            )
+            localError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(
+                onClick = {
+                    val parsed = if (integerValue) value.toIntOrNull()?.toDouble() else parseAdminDecimal(value)
+                    if (parsed == null || parsed < 0.0) {
+                        localError = "Informe um valor válido."
+                    } else {
+                        localError = null
+                        onSave(setting.key, parsed)
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (saving) "Salvando…" else "Atualizar valor")
+            }
+        }
+    }
+}
+
+private fun adminDecimalInput(raw: String): String =
+    raw.filter { it.isDigit() || it == ',' || it == '.' }.take(12)
+
+private fun parseAdminDecimal(raw: String): Double? =
+    raw.trim().replace(',', '.').toDoubleOrNull()
+

@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -71,6 +72,7 @@ private val VideoBrandOrange = Color(0xFFFF6A00)
 @Composable
 internal fun VideoInteractionRail(
     avatarUrl: String?,
+    userId: String? = null,
     canOpenProfile: Boolean,
     liked: Boolean,
     saved: Boolean,
@@ -187,6 +189,7 @@ internal fun VideoInteractionRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CreatorAvatarButton(
+            userId = userId,
             avatarUrl = avatarUrl,
             size = dimensions.avatar,
             enabled = canOpenProfile,
@@ -263,44 +266,17 @@ internal fun VideoInteractionRail(
 @Composable
 private fun CreatorAvatarButton(
     avatarUrl: String?,
+    userId: String?,
     size: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.34f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.94f), CircleShape)
-            .padding(2.dp)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = "Abrir perfil",
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(Color(0xFF242424)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Person,
-                    contentDescription = "Abrir perfil",
-                    tint = Color.White,
-                    modifier = Modifier.size(size * 0.50f),
-                )
-            }
-        }
-    }
+    ProfileFrameAvatar(
+        userId = userId,
+        avatarUrl = avatarUrl,
+        modifier = Modifier.size(size).clickable(enabled = enabled, onClick = onClick),
+        description = "Abrir perfil",
+    )
 }
 
 @Composable

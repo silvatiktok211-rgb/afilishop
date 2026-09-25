@@ -3,6 +3,15 @@ package com.afilishop.app.data
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.BuildConfig
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -22,6 +31,11 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -119,9 +133,16 @@ class CommunityRepository(context: Context) {
     companion object {
         private val conversationCache = ConcurrentHashMap<String, CommunityConversation>()
         private val messageCache = ConcurrentHashMap<String, List<CommunityMessage>>()
+        private val chatProfileCache = ConcurrentHashMap<String, CommunityProfile>()
+        private val chatProfileCachedAt = ConcurrentHashMap<String, Long>()
+        private val publicProfileCache = ConcurrentHashMap<String, CommunityProfile>()
+        private const val PROFILE_CACHE_TTL_MS = 60_000L
 
         private fun cacheKey(viewerId: String, conversationId: String) =
             "$viewerId:$conversationId"
+
+        private fun profileCacheKey(viewerId: String, profileId: String) =
+            "$viewerId:$profileId"
 
         fun cachedConversation(viewerId: String?, conversationId: String): CommunityConversation? {
             if (viewerId.isNullOrBlank() || conversationId.isBlank()) return null
@@ -143,6 +164,21 @@ class CommunityRepository(context: Context) {
         fun cachedMessages(viewerId: String?, conversationId: String): List<CommunityMessage> {
             if (viewerId.isNullOrBlank() || conversationId.isBlank()) return emptyList()
             return messageCache[cacheKey(viewerId, conversationId)].orEmpty()
+        }
+
+
+        fun cachedProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
+            val needle = query.trim().lowercase()
+            return publicProfileCache.values
+                .asSequence()
+                .filter { profile ->
+                    needle.isBlank() ||
+                        profile.displayName.orEmpty().lowercase().contains(needle)
+                }
+                .distinctBy { it.id }
+                .sortedBy { it.displayName.orEmpty().lowercase() }
+                .take(limit.coerceIn(1, 50))
+                .toList()
         }
 
         private fun putConversation(viewerId: String, conversation: CommunityConversation) {
@@ -174,6 +210,15 @@ class CommunityRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val realtimeClientHolder = lazy {
+        createSupabaseClient(supabaseUrl, anonKey) {
+            httpEngine = OkHttp.create()
+            accessToken = { sessionStore.read()?.accessToken }
+            install(Realtime)
+        }
+    }
+    private val realtimeClient
+        get() = realtimeClientHolder.value
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
         install(HttpTimeout) {
@@ -185,6 +230,60 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun currentUserId(): String? = sessionStore.read()?.user?.id
+
+    fun observeMessages(conversationId: String): Flow<CommunityMessage> = flow {
+        if (!configured || conversationId.isBlank()) return@flow
+
+        val channel = realtimeClient.channel("chat-" + conversationId + "-" + UUID.randomUUID())
+        val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "messages"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
+        }
+
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            inserts.collect { action ->
+                val message = action.decodeRecordOrNull<CommunityMessage>() ?: return@collect
+                if (message.conversationId != conversationId) return@collect
+                currentUserId()?.let { viewerId ->
+                    appendMessage(viewerId, conversationId, message)
+                }
+                emit(message)
+            }
+        } finally {
+            runCatching { realtimeClient.realtime.removeChannel(channel) }
+        }
+    }
+
+    fun observeConversationChanges(): Flow<Unit> = flow {
+        if (!configured) return@flow
+
+        val channel = realtimeClient.channel("community-" + UUID.randomUUID())
+        val messageInserts = channel
+            .postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                table = "messages"
+            }
+            .map { Unit }
+        val conversationInserts = channel
+            .postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+                table = "conversations"
+            }
+            .map { Unit }
+        val conversationUpdates = channel
+            .postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+                table = "conversations"
+            }
+            .map { Unit }
+
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            merge(messageInserts, conversationInserts, conversationUpdates).collect {
+                emit(Unit)
+            }
+        } finally {
+            runCatching { realtimeClient.realtime.removeChannel(channel) }
+        }
+    }
 
     suspend fun touchLastSeen() {
         if (!configured) return
@@ -200,30 +299,54 @@ class CommunityRepository(context: Context) {
 
     suspend fun loadConversations(): List<CommunityConversation> {
         if (!configured) return emptyList()
-        val session = sessionStore.read() ?: return emptyList()
-        val userId = session.user?.id ?: return emptyList()
-        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
+        val firstSession = sessionStore.read() ?: return emptyList()
+        val userId = firstSession.user?.id ?: return emptyList()
+        val fullSelect = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
+        val minimalSelect = "id,user_a,user_b,status,requested_by,last_message_at"
 
-        val rows = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                commonHeaders(session.accessToken)
-                url.parameters.append("select", select)
-                url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
-                url.parameters.append("order", "last_message_at.desc")
-                url.parameters.append("limit", "100")
+        suspend fun fetchRows(token: String, select: String): List<CommunityConversationRow>? =
+            runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/conversations") {
+                    commonHeaders(token)
+                    url.parameters.append("select", select)
+                    url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
+                    url.parameters.append("order", "last_message_at.desc")
+                    url.parameters.append("limit", "100")
+                }
+                if (response.status.value in 200..299) {
+                    response.body<List<CommunityConversationRow>>()
+                } else {
+                    null
+                }
+            }.getOrNull()
+
+        var rows = fetchRows(firstSession.accessToken, fullSelect)
+            ?: fetchRows(firstSession.accessToken, minimalSelect)
+
+        // Ao abrir a aba logo após restaurar o app, o token antigo pode estar
+        // sendo renovado em paralelo. Tente novamente com a sessão mais recente
+        // em vez de mostrar a lista vazia.
+        if (rows == null || rows.isEmpty()) {
+            delay(350)
+            val latestSession = sessionStore.read()
+            if (latestSession?.user?.id == userId &&
+                latestSession.accessToken != firstSession.accessToken
+            ) {
+                rows = fetchRows(latestSession.accessToken, fullSelect)
+                    ?: fetchRows(latestSession.accessToken, minimalSelect)
             }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityConversationRow>>()
-            } else {
-                emptyList()
-            }
-        }.getOrElse { emptyList() }
+        }
 
-        if (rows.isEmpty()) return emptyList()
-        val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-        val profiles = loadChatProfiles(otherIds, session.accessToken).associateBy { it.id }
+        val resolvedRows = rows.orEmpty()
+        if (resolvedRows.isEmpty()) return cachedConversations(userId)
+        val tokenForProfiles = sessionStore.read()
+            ?.takeIf { it.user?.id == userId }
+            ?.accessToken
+            ?: firstSession.accessToken
+        val otherIds = resolvedRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
+        val profiles = loadChatProfiles(otherIds, tokenForProfiles, userId).associateBy { it.id }
 
-        val conversations = rows.map { row ->
+        val conversations = resolvedRows.map { row ->
             val isA = row.userA == userId
             val otherId = if (isA) row.userB else row.userA
             CommunityConversation(
@@ -270,7 +393,7 @@ class CommunityRepository(context: Context) {
         if (row.userA != userId && row.userB != userId) return null
         val isA = row.userA == userId
         val otherId = if (isA) row.userB else row.userA
-        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken).firstOrNull()
+        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken, userId).firstOrNull()
 
         return CommunityConversation(
             id = row.id,
@@ -288,9 +411,10 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
-        if (!configured) return emptyList()
-        val session = sessionStore.read() ?: return emptyList()
-        val userId = session.user?.id ?: return emptyList()
+        val cached = cachedProfiles(query, limit)
+        if (!configured) return cached
+        val session = sessionStore.read() ?: return cached
+        val userId = session.user?.id ?: return cached
         return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 commonHeaders(session.accessToken)
@@ -304,8 +428,16 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("order", "display_name.asc")
                 url.parameters.append("limit", limit.coerceIn(1, 50).toString())
             }
-            if (response.status.value in 200..299) response.body<List<CommunityProfile>>() else emptyList()
-        }.getOrElse { emptyList() }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityProfile>>().also { profiles ->
+                    profiles.forEach { profile ->
+                        publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
+                    }
+                }
+            } else {
+                cached
+            }
+        }.getOrElse { cached }
     }
 
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
@@ -520,7 +652,9 @@ class CommunityRepository(context: Context) {
             header("Content-Type", "application/json")
             setBody(mapOf("target_user_id" to targetUserId))
         }
-        return response.status.value in 200..299
+        return (response.status.value in 200..299).also { saved ->
+            if (saved) AccountSettingsRepository.invalidate(userId)
+        }
     }
 
     suspend fun setConversationPinned(conversationId: String, pinned: Boolean): Boolean {
@@ -573,45 +707,75 @@ class CommunityRepository(context: Context) {
     }
 
     fun close() {
+        if (realtimeClientHolder.isInitialized()) {
+            runCatching { realtimeClient.realtime.disconnect() }
+        }
         client.close()
     }
 
-    private suspend fun loadChatProfiles(ids: List<String>, token: String): List<CommunityProfile> {
+    private suspend fun loadChatProfiles(
+        ids: List<String>,
+        token: String,
+        viewerId: String,
+    ): List<CommunityProfile> {
         if (ids.isEmpty()) return emptyList()
 
-        val chatProfiles = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityProfile>>()
-            } else {
-                emptyList()
-            }
-        }.getOrElse { emptyList() }
+        val uniqueIds = ids.distinct()
+        val now = System.currentTimeMillis()
+        val missingIds = uniqueIds.filter { id ->
+            val key = profileCacheKey(viewerId, id)
+            val cachedAt = chatProfileCachedAt[key] ?: 0L
+            chatProfileCache[key] == null || now - cachedAt >= PROFILE_CACHE_TTL_MS
+        }
 
-        if (chatProfiles.isNotEmpty()) return chatProfiles
+        if (missingIds.isNotEmpty()) {
+            val chatProfiles = runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/profiles_chat") {
+                    commonHeaders(token)
+                    url.parameters.append(
+                        "select",
+                        "id,display_name,avatar_url,bio,verification_type,is_admin,last_seen_at",
+                    )
+                    url.parameters.append("id", "in.(${missingIds.joinToString(",")})")
+                }
+                if (response.status.value in 200..299) {
+                    response.body<List<CommunityProfile>>()
+                } else {
+                    emptyList()
+                }
+            }.getOrElse { emptyList() }
 
-        return runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityProfile>>()
+            val resolvedProfiles = if (chatProfiles.isNotEmpty()) {
+                chatProfiles
             } else {
-                emptyList()
+                runCatching {
+                    val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                        commonHeaders(token)
+                        url.parameters.append(
+                            "select",
+                            "id,display_name,avatar_url,bio,verification_type,is_admin",
+                        )
+                        url.parameters.append("id", "in.(${missingIds.joinToString(",")})")
+                    }
+                    if (response.status.value in 200..299) {
+                        response.body<List<CommunityProfile>>()
+                    } else {
+                        emptyList()
+                    }
+                }.getOrElse { emptyList() }
             }
-        }.getOrElse { emptyList() }
+
+            resolvedProfiles.forEach { profile ->
+                val key = profileCacheKey(viewerId, profile.id)
+                chatProfileCache[key] = profile
+                chatProfileCachedAt[key] = now
+                publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
+            }
+        }
+
+        return uniqueIds.mapNotNull { id ->
+            chatProfileCache[profileCacheKey(viewerId, id)] ?: publicProfileCache[id]
+        }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {

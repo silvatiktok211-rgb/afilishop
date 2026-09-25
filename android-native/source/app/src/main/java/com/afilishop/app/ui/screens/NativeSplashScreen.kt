@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +43,8 @@ private val SplashTrack = Color(0xFF3A3A3A)
 fun NativeSplashScreen(
     progress: Int,
     modifier: Modifier = Modifier,
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
     val target = progress.coerceIn(0, 100) / 100f
     val animatedProgress by animateFloatAsState(
@@ -50,7 +56,12 @@ fun NativeSplashScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
     ) {
         val horizontalPadding = when {
             maxWidth < 340.dp -> 26.dp
@@ -149,13 +160,18 @@ fun NativeSplashScreen(
             }
 
             Text(
-                text = "CARREGANDO SUA EXPERIÊNCIA...",
+                text = error ?: "CARREGANDO SUA EXPERIÊNCIA...",
                 color = Color.White.copy(alpha = 0.58f),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.6.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
+            if (error != null) {
+                Button(onClick = onRetry, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Tentar novamente")
+                }
+            }
         }
     }
 }

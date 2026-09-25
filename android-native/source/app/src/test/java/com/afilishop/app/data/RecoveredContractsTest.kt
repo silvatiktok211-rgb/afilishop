@@ -15,6 +15,7 @@ class RecoveredContractsTest {
         assertEquals("profissional_monthly", PlayBillingSkus.forPlanCode("professional"))
         assertEquals("profissional_monthly", PlayBillingSkus.forPlanCode("PROFISSIONAL"))
         assertEquals("dominante_monthly", PlayBillingSkus.forPlanCode("dominante"))
+        assertEquals("conta_comercial_monthly", PlayBillingSkus.COMMERCIAL_MONTHLY)
         assertNull(PlayBillingSkus.forPlanCode("gratuito"))
     }
 

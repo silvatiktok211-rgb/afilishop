@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Rational
 import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
@@ -22,6 +23,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +65,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -93,7 +98,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -105,6 +109,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -112,6 +117,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -132,13 +138,17 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil3.compose.AsyncImage
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
+import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
+import com.afilishop.app.ui.MediaZoom
+import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
 import com.afilishop.app.util.openHttpUrl
 import com.afilishop.app.util.sharePlainText
@@ -164,7 +174,11 @@ fun VideosScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val feedRepository = remember { VideoFeedRepository() }
+    val prefetchAdjacentVideo = remember(context) { context.shouldPrefetchAdjacentVideo() }
+    val feedRepository = remember(context) { VideoFeedRepository(context) }
+    val promotionRepository = remember(context.applicationContext) {
+        VideoPromotionRepository(context.applicationContext)
+    }
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
@@ -184,6 +198,7 @@ fun VideosScreen(
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
+    var zoomedVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
@@ -257,6 +272,7 @@ fun VideosScreen(
         loading = false
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
+    DisposableEffect(promotionRepository) { onDispose { promotionRepository.close() } }
 
     if (loading) {
         Box(
@@ -295,12 +311,21 @@ fun VideosScreen(
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
 
+    LaunchedEffect(pagerState.currentPage, videos, appInForeground) {
+        if (!appInForeground) return@LaunchedEffect
+        val campaignId = videos.getOrNull(pagerState.currentPage)?.promotionCampaignId
+        if (!campaignId.isNullOrBlank()) {
+            promotionRepository.recordEvent(campaignId, "impression")
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
         VerticalPager(
             state = pagerState,
             key = { videos[it].id },
             modifier = Modifier.fillMaxSize().background(Color.Black).clipToBounds(),
-            beyondViewportPageCount = 0,
+            beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0,
+            userScrollEnabled = zoomedVideoId == null,
             pageSpacing = 0.dp,
         ) { page ->
             val video = videos[page]
@@ -309,12 +334,30 @@ fun VideosScreen(
                 viewModel = viewModel,
                 isActive = pagerState.currentPage == page,
                 isAppForeground = appInForeground,
+                onZoomChanged = { zoomed ->
+                    if (zoomed) zoomedVideoId = video.id
+                    else if (zoomedVideoId == video.id) zoomedVideoId = null
+                },
                 cleanScreen = cleanScreen,
-                autoScrollEnabled = autoScrollEnabled,
+                autoScrollEnabled = autoScrollEnabled && zoomedVideoId == null,
                 onCleanScreenChange = { cleanScreen = it },
                 onAutoScrollChange = { autoScrollEnabled = it },
-                onProfile = { video.userId?.let(onProfile) },
-                onProduct = onProduct,
+                onProfile = {
+                    video.promotionCampaignId?.let { campaignId ->
+                        pagerScope.launch {
+                            promotionRepository.recordEvent(campaignId, "profile_visit")
+                        }
+                    }
+                    video.userId?.let(onProfile)
+                },
+                onProduct = { productId ->
+                    video.promotionCampaignId?.let { campaignId ->
+                        pagerScope.launch {
+                            promotionRepository.recordEvent(campaignId, "product_click")
+                        }
+                    }
+                    onProduct(productId)
+                },
                 onUseSound = { onUseSound(video) },
                 onComments = {
                     commentsVideoId = video.id
@@ -340,13 +383,26 @@ fun VideosScreen(
                 },
                 onRequireLogin = onLogin,
                 onPlaybackEnded = {
-                    if (autoScrollEnabled && page < videos.lastIndex) {
+                    if (autoScrollEnabled && zoomedVideoId == null && page < videos.lastIndex) {
                         pagerScope.launch { pagerState.animateScrollToPage(page + 1) }
                     }
                 },
                 onQualifiedView = {
                     if (viewedThisSession.add(video.id)) {
                         viewModel.recordVideoView(video.id, video)
+                        video.promotionCampaignId?.let { campaignId ->
+                            pagerScope.launch {
+                                promotionRepository.recordEvent(campaignId, "qualified_view")
+                            }
+                        }
+                        if (state.user?.id != null && state.user?.id != video.userId) {
+                            pagerScope.launch {
+                                val reward = runCatching {
+                                    promotionRepository.rewardView(video.id)
+                                }.getOrNull()
+                                if (reward?.credited == true) viewModel.loadPoints()
+                            }
+                        }
                         if (creatorUserId == null) {
                             recommendationEngine.recordWatch(video)
                             val keepThrough = (page + 1).coerceAtMost(videos.size)
@@ -356,6 +412,18 @@ fun VideosScreen(
                 },
                 onPositiveSignal = {
                     if (creatorUserId == null) recommendationEngine.recordLike(video)
+                },
+                onSaveSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordSave(video)
+                },
+                onShareSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordShare(video)
+                },
+                onProductSignal = {
+                    if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
+                },
+                onReplaySignal = {
+                    if (creatorUserId == null) recommendationEngine.recordReplay(video)
                 },
             )
         }
@@ -428,6 +496,11 @@ fun VideosScreen(
             videoId = videoId,
             onDismiss = { commentsVideoId = null },
             onLogin = onLogin,
+            onCommentSent = {
+                if (creatorUserId == null) {
+                    videos.firstOrNull { it.id == videoId }?.let(recommendationEngine::recordComment)
+                }
+            },
         )
     }
 }
@@ -439,6 +512,7 @@ private fun VideoFeedItem(
     viewModel: AfiliShopViewModel,
     isActive: Boolean,
     isAppForeground: Boolean,
+    onZoomChanged: (Boolean) -> Unit,
     cleanScreen: Boolean,
     autoScrollEnabled: Boolean,
     onCleanScreenChange: (Boolean) -> Unit,
@@ -455,14 +529,20 @@ private fun VideoFeedItem(
     onPlaybackEnded: () -> Unit,
     onQualifiedView: () -> Unit,
     onPositiveSignal: () -> Unit,
+    onSaveSignal: () -> Unit,
+    onShareSignal: () -> Unit,
+    onProductSignal: () -> Unit,
+    onReplaySignal: () -> Unit,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
-    val lowRamDevice = remember(context) {
-        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+    val photoAlbum = remember(video.videoUrl) { PhotoAlbum.fromVideoUrl(video.videoUrl) }
+    val playbackCandidates = remember(video.videoUrl) {
+        videoPlaybackCandidates(video.videoUrl)
     }
-    val player = remember(video.videoUrl) {
+    var playbackCandidateIndex by remember(video.id, video.videoUrl) { mutableIntStateOf(0) }
+    val player = remember(video.id, video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -474,7 +554,12 @@ private fun VideoFeedItem(
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(video.videoUrl))
+                if (photoAlbum != null) {
+                    // JPEG pages render in Compose; the MP4 supplies only the shared audio.
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+                }
+                setMediaItem(MediaItem.fromUri(playbackCandidates.firstOrNull() ?: video.videoUrl))
                 repeatMode = ExoPlayer.REPEAT_MODE_ONE
                 playWhenReady = false
                 prepare()
@@ -495,11 +580,22 @@ private fun VideoFeedItem(
     var heartBurst by remember(video.id) { mutableStateOf(false) }
     var heartBurstNonce by remember(video.id) { mutableIntStateOf(0) }
     var showTapFeedback by remember(video.id) { mutableStateOf(false) }
-    var playerView by remember(video.id) { mutableStateOf<AfiliVideoPlayerView?>(null) }
+    var mediaZoom by remember(video.id) { mutableStateOf(MediaZoom()) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val transformState = rememberTransformableState { zoomChange, pan, _ ->
+        if (isActive) {
+            mediaZoom = mediaZoom.transform(zoomChange, pan.x, pan.y, viewport.width, viewport.height)
+        }
+    }
+    LaunchedEffect(mediaZoom.scale, isActive) {
+        onZoomChanged(isActive && mediaZoom.scale > 1.01f)
+    }
+    DisposableEffect(video.id) { onDispose { onZoomChanged(false) } }
     var showActions by remember(video.id) { mutableStateOf(false) }
     var showReport by remember(video.id) { mutableStateOf(false) }
     var showBlock by remember(video.id) { mutableStateOf(false) }
     var showDelete by remember(video.id) { mutableStateOf(false) }
+    var showPromotion by remember(video.id) { mutableStateOf(false) }
     var showWhy by remember(video.id) { mutableStateOf(false) }
     var infoMessage by remember(video.id) { mutableStateOf<String?>(null) }
     var showProductCard by remember(video.id) { mutableStateOf(false) }
@@ -511,6 +607,13 @@ private fun VideoFeedItem(
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled)
+    val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
+    val canResumePlayback by rememberUpdatedState(
+        isActive &&
+            !paused &&
+            (isAppForeground || backgroundAudioEnabled || pictureInPicturePlayback),
+    )
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -528,6 +631,7 @@ private fun VideoFeedItem(
             viewModel.refreshVideoInteractionCounts(video.id)
         } else {
             player.pause()
+            mediaZoom = MediaZoom()
             pictureInPicturePlayback = false
         }
     }
@@ -575,9 +679,7 @@ private fun VideoFeedItem(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                // Preserva 100% do quadro original. Vídeos verticais, quadrados e
-                // horizontais não são ampliados/cortados; o fundo desfocado completa
-                // a tela quando a proporção não coincide com a do aparelho.
+                // The default fits the original frame; only an explicit pinch enlarges it.
                 videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
 
@@ -586,17 +688,32 @@ private fun VideoFeedItem(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = true
+                val nextIndex = playbackCandidateIndex + 1
+                val nextUrl = playbackCandidates.getOrNull(nextIndex)
+                if (nextUrl != null) {
+                    playbackCandidateIndex = nextIndex
+                    playbackError = false
+                    player.setMediaItem(MediaItem.fromUri(nextUrl))
+                    player.prepare()
+                    if (canResumePlayback) player.play()
+                } else {
+                    playbackError = true
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playbackError = false
-                if (playbackState == Player.STATE_ENDED && autoScrollEnabled) currentOnPlaybackEnded()
+                if (playbackState == Player.STATE_ENDED && currentAutoScrollEnabled) currentOnPlaybackEnded()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    currentOnReplaySignal()
+                }
             }
         }
         player.addListener(listener)
         onDispose {
-            playerView = null
             player.removeListener(listener)
             player.release()
         }
@@ -636,6 +753,13 @@ private fun VideoFeedItem(
             },
         )
     }
+    if (showPromotion) {
+        VideoBoostReferenceScreen(
+            videoId = video.id,
+            onDismiss = { showPromotion = false },
+            onPointsChanged = viewModel::loadPoints,
+        )
+    }
     if (showWhy) {
         InfoDialog(
             title = "Por que esta publicação?",
@@ -657,6 +781,10 @@ private fun VideoFeedItem(
             captionsAvailable = captionsAvailable,
             captionsEnabled = captionsEnabled,
             onDismiss = { showActions = false },
+            onPromote = {
+                showActions = false
+                showPromotion = true
+            },
             onDelete = {
                 showActions = false
                 showDelete = true
@@ -717,16 +845,19 @@ private fun VideoFeedItem(
         val shareUrl = "${BuildConfig.API_BASE_URL.trimEnd('/')}/videos?v=${video.id}"
         if (context.sharePlainText(shareUrl, "Compartilhar vídeo")) {
             viewModel.recordVideoShare(video.id, video)
+            onShareSignal()
         }
     }
 
     fun openProduct() {
         val productId = video.productId
         if (!productId.isNullOrBlank()) {
+            onProductSignal()
             onProduct(productId)
             return
         }
         video.productExternalUrl?.takeIf(String::isNotBlank)?.let { external ->
+            onProductSignal()
             if (!context.openHttpUrl(external)) {
                 infoMessage = "Não foi possível abrir o link deste produto."
             }
@@ -737,29 +868,13 @@ private fun VideoFeedItem(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-
+            .clipToBounds()
+            .onSizeChanged {
+                viewport = it
+                mediaZoom = mediaZoom.transform(1f, 0f, 0f, it.width, it.height)
+            }
     ) {
-        if (!lowRamDevice) {
-            val backdropModifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.16f
-                    scaleY = 1.16f
-                }
-                .let { base ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) base.blur(28.dp) else base
-                }
-            AsyncImage(
-                model = video.thumbnailUrl ?: video.videoUrl,
-                contentDescription = null,
-                modifier = backdropModifier,
-                contentScale = ContentScale.Crop,
-                alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.54f else 0.30f,
-            )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
-        }
-
-        AndroidView(
+        if (photoAlbum == null) AndroidView(
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.view_video_feed_player, null) as AfiliVideoPlayerView).apply {
                     useController = false
@@ -770,34 +885,35 @@ private fun VideoFeedItem(
                     isClickable = false
                     isFocusable = false
                     setOnTouchListener { _, _ -> false }
-                    playerView = this
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = mediaZoom.scale
+                scaleY = mediaZoom.scale
+                translationX = mediaZoom.x
+                translationY = mediaZoom.y
+            },
             update = {
                 it.player = player
                 it.useController = false
                 it.isClickable = false
                 it.isFocusable = false
                 it.resizeMode = videoResizeMode
-                playerView = it
             },
         )
 
         // Camada de gesto acima do AndroidView: garante que o player nativo não engula
         // o toque simples (pausar/continuar) nem o toque duplo (curtir + coração).
-        Box(
-            modifier = Modifier
+        val mediaGestures = Modifier
                 .fillMaxSize()
+                .transformable(state = transformState, canPan = { mediaZoom.scale > 1.01f })
                 .pointerInput(video.id, state.user?.id, liked, likePending) {
                     detectTapGestures(
                         onTap = {
                             paused = !paused
-                            playerView?.revealControls()
                             showTapFeedback = true
                         },
                         onDoubleTap = {
-                            playerView?.revealControls()
                             if (state.user != null) {
                                 if (!liked && !likePending) {
                                     viewModel.toggleVideoLike(video.id, video)
@@ -808,20 +924,80 @@ private fun VideoFeedItem(
                         },
                         onLongPress = { showActions = true },
                     )
-                },
-        )
+                }
+
+        if (photoAlbum == null) {
+            Box(modifier = mediaGestures)
+        } else {
+            val photoPager = rememberPagerState(pageCount = { photoAlbum.count })
+            LaunchedEffect(isActive) { if (!isActive) photoPager.scrollToPage(0) }
+            Box(Modifier.fillMaxSize()) {
+                HorizontalPager(
+                    state = photoPager,
+                    userScrollEnabled = mediaZoom.scale <= 1.01f,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                ) { page ->
+                    var failed by remember(page) { mutableStateOf(false) }
+                    var retry by remember(page) { mutableIntStateOf(0) }
+                    Box(mediaGestures.clipToBounds(), contentAlignment = Alignment.Center) {
+                        androidx.compose.runtime.key(retry) {
+                            AsyncImage(
+                                model = photoAlbum.imageUrls[page],
+                                contentDescription = "Foto ${page + 1} de ${photoAlbum.count}",
+                                contentScale = ContentScale.Fit,
+                                onError = { failed = true },
+                                onSuccess = { failed = false },
+                                modifier = Modifier.fillMaxSize().graphicsLayer {
+                                    scaleX = mediaZoom.scale
+                                    scaleY = mediaZoom.scale
+                                    translationX = mediaZoom.x
+                                    translationY = mediaZoom.y
+                                },
+                            )
+                        }
+                        if (failed) TextButton(onClick = { failed = false; retry++ }) { Text("Tentar carregar foto", color = Color.White) }
+                    }
+                }
+            }
+            Text(
+                "${photoPager.currentPage + 1}/${photoAlbum.count}", color = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 56.dp, end = 14.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+
+        if (mediaZoom.scale > 1.01f) {
+            TextButton(
+                onClick = { mediaZoom = MediaZoom() },
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()
+                    .padding(start = 10.dp, top = 52.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp)),
+            ) {
+                Text("${String.format(Locale.ROOT, "%.1f", mediaZoom.scale)}× · Redefinir", color = Color.White)
+            }
+        }
 
         if (playbackError) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Não foi possível carregar o vídeo.", color = Color.White)
+                Text(if (photoAlbum == null) "Não foi possível carregar o vídeo." else "Não foi possível carregar o som.", color = Color.White)
                 TextButton(
                     onClick = {
                         playbackError = false
+                        playbackCandidateIndex = 0
+                        player.setMediaItem(
+                            MediaItem.fromUri(playbackCandidates.firstOrNull() ?: video.videoUrl),
+                        )
                         player.prepare()
-                        if (isActive && (isAppForeground || backgroundAudioEnabled) && !paused) player.play()
+                        if (
+                            isActive &&
+                            (isAppForeground || backgroundAudioEnabled || pictureInPicturePlayback) &&
+                            !paused
+                        ) {
+                            player.play()
+                        }
                     },
                 ) { Text("Tentar novamente", color = Color.White) }
             }
@@ -934,6 +1110,16 @@ private fun VideoFeedItem(
                             }
                         }
 
+                        if (!video.promotionCampaignId.isNullOrBlank()) {
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                "Patrocinado",
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
                         if (!video.caption.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -943,6 +1129,46 @@ private fun VideoFeedItem(
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+
+                        if (isOwner) {
+                            Card(
+                                onClick = { showPromotion = true },
+                                modifier = Modifier.padding(top = 10.dp).widthIn(max = 310.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Color.Black.copy(alpha = 0.62f),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.RocketLaunch,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF7A1A),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "Impulsione seu vídeo",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Text(
+                                            "Veja público, orçamento e estimativa",
+                                            color = Color.White.copy(alpha = 0.76f),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         AnimatedVisibility(
@@ -1030,6 +1256,7 @@ private fun VideoFeedItem(
                     }
 
                     VideoInteractionRail(
+                        userId = video.userId,
                         avatarUrl = video.profile?.avatarUrl,
                         canOpenProfile = !video.userId.isNullOrBlank(),
                         liked = liked,
@@ -1053,7 +1280,9 @@ private fun VideoFeedItem(
                         onShare = ::shareVideo,
                         onSave = {
                             if (state.user != null && !savePending) {
+                                val willSave = !saved
                                 viewModel.toggleVideoSave(video.id, video)
+                                if (willSave) onSaveSignal()
                             }
                         },
                         onSound = onUseSound,
@@ -1070,6 +1299,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun Context.shouldPrefetchAdjacentVideo(): Boolean {
+    val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    if (activityManager?.isLowRamDevice == true) return false
+
+    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return false
+    val network = connectivityManager.activeNetwork ?: return false
+    val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+}
+
 private fun compactCount(value: Int): String = when {
     value >= 1_000_000 -> String.format(Locale("pt", "BR"), "%.1f mi", value / 1_000_000.0)
     value >= 1_000 -> String.format(Locale("pt", "BR"), "%.1f mil", value / 1_000.0)
@@ -1083,6 +1324,7 @@ private fun VideoCommentsSheet(
     videoId: String,
     onDismiss: () -> Unit,
     onLogin: () -> Unit,
+    onCommentSent: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var comment by remember(videoId) { mutableStateOf("") }
@@ -1149,22 +1391,12 @@ private fun VideoCommentsSheet(
                                 ),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!item.profile?.avatarUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = item.profile?.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
-                            }
+                            ProfileFrameAvatar(
+                                userId = item.userId,
+                                avatarUrl = item.profile?.avatarUrl,
+                                displayName = item.profile?.displayName,
+                                modifier = Modifier.size(38.dp),
+                            )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -1301,6 +1533,7 @@ private fun VideoCommentsSheet(
                                 val text = comment.trim()
                                 if (text.isNotEmpty()) {
                                     viewModel.addVideoComment(videoId, text, replyingTo?.id)
+                                    onCommentSent()
                                     comment = ""
                                     replyingTo = null
                                 }
@@ -1368,6 +1601,58 @@ private fun InfoDialog(
         text = { Text(message) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Entendi") } },
     )
+}
+
+private fun videoPlaybackCandidates(rawUrl: String): List<String> {
+    val cleaned = rawUrl.trim().replace("&amp;", "&")
+    if (cleaned.isBlank()) return listOf(rawUrl)
+
+    val candidates = linkedSetOf<String>()
+    fun add(value: String) {
+        val url = value.trim()
+        if (url.isBlank()) return
+        if (url.startsWith("http://", ignoreCase = true)) {
+            // O APK bloqueia cleartext. Muitos registros antigos ainda guardam http://.
+            candidates += "https://" + url.removePrefix("http://")
+        }
+        candidates += url
+    }
+
+    add(cleaned)
+
+    // URLs assinadas antigas do Supabase expiram. Quando o bucket é público,
+    // tente também a URL pública estável do mesmo objeto.
+    val signedMarker = "/storage/v1/object/sign/videos/"
+    if (cleaned.contains(signedMarker)) {
+        val stable = cleaned
+            .substringBefore('?')
+            .replace(
+                signedMarker,
+                "/storage/v1/object/public/videos/",
+            )
+        add(stable)
+    }
+
+    val privateMarker = "/storage/v1/object/videos/"
+    if (
+        cleaned.contains(privateMarker) &&
+        !cleaned.contains("/storage/v1/object/public/videos/")
+    ) {
+        add(
+            cleaned
+                .substringBefore('?')
+                .replace(
+                    privateMarker,
+                    "/storage/v1/object/public/videos/",
+                ),
+        )
+    }
+
+    if (cleaned.startsWith("/storage/")) {
+        add(BuildConfig.SUPABASE_URL.trimEnd('/') + cleaned)
+    }
+
+    return candidates.toList().ifEmpty { listOf(rawUrl) }
 }
 
 private fun relativeTime(raw: String?): String {

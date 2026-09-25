@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -43,10 +44,12 @@ import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
+import com.afilishop.app.ui.components.ProfileFrameProvider
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.CommercialAccountScreen
 import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
 import com.afilishop.app.ui.screens.CreatorWalletScreen
@@ -89,11 +92,30 @@ fun AfiliShopApp(
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
+    val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
+    LaunchedEffect(currentRoute, startupReady) {
+        if (startupReady || currentRoute.isBlank()) return@LaunchedEffect
+        viewModel.onStartupRouteChanged(currentRoute)
+        if (currentRoute != "home") {
+            withFrameNanos { }
+            withFrameNanos { }
+            viewModel.onStartupSecondaryRoutePresented(currentRoute)
+        }
+    }
     val bottomRoutes = setOf("home", "videos", "upload", "community", "account")
     val loginRequiredBottomRoutes = setOf("upload", "community", "account")
     val lightRoutes = setOf("home", "product/{id}")
     val darkChrome = currentRoute.isNotBlank() && currentRoute !in lightRoutes
-    val hasVipFeatureAccess = state.effectiveTier >= 1
+    val activeSubscriptionTier = state.subscription
+        ?.takeIf { it.status.equals("active", ignoreCase = true) }
+        ?.tier
+        ?: 0
+    val hasVipFeatureAccess = maxOf(state.effectiveTier, activeSubscriptionTier) >= 1
+    val vipAccessResolved = state.user == null ||
+        state.effectiveTier > 0 ||
+        state.subscription != null ||
+        state.profile != null ||
+        state.points != null
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
@@ -119,12 +141,12 @@ fun AfiliShopApp(
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
 
-    DisposableEffect(currentRoute, view) {
+    DisposableEffect(currentRoute, view, startupReady) {
         val activity = context as? Activity
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         if (window != null && controller != null && currentRoute.isNotBlank()) {
-            val darkBars = currentRoute !in lightRoutes
+            val darkBars = !startupReady || currentRoute !in lightRoutes
             @Suppress("DEPRECATION")
             run { window.statusBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
             @Suppress("DEPRECATION")
@@ -208,6 +230,7 @@ fun AfiliShopApp(
         if (initialIntent != null && !isRecoveryLink) onIntentConsumed()
     }
 
+    ProfileFrameProvider {
     MaterialTheme(colorScheme = if (darkChrome) AfiliRouteDarkColors else MaterialTheme.colorScheme) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -310,6 +333,9 @@ fun AfiliShopApp(
                         onProduct = { navController.navigate("product/$it") },
                         onExplore = { navController.navigate("explore") },
                         onVideos = { navController.navigate("videos") },
+                        onVideo = { videoId ->
+                            navController.navigate("video/$videoId")
+                        },
                         onVip = {
                             if (state.user == null) pendingPrivateRoute = "vip"
                             navController.navigate(if (state.user == null) "login" else "vip")
@@ -353,6 +379,29 @@ fun AfiliShopApp(
                         },
                     )
                 }
+                composable(
+                    "video/{videoId}",
+                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+                ) { entry ->
+                    val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
+                    VideosScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        startVideoId = selectedVideoId,
+                        onBack = { navController.popBackStack() },
+                        onLogin = {
+                            pendingPrivateRoute = "video/$selectedVideoId"
+                            navController.navigate("login")
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                    )
+                }
                 composable("vip") {
                     if (state.user == null) {
                         LaunchedEffect("vip-login-required") {
@@ -368,18 +417,35 @@ fun AfiliShopApp(
                     }
                 }
                 composable("vip-assistant") {
-                    if (!hasVipFeatureAccess) {
-                        LaunchedEffect("vip-assistant-access") {
-                            if (state.user == null) pendingPrivateRoute = "vip-assistant"
-                            navController.navigate(if (state.user == null) "login" else "vip") {
-                                launchSingleTop = true
+                    when {
+                        state.user == null -> {
+                            LaunchedEffect("vip-assistant-login-required") {
+                                pendingPrivateRoute = "vip-assistant"
+                                navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                    } else {
-                        VipAssistantScreen(
-                            padding = padding,
-                            onBack = { navController.popBackStack() },
-                        )
+                        !vipAccessResolved -> {
+                            LaunchedEffect(state.user?.id) {
+                                viewModel.loadAccountData()
+                            }
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                androidx.compose.material3.CircularProgressIndicator()
+                            }
+                        }
+                        !hasVipFeatureAccess -> {
+                            LaunchedEffect("vip-assistant-access") {
+                                navController.navigate("vip") { launchSingleTop = true }
+                            }
+                        }
+                        else -> {
+                            VipAssistantScreen(
+                                padding = padding,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
                     }
                 }
                 composable("account") {
@@ -409,8 +475,25 @@ fun AfiliShopApp(
                             },
                             onWallet = { navController.navigate("creator-wallet") },
                             onAnalytics = { navController.navigate("creator-analytics") },
+                            onCommercialAccount = { navController.navigate("commercial-account") },
                             onSettings = { navController.navigate("settings") },
                             showBack = false,
+                        )
+                    }
+                }
+                composable("commercial-account") {
+                    if (state.user == null) {
+                        LaunchedEffect("commercial-account-login-required") {
+                            pendingPrivateRoute = "commercial-account"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        CommercialAccountScreen(
+                            viewModel = viewModel,
+                            userId = state.user?.id.orEmpty(),
+                            padding = padding,
+                            pricing = state.home.presentation,
+                            onBack = { navController.popBackStack() },
                         )
                     }
                 }
@@ -425,6 +508,9 @@ fun AfiliShopApp(
                             viewModel = viewModel,
                             padding = padding,
                             onBack = { navController.popBackStack() },
+                            onCreateCampaign = {
+                                navController.navigate("profile") { launchSingleTop = true }
+                            },
                         )
                     }
                 }
@@ -715,5 +801,6 @@ fun AfiliShopApp(
                 }
             }
         }
+    }
     }
 }

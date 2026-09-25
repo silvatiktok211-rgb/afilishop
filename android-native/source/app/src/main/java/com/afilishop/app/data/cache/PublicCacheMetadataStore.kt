@@ -17,6 +17,7 @@ enum class PublicCacheKind(
     PRODUCTS("products", 5 * 60_000L),
     CATEGORIES("categories", 60 * 60_000L),
     BANNERS("banners", 30 * 60_000L),
+    VIDEOS("videos", 5 * 60_000L),
 }
 
 class PublicCacheMetadataStore(
@@ -31,6 +32,22 @@ class PublicCacheMetadataStore(
     suspend fun markUpdated(kind: PublicCacheKind, timestampMillis: Long) {
         context.publicCacheMetadataStore.edit { preferences ->
             preferences[updatedAtKey(kind)] = timestampMillis
+        }
+    }
+
+    suspend fun invalidate(kind: PublicCacheKind) {
+        context.publicCacheMetadataStore.edit { preferences ->
+            preferences.remove(updatedAtKey(kind))
+        }
+    }
+
+    /** Check timestamps without loading and decoding entire cached tables. */
+    suspend fun needsRefresh(vararg kinds: PublicCacheKind): Boolean {
+        val preferences = context.publicCacheMetadataStore.data.first()
+        val now = System.currentTimeMillis()
+        return kinds.any { kind ->
+            val updatedAt = preferences[updatedAtKey(kind)] ?: 0L
+            updatedAt <= 0L || now < updatedAt || now - updatedAt >= kind.ttlMillis
         }
     }
 
