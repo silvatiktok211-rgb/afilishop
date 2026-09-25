@@ -133,7 +133,7 @@ class AccountSettingsRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(context.applicationContext)
     private val preferenceStore = AccountPreferencesStore(context.applicationContext)
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
     private val clientDelegate = lazy {
         HttpClient(Android) {
             install(HttpTimeout) {
