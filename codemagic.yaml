@@ -66,78 +66,41 @@ workflows:
           echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
           echo "A compilação não depende de consultar o Supabase; a conexão real acontece no aplicativo."
 
-      - name: Preparar conteúdo inicial conhecido e validado
+      - name: Preparar contrato inicial offline do APK
         script: |
           set -euo pipefail
-          APK="/tmp/AfiliShop-Final-v1.4.10.apk"
           TARGET="app/src/main/assets/afilishop_bootstrap.json"
-          RELEASE_URL="https://github.com/silvatiktok211-rgb/afilishop/releases/download/android-native-v1.4.10/AfiliShop-Final-v1.4.10.apk"
-          EXPECTED_SHA256="dc2193f69472ac9e7739f8fa775999107424f0211ffad0b665efe483ffebd98a"
-
-          rm -f "$APK"
           mkdir -p "$(dirname "$TARGET")"
 
-          curl --fail --location --silent --show-error \
-            --retry 4 --retry-delay 3 --retry-all-errors \
-            --connect-timeout 20 --max-time 240 \
-            "$RELEASE_URL" -o "$APK"
-
-          ACTUAL_SHA256="$(shasum -a 256 "$APK" | awk '{print $1}')"
-          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
-            echo "ERRO: APK conhecido não passou na verificação SHA-256" >&2
-            echo "Esperado: $EXPECTED_SHA256" >&2
-            echo "Recebido: $ACTUAL_SHA256" >&2
-            exit 1
-          fi
-
+          # O APK não deve depender de Supabase, GitHub Releases ou qualquer
+          # download externo para compilar. O backend principal continua
+          # embutido no BuildConfig e o conteúdo real é sincronizado pelo app
+          # quando ele roda no aparelho.
           python3 - <<'PY'
+          import datetime
           import json
-          import pathlib
-          import zipfile
+          from pathlib import Path
 
-          apk = pathlib.Path('/tmp/AfiliShop-Final-v1.4.10.apk')
-          target = pathlib.Path('app/src/main/assets/afilishop_bootstrap.json')
-
-          with zipfile.ZipFile(apk) as archive:
-              raw = archive.read('assets/afilishop_bootstrap.json')
-
-          data = json.loads(raw)
-          required = {
-              'products': 300,
-              'categories': 20,
-              'banners': 1,
-              'premiumProducts': 10,
-              'videos': 1,
-              'profiles': 1,
-              'plans': 1,
-              'planFeatures': 1,
+          target = Path("app/src/main/assets/afilishop_bootstrap.json")
+          snapshot = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "products": [],
+              "categories": [],
+              "banners": [],
+              "premiumProducts": [],
+              "profiles": [],
+              "videos": [],
+              "plans": [],
+              "planFeatures": [],
+              "siteSettings": [],
+              "contentSettings": [],
           }
-          for key, minimum in required.items():
-              value = data.get(key)
-              if not isinstance(value, list) or len(value) < minimum:
-                  raise SystemExit(
-                      f'ERRO: snapshot conhecido inválido: {key}='
-                      f'{len(value) if isinstance(value, list) else "ausente"}'
-                  )
-
-          invalid_videos = [
-              row.get('id') for row in data['videos']
-              if not str(row.get('video_url') or '').strip()
-          ]
-          if invalid_videos:
-              raise SystemExit(f'ERRO: snapshot contém vídeo sem URL: {invalid_videos[:10]}')
-
-          target.write_bytes(raw)
-          print(
-              'Bootstrap conhecido validado:',
-              len(data['products']), 'produtos,',
-              len(data['categories']), 'categorias,',
-              len(data['videos']), 'vídeos,',
-              len(data['profiles']), 'perfis'
+          target.write_text(
+              json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
+              encoding="utf-8",
           )
+          print("Contrato inicial criado localmente; dados reais serão sincronizados no aparelho.")
           PY
-
-          rm -f "$APK"
 
       - name: Validar núcleo e separação de serviços
         script: |
@@ -168,15 +131,15 @@ workflows:
           from pathlib import Path
           path = Path('app/src/main/assets/afilishop_bootstrap.json')
           data = json.loads(path.read_text(encoding='utf-8'))
-          for key in ('products', 'videos', 'profiles'):
-              if not data.get(key):
-                  raise SystemExit(f'ERRO: bootstrap sem {key}')
-          print(
-              'Bootstrap validado:',
-              len(data['products']), 'produtos,',
-              len(data['videos']), 'vídeos,',
-              len(data['profiles']), 'perfis'
+          required = (
+              'products', 'categories', 'banners', 'premiumProducts',
+              'profiles', 'videos', 'plans', 'planFeatures',
+              'siteSettings', 'contentSettings',
           )
+          for key in required:
+              if key not in data or not isinstance(data[key], list):
+                  raise SystemExit(f'ERRO: contrato inicial inválido em {key}')
+          print('Contrato inicial do APK validado; sincronização real permanece no runtime.')
           PY
 
       - name: Configurar Android SDK e Gradle
