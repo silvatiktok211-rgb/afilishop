@@ -13,9 +13,6 @@ workflows:
         - pattern: 'feat/smart-app-safe-2026-09-19'
           include: true
           source: true
-        - pattern: 'fix/runtime-load-safe-2026-09-25'
-          include: true
-          source: true
       cancel_previous_builds: true
 
     environment:
@@ -67,28 +64,7 @@ workflows:
           } >> "$CM_ENV"
 
           echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
-          echo "Backend configurado; o próximo passo fará uma validação curta de dados e mídia antes do Gradle."
-
-      - name: Pré-validar configuração antes do Gradle
-        script: |
-          set -euo pipefail
-          # Não bloqueie a compilação por DNS/rede externa do runner.
-          # O APK continua usando o backend principal validado no passo anterior.
-          python3 - <<'PY'
-          import os
-          import urllib.parse
-
-          base = os.environ["SUPABASE_URL"].rstrip("/")
-          key = os.environ["SUPABASE_ANON_KEY"].strip()
-          parsed = urllib.parse.urlparse(base)
-
-          if parsed.scheme != "https" or not parsed.hostname:
-              raise SystemExit("ERRO: SUPABASE_URL inválida.")
-          if not key:
-              raise SystemExit("ERRO: chave pública do Supabase ausente.")
-
-          print("Configuração pública do backend validada sem depender de DNS externo.")
-          PY
+          echo "A compilação não depende de consultar o Supabase; a conexão real acontece no aplicativo."
 
       - name: Preparar conteúdo inicial resiliente do APK
         script: |
@@ -96,6 +72,9 @@ workflows:
           TARGET="app/src/main/assets/afilishop_bootstrap.json"
           mkdir -p "$(dirname "$TARGET")"
 
+          # Tenta empacotar uma cópia pública do conteúdo real para o primeiro
+          # carregamento. Se o backend estiver indisponível durante o build,
+          # mantém um contrato vazio válido e o app sincroniza no aparelho.
           python3 - <<'PY'
           import datetime
           import json
@@ -108,7 +87,21 @@ workflows:
           base = os.environ.get("SUPABASE_URL", "").rstrip("/")
           key = os.environ.get("SUPABASE_ANON_KEY", "")
 
-          def rows(table, select, **filters):
+          empty_snapshot = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "products": [],
+              "categories": [],
+              "banners": [],
+              "premiumProducts": [],
+              "profiles": [],
+              "videos": [],
+              "plans": [],
+              "planFeatures": [],
+              "siteSettings": [],
+              "contentSettings": [],
+          }
+
+          def rows(table, select, allow_empty=True, **filters):
               result = []
               offset = 0
               while True:
@@ -127,7 +120,7 @@ workflows:
                           "Accept": "application/json",
                       },
                   )
-                  with urllib.request.urlopen(request, timeout=15) as response:
+                  with urllib.request.urlopen(request, timeout=12) as response:
                       page = json.load(response)
                   if not isinstance(page, list):
                       raise RuntimeError(f"{table} did not return an array")
@@ -135,117 +128,89 @@ workflows:
                   if len(page) < 1000:
                       break
                   offset += len(page)
+              if not allow_empty and not result:
+                  raise RuntimeError(f"{table} returned no public rows")
               return result
 
-          def safe_rows(table, select, **filters):
-              try:
-                  data = rows(table, select, **filters)
-                  print(f"{table}: {len(data)} registros")
-                  return data
-              except Exception as exc:
-                  print(f"AVISO: {table} indisponível no bootstrap: {exc}")
-                  return []
+          snapshot = empty_snapshot
+          try:
+              if not base.startswith("https://") or not key:
+                  raise RuntimeError("Supabase public configuration is missing")
 
-          if not base.startswith("https://") or not key:
-              raise SystemExit("ERRO: configuração pública do Supabase ausente.")
-
-          products = safe_rows(
-              "products",
-              "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
-              order="priority_tier.desc,created_at.desc",
-          )
-          categories = safe_rows("categories", "id,name,slug,icon", order="name.asc")
-          banners = safe_rows(
-              "banners",
-              "id,type,media_url,title,subtitle,link_url",
-              is_active="eq.true",
-              order="sort_order.asc",
-          )
-          videos = safe_rows(
-              "social_videos",
-              "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-              is_active="eq.true",
-              order="created_at.desc",
-          )
-          premium = safe_rows(
-              "ml_products",
-              "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
-              availability="eq.true",
-              order="last_updated.desc",
-          )
-          profiles = safe_rows(
-              "profiles_public",
-              "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-          )
-          plans = safe_rows(
-              "subscription_plans",
-              "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
-              is_active="eq.true",
-              order="sort_order.asc",
-          )
-          plan_features = safe_rows(
-              "plan_features",
-              "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
-              is_active="eq.true",
-              order="sort_order.asc",
-          )
-          site_settings = safe_rows("site_settings", "key,value")
-          content_settings = safe_rows("content_settings", "key,value")
-
-          complete = (
-              len(products) >= 300
-              and len(categories) >= 20
-              and bool(banners)
-              and len(premium) >= 10
-              and bool(videos)
-              and bool(profiles)
-              and bool(plans)
-              and bool(plan_features)
-          )
-          if not complete:
-              print(
-                  "AVISO: snapshot remoto incompleto ou rede externa indisponível; "
-                  "empacotando bootstrap offline válido. O app sincroniza em runtime."
+              products = rows(
+                  "products",
+                  "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                  allow_empty=False,
+                  order="priority_tier.desc,created_at.desc",
               )
-              products = []
-              categories = []
-              banners = []
-              premium = []
-              profiles = []
-              videos = []
-              plans = []
-              plan_features = []
-              site_settings = []
-              content_settings = []
+              categories = rows("categories", "id,name,slug,icon")
+              banners = rows(
+                  "banners",
+                  "id,type,media_url,title,subtitle,link_url",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              videos = rows(
+                  "social_videos",
+                  "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                  is_active="eq.true",
+                  order="created_at.desc",
+              )
+              premium = rows(
+                  "ml_products",
+                  "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
+                  availability="eq.true",
+                  order="last_updated.desc",
+              )
+              profiles = rows(
+                  "profiles_public",
+                  "id,display_name,avatar_url,bio,followers_count,following_count",
+              )
+              plans = rows(
+                  "subscription_plans",
+                  "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              plan_features = rows(
+                  "plan_features",
+                  "key,name,min_tier,limit_value,limit_period,sort_order,is_active",
+                  is_active="eq.true",
+                  order="sort_order.asc",
+              )
+              site_settings = rows("site_settings", "key,value")
+              content_settings = rows("content_settings", "key,value")
 
-          snapshot = {
-              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "products": products,
-              "categories": categories,
-              "banners": banners,
-              "premiumProducts": premium,
-              "profiles": profiles,
-              "videos": videos,
-              "plans": plans,
-              "planFeatures": plan_features,
-              "siteSettings": site_settings,
-              "contentSettings": content_settings,
-          }
+              snapshot = {
+                  "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  "products": products,
+                  "categories": categories,
+                  "banners": banners,
+                  "premiumProducts": premium,
+                  "profiles": profiles,
+                  "videos": videos,
+                  "plans": plans,
+                  "planFeatures": plan_features,
+                  "siteSettings": site_settings,
+                  "contentSettings": content_settings,
+              }
+              print(
+                  "Conteúdo inicial real empacotado:",
+                  len(products), "produtos;",
+                  len(categories), "categorias;",
+                  len(banners), "banners;",
+                  len(videos), "vídeos;",
+                  len(premium), "Premium.",
+              )
+          except Exception as exc:
+              print(f"AVISO: conteúdo ao vivo indisponível no build ({exc}).")
+              print("Usando contrato offline; o app tentará sincronizar no aparelho.")
 
           target.write_text(
               json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
               encoding="utf-8",
           )
-          print(
-              "Bootstrap pronto:",
-              len(products), "produtos;",
-              len(categories), "categorias;",
-              len(banners), "banners;",
-              len(videos), "vídeos;",
-              len(profiles), "perfis;",
-              len(premium), "Premium;",
-              len(plans), "planos.",
-          )
+          print("Bootstrap criado:", target.stat().st_size, "bytes")
           PY
 
       - name: Validar núcleo e separação de serviços
