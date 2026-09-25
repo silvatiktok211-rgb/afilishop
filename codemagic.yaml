@@ -21,6 +21,7 @@ workflows:
         PACKAGE_NAME: "com.afilishop.app.debug"
         API_BASE_URL: "https://afilishop.lovable.app"
         PRIMARY_SUPABASE_REF: "mdfmqslxlpwjczleyfjn"
+        R2_BRIDGE_BASE_URL: "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
 
     cache:
       cache_paths:
@@ -61,6 +62,7 @@ workflows:
             echo "SUPABASE_URL=$SUPABASE_URL"
             echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
             echo "API_BASE_URL=$API_BASE_URL"
+            echo "R2_BRIDGE_BASE_URL=$R2_BRIDGE_BASE_URL"
           } >> "$CM_ENV"
 
           echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
@@ -233,7 +235,10 @@ workflows:
           grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
           grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
           grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'R2VideoStorageClient' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'BuildConfig.R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          test -f app/src/main/java/com/afilishop/app/data/R2VideoStorageClient.kt
+          ! grep -q 'mdfmqslxlpwjczleyfjn' app/src/main/java/com/afilishop/app/data/R2VideoStorageClient.kt
           grep -q 'loadEffectiveTier' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           grep -q 'loadAccountData(forceReload = true)' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
 
