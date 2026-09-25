@@ -64,7 +64,7 @@ workflows:
           } >> "$CM_ENV"
 
           echo "Backend principal confirmado: ${PRIMARY_SUPABASE_REF}"
-          echo "A compilação não depende de consultar o Supabase; a conexão real acontece no aplicativo."
+          echo "Backend configurado; o próximo passo fará uma validação curta de dados e mídia antes do Gradle."
 
       - name: Pré-validar backend e mídia antes do Gradle
         script: |
