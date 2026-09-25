@@ -409,12 +409,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     repository.loadHomeResult(forceRefresh = forceRefresh)
                 }
                 if (homeResult != null) {
-                    _uiState.update {
-                        it.copy(
-                            home = homeResult.home,
+                    _uiState.update { current ->
+                        val refreshedHome = homeResult.home
+                        val nextHome = if (
+                            hasUsableStartupHome(refreshedHome) ||
+                            !hasUsableStartupHome(current.home)
+                        ) {
+                            refreshedHome
+                        } else {
+                            current.home
+                        }
+                        current.copy(
+                            home = nextHome,
                             isLoading = false,
-                            usingOfflineData = homeResult.usingOfflineData,
-                            lastSyncedAt = if (!homeResult.usingOfflineData) Instant.now().toString() else it.lastSyncedAt,
+                            usingOfflineData = homeResult.usingOfflineData || nextHome !== refreshedHome,
+                            lastSyncedAt = if (!homeResult.usingOfflineData && nextHome === refreshedHome) {
+                                Instant.now().toString()
+                            } else {
+                                current.lastSyncedAt
+                            },
                         )
                     }
                 }
