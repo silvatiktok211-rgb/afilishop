@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -25,6 +26,10 @@ private const val BACKGROUND_SYNC_MIN_INTERVAL_MS = 60_000L
  * Por isso não repetimos uma sincronização completa em ON_START + ON_RESUME.
  * A sincronização acontece após uma volta real do background e existe um fallback
  * periódico espaçado enquanto o usuário permanece no aplicativo.
+ *
+ * A conta privada é carregada assim que o mesmo user.id salvo é restaurado localmente.
+ * Isso evita que uma conta existente pareça nova/vazia enquanto a validação online da
+ * sessão ainda está em andamento. A sincronização posterior apenas reconcilia os dados.
  */
 @Composable
 fun SiteSyncEffect(
@@ -32,12 +37,23 @@ fun SiteSyncEffect(
     intervalMillis: Long = SITE_SYNC_INTERVAL_MS,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val restoredUserId = state.user?.id
     var foreground by remember(lifecycleOwner) {
         mutableStateOf(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
         )
     }
     var backgroundStartedAt by remember(lifecycleOwner) { mutableStateOf(0L) }
+
+    // Existing account first: once the encrypted local session restores the same user.id,
+    // begin loading profile, VIP/admin, conversations and the rest of the private state.
+    // This does not create users and does not call signUp.
+    LaunchedEffect(restoredUserId, viewModel) {
+        if (!restoredUserId.isNullOrBlank()) {
+            viewModel.loadAccountData()
+        }
+    }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
