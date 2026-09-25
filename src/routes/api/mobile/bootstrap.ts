@@ -123,7 +123,7 @@ export const Route = createFileRoute("/api/mobile/bootstrap")({
               warnings,
             },
             {
-              status: products.error ? 503 : 200,
+              status: 200,
               headers: {
                 "Cache-Control": "no-store",
               },
