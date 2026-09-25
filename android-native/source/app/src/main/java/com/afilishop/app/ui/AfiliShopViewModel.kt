@@ -644,7 +644,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadStore(slug: String) {
         viewModelScope.launch {
             val store = repository.loadStore(slug)
-            _uiState.update { it.copy(store = store, storeProducts = store?.let { repository.loadStoreProducts(it.id) } ?: emptyList()) }
+            _uiState.update { it.copy(store = store, storeProducts = store?.let { repository.loadStoreProducts(it.ownerId.orEmpty()) } ?: emptyList()) }
         }
     }
 
