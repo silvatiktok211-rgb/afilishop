@@ -418,32 +418,49 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     updateStartupHome()
                 }
 
-                val startupHomeTimeout = if (startupRefresh && !_startupReady.value) 8_000L else 20_000L
-                val homeResult = withTimeoutOrNull(startupHomeTimeout) {
-                    repository.loadHomeResult(forceRefresh = forceRefresh)
-                }
-                if (homeResult != null) {
-                    _uiState.update {
-                        it.copy(
-                            home = homeResult.home,
-                            isLoading = false,
-                            usingOfflineData = homeResult.usingOfflineData,
-                            lastSyncedAt = if (!homeResult.usingOfflineData) Instant.now().toString() else it.lastSyncedAt,
-                        )
+                // O tempo do splash não pode cancelar a sincronização real.
+                // Quando o bootstrap vem vazio (por exemplo, se o Codemagic ficou sem DNS),
+                // a consulta ao Supabase continua em segundo plano até o próprio timeout HTTP.
+                if (startupRefresh && !_startupReady.value) {
+                    viewModelScope.launch {
+                        delay(8_000L)
+                        if (!_startupReady.value && !hasUsableStartupHome(_uiState.value.home)) {
+                            _startupError.value =
+                                "A Home está demorando para sincronizar. O carregamento continuará em segundo plano."
+                            finishStartupWithoutHome()
+                        }
                     }
+                }
+
+                val homeResult = repository.loadHomeResult(forceRefresh = forceRefresh)
+                _uiState.update {
+                    it.copy(
+                        home = homeResult.home,
+                        isLoading = false,
+                        usingOfflineData = homeResult.usingOfflineData,
+                        lastSyncedAt = if (!homeResult.usingOfflineData) Instant.now().toString() else it.lastSyncedAt,
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 _uiState.update { it.copy(usingOfflineData = hasUsableStartupHome(it.home)) }
+                if (startupRefresh && !_startupReady.value && !hasUsableStartupHome(_uiState.value.home)) {
+                    _startupError.value =
+                        "Não foi possível sincronizar a Home agora. O aplicativo tentará novamente automaticamente."
+                    finishStartupWithoutHome()
+                }
             } finally {
                 if (generation == homeRefreshGeneration) {
                     updateStartupHome()
-                    if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
-                        _startupError.value = "Não foi possível carregar a Home. Abrindo o app para você tentar novamente."
-                        if (startupRefresh && !_startupReady.value) {
-                            finishStartupWithoutHome()
-                        }
+                    if (
+                        !startupRefresh &&
+                        !startupReady.value &&
+                        startupGate.home == null &&
+                        !startupFinishing
+                    ) {
+                        _startupError.value =
+                            "Não foi possível carregar a Home agora. O aplicativo continuará tentando."
                     }
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
