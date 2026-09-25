@@ -603,10 +603,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signUp(email, password, name).onSuccess { session ->
-                _uiState.update { it.copy(isLoading = false, user = session?.user, authMessage = "Conta criada. Verifique seu e-mail se solicitado.") }
-                loadAccountData()
-                delay(420)
-                onSuccess()
+                if (session?.user != null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            user = session.user,
+                            authMessage = "Conta criada e login realizado.",
+                        )
+                    }
+                    loadAccountData()
+                    delay(420)
+                    onSuccess()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            authMessage = "Conta criada. Verifique seu e-mail para confirmar o cadastro e depois entre no AfiliShop.",
+                        )
+                    }
+                }
             }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
         }
     }
