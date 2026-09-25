@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.PersonAdd
@@ -125,6 +126,7 @@ fun ProfileScreen(
     onProduct: (String) -> Unit,
     onWallet: (() -> Unit)? = null,
     onAnalytics: (() -> Unit)? = null,
+    onCommercialAccount: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     publicUserId: String? = null,
     startEditing: Boolean = false,
@@ -262,6 +264,16 @@ fun ProfileScreen(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
                                 ) {
+                                    onCommercialAccount?.let { action ->
+                                        DropdownMenuItem(
+                                            text = { Text("Conta comercial") },
+                                            leadingIcon = { Icon(Icons.Default.Storefront, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                action()
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Moldura de perfil") },
                                         leadingIcon = { Icon(Icons.Default.WorkspacePremium, null) },

@@ -221,6 +221,13 @@ workflows:
           test -f app/src/main/java/com/afilishop/app/model/PromotionModels.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoBoostReferenceScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Conta comercial' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          grep -q 'composable("commercial-account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'Venda mais' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Solicitação enviada!' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Painel comercial' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           test -s app/src/main/assets/promotion/promotion_header.webp
           test -f app/src/main/java/com/afilishop/app/notifications/VideoUploadNotificationManager.kt
           grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt

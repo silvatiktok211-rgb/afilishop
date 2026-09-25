@@ -49,6 +49,7 @@ import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
 import com.afilishop.app.ui.screens.CommunityScreen
+import com.afilishop.app.ui.screens.CommercialAccountScreen
 import com.afilishop.app.ui.screens.ConversationScreen
 import com.afilishop.app.ui.screens.CreatorAnalyticsScreen
 import com.afilishop.app.ui.screens.CreatorWalletScreen
@@ -448,8 +449,23 @@ fun AfiliShopApp(
                             },
                             onWallet = { navController.navigate("creator-wallet") },
                             onAnalytics = { navController.navigate("creator-analytics") },
+                            onCommercialAccount = { navController.navigate("commercial-account") },
                             onSettings = { navController.navigate("settings") },
                             showBack = false,
+                        )
+                    }
+                }
+                composable("commercial-account") {
+                    if (state.user == null) {
+                        LaunchedEffect("commercial-account-login-required") {
+                            pendingPrivateRoute = "commercial-account"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else {
+                        CommercialAccountScreen(
+                            userId = state.user?.id.orEmpty(),
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
                         )
                     }
                 }

@@ -1,0 +1,1023 @@
+package com.afilishop.app.ui.screens
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val CommercialOrange = Color(0xFFFF6500)
+private val CommercialOrangeDark = Color(0xFFB83D00)
+private val CommercialSurface = Color(0xFF111111)
+private val CommercialSurfaceAlt = Color(0xFF181818)
+private val CommercialMuted = Color(0xFF9A9A9A)
+private val CommercialGreen = Color(0xFF22E58A)
+
+private val CommercialColors = darkColorScheme(
+    primary = CommercialOrange,
+    onPrimary = Color.Black,
+    background = Color.Black,
+    surface = CommercialSurface,
+    surfaceVariant = CommercialSurfaceAlt,
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFB6B6B6),
+    outline = Color(0xFF343434),
+)
+
+private enum class CommercialStatus { INACTIVE, PENDING, APPROVED }
+private enum class CommercialPage { HOME, FORM, PENDING, APPROVED, DASHBOARD, CAMPAIGN }
+
+private data class CommercialApplication(
+    val accountType: String = "Empresa / Loja",
+    val companyName: String = "",
+    val cnpj: String = "",
+    val website: String = "",
+    val segment: String = "",
+    val requestedAt: String = "",
+)
+
+private data class LocalCampaign(
+    val title: String,
+    val objective: String,
+    val budget: Double,
+    val estimatedViews: Int,
+    val status: String = "Rascunho",
+)
+
+/**
+ * Persistência local segura do fluxo visual. O status APPROVED está preparado
+ * para ser sincronizado pelo backend/admin depois; o cliente nunca se autoaprova.
+ */
+private class CommercialAccountStore(context: Context, userId: String) {
+    private val prefs = context.applicationContext.getSharedPreferences(
+        "afilishop_commercial_${userId.ifBlank { "anonymous" }}",
+        Context.MODE_PRIVATE,
+    )
+
+    fun status(): CommercialStatus = runCatching {
+        CommercialStatus.valueOf(prefs.getString("status", null) ?: CommercialStatus.INACTIVE.name)
+    }.getOrDefault(CommercialStatus.INACTIVE)
+
+    fun application(): CommercialApplication = CommercialApplication(
+        accountType = prefs.getString("account_type", "Empresa / Loja").orEmpty(),
+        companyName = prefs.getString("company_name", "").orEmpty(),
+        cnpj = prefs.getString("cnpj", "").orEmpty(),
+        website = prefs.getString("website", "").orEmpty(),
+        segment = prefs.getString("segment", "").orEmpty(),
+        requestedAt = prefs.getString("requested_at", "").orEmpty(),
+    )
+
+    fun submit(application: CommercialApplication) {
+        prefs.edit()
+            .putString("status", CommercialStatus.PENDING.name)
+            .putString("account_type", application.accountType)
+            .putString("company_name", application.companyName)
+            .putString("cnpj", application.cnpj)
+            .putString("website", application.website)
+            .putString("segment", application.segment)
+            .putString("requested_at", application.requestedAt)
+            .apply()
+    }
+
+    fun balance(): Double = prefs.getString("balance", "0")?.toDoubleOrNull() ?: 0.0
+
+    fun campaigns(): List<LocalCampaign> {
+        val raw = prefs.getString("campaigns", "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n").mapNotNull { row ->
+            val parts = row.split("|")
+            if (parts.size != 5) return@mapNotNull null
+            LocalCampaign(
+                title = parts[0],
+                objective = parts[1],
+                budget = parts[2].toDoubleOrNull() ?: return@mapNotNull null,
+                estimatedViews = parts[3].toIntOrNull() ?: return@mapNotNull null,
+                status = parts[4],
+            )
+        }
+    }
+
+    fun saveCampaigns(campaigns: List<LocalCampaign>) {
+        val raw = campaigns.joinToString("\n") {
+            listOf(it.title, it.objective, it.budget.toString(), it.estimatedViews.toString(), it.status)
+                .joinToString("|")
+        }
+        prefs.edit().putString("campaigns", raw).apply()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CommercialAccountScreen(
+    userId: String,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val store = remember(userId) { CommercialAccountStore(context, userId) }
+    val snackbar = remember { SnackbarHostState() }
+    var pendingMessage by remember { mutableStateOf<String?>(null) }
+    var status by remember(userId) { mutableStateOf(store.status()) }
+    var application by remember(userId) { mutableStateOf(store.application()) }
+    var page by rememberSaveable(userId) {
+        mutableStateOf(
+            when (status) {
+                CommercialStatus.INACTIVE -> CommercialPage.HOME
+                CommercialStatus.PENDING -> CommercialPage.PENDING
+                CommercialStatus.APPROVED -> CommercialPage.DASHBOARD
+            },
+        )
+    }
+
+    fun goBack() {
+        when (page) {
+            CommercialPage.HOME,
+            CommercialPage.PENDING,
+            CommercialPage.APPROVED,
+            CommercialPage.DASHBOARD -> onBack()
+            CommercialPage.FORM -> page = CommercialPage.HOME
+            CommercialPage.CAMPAIGN -> page = CommercialPage.DASHBOARD
+        }
+    }
+
+    MaterialTheme(colorScheme = CommercialColors) {
+        Scaffold(
+            modifier = Modifier.padding(padding),
+            containerColor = Color.Black,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            when (page) {
+                                CommercialPage.DASHBOARD -> "Painel comercial"
+                                CommercialPage.CAMPAIGN -> "Criar campanha"
+                                else -> "Conta comercial"
+                            },
+                            fontWeight = FontWeight.Black,
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = ::goBack) {
+                            Icon(Icons.Default.ArrowBack, "Voltar")
+                        }
+                    },
+                    actions = {
+                        if (page == CommercialPage.DASHBOARD) {
+                            IconButton(onClick = {
+                                // Mantém o painel enxuto; configurações comerciais
+                                // serão ampliadas junto do backend de anúncios.
+                            }) {
+                                Icon(Icons.Default.Settings, "Configurações comerciais")
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Black,
+                        titleContentColor = Color.White,
+                        navigationIconContentColor = Color.White,
+                        actionIconContentColor = Color.White,
+                    ),
+                )
+            },
+        ) { inner ->
+            when (page) {
+                CommercialPage.HOME -> CommercialIntro(
+                    modifier = Modifier.padding(inner),
+                    onActivate = { page = CommercialPage.FORM },
+                )
+                CommercialPage.FORM -> CommercialApplicationForm(
+                    modifier = Modifier.padding(inner),
+                    initial = application,
+                    onSubmit = { submitted ->
+                        application = submitted
+                        store.submit(submitted)
+                        status = CommercialStatus.PENDING
+                        page = CommercialPage.PENDING
+                    },
+                )
+                CommercialPage.PENDING -> CommercialPending(
+                    modifier = Modifier.padding(inner),
+                    application = application,
+                    onDone = onBack,
+                )
+                CommercialPage.APPROVED -> CommercialApproved(
+                    modifier = Modifier.padding(inner),
+                    onDashboard = { page = CommercialPage.DASHBOARD },
+                    onProfile = onBack,
+                )
+                CommercialPage.DASHBOARD -> CommercialDashboard(
+                    modifier = Modifier.padding(inner),
+                    balance = store.balance(),
+                    campaigns = store.campaigns(),
+                    onCreateCampaign = { page = CommercialPage.CAMPAIGN },
+                    onAddBalance = {
+                        pendingMessage = "O saldo comercial será recarregado pelo checkout de anúncios; nenhum valor foi adicionado sem pagamento."
+                    },
+                )
+                CommercialPage.CAMPAIGN -> CommercialCampaignComposer(
+                    modifier = Modifier.padding(inner),
+                    balance = store.balance(),
+                    onCreate = { campaign ->
+                        val updated = listOf(campaign) + store.campaigns()
+                        store.saveCampaigns(updated)
+                        page = CommercialPage.DASHBOARD
+                    },
+                    onNeedBalance = {
+                        pendingMessage = "Adicione saldo comercial antes de ativar a campanha."
+                    },
+                )
+            }
+        }
+    }
+
+    // Caso o backend/admin altere o status persistido para aprovado, a próxima
+    // entrada no painel abrirá diretamente o dashboard. Não existe autoaprovação.
+    LaunchedEffect(status) {
+        if (status == CommercialStatus.APPROVED && page == CommercialPage.PENDING) {
+            page = CommercialPage.APPROVED
+        }
+    }
+    LaunchedEffect(pendingMessage) {
+        val message = pendingMessage ?: return@LaunchedEffect
+        snackbar.showSnackbar(message)
+        pendingMessage = null
+    }
+}
+
+@Composable
+private fun CommercialIntro(modifier: Modifier, onActivate: () -> Unit) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().background(Color.Black),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF281007), Color(0xFF120806), Color(0xFF111111)),
+                        ),
+                        RoundedCornerShape(24.dp),
+                    )
+                    .border(1.dp, CommercialOrange.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                    .padding(22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(94.dp)
+                            .background(CommercialOrange.copy(alpha = 0.13f), CircleShape)
+                            .border(1.dp, CommercialOrange.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.ShoppingBag,
+                            null,
+                            tint = CommercialOrange,
+                            modifier = Modifier.size(54.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        "Venda mais\ncom anúncios\nno AfiliShop",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        "Ative sua conta comercial e impulsione seus produtos com anúncios no feed.",
+                        color = CommercialMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CommercialBenefit(Icons.Default.Campaign, "Crie campanhas", "de forma simples")
+                CommercialBenefit(Icons.Default.TrendingUp, "Aumente suas vendas", "alcance pessoas interessadas")
+                CommercialBenefit(Icons.Default.QueryStats, "Acompanhe resultados", "em tempo real")
+            }
+        }
+        item {
+            Button(
+                onClick = onActivate,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
+            ) {
+                Text("Ativar conta comercial", fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommercialBenefit(icon: ImageVector, title: String, subtitle: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CommercialSurface, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(42.dp)
+                .background(CommercialOrange.copy(alpha = 0.13f), CircleShape)
+                .border(1.dp, CommercialOrange.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = CommercialOrange, modifier = Modifier.size(21.dp))
+        }
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CommercialApplicationForm(
+    modifier: Modifier,
+    initial: CommercialApplication,
+    onSubmit: (CommercialApplication) -> Unit,
+) {
+    var accountType by rememberSaveable { mutableStateOf(initial.accountType) }
+    var companyName by rememberSaveable { mutableStateOf(initial.companyName) }
+    var cnpj by rememberSaveable { mutableStateOf(initial.cnpj) }
+    var website by rememberSaveable { mutableStateOf(initial.website) }
+    var segment by rememberSaveable { mutableStateOf(initial.segment) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().background(Color.Black),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { Text("Tipo de conta", fontWeight = FontWeight.Black) }
+        item {
+            AccountTypeCard(
+                icon = Icons.Default.Storefront,
+                title = "Empresa / Loja",
+                subtitle = "Para marcas, lojas e empresas",
+                selected = accountType == "Empresa / Loja",
+            ) { accountType = "Empresa / Loja" }
+        }
+        item {
+            AccountTypeCard(
+                icon = Icons.Default.Person,
+                title = "Criador de conteúdo",
+                subtitle = "Para influenciadores e produtores",
+                selected = accountType == "Criador de conteúdo",
+            ) { accountType = "Criador de conteúdo" }
+        }
+        item {
+            Text("Informações da empresa", fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
+        }
+        item {
+            OutlinedTextField(
+                value = companyName,
+                onValueChange = { companyName = it.take(80) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nome da empresa") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = cnpj,
+                onValueChange = { cnpj = it.filter(Char::isDigit).take(14) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("CNPJ (opcional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = website,
+                onValueChange = { website = it.take(180) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Site ou link da loja (opcional)") },
+                placeholder = { Text("https://") },
+                leadingIcon = { Icon(Icons.Default.Link, null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        item {
+            OutlinedTextField(
+                value = segment,
+                onValueChange = { segment = it.take(60) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Segmento") },
+                placeholder = { Text("Ex.: E-commerce, Moda, Beleza") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        item {
+            Surface(
+                color = CommercialSurfaceAlt,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                    Icon(Icons.Default.Info, null, tint = CommercialOrange, modifier = Modifier.size(20.dp))
+                    Text(
+                        "A solicitação passa por análise. A conta só recebe acesso aos anúncios após aprovação.",
+                        color = CommercialMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 10.dp),
+                    )
+                }
+            }
+        }
+        item {
+            Button(
+                onClick = {
+                    val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date())
+                    onSubmit(
+                        CommercialApplication(
+                            accountType = accountType,
+                            companyName = companyName.trim(),
+                            cnpj = cnpj,
+                            website = website.trim(),
+                            segment = segment.trim(),
+                            requestedAt = date,
+                        ),
+                    )
+                },
+                enabled = companyName.isNotBlank() && segment.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
+            ) {
+                Icon(Icons.Default.Send, null)
+                Text("Enviar para análise", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Black)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountTypeCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .border(
+                1.dp,
+                if (selected) CommercialOrange else Color(0xFF333333),
+                RoundedCornerShape(16.dp),
+            ),
+        color = CommercialSurface,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(40.dp)
+                    .background(if (selected) CommercialOrange.copy(alpha = 0.16f) else CommercialSurfaceAlt, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = if (selected) CommercialOrange else Color.LightGray)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            RadioButton(selected = selected, onClick = onClick)
+        }
+    }
+}
+
+@Composable
+private fun CommercialPending(
+    modifier: Modifier,
+    application: CommercialApplication,
+    onDone: () -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().background(Color.Black).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(28.dp))
+        Box(
+            Modifier.size(92.dp).background(CommercialOrange.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Schedule, null, tint = CommercialOrange, modifier = Modifier.size(52.dp))
+        }
+        Text(
+            "Solicitação enviada!",
+            fontWeight = FontWeight.Black,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(top = 22.dp),
+        )
+        Text(
+            "Estamos analisando suas informações.\nIsso pode levar até 24 horas.\nVocê será notificado no app.",
+            color = CommercialMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            TimelineStep(true, "Solicitação enviada", application.requestedAt.ifBlank { "Agora" })
+            TimelineStep(true, "Em análise", "Nossa equipe está verificando suas informações.")
+            TimelineStep(false, "Aprovar conta", "Aguardando revisão.")
+            TimelineStep(false, "Conta comercial ativada", "O painel será liberado após aprovação.")
+        }
+
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = onDone,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = CommercialSurfaceAlt),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Entendi", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun TimelineStep(done: Boolean, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.size(34.dp)
+                .background(if (done) CommercialOrange else Color(0xFF252525), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (done) Icons.Default.Check else Icons.Default.ChevronRight,
+                null,
+                tint = if (done) Color.Black else Color(0xFF666666),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, color = if (done) Color.White else Color(0xFF777777))
+            Text(subtitle, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CommercialApproved(
+    modifier: Modifier,
+    onDashboard: () -> Unit,
+    onProfile: () -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxSize().background(Color.Black).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(104.dp)
+                .background(CommercialGreen.copy(alpha = 0.08f), CircleShape)
+                .border(2.dp, CommercialGreen, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Check, null, tint = CommercialGreen, modifier = Modifier.size(58.dp))
+        }
+        Text(
+            "Conta comercial aprovada!",
+            fontWeight = FontWeight.Black,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 24.dp),
+        )
+        Text(
+            "Sua conta comercial já está ativa. Agora você pode criar campanhas e anunciar seus produtos no feed.",
+            color = CommercialMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Button(
+            onClick = onDashboard,
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 2.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Acessar painel comercial", fontWeight = FontWeight.Black)
+        }
+        OutlinedButton(
+            onClick = onProfile,
+            modifier = Modifier.fillMaxWidth().height(54.dp).padding(top = 2.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Voltar para o perfil")
+        }
+    }
+}
+
+@Composable
+private fun CommercialDashboard(
+    modifier: Modifier,
+    balance: Double,
+    campaigns: List<LocalCampaign>,
+    onCreateCampaign: () -> Unit,
+    onAddBalance: () -> Unit,
+) {
+    val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+    val spent = campaigns.filter { it.status != "Rascunho" }.sumOf { it.budget }
+    val totalViews = campaigns.sumOf { it.estimatedViews }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().background(Color.Black),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CommercialSurface),
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Saldo de anúncios", color = CommercialMuted)
+                    Text(
+                        money.format(balance),
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                    Button(
+                        onClick = onAddBalance,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.AccountBalanceWallet, null)
+                        Text("Adicionar saldo", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DashboardShortcut(Icons.Default.Add, "Nova\ncampanha", Modifier.weight(1f), onCreateCampaign)
+                DashboardShortcut(Icons.Default.Description, "Minhas\ncampanhas", Modifier.weight(1f)) {}
+                DashboardShortcut(Icons.Default.BarChart, "Relatórios", Modifier.weight(1f)) {}
+            }
+        }
+        item {
+            Text("Visão geral", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCard("Visualizações", totalViews.toString(), Modifier.weight(1f))
+                MetricCard("Cliques", "0", Modifier.weight(1f))
+                MetricCard("Conversões", "0", Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Campanhas recentes", fontWeight = FontWeight.Black)
+                TextButton(onClick = {}) { Text("Ver todas") }
+            }
+        }
+        if (campaigns.isEmpty()) {
+            item {
+                Surface(color = CommercialSurface, shape = RoundedCornerShape(18.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(Icons.Default.Campaign, null, tint = CommercialOrange, modifier = Modifier.size(34.dp))
+                        Text("Nenhuma campanha ainda", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                        Text(
+                            "Crie sua primeira campanha para anunciar no feed.",
+                            color = CommercialMuted,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        } else {
+            items(campaigns.take(5)) { campaign ->
+                CampaignRow(campaign, money)
+            }
+        }
+        item {
+            Text(
+                "Total gasto: ${money.format(spent)}",
+                color = CommercialMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardShortcut(
+    icon: ImageVector,
+    text: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        color = CommercialSurface,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(
+            Modifier.padding(vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(icon, null, tint = CommercialOrange, modifier = Modifier.size(24.dp))
+            Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(label: String, value: String, modifier: Modifier) {
+    Surface(modifier = modifier, color = CommercialSurface, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, color = CommercialMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun CampaignRow(campaign: LocalCampaign, money: NumberFormat) {
+    Surface(color = CommercialSurface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(46.dp).background(CommercialOrange.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Campaign, null, tint = CommercialOrange)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(campaign.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(campaign.status, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "${money.format(campaign.budget)} • ${campaign.estimatedViews} visualizações estimadas",
+                    color = CommercialMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommercialCampaignComposer(
+    modifier: Modifier,
+    balance: Double,
+    onCreate: (LocalCampaign) -> Unit,
+    onNeedBalance: () -> Unit,
+) {
+    var objective by rememberSaveable { mutableStateOf("Mais visualizações") }
+    var budget by rememberSaveable { mutableDoubleStateOf(10.0) }
+    var title by rememberSaveable { mutableStateOf("Minha campanha") }
+    val estimate = (budget / 0.02).roundToInt()
+    val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().background(Color.Black),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it.take(60) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nome da campanha") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        item { Text("Objetivo", fontWeight = FontWeight.Black) }
+        item {
+            ObjectiveCard(
+                Icons.Default.Visibility,
+                "Mais visualizações",
+                "Apareça para mais pessoas",
+                objective == "Mais visualizações",
+            ) { objective = "Mais visualizações" }
+        }
+        item {
+            ObjectiveCard(
+                Icons.Default.Link,
+                "Mais cliques no produto",
+                "Leve pessoas para o seu link",
+                objective == "Mais cliques no produto",
+            ) { objective = "Mais cliques no produto" }
+        }
+        item {
+            ObjectiveCard(
+                Icons.Default.ShoppingBag,
+                "Mais vendas",
+                "Foco em conversão",
+                objective == "Mais vendas",
+            ) { objective = "Mais vendas" }
+        }
+        item { Text("Orçamento", fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp)) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(10.0, 25.0, 50.0).forEach { value ->
+                    val selected = budget == value
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable { budget = value },
+                        color = CommercialSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (selected) CommercialOrange else Color(0xFF333333),
+                        ),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(money.format(value), fontWeight = FontWeight.Black)
+                            Text(
+                                "${(value / 0.02).roundToInt()} vis.",
+                                color = CommercialMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Surface(
+                color = CommercialSurface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().border(
+                    1.dp,
+                    CommercialOrange.copy(alpha = 0.7f),
+                    RoundedCornerShape(16.dp),
+                ),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Estimativa", color = CommercialMuted)
+                    Text(
+                        "${estimate} visualizações qualificadas",
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                    )
+                    Text(
+                        "Referência inicial: R$ 0,02 por visualização qualificada.",
+                        color = CommercialMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        item {
+            Button(
+                onClick = {
+                    if (balance < budget) {
+                        onNeedBalance()
+                    } else {
+                        onCreate(
+                            LocalCampaign(
+                                title = title.ifBlank { "Minha campanha" },
+                                objective = objective,
+                                budget = budget,
+                                estimatedViews = estimate,
+                            ),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(
+                    if (balance < budget) "Adicionar saldo para continuar" else "Criar campanha",
+                    fontWeight = FontWeight.Black,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObjectiveCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .border(1.dp, if (selected) CommercialOrange else Color(0xFF303030), RoundedCornerShape(16.dp)),
+        color = CommercialSurface,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = if (selected) CommercialOrange else Color.LightGray)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            RadioButton(selected = selected, onClick = onClick)
+        }
+    }
+}
