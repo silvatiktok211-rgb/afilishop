@@ -78,8 +78,8 @@ workflows:
           base = os.environ["SUPABASE_URL"].rstrip("/")
           key = os.environ["SUPABASE_ANON_KEY"]
 
-          def rows(table, select, **filters):
-              query = {"select": select, "limit": "3", **filters}
+          def rows(table, select, limit=3, **filters):
+              query = {"select": select, "limit": str(limit), **filters}
               url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
               request = urllib.request.Request(
                   url,
@@ -95,28 +95,63 @@ workflows:
                   raise RuntimeError(f"{table} não retornou uma lista")
               return data
 
-          products = rows("products", "id,title")
+          products = rows("products", "id,title", limit=300)
+          categories = rows("categories", "id,name", limit=20)
+          banners = rows(
+              "banners",
+              "id",
+              limit=1,
+              is_active="eq.true",
+          )
+          premium = rows(
+              "ml_products",
+              "id",
+              limit=10,
+              availability="eq.true",
+          )
           videos = rows(
               "social_videos",
               "id,video_url,user_id",
+              limit=3,
               is_active="eq.true",
               order="created_at.desc",
           )
-          profiles = rows("profiles_public", "id,display_name,avatar_url")
+          profiles = rows("profiles_public", "id,display_name,avatar_url", limit=3)
           plans = rows(
               "subscription_plans",
               "id,code,tier,is_active",
+              limit=1,
+              is_active="eq.true",
+          )
+          plan_features = rows(
+              "plan_features",
+              "key",
+              limit=1,
               is_active="eq.true",
           )
 
-          if not products:
-              raise SystemExit("ERRO: backend principal não entregou produtos públicos.")
+          if len(products) < 300:
+              raise SystemExit(
+                  f"ERRO: catálogo público incompleto ({len(products)}/300 produtos mínimos)."
+              )
+          if len(categories) < 20:
+              raise SystemExit(
+                  f"ERRO: categorias incompletas ({len(categories)}/20 mínimas)."
+              )
+          if not banners:
+              raise SystemExit("ERRO: backend principal não entregou banner ativo.")
+          if len(premium) < 10:
+              raise SystemExit(
+                  f"ERRO: catálogo Premium incompleto ({len(premium)}/10 mínimos)."
+              )
           if not videos:
               raise SystemExit("ERRO: backend principal não entregou vídeos ativos.")
           if not profiles:
               raise SystemExit("ERRO: backend principal não entregou perfis públicos.")
           if not plans:
               raise SystemExit("ERRO: backend principal não entregou planos ativos.")
+          if not plan_features:
+              raise SystemExit("ERRO: backend principal não entregou benefícios dos planos.")
 
           def playback_candidates(raw_url):
               cleaned = str(raw_url or "").strip().replace("&amp;", "&")
@@ -188,7 +223,9 @@ workflows:
 
           print(
               "Preflight OK:",
-              len(products), "produtos amostrados;",
+              len(products), "produtos validados;",
+              len(categories), "categorias validadas;",
+              len(premium), "produtos Premium validados;",
               len(videos), "vídeos amostrados;",
               len(profiles), "perfis amostrados;",
               len(plans), "planos amostrados;",
@@ -298,12 +335,28 @@ workflows:
           site_settings = safe_rows("site_settings", "key,value")
           content_settings = safe_rows("content_settings", "key,value")
 
-          if not products:
-              raise SystemExit("ERRO: bootstrap sem produtos; build interrompido antes do Gradle.")
+          if len(products) < 300:
+              raise SystemExit(
+                  f"ERRO: bootstrap incompleto: {len(products)}/300 produtos."
+              )
+          if len(categories) < 20:
+              raise SystemExit(
+                  f"ERRO: bootstrap incompleto: {len(categories)}/20 categorias."
+              )
+          if not banners:
+              raise SystemExit("ERRO: bootstrap sem banner ativo.")
+          if len(premium) < 10:
+              raise SystemExit(
+                  f"ERRO: bootstrap incompleto: {len(premium)}/10 produtos Premium."
+              )
           if not videos:
-              raise SystemExit("ERRO: bootstrap sem vídeos; build interrompido antes do Gradle.")
+              raise SystemExit("ERRO: bootstrap sem vídeos.")
           if not profiles:
-              raise SystemExit("ERRO: bootstrap sem perfis; build interrompido antes do Gradle.")
+              raise SystemExit("ERRO: bootstrap sem perfis.")
+          if not plans:
+              raise SystemExit("ERRO: bootstrap sem planos VIP.")
+          if not plan_features:
+              raise SystemExit("ERRO: bootstrap sem benefícios VIP.")
 
           snapshot = {
               "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
