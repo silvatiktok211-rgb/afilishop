@@ -239,6 +239,8 @@ workflows:
           grep -q 'COMMERCIAL_MONTHLY' app/src/main/java/com/afilishop/app/data/PlayBillingManager.kt
           grep -q 'Solicitações de conta comercial' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
           grep -q 'Assinar pela Google Play' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'R.drawable.commercial_bag_growth' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          test -s app/src/main/res/drawable-nodpi/commercial_bag_growth.webp
           test -f ../../src/lib/srv/commercial-billing-core.ts
           test -f ../../src/routes/api/mobile/commercial/billing/activate.ts
           test -f ../../supabase/migrations/20260924233000_commercial_review_and_play_billing.sql

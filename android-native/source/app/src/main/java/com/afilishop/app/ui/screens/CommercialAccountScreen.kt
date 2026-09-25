@@ -2,6 +2,7 @@ package com.afilishop.app.ui.screens
 
 import android.app.Activity
 import android.content.Context
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
@@ -74,12 +76,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.R
 import com.afilishop.app.data.PlayBillingManager
 import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.model.SitePresentation
@@ -261,6 +267,7 @@ fun CommercialAccountScreen(
                                 else -> "Conta comercial"
                             },
                             fontWeight = FontWeight.Black,
+                            fontSize = if (page == CommercialPage.HOME) 26.sp else 22.sp,
                         )
                     },
                     navigationIcon = {
@@ -290,9 +297,6 @@ fun CommercialAccountScreen(
             when (page) {
                 CommercialPage.HOME -> CommercialIntro(
                     modifier = Modifier.padding(inner),
-                    monthlyPrice = pricing.commercialMonthlyPriceBrl,
-                    baseSlots = pricing.commercialBaseSlots,
-                    extraSlotPrice = pricing.commercialExtraSlotPriceBrl,
                     onActivate = { page = CommercialPage.FORM },
                 )
                 CommercialPage.FORM -> CommercialApplicationForm(
@@ -452,131 +456,145 @@ fun CommercialAccountScreen(
 @Composable
 private fun CommercialIntro(
     modifier: Modifier,
-    monthlyPrice: Double,
-    baseSlots: Int,
-    extraSlotPrice: Double,
     onActivate: () -> Unit,
 ) {
-    val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(Color.Black),
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentPadding = PaddingValues(
+            start = 22.dp,
+            end = 22.dp,
+            top = 4.dp,
+            bottom = 28.dp,
+        ),
     ) {
         item {
+            Image(
+                painter = painterResource(R.drawable.commercial_bag_growth),
+                contentDescription = "Sacola laranja com seta de crescimento",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(244.dp),
+                contentScale = ContentScale.Fit,
+            )
+        }
+
+        item {
+            Text(
+                "Venda mais com\nanúncios no AfiliShop",
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 32.sp,
+                lineHeight = 36.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Ative sua conta comercial e\nimpulsione seus produtos com\nanúncios no feed.",
+                color = Color(0xFFC2C2C2),
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(28.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                CommercialBenefit(
+                    icon = Icons.Default.Groups,
+                    title = "Crie campanhas\nde forma simples",
+                )
+                CommercialBenefit(
+                    icon = Icons.Default.TrendingUp,
+                    title = "Aumente suas vendas",
+                )
+                CommercialBenefit(
+                    icon = Icons.Default.QueryStats,
+                    title = "Acompanhe resultados\nem tempo real",
+                )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(30.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(60.dp)
                     .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF281007), Color(0xFF120806), Color(0xFF111111)),
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFFFF5B00),
+                                Color(0xFFFF7900),
+                                Color(0xFFFF6500),
+                            ),
                         ),
-                        RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(18.dp),
                     )
-                    .border(1.dp, CommercialOrange.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
-                    .padding(22.dp),
+                    .border(
+                        width = 1.dp,
+                        color = Color(0xFFFF9A4A),
+                        shape = RoundedCornerShape(18.dp),
+                    )
+                    .clickable(onClick = onActivate),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(94.dp)
-                            .background(CommercialOrange.copy(alpha = 0.13f), CircleShape)
-                            .border(1.dp, CommercialOrange.copy(alpha = 0.45f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.ShoppingBag,
-                            null,
-                            tint = CommercialOrange,
-                            modifier = Modifier.size(54.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        "Venda mais\ncom anúncios\nno AfiliShop",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        "Ative sua conta comercial e impulsione seus produtos com anúncios no feed.",
-                        color = CommercialMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
-            }
-        }
-        item {
-            Surface(
-                color = CommercialSurface,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-                    .border(1.dp, CommercialOrange.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Plano comercial", color = CommercialMuted, style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        "${money.format(monthlyPrice)}/mês",
-                        fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Text(
-                        "$baseSlots slots de anúncios ativos • slot extra ${money.format(extraSlotPrice)}",
-                        color = CommercialMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "A cobrança é confirmada antes da ativação. Alterações de preço são controladas pelo painel administrativo.",
-                        color = CommercialMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CommercialBenefit(Icons.Default.Campaign, "Crie campanhas", "de forma simples")
-                CommercialBenefit(Icons.Default.TrendingUp, "Aumente suas vendas", "alcance pessoas interessadas")
-                CommercialBenefit(Icons.Default.QueryStats, "Acompanhe resultados", "em tempo real")
-            }
-        }
-        item {
-            Button(
-                onClick = onActivate,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
-            ) {
-                Text("Ativar conta comercial", fontWeight = FontWeight.Black)
+                Text(
+                    "Ativar conta comercial",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 18.sp,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CommercialBenefit(icon: ImageVector, title: String, subtitle: String) {
+private fun CommercialBenefit(
+    icon: ImageVector,
+    title: String,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(CommercialSurface, RoundedCornerShape(18.dp))
-            .padding(14.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(42.dp)
-                .background(CommercialOrange.copy(alpha = 0.13f), CircleShape)
-                .border(1.dp, CommercialOrange.copy(alpha = 0.45f), CircleShape),
+            modifier = Modifier
+                .size(60.dp)
+                .border(
+                    width = 2.dp,
+                    color = CommercialOrange,
+                    shape = CircleShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = CommercialOrange, modifier = Modifier.size(21.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Color(0xFFFF7B2B),
+                modifier = Modifier.size(29.dp),
+            )
         }
-        Column(Modifier.padding(start = 12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = CommercialMuted, style = MaterialTheme.typography.bodySmall)
-        }
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 21.sp,
+            lineHeight = 25.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 24.dp),
+        )
     }
 }
 
