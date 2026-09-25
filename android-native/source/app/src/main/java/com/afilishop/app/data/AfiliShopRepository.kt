@@ -2494,6 +2494,9 @@ class AfiliShopRepository(context: Context) {
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
 
+        // Somente dados de inicialização comprovadamente públicos entram aqui.
+        // Dados ligados ao usuário (salvos, curtidas, follows, assinatura, conta)
+        // devem manter o JWT do usuário para respeitar RLS e renovar em 401.
         val PUBLIC_READ_TABLES = setOf(
             "products",
             "categories",
@@ -2505,16 +2508,6 @@ class AfiliShopRepository(context: Context) {
             "plan_features",
             "site_settings",
             "content_settings",
-            "product_comments",
-            "video_comments",
-            "product_offers",
-            "price_history",
-            "stores",
-            "user_follows",
-            "video_likes",
-            "video_saves",
-            "lives",
-            "live_gifts",
         )
     }
 }
