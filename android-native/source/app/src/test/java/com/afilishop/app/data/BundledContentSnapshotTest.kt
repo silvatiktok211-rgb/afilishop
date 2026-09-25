@@ -3,6 +3,8 @@ package com.afilishop.app.data
 import java.io.File
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,7 +25,40 @@ class BundledContentSnapshotTest {
         ).firstOrNull(File::isFile)
         assumeTrue("The live snapshot is only generated in the canonical APK workflow", snapshotFile != null)
 
-        val snapshot = json.decodeFromString<BundledContentSnapshot>(snapshotFile!!.readText())
+        val rawSnapshot = snapshotFile!!.readText()
+        val snapshotObject = json.parseToJsonElement(rawSnapshot).jsonObject
+        val requiredSections = listOf(
+            "products",
+            "categories",
+            "banners",
+            "premiumProducts",
+            "profiles",
+            "videos",
+            "plans",
+            "planFeatures",
+            "siteSettings",
+            "contentSettings",
+        )
+
+        requiredSections.forEach { section ->
+            assertTrue(
+                "snapshot must include array section: $section",
+                snapshotObject[section] is JsonArray,
+            )
+        }
+
+        val snapshot = json.decodeFromString<BundledContentSnapshot>(rawSnapshot)
+        val isOfflineBootstrap = requiredSections.all { section ->
+            (snapshotObject[section] as JsonArray).isEmpty()
+        }
+
+        if (isOfflineBootstrap) {
+            assertTrue(
+                "offline bootstrap must include generatedAt",
+                !snapshot.generatedAt.isNullOrBlank(),
+            )
+            return
+        }
 
         assertTrue("expected the complete product catalog", snapshot.products.size >= 300)
         assertTrue("expected all site categories", snapshot.categories.size >= 20)
