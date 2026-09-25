@@ -214,7 +214,7 @@ class CommunityRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
-    private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false; coerceInputValues = true }
     private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
             httpEngine = OkHttp.create()
