@@ -101,10 +101,14 @@ class VideoFeedRepository(context: Context) {
             error("Supabase social_videos ${response.status.value}")
         }
         val videos = response.body<List<SocialVideo>>()
-        if (creatorUserId.isNullOrBlank() && videoId.isNullOrBlank() && videos.isEmpty()) {
+        val strictEnrichment = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
+        if (strictEnrichment && videos.isEmpty()) {
             error("Feed público vazio inesperadamente.")
         }
-        return attachProducts(attachProfiles(videos))
+        return attachProducts(
+            attachProfiles(videos, requireResolved = strictEnrichment),
+            requireResolved = strictEnrichment,
+        )
     }
 
     private suspend fun blendPromotedVideos(
@@ -161,7 +165,10 @@ class VideoFeedRepository(context: Context) {
         }
     }
 
-    private suspend fun attachProfiles(videos: List<SocialVideo>): List<SocialVideo> {
+    private suspend fun attachProfiles(
+        videos: List<SocialVideo>,
+        requireResolved: Boolean = false,
+    ): List<SocialVideo> {
         val ids = videos.mapNotNull { it.userId }.distinct()
         if (ids.isEmpty()) return videos
 
@@ -180,7 +187,8 @@ class VideoFeedRepository(context: Context) {
         val profiles = response.body<List<Profile>>()
 
         if (profiles.isEmpty()) {
-            error("Perfis públicos indisponíveis para o feed.")
+            if (requireResolved) error("Perfis públicos indisponíveis para o feed.")
+            return videos
         }
         val byId = profiles.associateBy { it.id }
         return videos.map { video ->
@@ -188,7 +196,10 @@ class VideoFeedRepository(context: Context) {
         }
     }
 
-    private suspend fun attachProducts(videos: List<SocialVideo>): List<SocialVideo> {
+    private suspend fun attachProducts(
+        videos: List<SocialVideo>,
+        requireResolved: Boolean = false,
+    ): List<SocialVideo> {
         val ids = videos.mapNotNull { it.productId }.distinct()
         if (ids.isEmpty()) return videos
 
@@ -207,7 +218,8 @@ class VideoFeedRepository(context: Context) {
         val products = response.body<List<Product>>()
 
         if (products.isEmpty()) {
-            error("Produtos vinculados indisponíveis para o feed.")
+            if (requireResolved) error("Produtos vinculados indisponíveis para o feed.")
+            return videos
         }
         val byId = products.associateBy(Product::id)
         return videos.map { video -> video.copy(product = video.productId?.let(byId::get)) }
