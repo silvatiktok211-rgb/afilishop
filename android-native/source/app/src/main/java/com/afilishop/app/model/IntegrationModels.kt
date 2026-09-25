@@ -46,7 +46,7 @@ data class ChatMessage(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("sender_id") val senderId: String,
     val content: String? = null,
-    @SerialName("media_url") val mediaUrl: String? = null,
+    @SerialName("attachment_url") val mediaUrl: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("is_flagged") val isFlagged: Boolean = false
 )
