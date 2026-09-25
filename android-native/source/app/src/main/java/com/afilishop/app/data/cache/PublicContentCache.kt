@@ -161,11 +161,24 @@ class PublicContentCache(context: Context) {
         save = ::saveVideos,
     )
 
-    suspend fun needsHomeRefresh(): Boolean = metadata.needsRefresh(
-        PublicCacheKind.PRODUCTS, PublicCacheKind.CATEGORIES, PublicCacheKind.BANNERS,
-    )
+    suspend fun needsHomeRefresh(): Boolean {
+        val products = readProducts()
+        val categories = readCategories()
+        val banners = readBanners()
+        return !products.hasStoredValue ||
+            !categories.hasStoredValue ||
+            !banners.hasStoredValue ||
+            metadata.needsRefresh(
+                PublicCacheKind.PRODUCTS,
+                PublicCacheKind.CATEGORIES,
+                PublicCacheKind.BANNERS,
+            )
+    }
 
-    suspend fun needsVideosRefresh(): Boolean = metadata.needsRefresh(PublicCacheKind.VIDEOS)
+    suspend fun needsVideosRefresh(): Boolean {
+        val videos = readVideos()
+        return !videos.hasStoredValue || metadata.needsRefresh(PublicCacheKind.VIDEOS)
+    }
 
     suspend fun invalidateVideos() {
         metadata.invalidate(PublicCacheKind.VIDEOS)
