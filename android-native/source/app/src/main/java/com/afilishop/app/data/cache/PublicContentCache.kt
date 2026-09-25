@@ -54,8 +54,9 @@ class PublicContentCache(context: Context) {
         val updatedAt = metadata.updatedAt(PublicCacheKind.PRODUCTS)
         PublicCachedValue(
             value = value,
-            hasStoredValue = updatedAt > 0L,
-            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.PRODUCTS),
+            hasStoredValue = updatedAt > 0L && value.isNotEmpty(),
+            isFresh = updatedAt > 0L && value.isNotEmpty() &&
+                metadata.isFresh(PublicCacheKind.PRODUCTS),
         )
     }
 
@@ -67,8 +68,9 @@ class PublicContentCache(context: Context) {
         val updatedAt = metadata.updatedAt(PublicCacheKind.CATEGORIES)
         PublicCachedValue(
             value = value,
-            hasStoredValue = updatedAt > 0L,
-            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.CATEGORIES),
+            hasStoredValue = updatedAt > 0L && value.isNotEmpty(),
+            isFresh = updatedAt > 0L && value.isNotEmpty() &&
+                metadata.isFresh(PublicCacheKind.CATEGORIES),
         )
     }
 
@@ -80,8 +82,9 @@ class PublicContentCache(context: Context) {
         val updatedAt = metadata.updatedAt(PublicCacheKind.BANNERS)
         PublicCachedValue(
             value = value,
-            hasStoredValue = updatedAt > 0L,
-            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.BANNERS),
+            hasStoredValue = updatedAt > 0L && value.isNotEmpty(),
+            isFresh = updatedAt > 0L && value.isNotEmpty() &&
+                metadata.isFresh(PublicCacheKind.BANNERS),
         )
     }
 
@@ -94,8 +97,9 @@ class PublicContentCache(context: Context) {
         val updatedAt = metadata.updatedAt(PublicCacheKind.VIDEOS)
         PublicCachedValue(
             value = value,
-            hasStoredValue = updatedAt > 0L,
-            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.VIDEOS),
+            hasStoredValue = updatedAt > 0L && value.isNotEmpty(),
+            isFresh = updatedAt > 0L && value.isNotEmpty() &&
+                metadata.isFresh(PublicCacheKind.VIDEOS),
         )
     }
 
