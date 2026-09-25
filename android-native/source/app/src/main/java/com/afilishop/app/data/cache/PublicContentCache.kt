@@ -184,6 +184,39 @@ class PublicContentCache(context: Context) {
         metadata.invalidate(PublicCacheKind.VIDEOS)
     }
 
+    suspend fun seedSnapshot(
+        products: List<Product> = emptyList(),
+        categories: List<Category> = emptyList(),
+        banners: List<Banner> = emptyList(),
+        videos: List<SocialVideo> = emptyList(),
+    ) {
+        val now = System.currentTimeMillis()
+        if (products.isNotEmpty()) {
+            productsMutex.withLock {
+                saveProducts(products)
+                metadata.markUpdated(PublicCacheKind.PRODUCTS, now)
+            }
+        }
+        if (categories.isNotEmpty()) {
+            categoriesMutex.withLock {
+                saveCategories(categories)
+                metadata.markUpdated(PublicCacheKind.CATEGORIES, now)
+            }
+        }
+        if (banners.isNotEmpty()) {
+            bannersMutex.withLock {
+                saveBanners(banners)
+                metadata.markUpdated(PublicCacheKind.BANNERS, now)
+            }
+        }
+        if (videos.isNotEmpty()) {
+            videosMutex.withLock {
+                saveVideos(videos)
+                metadata.markUpdated(PublicCacheKind.VIDEOS, now)
+            }
+        }
+    }
+
     private suspend fun <T> refresh(
         kind: PublicCacheKind,
         forceRefresh: Boolean,
