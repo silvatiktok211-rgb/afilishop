@@ -123,6 +123,24 @@ data class HomeLoadResult(
 )
 
 @Serializable
+internal data class SiteAccountSnapshot(
+    val ok: Boolean = false,
+    val userId: String? = null,
+    val profile: Profile? = null,
+    val subscription: UserSubscription? = null,
+    val isAdmin: Boolean = false,
+    val effectiveTier: Int = 0,
+    val conversations: List<Conversation> = emptyList(),
+    val notificationPreferences: NotificationPreferences = NotificationPreferences(),
+    val notifications: List<NotificationItem> = emptyList(),
+    val favoriteIds: List<String> = emptyList(),
+    val likedVideoIds: List<String> = emptyList(),
+    val savedVideoIds: List<String> = emptyList(),
+    val points: PointBalance? = null,
+    val pointTransactions: List<PointTransaction> = emptyList(),
+)
+
+@Serializable
 internal data class BundledContentSnapshot(
     val generatedAt: String? = null,
     val products: List<Product> = emptyList(),
@@ -286,6 +304,29 @@ class AfiliShopRepository(context: Context) {
     fun startupPlans(): List<SubscriptionPlan> = bundledContent.plans
 
     fun startupPlanFeatures(): List<PlanFeature> = bundledContent.planFeatures
+
+    suspend fun loadSiteAccountSnapshot(userId: String): SiteAccountSnapshot? {
+        val token = session?.accessToken
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (userId.isBlank() || token.isNullOrBlank() || baseUrl.isBlank()) return null
+
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/account") {
+                bearerAuth(token)
+                timeout {
+                    requestTimeoutMillis = 15_000
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 15_000
+                }
+            }
+            if (response.status.value !in 200..299) {
+                error("Site account ${response.status.value}")
+            }
+            wireJson.decodeFromString<SiteAccountSnapshot>(response.bodyAsText())
+        }.getOrNull()?.takeIf { snapshot ->
+            snapshot.ok && snapshot.userId == userId
+        }
+    }
 
     suspend fun warmPrivateScreenCaches() {
         if (!configured) return
