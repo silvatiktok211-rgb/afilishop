@@ -70,6 +70,8 @@ workflows:
           import json
           import os
           import pathlib
+          import time
+          import urllib.error
           import urllib.parse
           import urllib.request
 
@@ -87,8 +89,35 @@ workflows:
                       "Accept": "application/json",
                   },
               )
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  data = json.load(response)
+
+              max_attempts = 5
+              last_error = None
+              for attempt in range(1, max_attempts + 1):
+                  try:
+                      with urllib.request.urlopen(request, timeout=30) as response:
+                          data = json.load(response)
+                      break
+                  except urllib.error.HTTPError as error:
+                      # 4xx normally means schema/auth/config and retrying would hide
+                      # a real build problem. Only transient server errors are retried.
+                      if error.code < 500 or attempt == max_attempts:
+                          raise
+                      last_error = error
+                  except (urllib.error.URLError, TimeoutError, OSError) as error:
+                      last_error = error
+                      if attempt == max_attempts:
+                          raise
+
+                  wait_seconds = min(5 * (2 ** (attempt - 1)), 30)
+                  print(
+                      f"{table}: backend indisponível na tentativa {attempt}/{max_attempts}; "
+                      f"nova tentativa em {wait_seconds}s",
+                      flush=True,
+                  )
+                  time.sleep(wait_seconds)
+              else:
+                  raise last_error or RuntimeError(f"Falha ao consultar {table}")
+
               if not isinstance(data, list):
                   raise SystemExit(f"{table} não retornou uma lista JSON")
               if not allow_empty and not data:
@@ -301,6 +330,7 @@ workflows:
           grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
           grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
           grep -q 'Falta pouco. Anexe os dois documentos marcados como obrigatórios' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'max_attempts = 5' ../../../codemagic.yaml
           grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
           grep -q 'MimeTypes.AUDIO_AAC' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
           grep -q 'COMMON_VIDEO_EXTENSIONS' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
