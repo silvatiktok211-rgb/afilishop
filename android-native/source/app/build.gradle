@@ -64,7 +64,7 @@ android {
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${apiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
-        buildConfigField "String", "R2_BRIDGE_BASE_URL", "\"${r2BridgeBaseUrl.replace('\\\\', '\\\\\\\\').replace('"', '\\\\"')}\""
+        buildConfigField "String", "R2_BRIDGE_BASE_URL", "\"${r2BridgeBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_API_KEY", "\"${firebaseApiKeyValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseProductionAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
