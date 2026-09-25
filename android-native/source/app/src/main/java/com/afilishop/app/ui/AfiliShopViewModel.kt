@@ -1848,7 +1848,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         commercialAccountMessage = if (approve) {
                             "Conta aprovada. O usuário agora deve concluir o pagamento pela Google Play."
                         } else {
-                            "Solicitação rejeitada.",
+                            "Solicitação rejeitada."
                         },
                     )
                 }
