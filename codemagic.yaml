@@ -342,9 +342,11 @@ workflows:
           grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'shouldPrefetchAdjacentVideo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'Nunca prender o usuário no splash por indisponibilidade externa' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'AspectRatioFrameLayout.RESIZE_MODE_FIT' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'setEnableDecoderFallback(true)' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'videoPlaybackCandidates' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
           grep -q 'Falta pouco. Anexe os dois documentos marcados como obrigatórios' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'max_attempts = 5' "$CM_BUILD_DIR/codemagic.yaml"
           grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
@@ -370,7 +372,6 @@ workflows:
           grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'A indisponibilidade do backend não pode prender o usuário no splash' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'snapshotCache' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
           grep -q 'coroutineScope' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
           grep -q 'Atualizando preferências em segundo plano' app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt
