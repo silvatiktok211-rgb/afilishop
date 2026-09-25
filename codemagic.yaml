@@ -67,6 +67,8 @@ workflows:
           import json
           import os
           import pathlib
+          import socket
+          import subprocess
           import time
           import urllib.error
           import urllib.parse
@@ -74,24 +76,120 @@ workflows:
 
           base = os.environ["SUPABASE_URL"].rstrip("/")
           key = os.environ["SUPABASE_ANON_KEY"]
+          backend_host = urllib.parse.urlparse(base).hostname
+          if not backend_host:
+              raise RuntimeError("SUPABASE_URL sem hostname válido")
+
+          def resolve_with_doh(host):
+              # Ocasionalmente o DNS do runner do Codemagic falha apenas para o
+              # domínio do projeto Supabase. Consulta DNS-over-HTTPS por IP fixo
+              # e depois usa curl --resolve, mantendo SNI/certificado do host real.
+              providers = (
+                  (
+                      "cloudflare-dns.com",
+                      "1.1.1.1",
+                      f"https://cloudflare-dns.com/dns-query?name={urllib.parse.quote(host)}&type=A",
+                  ),
+                  (
+                      "dns.google",
+                      "8.8.8.8",
+                      f"https://dns.google/resolve?name={urllib.parse.quote(host)}&type=A",
+                  ),
+              )
+              for provider_host, provider_ip, url in providers:
+                  try:
+                      result = subprocess.run(
+                          [
+                              "curl",
+                              "--fail",
+                              "--silent",
+                              "--show-error",
+                              "--connect-timeout", "10",
+                              "--max-time", "20",
+                              "--resolve", f"{provider_host}:443:{provider_ip}",
+                              "-H", "accept: application/dns-json",
+                              url,
+                          ],
+                          check=False,
+                          capture_output=True,
+                          text=True,
+                      )
+                      if result.returncode != 0:
+                          continue
+                      payload = json.loads(result.stdout)
+                      for answer in payload.get("Answer", []):
+                          address = str(answer.get("data") or "").strip()
+                          if answer.get("type") == 1 and address.count(".") == 3:
+                              return address
+                  except Exception:
+                      continue
+              return None
+
+          def fetch_json(url):
+              try:
+                  with urllib.request.urlopen(
+                      urllib.request.Request(
+                          url,
+                          headers={
+                              "apikey": key,
+                              "Authorization": f"Bearer {key}",
+                              "Accept": "application/json",
+                          },
+                      ),
+                      timeout=30,
+                  ) as response:
+                      return json.load(response)
+              except urllib.error.URLError as error:
+                  dns_failure = isinstance(getattr(error, "reason", None), socket.gaierror) or (
+                      "nodename nor servname" in str(error).lower()
+                      or "name or service not known" in str(error).lower()
+                      or "temporary failure in name resolution" in str(error).lower()
+                  )
+                  if not dns_failure:
+                      raise
+
+                  backend_ip = resolve_with_doh(backend_host)
+                  if not backend_ip:
+                      raise RuntimeError(
+                          f"DNS do Codemagic não resolveu {backend_host} e o fallback DoH também falhou"
+                      ) from error
+
+                  print(
+                      f"DNS do runner falhou para {backend_host}; usando resolução segura alternativa.",
+                      flush=True,
+                  )
+                  result = subprocess.run(
+                      [
+                          "curl",
+                          "--fail-with-body",
+                          "--silent",
+                          "--show-error",
+                          "--connect-timeout", "10",
+                          "--max-time", "30",
+                          "--resolve", f"{backend_host}:443:{backend_ip}",
+                          "-H", f"apikey: {key}",
+                          "-H", f"Authorization: Bearer {key}",
+                          "-H", "Accept: application/json",
+                          url,
+                      ],
+                      check=False,
+                      capture_output=True,
+                      text=True,
+                  )
+                  if result.returncode != 0:
+                      raise RuntimeError(
+                          f"Falha ao consultar Supabase via DNS alternativo: {result.stderr.strip()}"
+                      ) from error
+                  return json.loads(result.stdout)
 
           def rows(table, select, allow_empty=False, **filters):
               query = {"select": select, "limit": "1000", **filters}
               url = f"{base}/rest/v1/{table}?{urllib.parse.urlencode(query)}"
-              request = urllib.request.Request(
-                  url,
-                  headers={
-                      "apikey": key,
-                      "Authorization": f"Bearer {key}",
-                      "Accept": "application/json",
-                  },
-              )
               max_attempts = 5
               last_error = None
               for attempt in range(1, max_attempts + 1):
                   try:
-                      with urllib.request.urlopen(request, timeout=30) as response:
-                          data = json.load(response)
+                      data = fetch_json(url)
                       break
                   except urllib.error.HTTPError as error:
                       last_error = error
@@ -141,7 +239,7 @@ workflows:
           )
           profiles = rows(
               "profiles_public",
-              "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+              "id,display_name,avatar_url,bio,followers_count,following_count",
           )
           premium = rows(
               "ml_products",
