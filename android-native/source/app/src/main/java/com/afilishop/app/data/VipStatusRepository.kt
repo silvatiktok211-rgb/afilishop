@@ -55,7 +55,7 @@ class VipStatusRepository(context: Context) {
             socketTimeoutMillis = 30_000
         }
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; explicitNulls = false })
+            json(Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true })
         }
         expectSuccess = false
     }
