@@ -200,12 +200,8 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
-    private fun readBundledContent(): BundledContentSnapshot {
-        val root = appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
-            wireJson.parseToJsonElement(reader.readText()) as? JsonObject
-        } ?: return BundledContentSnapshot()
-
-        return BundledContentSnapshot(
+    private fun decodeContentSnapshot(root: JsonObject): BundledContentSnapshot =
+        BundledContentSnapshot(
             generatedAt = (root["generatedAt"] as? JsonPrimitive)?.contentOrNull,
             products = decodeSnapshotRows(root["products"]),
             categories = decodeSnapshotRows(root["categories"]),
@@ -218,6 +214,50 @@ class AfiliShopRepository(context: Context) {
             siteSettings = decodeSnapshotRows(root["siteSettings"]),
             contentSettings = decodeSnapshotRows(root["contentSettings"]),
         )
+
+    private fun readBundledContent(): BundledContentSnapshot {
+        val root = appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
+            wireJson.parseToJsonElement(reader.readText()) as? JsonObject
+        } ?: return BundledContentSnapshot()
+        return decodeContentSnapshot(root)
+    }
+
+    private suspend fun loadSiteBootstrap(): BundledContentSnapshot? {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/bootstrap") {
+                timeout {
+                    requestTimeoutMillis = 15_000
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 15_000
+                }
+            }
+            if (response.status.value !in 200..299) {
+                error("Site bootstrap ${response.status.value}")
+            }
+            val root = wireJson.parseToJsonElement(response.bodyAsText()) as? JsonObject
+                ?: error("Site bootstrap inválido.")
+            decodeContentSnapshot(root)
+        }.getOrNull()?.takeIf { snapshot ->
+            snapshot.products.isNotEmpty() ||
+                snapshot.categories.isNotEmpty() ||
+                snapshot.banners.isNotEmpty() ||
+                snapshot.videos.isNotEmpty() ||
+                snapshot.premiumProducts.isNotEmpty()
+        }
+    }
+
+    private fun enrichedSnapshotVideos(snapshot: BundledContentSnapshot): List<SocialVideo> {
+        val profiles = snapshot.profiles.associateBy(Profile::id)
+        val products = snapshot.products.associateBy(Product::id)
+        return snapshot.videos.map { video ->
+            video.copy(
+                profile = video.profile ?: video.userId?.let(profiles::get),
+                product = video.product ?: video.productId?.let(products::get),
+            )
+        }
     }
 
     private val bundledContent: BundledContentSnapshot by lazy {
@@ -509,30 +549,74 @@ class AfiliShopRepository(context: Context) {
             val productResult = productsRequest.await()
             val categoryResult = categoriesRequest.await()
             val bannerResult = bannersRequest.await()
+            val directPremium = premiumRequest.await()
+            val directSiteSettings = siteSettingsRequest.await()
+            val directContentSettings = contentSettingsRequest.await()
+
+            val needsSiteRecovery =
+                productResult.offlineFallback ||
+                    categoryResult.offlineFallback ||
+                    bannerResult.offlineFallback ||
+                    productResult.value.isEmpty() ||
+                    categoryResult.value.isEmpty()
+
+            val siteSnapshot = if (needsSiteRecovery) loadSiteBootstrap() else null
+            val siteVideos = siteSnapshot?.let(::enrichedSnapshotVideos).orEmpty()
+            if (siteSnapshot != null) {
+                publicContentCache.seedSnapshot(
+                    products = siteSnapshot.products,
+                    categories = siteSnapshot.categories,
+                    banners = siteSnapshot.banners,
+                    videos = siteVideos,
+                )
+            }
+
+            val resolvedProducts = productResult.value.ifEmpty {
+                siteSnapshot?.products.orEmpty()
+            }
+            val resolvedCategories = categoryResult.value.ifEmpty {
+                siteSnapshot?.categories.orEmpty()
+            }
+            val resolvedBanners = bannerResult.value.ifEmpty {
+                siteSnapshot?.banners.orEmpty()
+            }
+            val siteProfiles = siteSnapshot?.profiles.orEmpty().associateBy(Profile::id)
+            val sitePremium = siteSnapshot?.premiumProducts.orEmpty().map { row ->
+                row.toProduct().copy(sellerProfile = row.userId?.let(siteProfiles::get))
+            }
+            val resolvedPremium = directPremium.ifEmpty { sitePremium }
+            val resolvedSiteSettings = directSiteSettings.ifEmpty {
+                siteSnapshot?.siteSettings.orEmpty()
+            }
+            val resolvedContentSettings = directContentSettings.ifEmpty {
+                siteSnapshot?.contentSettings.orEmpty()
+            }
+
             val boosts = parseProductBoosts(boostsRequest.await()).associateBy(ProductBoost::productId)
-            val products = productResult.value.sortedWith(
+            val products = resolvedProducts.sortedWith(
                 compareByDescending<Product> { boosts[it.id]?.weight ?: 0 }
                     .thenByDescending { it.priorityTier ?: 0 }
                     .thenByDescending { it.createdAt.orEmpty() },
             )
-            val premium = premiumRequest.await()
 
             HomeLoadResult(
                 home = HomePayload(
                     products = products,
-                    categories = categoryResult.value,
-                    banners = bannerResult.value,
-                    premiumProducts = premium.ifEmpty {
+                    categories = resolvedCategories,
+                    banners = resolvedBanners,
+                    premiumProducts = resolvedPremium.ifEmpty {
                         products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
                     },
                     presentation = parsePresentation(
-                        siteSettingsRequest.await(),
-                        contentSettingsRequest.await(),
+                        resolvedSiteSettings,
+                        resolvedContentSettings,
                     ),
                 ),
-                usingOfflineData = productResult.offlineFallback ||
-                    categoryResult.offlineFallback ||
-                    bannerResult.offlineFallback,
+                usingOfflineData = siteSnapshot == null && (
+                    productResult.offlineFallback ||
+                        categoryResult.offlineFallback ||
+                        bannerResult.offlineFallback
+                ),
             )
         }
     }
