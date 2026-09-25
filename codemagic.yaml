@@ -58,6 +58,12 @@ workflows:
             https://*) ;;
             *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
           esac
+          SUPABASE_URL="${SUPABASE_URL%/}"
+          EXPECTED_SUPABASE_URL="https://mdfmqslxlpwjczleyfjn.supabase.co"
+          if [ "$SUPABASE_URL" != "$EXPECTED_SUPABASE_URL" ]; then
+            echo "ERRO: SUPABASE_URL aponta para o backend incorreto: $SUPABASE_URL" >&2
+            exit 1
+          fi
 
           {
             echo "SUPABASE_URL=$SUPABASE_URL"
