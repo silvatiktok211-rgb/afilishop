@@ -17,6 +17,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
 class VideoFeedRepository(context: Context) {
@@ -45,9 +47,11 @@ class VideoFeedRepository(context: Context) {
         expectSuccess = false
     }
 
-    private inline fun <reified T> decodeRows(raw: String, source: String): List<T> {
-        val rows = runCatching { wireJson.parseToJsonElement(raw) as? JsonArray }
-            .getOrNull() ?: error("$source retornou JSON inválido.")
+    private inline fun <reified T> decodeElements(
+        element: JsonElement?,
+        source: String,
+    ): List<T> {
+        val rows = element as? JsonArray ?: return emptyList()
         val decoded = rows.mapNotNull { row ->
             runCatching { wireJson.decodeFromJsonElement<T>(row) }.getOrNull()
         }
@@ -55,6 +59,46 @@ class VideoFeedRepository(context: Context) {
             error("$source retornou dados incompatíveis com o aplicativo.")
         }
         return decoded
+    }
+
+    private inline fun <reified T> decodeRows(raw: String, source: String): List<T> {
+        val rows = runCatching { wireJson.parseToJsonElement(raw) as? JsonArray }
+            .getOrNull() ?: error("$source retornou JSON inválido.")
+        return decodeElements(rows, source)
+    }
+
+    private suspend fun fetchSiteVideos(
+        limit: Int,
+        creatorUserId: String? = null,
+        videoId: String? = null,
+    ): List<SocialVideo> {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return emptyList()
+
+        val response = client.get("$baseUrl/api/mobile/bootstrap")
+        if (response.status.value !in 200..299) {
+            error("Site bootstrap ${response.status.value}")
+        }
+        val root = wireJson.parseToJsonElement(response.bodyAsText()) as? JsonObject
+            ?: error("Site bootstrap inválido.")
+
+        val profiles = decodeElements<Profile>(root["profiles"], "site profiles")
+            .associateBy(Profile::id)
+        val products = decodeElements<Product>(root["products"], "site products")
+            .associateBy(Product::id)
+
+        return decodeElements<SocialVideo>(root["videos"], "site videos")
+            .asSequence()
+            .filter { videoId.isNullOrBlank() || it.id == videoId }
+            .filter { creatorUserId.isNullOrBlank() || it.userId == creatorUserId }
+            .map { video ->
+                video.copy(
+                    profile = video.profile ?: video.userId?.let(profiles::get),
+                    product = video.product ?: video.productId?.let(products::get),
+                )
+            }
+            .take(limit.coerceIn(1, 100))
+            .toList()
     }
 
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
@@ -66,21 +110,33 @@ class VideoFeedRepository(context: Context) {
         videoId: String? = null,
         forceRefresh: Boolean = false,
     ): List<SocialVideo> {
-        if (!configured) return emptyList()
-
         val isGeneralFeed = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
         if (isGeneralFeed) {
             val cached = publicContentCache.videos(
                 forceRefresh = forceRefresh,
                 fallback = emptyList(),
             ) {
-                fetchVideos(limit = limit)
+                try {
+                    if (!configured) error("Supabase não configurado.")
+                    fetchVideos(limit = limit)
+                } catch (directError: Exception) {
+                    val siteVideos = fetchSiteVideos(limit = limit)
+                    if (siteVideos.isEmpty()) throw directError
+                    siteVideos
+                }
             }.value
             return blendPromotedVideos(attachCachedProducts(cached), limit)
         }
 
         return runCatching {
+            if (!configured) error("Supabase não configurado.")
             fetchVideos(
+                limit = limit,
+                creatorUserId = creatorUserId,
+                videoId = videoId,
+            )
+        }.recoverCatching {
+            fetchSiteVideos(
                 limit = limit,
                 creatorUserId = creatorUserId,
                 videoId = videoId,
