@@ -150,57 +150,6 @@ private data class VideoShareEventInsert(
     val channel: String = "android",
 )
 
-@Serializable
-private data class R2UploadUrlRequest(
-    val fileName: String,
-    val contentType: String,
-    val sizeBytes: Long,
-    val path: String,
-)
-
-@Serializable
-private data class R2UploadUrlResponse(
-    val uploadUrl: String,
-    val playbackUrl: String,
-    val objectKey: String,
-)
-
-@Serializable
-private data class R2DeleteRequest(
-    val path: String,
-)
-
-private class UploadProgressInputStream(
-    input: InputStream,
-    private val totalBytes: Long,
-    private val onProgress: (Int) -> Unit,
-) : FilterInputStream(input) {
-    private var bytesRead = 0L
-    private var lastProgress = -1
-
-    override fun read(): Int {
-        val value = super.read()
-        if (value >= 0) report(1)
-        return value
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        val count = super.read(buffer, offset, length)
-        if (count > 0) report(count)
-        return count
-    }
-
-    private fun report(count: Int) {
-        bytesRead += count
-        if (totalBytes <= 0L) return
-        val progress = ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
-        if (progress != lastProgress) {
-            lastProgress = progress
-            onProgress(progress)
-        }
-    }
-}
-
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -234,6 +183,13 @@ class AfiliShopRepository(context: Context) {
         }
     }
     private val client by clientDelegate
+    private val r2VideoStorage by lazy {
+        R2VideoStorageClient(
+            context = appContext,
+            client = client,
+            bridgeBaseUrl = BuildConfig.R2_BRIDGE_BASE_URL,
+        )
+    }
     private val bundledContent: BundledContentSnapshot by lazy {
         runCatching {
             appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
@@ -1955,9 +1911,9 @@ class AfiliShopRepository(context: Context) {
     ): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
 
-        // Vídeos publicados usam Cloudflare R2. Fotos, capas, avatar e demais
-        // mídias continuam no Supabase Storage para preservar os fluxos atuais.
-        if (bucket == "videos" && contentType.lowercase().startsWith("video/")) {
+        // Somente arquivos de vídeo publicados pertencem ao R2.
+        // Todo o restante continua no Supabase principal/Storage.
+        if (R2VideoStorageClient.handlesUpload(bucket, contentType)) {
             return uploadVideoToR2(path, contentUri, contentType, onProgress)
         }
 
@@ -1998,75 +1954,24 @@ class AfiliShopRepository(context: Context) {
         onProgress: (Int) -> Unit,
     ): String? {
         val activeSession = synchronizeSession() ?: return null
-        val objectLength = runCatching {
-            appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
-                ?.use { descriptor -> descriptor.length.takeIf { it > 0 } }
-        }.getOrNull() ?: return null
 
         onProgress(0)
         videoUploadNotifications.showStarted()
 
-        val presign = client.post("$R2_BRIDGE_BASE_URL/r2-upload-url") {
-            bearerAuth(activeSession.accessToken)
-            header("Content-Type", "application/json")
-            timeout {
-                requestTimeoutMillis = 30_000
-                socketTimeoutMillis = 30_000
-            }
-            setBody(
-                R2UploadUrlRequest(
-                    fileName = path.substringAfterLast('/'),
-                    contentType = contentType.lowercase(),
-                    sizeBytes = objectLength,
-                    path = path,
-                ),
-            )
-        }
-        if (presign.status.value !in 200..299) {
-            videoUploadNotifications.showFailed()
-            return null
+        val playbackUrl = r2VideoStorage.upload(
+            path = path,
+            contentUri = contentUri,
+            contentType = contentType,
+            bearerToken = activeSession.accessToken,
+        ) { progress ->
+            onProgress(progress)
+            videoUploadNotifications.showProgress(progress)
         }
 
-        val target = runCatching { presign.body<R2UploadUrlResponse>() }.getOrNull()
-        if (target == null || target.uploadUrl.isBlank() || target.playbackUrl.isBlank()) {
-            videoUploadNotifications.showFailed()
-            return null
-        }
-
-        val resolvedContentType = runCatching { ContentType.parse(contentType) }
-            .getOrDefault(ContentType.Application.OctetStream)
-
-        val upload = runCatching {
-            client.put(target.uploadUrl) {
-                timeout {
-                    requestTimeoutMillis = 10 * 60_000
-                    socketTimeoutMillis = 10 * 60_000
-                }
-                setBody(
-                    object : OutgoingContent.ReadChannelContent() {
-                        override val contentType: ContentType = resolvedContentType
-                        override val contentLength: Long = objectLength
-
-                        override fun readFrom(): ByteReadChannel {
-                            val stream = appContext.contentResolver.openInputStream(contentUri)
-                                ?: error("Não foi possível abrir o vídeo selecionado.")
-                            return UploadProgressInputStream(stream, objectLength) { progress ->
-                                onProgress(progress)
-                                videoUploadNotifications.showProgress(progress)
-                            }.toByteReadChannel()
-                        }
-                    },
-                )
-            }
-        }.getOrElse {
-            videoUploadNotifications.showFailed()
-            return null
-        }
-
-        return if (upload.status.value in 200..299) {
+        return if (playbackUrl != null) {
             onProgress(100)
             videoUploadNotifications.showCompleted()
-            target.playbackUrl
+            playbackUrl
         } else {
             videoUploadNotifications.showFailed()
             null
@@ -2080,11 +1985,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
         if (!configured || bucket.isBlank() || path.isBlank()) return false
 
-        val extension = path.substringAfterLast('.', "").lowercase()
-        val isR2Video = bucket == "videos" &&
-            "/posts/" in path &&
-            extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "3g2", "ts", "mts", "m2ts")
-        if (isR2Video) {
+        if (R2VideoStorageClient.handlesDelete(bucket, path)) {
             return deleteR2Video(path)
         }
 
@@ -2099,14 +2000,10 @@ class AfiliShopRepository(context: Context) {
 
     private suspend fun deleteR2Video(path: String): Boolean {
         val activeSession = synchronizeSession() ?: return false
-        return runCatching {
-            val response = client.post("$R2_BRIDGE_BASE_URL/r2-delete") {
-                bearerAuth(activeSession.accessToken)
-                header("Content-Type", "application/json")
-                setBody(R2DeleteRequest(path))
-            }
-            response.status.value in 200..299 || response.status == HttpStatusCode.NotFound
-        }.getOrDefault(false)
+        return r2VideoStorage.delete(
+            path = path,
+            bearerToken = activeSession.accessToken,
+        )
     }
 
     suspend fun listConversations(userId: String): List<Conversation> {
@@ -2510,7 +2407,6 @@ class AfiliShopRepository(context: Context) {
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
-        const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
 
         // Somente dados de inicialização comprovadamente públicos entram aqui.
         // Dados ligados ao usuário (salvos, curtidas, follows, assinatura, conta)
