@@ -106,7 +106,19 @@ workflows:
                   except (urllib.error.URLError, TimeoutError, OSError) as error:
                       last_error = error
                       if attempt == max_attempts:
-                          raise
+                          # O snapshot acelera a primeira abertura, mas não pode impedir
+                          # a compilação quando o gateway/DNS externo estiver fora.
+                          # O app já possui Room + fallback de rede em runtime.
+                          snapshot_path = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
+                          if snapshot_path.exists():
+                              snapshot_path.unlink()
+                          print(
+                              "AVISO: Supabase indisponível durante o build; "
+                              "continuando sem snapshot empacotado. "
+                              f"Último erro: {error}",
+                              flush=True,
+                          )
+                          raise SystemExit(0)
 
                   wait_seconds = min(5 * (2 ** (attempt - 1)), 30)
                   print(
@@ -305,7 +317,13 @@ workflows:
           grep -q 'Impulsionar vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideoFeedActionsSheet.kt
           grep -q 'native_create_point_video_promotion' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
           grep -q 'native_reward_video_watch' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
-          test -s app/src/main/assets/afilishop_bootstrap.json
+          # O snapshot é opcional: quando Supabase/DNS estiver indisponível,
+          # Room e a sincronização em runtime continuam sendo a fonte segura.
+          if [ -f app/src/main/assets/afilishop_bootstrap.json ]; then
+            test -s app/src/main/assets/afilishop_bootstrap.json
+          else
+            echo "Snapshot inicial indisponível; build seguirá com cache/runtime."
+          fi
           grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
           grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
           grep -q 'camera-camera2' app/build.gradle
