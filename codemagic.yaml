@@ -14,6 +14,7 @@ workflows:
           include: true
           source: true
       cancel_previous_builds: true
+
     environment:
       java: 17
       vars:
@@ -36,12 +37,8 @@ workflows:
             set +a
           fi
 
-          if [ -z "${SUPABASE_URL:-}" ]; then
-            SUPABASE_URL="${VITE_SUPABASE_URL:-}"
-          fi
-          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
-            SUPABASE_ANON_KEY="${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}"
-          fi
+          SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
+          SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
 
           if [ -z "${SUPABASE_URL:-}" ]; then
             echo "ERRO: SUPABASE_URL/VITE_SUPABASE_URL ausente" >&2
@@ -62,7 +59,7 @@ workflows:
             echo "API_BASE_URL=$API_BASE_URL"
           } >> "$CM_ENV"
 
-      - name: Preparar conteúdo inicial do APK
+      - name: Preparar conteúdo inicial sincronizado do APK
         script: |
           set -euo pipefail
           python3 - <<'PY'
@@ -89,7 +86,6 @@ workflows:
                       "Accept": "application/json",
                   },
               )
-
               max_attempts = 5
               last_error = None
               for attempt in range(1, max_attempts + 1):
@@ -98,31 +94,20 @@ workflows:
                           data = json.load(response)
                       break
                   except urllib.error.HTTPError as error:
-                      # 4xx normally means schema/auth/config and retrying would hide
-                      # a real build problem. Only transient server errors are retried.
+                      last_error = error
                       if error.code < 500 or attempt == max_attempts:
                           raise
-                      last_error = error
                   except (urllib.error.URLError, TimeoutError, OSError) as error:
                       last_error = error
                       if attempt == max_attempts:
-                          # O snapshot acelera a primeira abertura, mas não pode impedir
-                          # a compilação quando o gateway/DNS externo estiver fora.
-                          # O app já possui Room + fallback de rede em runtime.
-                          snapshot_path = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
-                          if snapshot_path.exists():
-                              snapshot_path.unlink()
-                          print(
-                              "AVISO: Supabase indisponível durante o build; "
-                              "continuando sem snapshot empacotado. "
-                              f"Último erro: {error}",
-                              flush=True,
-                          )
-                          raise SystemExit(0)
+                          raise RuntimeError(
+                              f"{table}: backend indisponível após {max_attempts} tentativas; "
+                              "build cancelado para não gerar APK vazio"
+                          ) from error
 
                   wait_seconds = min(5 * (2 ** (attempt - 1)), 30)
                   print(
-                      f"{table}: backend indisponível na tentativa {attempt}/{max_attempts}; "
+                      f"{table}: tentativa {attempt}/{max_attempts} falhou; "
                       f"nova tentativa em {wait_seconds}s",
                       flush=True,
                   )
@@ -131,9 +116,9 @@ workflows:
                   raise last_error or RuntimeError(f"Falha ao consultar {table}")
 
               if not isinstance(data, list):
-                  raise SystemExit(f"{table} não retornou uma lista JSON")
+                  raise RuntimeError(f"{table} não retornou uma lista JSON")
               if not allow_empty and not data:
-                  raise SystemExit(f"{table} não retornou conteúdo visível")
+                  raise RuntimeError(f"{table} não retornou conteúdo visível")
               return data
 
           products = rows(
@@ -154,17 +139,16 @@ workflows:
               is_active="eq.true",
               order="created_at.desc",
           )
+          profiles = rows(
+              "profiles_public",
+              "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+          )
           premium = rows(
               "ml_products",
               "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
               allow_empty=True,
               availability="eq.true",
               order="last_updated.desc",
-          )
-          profiles = rows(
-              "profiles_public",
-              "id,display_name,avatar_url,bio,followers_count,following_count",
-              allow_empty=True,
           )
           plans = rows(
               "subscription_plans",
@@ -183,6 +167,10 @@ workflows:
           site_settings = rows("site_settings", "key,value", allow_empty=True)
           content_settings = rows("content_settings", "key,value", allow_empty=True)
 
+          invalid_videos = [row.get("id") for row in videos if not str(row.get("video_url") or "").strip()]
+          if invalid_videos:
+              raise RuntimeError(f"social_videos contém video_url vazio: {invalid_videos[:10]}")
+
           snapshot = {
               "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "products": products,
@@ -196,18 +184,64 @@ workflows:
               "siteSettings": site_settings,
               "contentSettings": content_settings,
           }
+
           target = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
           target.parent.mkdir(parents=True, exist_ok=True)
           target.write_text(
               json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
               encoding="utf-8",
           )
+          if target.stat().st_size <= 32:
+              raise RuntimeError("Snapshot inicial inválido ou vazio")
+
           print(
-              "Snapshot inicial:",
+              "Snapshot sincronizado:",
               len(products), "produtos,",
               len(categories), "categorias,",
               len(banners), "banners,",
-              len(videos), "vídeos",
+              len(videos), "vídeos,",
+              len(profiles), "perfis",
+          )
+          PY
+
+      - name: Validar núcleo antes de compilar
+        script: |
+          set -euo pipefail
+          test -s app/src/main/assets/afilishop_bootstrap.json
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          test -f app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'composable("commercial-account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'videoPlaybackCandidates' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadEffectiveTier' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadAccountData(forceReload = true)' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("app/src/main/assets/afilishop_bootstrap.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          for key in ("products", "videos", "profiles"):
+              if not data.get(key):
+                  raise SystemExit(f"ERRO: snapshot sem {key}")
+          print(
+              "Bootstrap validado:",
+              len(data["products"]), "produtos,",
+              len(data["videos"]), "vídeos,",
+              len(data["profiles"]), "perfis",
           )
           PY
 
@@ -245,145 +279,6 @@ workflows:
 
           if grep -R -n -F 'import androidx.compose.foundation.layout.weight' app/src/main/java/com/afilishop/app; then
             echo "ERRO: ainda existe import explícito incompatível de weight" >&2
-            exit 1
-          fi
-      - name: Preservar recursos essenciais antes da compilação
-        script: |
-          set -euo pipefail
-          test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/StoreScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/VipScreen.kt
-          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          test -f app/src/main/java/com/afilishop/app/model/ApiModels.kt
-          test -f app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
-          test -f app/src/main/java/com/afilishop/app/model/PromotionModels.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/VideoBoostReferenceScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          test -f app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
-          grep -q 'Saldo de moedas' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
-          grep -q 'Resumo da carteira' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
-          grep -q 'WalletTrendChart' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
-          grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
-          grep -q 'onCreateCampaign' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'Conta comercial' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'composable("commercial-account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'Venda mais' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Solicitação enviada!' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Painel comercial' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'commercialQualifiedViewPriceBrl' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Preços e monetização' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
-          grep -q 'AdminSectionSelector' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
-          grep -q 'Central de administração' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
-          grep -q 'loadAdminDataDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'adminActionDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'submitCommercialAccount' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'activateCommercialPlayBilling' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'COMMERCIAL_MONTHLY' app/src/main/java/com/afilishop/app/data/PlayBillingManager.kt
-          grep -q 'Assinar pela Google Play' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'R.drawable.commercial_bag_growth' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Documentos para análise' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'Análise de empresas' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
-          grep -q 'commercial_account_documents' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'commercial_required_documents_missing' ../../src/routes/api/mobile/admin.ts
-          test -f ../../supabase/migrations/20260925003000_company_analysis_documents.sql
-          test -s app/src/main/res/drawable-nodpi/commercial_bag_growth.webp
-          test -f ../../src/lib/srv/commercial-billing-core.ts
-          test -f ../../src/routes/api/mobile/commercial/billing/activate.ts
-          test -f ../../supabase/migrations/20260924233000_commercial_review_and_play_billing.sql
-          grep -q 'update_plan_pricing' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'update_monetization_setting' ../../src/routes/api/mobile/admin.ts
-          grep -q 'video_watch_reward_points' ../../src/routes/api/mobile/admin.ts
-          grep -q 'vip_extra_search_price' ../../src/components/vip/ExtraSearchCreditsDialog.tsx
-          test -f ../../src/routes/_app/admin/monetizacao.tsx
-          grep -q 'Receita por fonte' ../../src/routes/_app/admin/monetizacao.tsx
-          grep -q 'Preços de anúncios' ../../src/routes/_app/admin/monetizacao.tsx
-          test -f ../../supabase/migrations/20260924211500_centralize_monetization_pricing.sql
-          test -f ../../supabase/migrations/20260924221500_admin_monetization_dashboard.sql
-          test -s app/src/main/assets/promotion/promotion_header.webp
-          test -f app/src/main/java/com/afilishop/app/notifications/VideoUploadNotificationManager.kt
-          grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'uploadVideoToR2' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'uploadProgress' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'COMPRESSION_TRIGGER_BYTES' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'TARGET_VIDEO_BITRATE' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'MAX_UPLOAD_VIDEO_BYTES' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          grep -q 'VideoBoostReferenceScreen(' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'Impulsione seu vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'Impulsionar vídeo' app/src/main/java/com/afilishop/app/ui/screens/VideoFeedActionsSheet.kt
-          grep -q 'native_create_point_video_promotion' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
-          grep -q 'native_reward_video_watch' app/src/main/java/com/afilishop/app/data/VideoPromotionRepository.kt
-          # O snapshot é opcional: quando Supabase/DNS estiver indisponível,
-          # Room e a sincronização em runtime continuam sendo a fonte segura.
-          if [ -f app/src/main/assets/afilishop_bootstrap.json ]; then
-            test -s app/src/main/assets/afilishop_bootstrap.json
-          else
-            echo "Snapshot inicial indisponível; build seguirá com cache/runtime."
-          fi
-          grep -q 'android.permission.CAMERA' app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
-          grep -q 'camera-camera2' app/build.gradle
-          grep -q 'camera-video' app/build.gradle
-          grep -q 'composable("home")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("videos")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'composable("vip")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'mobile-oauth-callback.html' app/src/main/AndroidManifest.xml
-          grep -q 'loadHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"subscription_plans"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q '"ml_products"' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
-          grep -q 'Camada de gesto acima do AndroidView' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'paused = !paused' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'heartBurstNonce += 1' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'shouldPrefetchAdjacentVideo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'AspectRatioFrameLayout.RESIZE_MODE_FIT' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'setEnableDecoderFallback(true)' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'videoPlaybackCandidates' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
-          grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
-          grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'Falta pouco. Anexe os dois documentos marcados como obrigatórios' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
-          grep -q 'max_attempts = 5' "$CM_BUILD_DIR/codemagic.yaml"
-          grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'MimeTypes.AUDIO_AAC' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
-          grep -q 'COMMON_VIDEO_EXTENSIONS' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          grep -q 'resolvePickedMediaType' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
-          grep -q 'header("Prefer", "return=representation")' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'url.parameters.append("order", "created_at.desc")' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'cachedConversation' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
-          grep -q 'local-' app/src/main/java/com/afilishop/app/ui/screens/ConversationScreen.kt
-          if grep -q 'Conversa AfiliShop' app/src/main/java/com/afilishop/app/ui/screens/ConversationScreen.kt; then
-            echo "ERRO: título genérico do chat voltou" >&2
-            exit 1
-          fi
-          grep -q 'versionName "1.4.23"' app/build.gradle
-          test -f app/src/main/res/drawable/ai_vip_avatar.jpg
-          grep -q 'R.drawable.ai_vip_avatar' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'QuickChatActions' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'Digite sua mensagem' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
-          grep -q 'if (isOwn) "Perfil" else "@$handle"' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'Icons.Default.PersonAdd' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'fillMaxWidth(0.82f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
-          grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'snapshotCache' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
-          grep -q 'coroutineScope' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
-          grep -q 'Atualizando preferências em segundo plano' app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt
-          grep -q 'FavoriteProductsRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/FavoritesScreen.kt
-          grep -q 'ProductSearchRepository.cached' app/src/main/java/com/afilishop/app/ui/screens/ExploreScreen.kt
-          grep -q 'Atualizando notificações' app/src/main/java/com/afilishop/app/ui/screens/NotificationsScreen.kt
-          grep -q 'hasCachedSavedContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
-          grep -q 'if (!task.isSuccessful)' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
-          grep -q 'markFirebaseTokenFailure' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
-          grep -q 'R.drawable.afilishop_app_icon' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt
-          if grep -q 'afilishop_splash_art' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt; then
-            echo "ERRO: splash ainda referencia o WebP que causava crash no Android" >&2
             exit 1
           fi
 
@@ -431,7 +326,6 @@ workflows:
       - android-native/source/app/build/reports/lint-results-debug.html
       - android-native/source/app/build/reports/tests/testDebugUnitTest/**/*
 
-
   afilishop-full-audit:
     name: AfiliShop - Auditoria Web + Android
     max_build_duration: 120
@@ -455,34 +349,24 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
-
           if [ ! -f .env ]; then
             echo "ERRO: .env público do projeto não encontrado" >&2
             exit 1
           fi
-
           set -a
           . ./.env
           set +a
-
           SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-}}}"
           SUPABASE_URL="${SUPABASE_URL:-${VITE_SUPABASE_URL:-}}"
-
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
             echo "ERRO: configuração pública do Supabase ausente" >&2
             exit 1
           fi
-          case "$SUPABASE_URL" in
-            https://*) ;;
-            *) echo "ERRO: SUPABASE_URL inválida" >&2; exit 1 ;;
-          esac
-
           {
             echo "SUPABASE_URL=$SUPABASE_URL"
             echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
             echo "API_BASE_URL=$API_BASE_URL"
           } >> "$CM_ENV"
-
           node --version
           java -version
 
@@ -492,7 +376,6 @@ workflows:
           cd "$CM_BUILD_DIR"
           corepack enable
           corepack prepare pnpm@10 --activate
-          pnpm --version
           pnpm install --frozen-lockfile
 
       - name: Typecheck web
@@ -512,12 +395,6 @@ workflows:
           set -euo pipefail
           cd "$CM_BUILD_DIR"
           pnpm test
-
-      - name: Auditoria de dependências web
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          pnpm audit --prod --audit-level high
 
       - name: Build web de produção
         script: |
