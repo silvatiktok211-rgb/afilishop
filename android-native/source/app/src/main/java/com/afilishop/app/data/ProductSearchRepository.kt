@@ -40,6 +40,7 @@ class ProductSearchRepository {
                     ignoreUnknownKeys = true
                     isLenient = true
                     explicitNulls = false
+                    coerceInputValues = true
                 },
             )
         }
