@@ -64,18 +64,20 @@ class VideoFeedRepository(context: Context) {
             return blendPromotedVideos(attachCachedProducts(cached), limit)
         }
 
-        return fetchVideos(
-            limit = limit,
-            creatorUserId = creatorUserId,
-            videoId = videoId,
-        )
+        return runCatching {
+            fetchVideos(
+                limit = limit,
+                creatorUserId = creatorUserId,
+                videoId = videoId,
+            )
+        }.getOrElse { emptyList() }
     }
 
     private suspend fun fetchVideos(
         limit: Int,
         creatorUserId: String? = null,
         videoId: String? = null,
-    ): List<SocialVideo> = runCatching {
+    ): List<SocialVideo> {
         val response = client.get("$supabaseUrl/rest/v1/social_videos") {
             header("apikey", anonKey)
             bearerAuth(anonKey)
@@ -95,10 +97,12 @@ class VideoFeedRepository(context: Context) {
             url.parameters.append("limit", limit.coerceIn(1, 100).toString())
         }
 
-        if (response.status.value !in 200..299) return@runCatching emptyList()
+        if (response.status.value !in 200..299) {
+            error("Supabase social_videos ${response.status.value}")
+        }
         val videos = response.body<List<SocialVideo>>()
-        attachProducts(attachProfiles(videos))
-    }.getOrElse { emptyList() }
+        return attachProducts(attachProfiles(videos))
+    }
 
     private suspend fun blendPromotedVideos(
         organic: List<SocialVideo>,
@@ -158,18 +162,19 @@ class VideoFeedRepository(context: Context) {
         val ids = videos.mapNotNull { it.userId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val profiles = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                header("apikey", anonKey)
-                bearerAuth(anonKey)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()
-        }.getOrElse { emptyList() }
+        val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+            header("apikey", anonKey)
+            bearerAuth(anonKey)
+            url.parameters.append(
+                "select",
+                "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+            )
+            url.parameters.append("id", "in.(${ids.joinToString(",")})")
+        }
+        if (response.status.value !in 200..299) {
+            error("Supabase profiles_public ${response.status.value}")
+        }
+        val profiles = response.body<List<Profile>>()
 
         if (profiles.isEmpty()) return videos
         val byId = profiles.associateBy { it.id }
@@ -182,18 +187,19 @@ class VideoFeedRepository(context: Context) {
         val ids = videos.mapNotNull { it.productId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val products = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/products") {
-                header("apikey", anonKey)
-                bearerAuth(anonKey)
-                url.parameters.append(
-                    "select",
-                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
-                )
-                url.parameters.append("id", "in.(${ids.joinToString(",")})")
-            }
-            if (response.status.value !in 200..299) emptyList() else response.body<List<Product>>()
-        }.getOrElse { emptyList() }
+        val response = client.get("$supabaseUrl/rest/v1/products") {
+            header("apikey", anonKey)
+            bearerAuth(anonKey)
+            url.parameters.append(
+                "select",
+                "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
+            )
+            url.parameters.append("id", "in.(${ids.joinToString(",")})")
+        }
+        if (response.status.value !in 200..299) {
+            error("Supabase products ${response.status.value}")
+        }
+        val products = response.body<List<Product>>()
 
         if (products.isEmpty()) return videos
         val byId = products.associateBy(Product::id)
