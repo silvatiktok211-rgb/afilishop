@@ -123,7 +123,7 @@ data class HomeLoadResult(
 )
 
 @Serializable
-internal data class SiteAccountSnapshot(
+data class SiteAccountSnapshot(
     val ok: Boolean = false,
     val userId: String? = null,
     val profile: Profile? = null,
