@@ -353,7 +353,10 @@ workflows:
       - name: Compilar APK debug e preview
         script: |
           set -euo pipefail
-          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace
+          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace \
+            -PSUPABASE_URL="$SUPABASE_URL" \
+            -PSUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            -PAPI_BASE_URL="$API_BASE_URL"
 
       - name: Validar e exportar APK preview
         script: |
@@ -495,7 +498,10 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/android-native/source"
-          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace
+          ./gradlew --no-daemon assembleDebug assemblePreview --no-build-cache --stacktrace \
+            -PSUPABASE_URL="$SUPABASE_URL" \
+            -PSUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            -PAPI_BASE_URL="$API_BASE_URL"
 
       - name: Validar APKs gerados
         script: |
