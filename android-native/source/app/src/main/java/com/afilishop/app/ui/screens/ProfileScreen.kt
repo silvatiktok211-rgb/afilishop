@@ -207,11 +207,7 @@ fun ProfileScreen(
     val profileVideos = state.profileVideos
     val profileProducts = state.profileProducts
     val totalLikes = profileVideos.sumOf { it.likesCount ?: 0 }
-    val activeSubscriptionTier = state.subscription
-        ?.takeIf { it.status.equals("active", ignoreCase = true) }
-        ?.tier
-        ?: 0
-    val tier = if (isOwn) maxOf(state.effectiveTier, activeSubscriptionTier) else 0
+    val tier = if (isOwn) state.effectiveTier else 0
     val tierLabel = when {
         tier >= 3 -> "VIP"
         tier >= 2 -> "PRO"

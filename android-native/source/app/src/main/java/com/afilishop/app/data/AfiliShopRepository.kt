@@ -1096,54 +1096,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-
-        val bundled = bundledContent.profiles.firstOrNull { it.id == userId }
-        val publicProfile = runCatching {
-            getTable<Profile>(
-                "profiles_public",
-                mapOf(
-                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-                    "id" to "eq.$userId",
-                    "limit" to "1",
-                ),
-            ).firstOrNull()
-        }.getOrNull()
-
-        val ownPrivateProfile = if (session?.user?.id == userId) {
-            runCatching {
-                getTable<Profile>(
-                    "profiles",
-                    mapOf(
-                        "select" to "id,display_name,avatar_url,bio,verification_type,is_admin",
-                        "id" to "eq.$userId",
-                        "limit" to "1",
-                    ),
-                ).firstOrNull()
-            }.getOrNull()
-        } else {
-            null
-        }
-
-        val base = ownPrivateProfile ?: publicProfile ?: bundled ?: return null
-        return base.copy(
-            displayName = ownPrivateProfile?.displayName?.takeIf { it.isNotBlank() }
-                ?: publicProfile?.displayName?.takeIf { it.isNotBlank() }
-                ?: bundled?.displayName,
-            avatarUrl = ownPrivateProfile?.avatarUrl?.takeIf { it.isNotBlank() }
-                ?: publicProfile?.avatarUrl?.takeIf { it.isNotBlank() }
-                ?: bundled?.avatarUrl,
-            bio = ownPrivateProfile?.bio?.takeIf { it.isNotBlank() }
-                ?: publicProfile?.bio?.takeIf { it.isNotBlank() }
-                ?: bundled?.bio,
-            verificationType = ownPrivateProfile?.verificationType
-                ?: publicProfile?.verificationType
-                ?: bundled?.verificationType,
-            isAdmin = ownPrivateProfile?.isAdmin == true ||
-                publicProfile?.isAdmin == true ||
-                bundled?.isAdmin == true,
-            followersCount = publicProfile?.followersCount ?: bundled?.followersCount ?: 0,
-            followingCount = publicProfile?.followingCount ?: bundled?.followingCount ?: 0,
-        )
+        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
     suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
@@ -1760,8 +1713,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadEffectiveTier(userId: String): Int {
         val token = session?.accessToken
         if (!configured || userId.isBlank() || token.isNullOrBlank()) return 0
-
-        val authoritativeTier = runCatching {
+        return runCatching {
             val response = client.post("$supabaseUrl/rest/v1/rpc/effective_tier") {
                 header("apikey", anonKey)
                 bearerAuth(token)
@@ -1770,17 +1722,7 @@ class AfiliShopRepository(context: Context) {
             }
             if (response.status.value !in 200..299) error("Não foi possível validar o acesso VIP.")
             response.body<Int>().coerceAtLeast(0)
-        }.getOrNull()
-
-        if (authoritativeTier != null) return authoritativeTier
-
-        // A falha temporária da RPC não pode rebaixar visualmente um assinante
-        // que o próprio backend ainda marca como ativo.
-        return loadSubscription(userId)
-            ?.takeIf { it.status.equals("active", ignoreCase = true) }
-            ?.tier
-            ?.coerceAtLeast(0)
-            ?: 0
+        }.getOrDefault(0)
     }
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {

@@ -538,11 +538,7 @@ private fun VideoFeedItem(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val photoAlbum = remember(video.videoUrl) { PhotoAlbum.fromVideoUrl(video.videoUrl) }
-    val playbackCandidates = remember(video.videoUrl) {
-        videoPlaybackCandidates(video.videoUrl)
-    }
-    var playbackCandidateIndex by remember(video.id, video.videoUrl) { mutableIntStateOf(0) }
-    val player = remember(video.id, video.videoUrl) {
+    val player = remember(video.videoUrl) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
         val dataSourceFactory = DefaultHttpDataSource.Factory()
@@ -559,7 +555,7 @@ private fun VideoFeedItem(
                     trackSelectionParameters = trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
                 }
-                setMediaItem(MediaItem.fromUri(playbackCandidates.firstOrNull() ?: video.videoUrl))
+                setMediaItem(MediaItem.fromUri(video.videoUrl))
                 repeatMode = ExoPlayer.REPEAT_MODE_ONE
                 playWhenReady = false
                 prepare()
@@ -609,11 +605,6 @@ private fun VideoFeedItem(
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
-    val canResumePlayback by rememberUpdatedState(
-        isActive &&
-            !paused &&
-            (isAppForeground || backgroundAudioEnabled || pictureInPicturePlayback),
-    )
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -688,17 +679,7 @@ private fun VideoFeedItem(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val nextIndex = playbackCandidateIndex + 1
-                val nextUrl = playbackCandidates.getOrNull(nextIndex)
-                if (nextUrl != null) {
-                    playbackCandidateIndex = nextIndex
-                    playbackError = false
-                    player.setMediaItem(MediaItem.fromUri(nextUrl))
-                    player.prepare()
-                    if (canResumePlayback) player.play()
-                } else {
-                    playbackError = true
-                }
+                playbackError = true
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -986,18 +967,8 @@ private fun VideoFeedItem(
                 TextButton(
                     onClick = {
                         playbackError = false
-                        playbackCandidateIndex = 0
-                        player.setMediaItem(
-                            MediaItem.fromUri(playbackCandidates.firstOrNull() ?: video.videoUrl),
-                        )
                         player.prepare()
-                        if (
-                            isActive &&
-                            (isAppForeground || backgroundAudioEnabled || pictureInPicturePlayback) &&
-                            !paused
-                        ) {
-                            player.play()
-                        }
+                        if (isActive && (isAppForeground || backgroundAudioEnabled) && !paused) player.play()
                     },
                 ) { Text("Tentar novamente", color = Color.White) }
             }
@@ -1601,58 +1572,6 @@ private fun InfoDialog(
         text = { Text(message) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Entendi") } },
     )
-}
-
-private fun videoPlaybackCandidates(rawUrl: String): List<String> {
-    val cleaned = rawUrl.trim().replace("&amp;", "&")
-    if (cleaned.isBlank()) return listOf(rawUrl)
-
-    val candidates = linkedSetOf<String>()
-    fun add(value: String) {
-        val url = value.trim()
-        if (url.isBlank()) return
-        if (url.startsWith("http://", ignoreCase = true)) {
-            // O APK bloqueia cleartext. Muitos registros antigos ainda guardam http://.
-            candidates += "https://" + url.removePrefix("http://")
-        }
-        candidates += url
-    }
-
-    add(cleaned)
-
-    // URLs assinadas antigas do Supabase expiram. Quando o bucket é público,
-    // tente também a URL pública estável do mesmo objeto.
-    val signedMarker = "/storage/v1/object/sign/videos/"
-    if (cleaned.contains(signedMarker)) {
-        val stable = cleaned
-            .substringBefore('?')
-            .replace(
-                signedMarker,
-                "/storage/v1/object/public/videos/",
-            )
-        add(stable)
-    }
-
-    val privateMarker = "/storage/v1/object/videos/"
-    if (
-        cleaned.contains(privateMarker) &&
-        !cleaned.contains("/storage/v1/object/public/videos/")
-    ) {
-        add(
-            cleaned
-                .substringBefore('?')
-                .replace(
-                    privateMarker,
-                    "/storage/v1/object/public/videos/",
-                ),
-        )
-    }
-
-    if (cleaned.startsWith("/storage/")) {
-        add(BuildConfig.SUPABASE_URL.trimEnd('/') + cleaned)
-    }
-
-    return candidates.toList().ifEmpty { listOf(rawUrl) }
 }
 
 private fun relativeTime(raw: String?): String {

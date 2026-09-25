@@ -31,7 +31,6 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -299,54 +298,30 @@ class CommunityRepository(context: Context) {
 
     suspend fun loadConversations(): List<CommunityConversation> {
         if (!configured) return emptyList()
-        val firstSession = sessionStore.read() ?: return emptyList()
-        val userId = firstSession.user?.id ?: return emptyList()
-        val fullSelect = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
-        val minimalSelect = "id,user_a,user_b,status,requested_by,last_message_at"
+        val session = sessionStore.read() ?: return emptyList()
+        val userId = session.user?.id ?: return emptyList()
+        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
-        suspend fun fetchRows(token: String, select: String): List<CommunityConversationRow>? =
-            runCatching {
-                val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                    commonHeaders(token)
-                    url.parameters.append("select", select)
-                    url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
-                    url.parameters.append("order", "last_message_at.desc")
-                    url.parameters.append("limit", "100")
-                }
-                if (response.status.value in 200..299) {
-                    response.body<List<CommunityConversationRow>>()
-                } else {
-                    null
-                }
-            }.getOrNull()
-
-        var rows = fetchRows(firstSession.accessToken, fullSelect)
-            ?: fetchRows(firstSession.accessToken, minimalSelect)
-
-        // Ao abrir a aba logo após restaurar o app, o token antigo pode estar
-        // sendo renovado em paralelo. Tente novamente com a sessão mais recente
-        // em vez de mostrar a lista vazia.
-        if (rows == null || rows.isEmpty()) {
-            delay(350)
-            val latestSession = sessionStore.read()
-            if (latestSession?.user?.id == userId &&
-                latestSession.accessToken != firstSession.accessToken
-            ) {
-                rows = fetchRows(latestSession.accessToken, fullSelect)
-                    ?: fetchRows(latestSession.accessToken, minimalSelect)
+        val rows = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/conversations") {
+                commonHeaders(session.accessToken)
+                url.parameters.append("select", select)
+                url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
+                url.parameters.append("order", "last_message_at.desc")
+                url.parameters.append("limit", "100")
             }
-        }
+            if (response.status.value in 200..299) {
+                response.body<List<CommunityConversationRow>>()
+            } else {
+                emptyList()
+            }
+        }.getOrElse { emptyList() }
 
-        val resolvedRows = rows.orEmpty()
-        if (resolvedRows.isEmpty()) return cachedConversations(userId)
-        val tokenForProfiles = sessionStore.read()
-            ?.takeIf { it.user?.id == userId }
-            ?.accessToken
-            ?: firstSession.accessToken
-        val otherIds = resolvedRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-        val profiles = loadChatProfiles(otherIds, tokenForProfiles, userId).associateBy { it.id }
+        if (rows.isEmpty()) return emptyList()
+        val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
+        val profiles = loadChatProfiles(otherIds, session.accessToken, userId).associateBy { it.id }
 
-        val conversations = resolvedRows.map { row ->
+        val conversations = rows.map { row ->
             val isA = row.userA == userId
             val otherId = if (isA) row.userB else row.userA
             CommunityConversation(

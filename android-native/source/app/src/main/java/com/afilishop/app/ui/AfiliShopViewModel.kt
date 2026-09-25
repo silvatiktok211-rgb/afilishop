@@ -349,7 +349,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             if (synchronizedSession?.user != null) {
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
                                 if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
-                                loadAccountData(forceReload = true)
+                                loadAccountData()
                                 repository.warmPrivateScreenCaches()
                             }
                         }
@@ -365,7 +365,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val synchronizedSession = repository.synchronizeSession()
             if (synchronizedSession?.user != null) {
                 _uiState.update { it.copy(user = synchronizedSession.user) }
-                loadAccountData(forceReload = true)
+                loadAccountData()
                 viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
         }
@@ -423,9 +423,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 if (generation == homeRefreshGeneration) {
                     updateStartupHome()
                     if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
-                        _startupError.value = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
+                        // Nunca prender o usuário no splash por indisponibilidade externa.
+                        // Sem snapshot/rede, a Home real é revelada com o estado vazio e
+                        // o próprio botão de tentar novamente. Sessão e cache continuam vivos.
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isSyncing = false,
+                                usingOfflineData = true,
+                            )
+                        }
+                        _startupError.value = null
+                        _startupProgress.value = 100
+                        _startupReady.value = true
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                     }
-                    _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
             }
         }
@@ -1444,13 +1457,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
-    fun loadAccountData(forceReload: Boolean = false) {
+    fun loadAccountData() {
         val userId = _uiState.value.user?.id ?: return
-        if (!forceReload && accountLoadJob?.isActive == true && accountLoadUserId == userId) return
+        if (accountLoadJob?.isActive == true && accountLoadUserId == userId) return
         accountLoadJob?.cancel()
         accountLoadUserId = userId
         val snapshot = videoInteractions.snapshot(userId)
         accountLoadJob = viewModelScope.launch {
+            startupReady.first { it }
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
             val account = coroutineScope {
@@ -1507,39 +1521,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             state.savedVideos
                         },
                         isSavedVideosLoading = false,
-                        notifications = if (account.notifications.isNotEmpty() || state.notifications.isEmpty()) {
-                            account.notifications
-                        } else {
-                            state.notifications
-                        },
+                        notifications = account.notifications,
                         notificationPreferences = account.notificationPreferences,
-                        conversations = if (account.conversations.isNotEmpty() || state.conversations.isEmpty()) {
-                            account.conversations
-                        } else {
-                            state.conversations
-                        },
-                        subscription = account.subscription ?: state.subscription,
-                        isAdmin = account.isAdmin || state.isAdmin,
-                        effectiveTier = maxOf(
-                            account.effectiveTier,
-                            account.subscription
-                                ?.takeIf { it.status.equals("active", ignoreCase = true) }
-                                ?.tier
-                                ?: 0,
-                            state.effectiveTier,
-                        ),
-                        profile = account.profile ?: state.profile,
-                        favoriteIds = if (account.favoriteIds.isNotEmpty() || state.favoriteIds.isEmpty()) {
-                            account.favoriteIds
-                        } else {
-                            state.favoriteIds
-                        },
-                        points = account.points ?: state.points,
-                        pointTransactions = if (account.pointTransactions.isNotEmpty() || state.pointTransactions.isEmpty()) {
-                            account.pointTransactions
-                        } else {
-                            state.pointTransactions
-                        },
+                        conversations = account.conversations,
+                        subscription = account.subscription,
+                        isAdmin = account.isAdmin,
+                        effectiveTier = account.effectiveTier,
+                        profile = account.profile,
+                        favoriteIds = account.favoriteIds,
+                        points = account.points,
+                        pointTransactions = account.pointTransactions,
                     )
                 }
             }

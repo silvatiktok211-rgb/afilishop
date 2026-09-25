@@ -106,16 +106,7 @@ fun AfiliShopApp(
     val loginRequiredBottomRoutes = setOf("upload", "community", "account")
     val lightRoutes = setOf("home", "product/{id}")
     val darkChrome = currentRoute.isNotBlank() && currentRoute !in lightRoutes
-    val activeSubscriptionTier = state.subscription
-        ?.takeIf { it.status.equals("active", ignoreCase = true) }
-        ?.tier
-        ?: 0
-    val hasVipFeatureAccess = maxOf(state.effectiveTier, activeSubscriptionTier) >= 1
-    val vipAccessResolved = state.user == null ||
-        state.effectiveTier > 0 ||
-        state.subscription != null ||
-        state.profile != null ||
-        state.points != null
+    val hasVipFeatureAccess = state.effectiveTier >= 1
     val rawDeepLink = initialIntent?.data?.toString().orEmpty()
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
@@ -417,35 +408,18 @@ fun AfiliShopApp(
                     }
                 }
                 composable("vip-assistant") {
-                    when {
-                        state.user == null -> {
-                            LaunchedEffect("vip-assistant-login-required") {
-                                pendingPrivateRoute = "vip-assistant"
-                                navController.navigate("login") { launchSingleTop = true }
+                    if (!hasVipFeatureAccess) {
+                        LaunchedEffect("vip-assistant-access") {
+                            if (state.user == null) pendingPrivateRoute = "vip-assistant"
+                            navController.navigate(if (state.user == null) "login" else "vip") {
+                                launchSingleTop = true
                             }
                         }
-                        !vipAccessResolved -> {
-                            LaunchedEffect(state.user?.id) {
-                                viewModel.loadAccountData()
-                            }
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = androidx.compose.ui.Alignment.Center,
-                            ) {
-                                androidx.compose.material3.CircularProgressIndicator()
-                            }
-                        }
-                        !hasVipFeatureAccess -> {
-                            LaunchedEffect("vip-assistant-access") {
-                                navController.navigate("vip") { launchSingleTop = true }
-                            }
-                        }
-                        else -> {
-                            VipAssistantScreen(
-                                padding = padding,
-                                onBack = { navController.popBackStack() },
-                            )
-                        }
+                    } else {
+                        VipAssistantScreen(
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                        )
                     }
                 }
                 composable("account") {
