@@ -65,6 +65,23 @@ data class CommunityProfile(
 }
 
 @Serializable
+private data class CommunitySiteResponse(
+    val ok: Boolean = false,
+    val conversations: List<CommunityConversationRow> = emptyList(),
+    val conversation: CommunityConversationRow? = null,
+    val profiles: List<CommunityProfile> = emptyList(),
+    val messages: List<CommunityMessage> = emptyList(),
+    val message: CommunityMessage? = null,
+)
+
+@Serializable
+private data class CommunitySiteAction(
+    val action: String,
+    val conversationId: String,
+    val content: String,
+)
+
+@Serializable
 private data class CommunityConversationRow(
     val id: String,
     @SerialName("user_a") val userA: String,
@@ -234,6 +251,62 @@ class CommunityRepository(context: Context) {
         expectSuccess = false
     }
 
+    private suspend fun loadSiteCommunity(
+        token: String,
+        conversationId: String? = null,
+    ): CommunitySiteResponse? {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank() || token.isBlank()) return null
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/community") {
+                bearerAuth(token)
+                conversationId?.takeIf { it.isNotBlank() }?.let {
+                    url.parameters.append("conversationId", it)
+                }
+                timeout {
+                    requestTimeoutMillis = 15_000
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 15_000
+                }
+            }
+            if (response.status.value !in 200..299) {
+                error("Site community ${response.status.value}")
+            }
+            response.body<CommunitySiteResponse>()
+        }.getOrNull()?.takeIf(CommunitySiteResponse::ok)
+    }
+
+    private suspend fun sendMessageThroughSite(
+        token: String,
+        conversationId: String,
+        content: String,
+    ): CommunityMessage? {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank() || token.isBlank()) return null
+        return runCatching {
+            val response = client.post("$baseUrl/api/mobile/community") {
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(
+                    CommunitySiteAction(
+                        action = "send_message",
+                        conversationId = conversationId,
+                        content = content,
+                    ),
+                )
+                timeout {
+                    requestTimeoutMillis = 15_000
+                    connectTimeoutMillis = 10_000
+                    socketTimeoutMillis = 15_000
+                }
+            }
+            if (response.status.value !in 200..299) {
+                error("Site message ${response.status.value}")
+            }
+            response.body<CommunitySiteResponse>().message
+        }.getOrNull()
+    }
+
     suspend fun currentUserId(): String? = sessionStore.read()?.user?.id
 
     fun observeMessages(conversationId: String): Flow<CommunityMessage> = flow {
@@ -303,14 +376,14 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun loadConversations(): List<CommunityConversation> {
-        if (!configured) return emptyList()
         val firstSession = sessionStore.read() ?: return emptyList()
         val userId = firstSession.user?.id ?: return emptyList()
         val fullSelect = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
         val minimalSelect = "id,user_a,user_b,status,requested_by,last_message_at"
 
-        suspend fun fetchRows(token: String, select: String): List<CommunityConversationRow>? =
-            runCatching {
+        suspend fun fetchRows(token: String, select: String): List<CommunityConversationRow>? {
+            if (!configured) return null
+            return runCatching {
                 val response = client.get("$supabaseUrl/rest/v1/conversations") {
                     commonHeaders(token)
                     url.parameters.append("select", select)
@@ -324,41 +397,57 @@ class CommunityRepository(context: Context) {
                     null
                 }
             }.getOrNull()
+        }
 
+        var activeSession = firstSession
         var rows = fetchRows(firstSession.accessToken, fullSelect)
             ?: fetchRows(firstSession.accessToken, minimalSelect)
 
-        // Um token restaurado pode expirar entre a abertura do app e a primeira
-        // visita ao chat. Renove aqui também, sem depender do timing do ViewModel.
         if (rows == null) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                rows = fetchRows(refreshed.accessToken, fullSelect)
-                    ?: fetchRows(refreshed.accessToken, minimalSelect)
+            refreshStoredSession(firstSession.accessToken)?.let { refreshed ->
+                if (refreshed.user?.id == userId) {
+                    activeSession = refreshed
+                    rows = fetchRows(refreshed.accessToken, fullSelect)
+                        ?: fetchRows(refreshed.accessToken, minimalSelect)
+                }
             }
         }
 
-        // Se outra parte do app renovou a sessão em paralelo, aproveite o token
-        // mais novo antes de recorrer ao cache local.
         if (rows == null || rows.isEmpty()) {
             delay(250)
             val latestSession = sessionStore.read()
-            if (latestSession?.user?.id == userId &&
-                latestSession.accessToken != firstSession.accessToken
+            if (
+                latestSession?.user?.id == userId &&
+                latestSession.accessToken != activeSession.accessToken
             ) {
+                activeSession = latestSession
                 rows = fetchRows(latestSession.accessToken, fullSelect)
                     ?: fetchRows(latestSession.accessToken, minimalSelect)
             }
         }
 
+        var siteProfiles = emptyMap<String, CommunityProfile>()
+        if (rows == null || rows.isEmpty()) {
+            loadSiteCommunity(activeSession.accessToken)?.let { site ->
+                if (site.conversations.isNotEmpty()) {
+                    rows = site.conversations
+                    siteProfiles = site.profiles.associateBy(CommunityProfile::id)
+                }
+            }
+        }
+
         val resolvedRows = rows.orEmpty()
         if (resolvedRows.isEmpty()) return cachedConversations(userId)
-        val tokenForProfiles = sessionStore.read()
-            ?.takeIf { it.user?.id == userId }
-            ?.accessToken
-            ?: firstSession.accessToken
-        val otherIds = resolvedRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-        val profiles = loadChatProfiles(otherIds, tokenForProfiles, userId).associateBy { it.id }
+
+        val otherIds = resolvedRows
+            .map { if (it.userA == userId) it.userB else it.userA }
+            .distinct()
+        val profiles = if (siteProfiles.isNotEmpty()) {
+            siteProfiles
+        } else {
+            loadChatProfiles(otherIds, activeSession.accessToken, userId)
+                .associateBy(CommunityProfile::id)
+        }
 
         val conversations = resolvedRows.map { row ->
             val isA = row.userA == userId
@@ -385,26 +474,29 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
-        if (!configured || conversationId.isBlank()) return null
-        val session = sessionStore.read() ?: return null
-        val userId = session.user?.id ?: return null
+        if (conversationId.isBlank()) return null
+        val firstSession = sessionStore.read() ?: return null
+        val userId = firstSession.user?.id ?: return null
         val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
-        suspend fun fetch(token: String): CommunityConversationRow? = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                commonHeaders(token)
-                url.parameters.append("select", select)
-                url.parameters.append("id", "eq.$conversationId")
-                url.parameters.append("limit", "1")
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityConversationRow>>().firstOrNull()
-            } else {
-                null
-            }
-        }.getOrNull()
+        suspend fun fetch(token: String): CommunityConversationRow? {
+            if (!configured) return null
+            return runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/conversations") {
+                    commonHeaders(token)
+                    url.parameters.append("select", select)
+                    url.parameters.append("id", "eq.$conversationId")
+                    url.parameters.append("limit", "1")
+                }
+                if (response.status.value in 200..299) {
+                    response.body<List<CommunityConversationRow>>().firstOrNull()
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
 
-        var activeSession = session
+        var activeSession = firstSession
         var row = fetch(activeSession.accessToken)
         if (row == null) {
             refreshStoredSession(activeSession.accessToken)?.let { refreshed ->
@@ -414,13 +506,29 @@ class CommunityRepository(context: Context) {
                 }
             }
         }
-        row ?: return null
 
-        if (row!!.userA != userId && row!!.userB != userId) return null
-        val resolvedRow = row!!
+        var siteProfile: CommunityProfile? = null
+        if (row == null) {
+            loadSiteCommunity(activeSession.accessToken, conversationId)?.let { site ->
+                row = site.conversation
+                val resolved = row
+                if (resolved != null) {
+                    val otherId = if (resolved.userA == userId) resolved.userB else resolved.userA
+                    siteProfile = site.profiles.firstOrNull { it.id == otherId }
+                }
+            }
+        }
+
+        val resolvedRow = row ?: return cachedConversation(userId, conversationId)
+        if (resolvedRow.userA != userId && resolvedRow.userB != userId) return null
+
         val isA = resolvedRow.userA == userId
         val otherId = if (isA) resolvedRow.userB else resolvedRow.userA
-        val otherProfile = loadChatProfiles(listOf(otherId), activeSession.accessToken, userId).firstOrNull()
+        val otherProfile = siteProfile ?: loadChatProfiles(
+            listOf(otherId),
+            activeSession.accessToken,
+            userId,
+        ).firstOrNull()
 
         return CommunityConversation(
             id = resolvedRow.id,
@@ -496,31 +604,44 @@ class CommunityRepository(context: Context) {
     }
 
     suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
-        if (!configured || conversationId.isBlank()) return emptyList()
+        if (conversationId.isBlank()) return emptyList()
         val firstSession = sessionStore.read() ?: return emptyList()
         val userId = firstSession.user?.id ?: return emptyList()
 
-        suspend fun fetch(token: String): List<CommunityMessage>? = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/messages") {
-                commonHeaders(token)
-                url.parameters.append(
-                    "select",
-                    "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
-                )
-                url.parameters.append("conversation_id", "eq.$conversationId")
-                url.parameters.append("order", "created_at.desc")
-                url.parameters.append("limit", "100")
-            }
-            if (response.status.value !in 200..299) null
-            else response.body<List<CommunityMessage>>().asReversed()
-        }.getOrNull()
+        suspend fun fetch(token: String): List<CommunityMessage>? {
+            if (!configured) return null
+            return runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/messages") {
+                    commonHeaders(token)
+                    url.parameters.append(
+                        "select",
+                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
+                    )
+                    url.parameters.append("conversation_id", "eq.$conversationId")
+                    url.parameters.append("order", "created_at.desc")
+                    url.parameters.append("limit", "100")
+                }
+                if (response.status.value !in 200..299) null
+                else response.body<List<CommunityMessage>>().asReversed()
+            }.getOrNull()
+        }
 
+        var activeSession = firstSession
         var messages = fetch(firstSession.accessToken)
         if (messages == null) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                messages = fetch(refreshed.accessToken)
+            refreshStoredSession(firstSession.accessToken)?.let { refreshed ->
+                if (refreshed.user?.id == userId) {
+                    activeSession = refreshed
+                    messages = fetch(refreshed.accessToken)
+                }
             }
+        }
+
+        if (messages == null) {
+            messages = loadSiteCommunity(
+                activeSession.accessToken,
+                conversationId,
+            )?.messages
         }
 
         return messages
@@ -528,33 +649,51 @@ class CommunityRepository(context: Context) {
             ?: cachedMessages(userId, conversationId)
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
-        require(configured && conversationId.isNotBlank() && content.isNotBlank()) {
+    suspend fun sendMessage(
+        conversationId: String,
+        content: String,
+    ): Result<CommunityMessage> = runCatching {
+        require(conversationId.isNotBlank() && content.isNotBlank()) {
             "Mensagem inválida."
         }
         val firstSession = sessionStore.read() ?: error("Faça login para enviar mensagens.")
         val userId = firstSession.user?.id ?: error("Usuário inválido.")
+        val text = content.trim()
 
-        suspend fun send(token: String) = client.post("$supabaseUrl/rest/v1/messages") {
-            commonHeaders(token)
-            header("Content-Type", "application/json")
-            header("Prefer", "return=representation")
-            setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
+        suspend fun sendDirect(token: String): CommunityMessage? {
+            if (!configured) return null
+            return runCatching {
+                val response = client.post("$supabaseUrl/rest/v1/messages") {
+                    commonHeaders(token)
+                    header("Content-Type", "application/json")
+                    header("Prefer", "return=representation")
+                    setBody(CommunityMessageInsert(conversationId, userId, text))
+                }
+                if (response.status.value !in 200..299) return@runCatching null
+                response.body<List<CommunityMessage>>().firstOrNull()
+            }.getOrNull()
         }
 
-        var response = send(firstSession.accessToken)
-        if (response.status.value == 401) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                response = send(refreshed.accessToken)
+        var activeSession = firstSession
+        var sent = sendDirect(firstSession.accessToken)
+        if (sent == null) {
+            refreshStoredSession(firstSession.accessToken)?.let { refreshed ->
+                if (refreshed.user?.id == userId) {
+                    activeSession = refreshed
+                    sent = sendDirect(refreshed.accessToken)
+                }
             }
         }
-        if (response.status.value !in 200..299) {
-            error(response.bodyAsText().ifBlank { "Não foi possível enviar a mensagem." })
+        if (sent == null) {
+            sent = sendMessageThroughSite(
+                activeSession.accessToken,
+                conversationId,
+                text,
+            )
         }
-        response.body<List<CommunityMessage>>().firstOrNull()
-            ?.also { appendMessage(userId, conversationId, it) }
-            ?: error("A mensagem foi enviada, mas o servidor não retornou a confirmação.")
+
+        sent?.also { appendMessage(userId, conversationId, it) }
+            ?: error("Não foi possível enviar a mensagem.")
     }
 
     suspend fun sendAttachment(
