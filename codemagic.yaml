@@ -105,7 +105,7 @@ workflows:
           profiles = rows("profiles_public", "id,display_name,avatar_url")
           plans = rows(
               "subscription_plans",
-              "id,code,tier,status",
+              "id,code,tier,is_active",
               is_active="eq.true",
           )
 
@@ -118,29 +118,72 @@ workflows:
           if not plans:
               raise SystemExit("ERRO: backend principal não entregou planos ativos.")
 
+          def playback_candidates(raw_url):
+              cleaned = str(raw_url or "").strip().replace("&amp;", "&")
+              if not cleaned:
+                  return []
+              values = []
+
+              def add(value):
+                  value = str(value or "").strip()
+                  if value and value not in values:
+                      values.append(value)
+
+              if cleaned.startswith("http://"):
+                  add("https://" + cleaned[7:])
+              add(cleaned)
+
+              signed = "/storage/v1/object/sign/videos/"
+              if signed in cleaned:
+                  add(
+                      cleaned.split("?", 1)[0].replace(
+                          signed,
+                          "/storage/v1/object/public/videos/",
+                      )
+                  )
+
+              private = "/storage/v1/object/videos/"
+              if private in cleaned and "/storage/v1/object/public/videos/" not in cleaned:
+                  add(
+                      cleaned.split("?", 1)[0].replace(
+                          private,
+                          "/storage/v1/object/public/videos/",
+                      )
+                  )
+
+              if cleaned.startswith("/storage/"):
+                  add(base + cleaned)
+
+              return values
+
           checked = 0
           for video in videos:
-              raw = str(video.get("video_url") or "").strip()
-              if not raw.startswith(("https://", "http://")):
+              candidates = playback_candidates(video.get("video_url"))
+              if not candidates:
                   raise SystemExit(f"ERRO: vídeo {video.get('id')} tem URL inválida.")
-              url = "https://" + raw[7:] if raw.startswith("http://") else raw
-              request = urllib.request.Request(
-                  url,
-                  headers={
-                      "Range": "bytes=0-0",
-                      "User-Agent": "AfiliShop-Codemagic-Preflight",
-                  },
-              )
-              try:
-                  with urllib.request.urlopen(request, timeout=15) as response:
-                      status = getattr(response, "status", 200)
-                      if status not in (200, 206):
-                          raise RuntimeError(f"HTTP {status}")
-                      response.read(1)
-                  checked += 1
-              except Exception as exc:
+
+              last_error = None
+              for url in candidates:
+                  request = urllib.request.Request(
+                      url,
+                      headers={
+                          "Range": "bytes=0-0",
+                          "User-Agent": "AfiliShop-Codemagic-Preflight",
+                      },
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=15) as response:
+                          status = getattr(response, "status", 200)
+                          if status not in (200, 206):
+                              raise RuntimeError(f"HTTP {status}")
+                          response.read(1)
+                      checked += 1
+                      break
+                  except Exception as exc:
+                      last_error = exc
+              else:
                   raise SystemExit(
-                      f"ERRO: mídia do vídeo {video.get('id')} não está acessível: {exc}"
+                      f"ERRO: mídia do vídeo {video.get('id')} não está acessível: {last_error}"
                   )
 
           print(
