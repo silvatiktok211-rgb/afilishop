@@ -230,6 +230,10 @@ workflows:
           grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'commercialQualifiedViewPriceBrl' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'Preços e monetização' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'AdminSectionSelector' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'Central de administração' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'loadAdminDataDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'adminActionDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           grep -q 'update_plan_pricing' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'update_monetization_setting' ../../src/routes/api/mobile/admin.ts
           grep -q 'video_watch_reward_points' ../../src/routes/api/mobile/admin.ts

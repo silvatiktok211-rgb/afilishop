@@ -4,6 +4,9 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +20,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
@@ -39,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,9 +60,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +107,7 @@ fun AdminScreen(
     var isActive by remember { mutableStateOf(true) }
     var localMessage by remember { mutableStateOf<String?>(null) }
     var bannerPendingDelete by remember { mutableStateOf<AdminBanner?>(null) }
+    var selectedAdminSection by rememberSaveable { mutableStateOf("Visão geral") }
 
     LaunchedEffect(state.isAdmin) {
         if (state.isAdmin) viewModel.loadAdminData()
@@ -159,14 +176,33 @@ fun AdminScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        containerColor = Color(0xFF050607),
         topBar = {
             TopAppBar(
-                title = { Text("Administração") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, "Voltar")
+                title = {
+                    Column {
+                        Text("AfiliShop", fontWeight = FontWeight.Black, color = Color.White)
+                        Text(
+                            "ADMINISTRAÇÃO",
+                            color = Color(0xFFFF6A00),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = viewModel::loadAdminData) {
+                        Icon(Icons.Default.Refresh, "Atualizar", tint = Color.White)
+                    }
+                },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF050607),
+                ),
             )
         },
     ) { inner ->
@@ -183,54 +219,146 @@ fun AdminScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
-                .padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    ),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(22.dp),
                 ) {
-                    Column(
-                        Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF2E1104),
+                                        Color(0xFF15171B),
+                                        Color(0xFF0E1013),
+                                    ),
+                                ),
+                            )
+                            .padding(16.dp),
                     ) {
-                        Icon(
-                            Icons.Default.AdminPanelSettings,
-                            null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text("Painel protegido", style = MaterialTheme.typography.headlineSmall)
-                        Text("A conta é validada pelo backend antes de qualquer alteração.")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(Color(0x22FF6A00), RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.AdminPanelSettings,
+                                    null,
+                                    tint = Color(0xFFFF6A00),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Central de administração",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    "Gestão protegida do AfiliShop",
+                                    color = Color(0xFF9A9DA4),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Surface(
+                                color = Color(0x2231D88B),
+                                shape = CircleShape,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .background(Color(0xFF31D88B), CircleShape),
+                                    )
+                                    Text(
+                                        "  PROTEGIDO",
+                                        color = Color(0xFF31D88B),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             item {
-                OutlinedButton(
-                    onClick = viewModel::loadAdminData,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Atualizar painel")
-                }
+                AdminMetricGrid(
+                    products = admin?.stats?.products ?: state.home.products.size,
+                    videos = admin?.stats?.videos ?: state.videos.size,
+                    users = admin?.stats?.users ?: 0,
+                    lives = admin?.stats?.activeLives ?: 0,
+                )
             }
 
             item {
-                Text(
-                    "Produtos: ${admin?.stats?.products ?: state.home.products.size}  •  " +
-                        "Vídeos ativos: ${admin?.stats?.videos ?: state.videos.size}",
-                )
-                Text(
-                    "Usuários: ${admin?.stats?.users ?: 0}  •  " +
-                        "Lives ativas: ${admin?.stats?.activeLives ?: 0}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                AdminSectionSelector(
+                    selected = selectedAdminSection,
+                    onSelected = { selectedAdminSection = it },
                 )
             }
 
+            if (selectedAdminSection == "Visão geral") {
+                item {
+                    Text(
+                        "Acesso rápido",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.MonetizationOn,
+                        title = "Preços e monetização",
+                        subtitle = "Planos VIP, conta comercial, slots e anúncios.",
+                        onClick = { selectedAdminSection = "Monetização" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.Image,
+                        title = "Banners da Home",
+                        subtitle = "Mídia promocional separada do restante do painel.",
+                        onClick = { selectedAdminSection = "Banners" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.VideoLibrary,
+                        title = "Moderação",
+                        subtitle = "Vídeos recentes, métricas e desativação de publicação.",
+                        onClick = { selectedAdminSection = "Moderação" },
+                    )
+                }
+                item {
+                    AdminShortcutCard(
+                        icon = Icons.Default.Groups,
+                        title = "Usuários",
+                        subtitle = "Contas recentes retornadas pelo backend administrativo.",
+                        onClick = { selectedAdminSection = "Usuários" },
+                    )
+                }
+            }
+
+            if (selectedAdminSection == "Monetização") {
             item {
                 Text(
                     "Preços e monetização",
@@ -317,6 +445,9 @@ fun AdminScreen(
                 }
             }
 
+            }
+
+            if (selectedAdminSection == "Banners") {
             item {
                 Text(
                     "Banner da Home",
@@ -587,27 +718,291 @@ fun AdminScreen(
                 }
             }
 
+            }
+
+            if (selectedAdminSection == "Moderação") {
             item {
                 Text(
-                    "Vídeos recentes",
+                    "Moderação de vídeos",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
             }
             items(state.videos.take(20), key = { it.id }) { video ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(video.caption ?: video.id)
-                        Text("Curtidas: ${video.likesCount ?: 0} • Visualizações: ${video.viewsCount}")
-                        Button(onClick = { viewModel.adminDeactivateVideo(video.id) }) {
-                            Text("Desativar publicação")
+                        AsyncImage(
+                            model = video.thumbnailUrl ?: video.coverUrl,
+                            contentDescription = video.caption,
+                            modifier = Modifier
+                                .width(78.dp)
+                                .aspectRatio(9f / 16f)
+                                .background(Color(0xFF1A1D22), RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo sem descrição",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${video.viewsCount} visualizações  •  ${video.likesCount ?: 0} curtidas",
+                                color = Color(0xFF9A9DA4),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.adminDeactivateVideo(video.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Desativar publicação", color = Color(0xFFFF7777))
+                            }
                         }
                     }
                 }
             }
+            }
+
+            if (selectedAdminSection == "Usuários") {
+                item {
+                    Text(
+                        "Usuários",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        "Contas recentes retornadas pela área administrativa.",
+                        color = Color(0xFF9A9DA4),
+                    )
+                }
+                if (admin?.users.isNullOrEmpty()) {
+                    item {
+                        AdminEmptyState(
+                            "Usuários ainda não carregados",
+                            "Atualize o painel para consultar as contas reais.",
+                        )
+                    }
+                } else {
+                    items(admin?.users.orEmpty(), key = { "admin-user-" + it.id }) { user ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (user.avatarUrl.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .background(Color(0xFF1A1D22), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Default.People, null, tint = Color(0xFF9A9DA4))
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = user.avatarUrl,
+                                        contentDescription = user.displayName,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .background(Color(0xFF1A1D22), CircleShape),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        user.displayName ?: "Usuário",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        user.createdAt ?: "Conta cadastrada",
+                                        color = Color(0xFF9A9DA4),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMetricGrid(
+    products: Int,
+    videos: Int,
+    users: Int,
+    lives: Int,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.ShoppingBag, products.toString(), "Produtos")
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.VideoLibrary, videos.toString(), "Vídeos ativos")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.People, users.toString(), "Usuários")
+            AdminMetricCard(Modifier.weight(1f), Icons.Default.Campaign, lives.toString(), "Lives ativas")
+        }
+    }
+}
+
+@Composable
+private fun AdminMetricCard(
+    modifier: Modifier,
+    icon: ImageVector,
+    value: String,
+    label: String,
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .background(Color(0x22FF6A00), RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = Color(0xFFFF6A00), modifier = Modifier.size(18.dp))
+            }
+            Text(
+                value,
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(label, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun AdminSectionSelector(
+    selected: String,
+    onSelected: (String) -> Unit,
+) {
+    val sections = listOf(
+        Triple("Visão geral", Icons.Default.Home, "overview"),
+        Triple("Monetização", Icons.Default.MonetizationOn, "money"),
+        Triple("Banners", Icons.Default.Image, "banners"),
+        Triple("Moderação", Icons.Default.VideoLibrary, "moderation"),
+        Triple("Usuários", Icons.Default.People, "users"),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        sections.forEach { (label, icon, _) ->
+            val active = selected == label
+            Surface(
+                modifier = Modifier.clickable { onSelected(label) },
+                color = if (active) Color(0xFFFF6A00) else Color(0xFF111317),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(
+                        icon,
+                        null,
+                        tint = if (active) Color.Black else Color.White,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        label,
+                        color = if (active) Color.Black else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminShortcutCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .background(Color(0x22FF6A00), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = Color(0xFFFF6A00))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    subtitle,
+                    color = Color(0xFF9A9DA4),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminEmptyState(
+    title: String,
+    subtitle: String,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

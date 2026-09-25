@@ -22,7 +22,11 @@ import com.afilishop.app.model.NotificationUserState
 import com.afilishop.app.model.NotificationUserStatePayload
 import com.afilishop.app.model.PlanFeature
 import com.afilishop.app.model.AdminActionRequest
+import com.afilishop.app.model.AdminBanner
+import com.afilishop.app.model.AdminMonetizationSetting
 import com.afilishop.app.model.AdminResponse
+import com.afilishop.app.model.AdminStats
+import com.afilishop.app.model.AdminUser
 import com.afilishop.app.model.AuthUserUpdateRequest
 import com.afilishop.app.model.FavoriteRow
 import com.afilishop.app.model.FollowPayload
@@ -1093,18 +1097,259 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
         val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-        val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token) }
-        val body = response.body<AdminResponse>()
-        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Acesso administrativo negado.")
-        body
+
+        // Prefer the server endpoint when it is deployed and recognizes the
+        // current session. Older/stale deployments may answer 403 even though
+        // the same account is an admin in user_roles. In that case use the
+        // Supabase RLS-protected path instead of leaving the native panel empty.
+        val remote = runCatching {
+            val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
+                bearerAuth(token)
+            }
+            val body = response.body<AdminResponse>()
+            if (response.status.value !in 200..299 || !body.ok) {
+                error(body.error ?: "Acesso administrativo negado.")
+            }
+            body
+        }.getOrNull()
+
+        remote ?: loadAdminDataDirect()
+    }
+
+    private suspend fun loadAdminDataDirect(): AdminResponse {
+        val userId = session?.user?.id ?: error("Sessão administrativa ausente.")
+        if (!isAdmin(userId)) error("Acesso administrativo negado.")
+
+        return coroutineScope {
+            val productsDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "products",
+                        mapOf("select" to "id", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val videosDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "social_videos",
+                        mapOf("select" to "id", "is_active" to "eq.true", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val usersDeferred = async {
+                runCatching {
+                    getTable<AdminUser>(
+                        "profiles",
+                        mapOf(
+                            "select" to "id,display_name,avatar_url,created_at",
+                            "order" to "created_at.desc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val bannersDeferred = async {
+                runCatching {
+                    getTable<AdminBanner>(
+                        "banners",
+                        mapOf(
+                            "select" to "id,type,title,subtitle,media_url,link_url,is_active,sort_order",
+                            "order" to "sort_order.asc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val unreadDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "notifications",
+                        mapOf("select" to "id", "read_at" to "is.null", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val livesDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "lives",
+                        mapOf("select" to "id", "is_live" to "eq.true", "limit" to "1000"),
+                    ).size
+                }.getOrDefault(0)
+            }
+            val plansDeferred = async {
+                runCatching {
+                    getTable<SubscriptionPlan>(
+                        "subscription_plans",
+                        mapOf(
+                            "select" to "id,code,name,price_brl,slots,tier,duration_days,is_active,benefits",
+                            "order" to "tier.asc",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+            val settingsDeferred = async {
+                runCatching {
+                    getTable<JsonObject>(
+                        "site_settings",
+                        mapOf(
+                            "select" to "key,value",
+                            "key" to "in.(premium_extra_slot_price,vip_extra_search_price,commercial_monthly_price,commercial_base_slots,commercial_extra_slot_price,commercial_qualified_view_price,commercial_min_campaign_budget,video_watch_reward_points,video_watch_daily_cap)",
+                            "limit" to "100",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
+
+            val users = usersDeferred.await()
+            val settings = settingsDeferred.await().associateBy {
+                it["key"]?.contentOrNull.orEmpty()
+            }
+
+            fun setting(
+                key: String,
+                label: String,
+                description: String,
+                defaultValue: Double,
+                type: String = "currency",
+            ): AdminMonetizationSetting {
+                val value = settings[key]?.get("value").doubleFrom() ?: defaultValue
+                return AdminMonetizationSetting(
+                    key = key,
+                    label = label,
+                    description = description,
+                    value = value,
+                    valueType = type,
+                )
+            }
+
+            AdminResponse(
+                ok = true,
+                stats = AdminStats(
+                    products = productsDeferred.await(),
+                    videos = videosDeferred.await(),
+                    users = users.size,
+                    unreadNotifications = unreadDeferred.await(),
+                    activeLives = livesDeferred.await(),
+                ),
+                users = users,
+                banners = bannersDeferred.await(),
+                plans = plansDeferred.await(),
+                monetization = listOf(
+                    setting("premium_extra_slot_price", "Slot extra VIP", "Preço unitário de um slot adicional de produto.", 4.90),
+                    setting("vip_extra_search_price", "Busca extra da IA VIP", "Preço de cada busca adicional da IA.", 3.00),
+                    setting("commercial_monthly_price", "Conta comercial mensal", "Mensalidade da conta comercial.", 19.90),
+                    setting("commercial_base_slots", "Slots incluídos", "Quantidade de anúncios simultâneos incluídos.", 3.0, "integer"),
+                    setting("commercial_extra_slot_price", "Slot extra comercial", "Preço mensal por slot adicional.", 4.90),
+                    setting("commercial_qualified_view_price", "Visualização qualificada", "Valor cobrado por visualização qualificada.", 0.02),
+                    setting("commercial_min_campaign_budget", "Orçamento mínimo", "Valor mínimo para iniciar uma campanha.", 10.00),
+                    setting("video_watch_reward_points", "Moedas por vídeo", "Moedas creditadas por visualização recompensada.", 1.0, "integer"),
+                    setting("video_watch_daily_cap", "Limite diário de recompensas", "Máximo diário de vídeos recompensados por usuário.", 20.0, "integer"),
+                ),
+            )
+        }
     }
 
     suspend fun adminAction(request: AdminActionRequest): Result<Boolean> = runCatching {
         val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") { bearerAuth(token); header("Content-Type", "application/json"); setBody(request) }
-        val body = response.body<AdminResponse>()
-        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Ação administrativa rejeitada.")
-        true
+        val remoteResult = runCatching {
+            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
+                bearerAuth(token)
+                header("Content-Type", "application/json")
+                setBody(request)
+            }
+            val body = response.body<AdminResponse>()
+            if (response.status.value !in 200..299 || !body.ok) {
+                error(body.error ?: "Ação administrativa rejeitada.")
+            }
+            true
+        }
+
+        if (remoteResult.getOrDefault(false)) {
+            true
+        } else if (adminActionDirect(request)) {
+            true
+        } else {
+            error(remoteResult.exceptionOrNull()?.message ?: "Ação administrativa rejeitada.")
+        }
+    }
+
+    private suspend fun adminActionDirect(request: AdminActionRequest): Boolean {
+        val userId = session?.user?.id ?: return false
+        if (!isAdmin(userId)) return false
+
+        return when (request.action) {
+            "deactivate_video" -> {
+                val id = request.id ?: return false
+                patchTable(
+                    "social_videos",
+                    JsonObject(mapOf("is_active" to JsonPrimitive(false))),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "create_banner" -> {
+                val mediaUrl = request.mediaUrl ?: return false
+                val payload = linkedMapOf<String, JsonElement>(
+                    "type" to JsonPrimitive(request.type ?: "image"),
+                    "media_url" to JsonPrimitive(mediaUrl),
+                    "is_active" to JsonPrimitive(request.isActive ?: true),
+                    "sort_order" to JsonPrimitive(request.sortOrder ?: 0),
+                )
+                request.title?.takeIf { it.isNotBlank() }?.let { payload["title"] = JsonPrimitive(it) }
+                request.subtitle?.takeIf { it.isNotBlank() }?.let { payload["subtitle"] = JsonPrimitive(it) }
+                request.linkUrl?.takeIf { it.isNotBlank() }?.let { payload["link_url"] = JsonPrimitive(it) }
+                postTable("banners", JsonObject(payload))
+            }
+            "update_banner" -> {
+                val id = request.id ?: return false
+                val payload = linkedMapOf<String, JsonElement>()
+                request.isActive?.let { payload["is_active"] = JsonPrimitive(it) }
+                request.type?.let { payload["type"] = JsonPrimitive(it) }
+                request.title?.let { payload["title"] = JsonPrimitive(it) }
+                request.subtitle?.let { payload["subtitle"] = JsonPrimitive(it) }
+                request.mediaUrl?.let { payload["media_url"] = JsonPrimitive(it) }
+                request.linkUrl?.let { payload["link_url"] = JsonPrimitive(it) }
+                request.sortOrder?.let { payload["sort_order"] = JsonPrimitive(it) }
+                payload.isNotEmpty() && patchTable(
+                    "banners",
+                    JsonObject(payload),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "delete_banner" -> {
+                val id = request.id ?: return false
+                deleteTable("banners", mapOf("id" to "eq.$id"))
+            }
+            "update_plan_pricing" -> {
+                val id = request.id ?: return false
+                val payload = linkedMapOf<String, JsonElement>()
+                request.priceBrl?.let { payload["price_brl"] = JsonPrimitive(it) }
+                request.slots?.let { payload["slots"] = JsonPrimitive(it) }
+                request.durationDays?.let { payload["duration_days"] = JsonPrimitive(it) }
+                request.isActive?.let { payload["is_active"] = JsonPrimitive(it) }
+                payload.isNotEmpty() && patchTable(
+                    "subscription_plans",
+                    JsonObject(payload),
+                    mapOf("id" to "eq.$id"),
+                )
+            }
+            "update_monetization_setting" -> {
+                val key = request.key ?: return false
+                val value = request.numericValue ?: return false
+                postTable(
+                    "site_settings",
+                    JsonObject(
+                        mapOf(
+                            "key" to JsonPrimitive(key),
+                            "value" to JsonPrimitive(value),
+                        ),
+                    ),
+                    onConflict = "key",
+                )
+            }
+            else -> false
+        }
     }
 
     suspend fun isAdmin(userId: String): Boolean {
