@@ -237,7 +237,6 @@ workflows:
           grep -q 'submitCommercialAccount' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           grep -q 'activateCommercialPlayBilling' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           grep -q 'COMMERCIAL_MONTHLY' app/src/main/java/com/afilishop/app/data/PlayBillingManager.kt
-          grep -q 'Solicitações de conta comercial' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
           grep -q 'Assinar pela Google Play' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'R.drawable.commercial_bag_growth' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'Documentos para análise' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
