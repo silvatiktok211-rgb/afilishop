@@ -222,6 +222,12 @@ workflows:
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoPromotionSheet.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/VideoBoostReferenceScreen.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          grep -q 'Saldo de moedas' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          grep -q 'Resumo da carteira' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          grep -q 'WalletTrendChart' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CreatorWalletScreen.kt
+          grep -q 'onCreateCampaign' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
           grep -q 'Conta comercial' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'composable("commercial-account")' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
           grep -q 'Venda mais' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt

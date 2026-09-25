@@ -482,6 +482,9 @@ fun AfiliShopApp(
                             viewModel = viewModel,
                             padding = padding,
                             onBack = { navController.popBackStack() },
+                            onCreateCampaign = {
+                                navController.navigate("profile") { launchSingleTop = true }
+                            },
                         )
                     }
                 }
