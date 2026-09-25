@@ -168,6 +168,7 @@ class AfiliShopRepository(context: Context) {
         ignoreUnknownKeys = true
         isLenient = true
         explicitNulls = false
+        coerceInputValues = true
     }
     private val clientDelegate = lazy {
         HttpClient(Android) {
