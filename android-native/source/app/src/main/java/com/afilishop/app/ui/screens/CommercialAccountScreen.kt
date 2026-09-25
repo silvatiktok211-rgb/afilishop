@@ -822,21 +822,16 @@ private fun CommercialApplicationForm(
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Default.Info, null, tint = CommercialOrange, modifier = Modifier.size(20.dp))
                     Text(
-                        "A solicitação e os documentos vão para Análise de empresas no painel ADM. A conta só segue para pagamento após aprovação.",
+                        if (requiredDocumentsReady) {
+                            "Tudo certo com os anexos. Revise seus dados e envie quando estiver pronto; você será avisado assim que a análise terminar."
+                        } else {
+                            "Falta pouco. Anexe os dois documentos marcados como obrigatórios e, depois, você poderá enviar sua solicitação para análise."
+                        },
                         color = CommercialMuted,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(start = 10.dp),
                     )
                 }
-            }
-        }
-        if (!requiredDocumentsReady) {
-            item {
-                Text(
-                    "Envie o documento do responsável e o comprovante da empresa/atividade para liberar o envio para análise.",
-                    color = CommercialOrange,
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
         item {
@@ -929,14 +924,28 @@ private fun CommercialDocumentUploadCard(
                     tint = if (document != null) CommercialGreen else CommercialOrange,
                 )
             }
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, color = Color.White, fontWeight = FontWeight.Bold)
-                    if (required) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (required) {
+                    Surface(
+                        color = CommercialOrange.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50),
+                    ) {
                         Text(
-                            "  obrigatório",
+                            "Obrigatório",
                             color = CommercialOrange,
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
                 }
@@ -956,7 +965,8 @@ private fun CommercialDocumentUploadCard(
                 if (document != null) "Trocar" else "Enviar",
                 color = CommercialOrange,
                 fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
             )
         }
     }

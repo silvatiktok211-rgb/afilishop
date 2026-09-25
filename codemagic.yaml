@@ -297,6 +297,10 @@ workflows:
           grep -q 'shouldPrefetchAdjacentVideo' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'AspectRatioFrameLayout.RESIZE_MODE_FIT' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
           grep -q 'setEnableDecoderFallback(true)' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'videoPlaybackCandidates' app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          grep -q 'activeSubscriptionTier' app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          grep -q 'return cachedConversations(userId)' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          grep -q 'Falta pouco. Anexe os dois documentos marcados como obrigatórios' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'MimeTypes.VIDEO_H264' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
           grep -q 'MimeTypes.AUDIO_AAC' app/src/main/java/com/afilishop/app/media/PublishMediaComposer.kt
           grep -q 'COMMON_VIDEO_EXTENSIONS' app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt

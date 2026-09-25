@@ -348,9 +348,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             val synchronizedSession = repository.synchronizeSession()
                             if (synchronizedSession?.user != null) {
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
-                                startupReady.first { it }
                                 if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
-                                loadAccountData()
+                                loadAccountData(forceReload = true)
                                 repository.warmPrivateScreenCaches()
                             }
                         }
@@ -366,7 +365,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val synchronizedSession = repository.synchronizeSession()
             if (synchronizedSession?.user != null) {
                 _uiState.update { it.copy(user = synchronizedSession.user) }
-                loadAccountData()
+                loadAccountData(forceReload = true)
                 viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
         }
@@ -401,8 +400,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 if (hasUsableStartupHome(cachedHome)) {
                     _uiState.update { it.copy(home = cachedHome, isLoading = false) }
                     updateStartupHome()
-                    // Let the first useful Home finish its images before background traffic.
-                    if (!startupReady.value) startupReady.first { it }
                 }
 
                 val homeResult = withTimeoutOrNull(20_000L) {
@@ -1447,14 +1444,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
-    fun loadAccountData() {
+    fun loadAccountData(forceReload: Boolean = false) {
         val userId = _uiState.value.user?.id ?: return
-        if (accountLoadJob?.isActive == true && accountLoadUserId == userId) return
+        if (!forceReload && accountLoadJob?.isActive == true && accountLoadUserId == userId) return
         accountLoadJob?.cancel()
         accountLoadUserId = userId
         val snapshot = videoInteractions.snapshot(userId)
         accountLoadJob = viewModelScope.launch {
-            startupReady.first { it }
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
             val account = coroutineScope {
@@ -1511,16 +1507,39 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             state.savedVideos
                         },
                         isSavedVideosLoading = false,
-                        notifications = account.notifications,
+                        notifications = if (account.notifications.isNotEmpty() || state.notifications.isEmpty()) {
+                            account.notifications
+                        } else {
+                            state.notifications
+                        },
                         notificationPreferences = account.notificationPreferences,
-                        conversations = account.conversations,
-                        subscription = account.subscription,
-                        isAdmin = account.isAdmin,
-                        effectiveTier = account.effectiveTier,
-                        profile = account.profile,
-                        favoriteIds = account.favoriteIds,
-                        points = account.points,
-                        pointTransactions = account.pointTransactions,
+                        conversations = if (account.conversations.isNotEmpty() || state.conversations.isEmpty()) {
+                            account.conversations
+                        } else {
+                            state.conversations
+                        },
+                        subscription = account.subscription ?: state.subscription,
+                        isAdmin = account.isAdmin || state.isAdmin,
+                        effectiveTier = maxOf(
+                            account.effectiveTier,
+                            account.subscription
+                                ?.takeIf { it.status.equals("active", ignoreCase = true) }
+                                ?.tier
+                                ?: 0,
+                            state.effectiveTier,
+                        ),
+                        profile = account.profile ?: state.profile,
+                        favoriteIds = if (account.favoriteIds.isNotEmpty() || state.favoriteIds.isEmpty()) {
+                            account.favoriteIds
+                        } else {
+                            state.favoriteIds
+                        },
+                        points = account.points ?: state.points,
+                        pointTransactions = if (account.pointTransactions.isNotEmpty() || state.pointTransactions.isEmpty()) {
+                            account.pointTransactions
+                        } else {
+                            state.pointTransactions
+                        },
                     )
                 }
             }
