@@ -487,9 +487,34 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
+            val cached = loadCachedPublicHome(bundledHome())
+            val siteSnapshot = loadSiteBootstrap()
+            val siteProfiles = siteSnapshot?.profiles.orEmpty().associateBy(Profile::id)
+            val sitePremium = siteSnapshot?.premiumProducts.orEmpty().map { row ->
+                row.toProduct().copy(sellerProfile = row.userId?.let(siteProfiles::get))
+            }
+            val recovered = if (siteSnapshot != null) {
+                val siteVideos = enrichedSnapshotVideos(siteSnapshot)
+                publicContentCache.seedSnapshot(
+                    products = siteSnapshot.products,
+                    categories = siteSnapshot.categories,
+                    banners = siteSnapshot.banners,
+                    videos = siteVideos,
+                )
+                HomePayload(
+                    products = siteSnapshot.products.ifEmpty { cached.products },
+                    categories = siteSnapshot.categories.ifEmpty { cached.categories },
+                    banners = siteSnapshot.banners.ifEmpty { cached.banners },
+                    premiumProducts = sitePremium.ifEmpty { cached.premiumProducts },
+                    presentation = parsePresentation(
+                        siteSnapshot.siteSettings,
+                        siteSnapshot.contentSettings,
+                    ),
+                )
+            } else cached
             return HomeLoadResult(
-                home = loadCachedPublicHome(bundledHome()),
-                usingOfflineData = false,
+                home = recovered,
+                usingOfflineData = siteSnapshot == null,
             )
         }
 
