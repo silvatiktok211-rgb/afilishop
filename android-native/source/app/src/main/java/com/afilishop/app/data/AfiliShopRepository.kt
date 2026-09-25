@@ -93,6 +93,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -100,6 +101,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -191,12 +193,35 @@ class AfiliShopRepository(context: Context) {
             bridgeBaseUrl = BuildConfig.R2_BRIDGE_BASE_URL,
         )
     }
+    private inline fun <reified T> decodeSnapshotRows(element: JsonElement?): List<T> {
+        val rows = element as? JsonArray ?: return emptyList()
+        return rows.mapNotNull { row ->
+            runCatching { wireJson.decodeFromJsonElement<T>(row) }.getOrNull()
+        }
+    }
+
+    private fun readBundledContent(): BundledContentSnapshot {
+        val root = appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
+            wireJson.parseToJsonElement(reader.readText()) as? JsonObject
+        } ?: return BundledContentSnapshot()
+
+        return BundledContentSnapshot(
+            generatedAt = (root["generatedAt"] as? JsonPrimitive)?.contentOrNull,
+            products = decodeSnapshotRows(root["products"]),
+            categories = decodeSnapshotRows(root["categories"]),
+            banners = decodeSnapshotRows(root["banners"]),
+            premiumProducts = decodeSnapshotRows(root["premiumProducts"]),
+            profiles = decodeSnapshotRows(root["profiles"]),
+            videos = decodeSnapshotRows(root["videos"]),
+            plans = decodeSnapshotRows(root["plans"]),
+            planFeatures = decodeSnapshotRows(root["planFeatures"]),
+            siteSettings = decodeSnapshotRows(root["siteSettings"]),
+            contentSettings = decodeSnapshotRows(root["contentSettings"]),
+        )
+    }
+
     private val bundledContent: BundledContentSnapshot by lazy {
-        runCatching {
-            appContext.assets.open(CONTENT_SNAPSHOT_ASSET).bufferedReader().use { reader ->
-                wireJson.decodeFromString<BundledContentSnapshot>(reader.readText())
-            }
-        }.getOrDefault(BundledContentSnapshot())
+        runCatching(::readBundledContent).getOrDefault(BundledContentSnapshot())
     }
 
     private val videoMembershipRequests by lazy { VideoMembershipRequests(client, supabaseUrl, anonKey) }
@@ -2412,7 +2437,19 @@ class AfiliShopRepository(context: Context) {
         }
 
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
-        return response.body()
+
+        val raw = response.bodyAsText()
+        val rows = runCatching {
+            wireJson.parseToJsonElement(raw) as? JsonArray
+        }.getOrNull() ?: error("Supabase $table retornou JSON inválido.")
+
+        val decoded = rows.mapNotNull { row ->
+            runCatching { wireJson.decodeFromJsonElement<T>(row) }.getOrNull()
+        }
+        if (rows.isNotEmpty() && decoded.isEmpty()) {
+            error("Supabase $table retornou dados incompatíveis com o aplicativo.")
+        }
+        return decoded
     }
 
     private companion object {
