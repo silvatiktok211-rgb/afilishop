@@ -7,15 +7,17 @@ import com.afilishop.app.model.Product
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.SocialVideo
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.decodeFromJsonElement
 
 class VideoFeedRepository(context: Context) {
     private val publicContentCache = PublicContentCache(context.applicationContext)
@@ -24,6 +26,13 @@ class VideoFeedRepository(context: Context) {
     private val promotionRepository = VideoPromotionRepository(context.applicationContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
+    private val wireJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+        coerceInputValues = true
+    }
+
     private val client = HttpClient(Android) {
         install(HttpTimeout) {
             requestTimeoutMillis = 15_000
@@ -31,16 +40,21 @@ class VideoFeedRepository(context: Context) {
             socketTimeoutMillis = 15_000
         }
         install(ContentNegotiation) {
-            json(
-                Json {
-                    ignoreUnknownKeys = true
-                    isLenient = true
-                    explicitNulls = false
-                    coerceInputValues = true
-                },
-            )
+            json(wireJson)
         }
         expectSuccess = false
+    }
+
+    private inline fun <reified T> decodeRows(raw: String, source: String): List<T> {
+        val rows = runCatching { wireJson.parseToJsonElement(raw) as? JsonArray }
+            .getOrNull() ?: error("$source retornou JSON inválido.")
+        val decoded = rows.mapNotNull { row ->
+            runCatching { wireJson.decodeFromJsonElement<T>(row) }.getOrNull()
+        }
+        if (rows.isNotEmpty() && decoded.isEmpty()) {
+            error("$source retornou dados incompatíveis com o aplicativo.")
+        }
+        return decoded
     }
 
     suspend fun loadVideoById(videoId: String, creatorUserId: String? = null): SocialVideo? =
@@ -101,7 +115,7 @@ class VideoFeedRepository(context: Context) {
         if (response.status.value !in 200..299) {
             error("Supabase social_videos ${response.status.value}")
         }
-        val videos = response.body<List<SocialVideo>>()
+        val videos = decodeRows<SocialVideo>(response.bodyAsText(), "social_videos")
         val strictEnrichment = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
         if (strictEnrichment && videos.isEmpty()) {
             error("Feed público vazio inesperadamente.")
@@ -185,7 +199,7 @@ class VideoFeedRepository(context: Context) {
         if (response.status.value !in 200..299) {
             error("Supabase profiles_public ${response.status.value}")
         }
-        val profiles = response.body<List<Profile>>()
+        val profiles = decodeRows<Profile>(response.bodyAsText(), "profiles_public")
 
         if (profiles.isEmpty()) {
             if (requireResolved) error("Perfis públicos indisponíveis para o feed.")
@@ -216,7 +230,7 @@ class VideoFeedRepository(context: Context) {
         if (response.status.value !in 200..299) {
             error("Supabase products ${response.status.value}")
         }
-        val products = response.body<List<Product>>()
+        val products = decodeRows<Product>(response.bodyAsText(), "products")
 
         if (products.isEmpty()) {
             if (requireResolved) error("Produtos vinculados indisponíveis para o feed.")
