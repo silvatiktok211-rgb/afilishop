@@ -83,6 +83,7 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -2424,19 +2425,23 @@ class AfiliShopRepository(context: Context) {
         return items
     }
 
+    private suspend fun getTableResponse(
+        table: String,
+        params: Map<String, String>,
+        token: String,
+    ): HttpResponse = client.get("$supabaseUrl/rest/v1/$table") {
+        header("apikey", anonKey)
+        bearerAuth(token)
+        params.forEach { (key, value) -> url.parameters.append(key, value) }
+    }
+
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val publicRead = table in PUBLIC_READ_TABLES
-
-        suspend fun request(token: String) = client.get("$supabaseUrl/rest/v1/$table") {
-            header("apikey", anonKey)
-            bearerAuth(token)
-            params.forEach { (key, value) -> url.parameters.append(key, value) }
-        }
 
         // Conteúdo público nunca deve depender do estado de uma sessão restaurada.
         // Isso evita Home, vídeos e fotos vazios quando o access token salvo já expirou.
         val initialToken = if (publicRead) anonKey else session?.accessToken ?: anonKey
-        var response = request(initialToken)
+        var response = getTableResponse(table, params, initialToken)
 
         if (
             !publicRead &&
@@ -2476,7 +2481,7 @@ class AfiliShopRepository(context: Context) {
 
             val retryToken = refreshed?.accessToken
             if (!retryToken.isNullOrBlank()) {
-                response = request(retryToken)
+                response = getTableResponse(table, params, retryToken)
             }
         }
 
