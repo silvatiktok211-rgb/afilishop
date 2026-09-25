@@ -36,6 +36,7 @@ class VideoFeedRepository(context: Context) {
                     ignoreUnknownKeys = true
                     isLenient = true
                     explicitNulls = false
+                    coerceInputValues = true
                 },
             )
         }
