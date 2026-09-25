@@ -36,6 +36,7 @@ class PublicContentCache(context: Context) {
         ignoreUnknownKeys = true
         isLenient = true
         explicitNulls = false
+        coerceInputValues = true
     }
 
     // Every repository uses the same Room database; share refresh locks as well.
