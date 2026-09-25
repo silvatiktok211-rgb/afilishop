@@ -102,6 +102,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.decodeFromString
@@ -211,6 +213,7 @@ class AfiliShopRepository(context: Context) {
         Context.MODE_PRIVATE,
     )
     private val secureRandom = SecureRandom()
+    private val sessionRefreshMutex = Mutex()
     private val wireJson = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -374,15 +377,20 @@ class AfiliShopRepository(context: Context) {
         return refreshSession().getOrNull()
     }
 
-    suspend fun refreshSession(): Result<AuthSession> = runCatching {
-        val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
-        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(RefreshTokenRequest(refreshToken))
+    suspend fun refreshSession(): Result<AuthSession> = sessionRefreshMutex.withLock {
+        runCatching {
+            val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
+            val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+                header("apikey", anonKey)
+                header("Content-Type", "application/json")
+                setBody(RefreshTokenRequest(refreshToken))
+            }
+            if (response.status.value !in 200..299) error("Não foi possível renovar a sessão.")
+            response.body<AuthSession>().also { refreshed ->
+                session = refreshed
+                sessionStore.write(refreshed)
+            }
         }
-        if (response.status.value !in 200..299) error("Não foi possível renovar a sessão.")
-        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
     suspend fun loadCachedPublicHome(current: HomePayload = bundledHome()): HomePayload {
@@ -2411,17 +2419,91 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
-        val response = client.get("$supabaseUrl/rest/v1/$table") {
+        val publicRead = table in PUBLIC_READ_TABLES
+
+        suspend fun request(token: String) = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            bearerAuth(session?.accessToken ?: anonKey)
+            bearerAuth(token)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
+
+        // Conteúdo público nunca deve depender do estado de uma sessão restaurada.
+        // Isso evita Home, vídeos e fotos vazios quando o access token salvo já expirou.
+        val initialToken = if (publicRead) anonKey else session?.accessToken ?: anonKey
+        var response = request(initialToken)
+
+        if (
+            !publicRead &&
+            response.status == HttpStatusCode.Unauthorized &&
+            session?.refreshToken != null
+        ) {
+            val tokenBeforeRefresh = session?.accessToken
+            val refreshed = sessionRefreshMutex.withLock {
+                val latest = session
+                if (
+                    latest != null &&
+                    !latest.accessToken.isNullOrBlank() &&
+                    latest.accessToken != tokenBeforeRefresh
+                ) {
+                    latest
+                } else {
+                    runCatching {
+                        val refreshToken = latest?.refreshToken
+                            ?: error("Sessão expirada. Entre novamente.")
+                        val refreshResponse = client.post(
+                            "$supabaseUrl/auth/v1/token?grant_type=refresh_token",
+                        ) {
+                            header("apikey", anonKey)
+                            header("Content-Type", "application/json")
+                            setBody(RefreshTokenRequest(refreshToken))
+                        }
+                        if (refreshResponse.status.value !in 200..299) {
+                            error("Não foi possível renovar a sessão.")
+                        }
+                        refreshResponse.body<AuthSession>().also { refreshedSession ->
+                            session = refreshedSession
+                            sessionStore.write(refreshedSession)
+                        }
+                    }.getOrNull()
+                }
+            }
+
+            val retryToken = refreshed?.accessToken
+            if (!retryToken.isNullOrBlank()) {
+                response = request(retryToken)
+            }
+        }
+
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
         return response.body()
     }
+
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"
         const val PENDING_GOOGLE_STATE = "pending_google_oauth_state"
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
+
+        val PUBLIC_READ_TABLES = setOf(
+            "products",
+            "categories",
+            "banners",
+            "ml_products",
+            "social_videos",
+            "profiles_public",
+            "subscription_plans",
+            "plan_features",
+            "site_settings",
+            "content_settings",
+            "product_comments",
+            "video_comments",
+            "product_offers",
+            "price_history",
+            "stores",
+            "user_follows",
+            "video_likes",
+            "video_saves",
+            "lives",
+            "live_gifts",
+        )
     }
 }
