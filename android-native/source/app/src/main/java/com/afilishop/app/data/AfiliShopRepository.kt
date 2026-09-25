@@ -393,9 +393,15 @@ class AfiliShopRepository(context: Context) {
                 setBody(RefreshTokenRequest(refreshToken))
             }
             if (response.status.value !in 200..299) error("Não foi possível renovar a sessão.")
-            response.body<AuthSession>().also { refreshed ->
-                session = refreshed
-                sessionStore.write(refreshed)
+            response.body<AuthSession>().let { refreshed ->
+                val normalized = if (refreshed.user == null) {
+                    refreshed.copy(user = session?.user)
+                } else {
+                    refreshed
+                }
+                session = normalized
+                sessionStore.write(normalized)
+                normalized
             }
         }
     }
@@ -2477,9 +2483,15 @@ class AfiliShopRepository(context: Context) {
                         if (refreshResponse.status.value !in 200..299) {
                             error("Não foi possível renovar a sessão.")
                         }
-                        refreshResponse.body<AuthSession>().also { refreshedSession ->
-                            session = refreshedSession
-                            sessionStore.write(refreshedSession)
+                        refreshResponse.body<AuthSession>().let { refreshedSession ->
+                            val normalized = if (refreshedSession.user == null) {
+                                refreshedSession.copy(user = latest?.user)
+                            } else {
+                                refreshedSession
+                            }
+                            session = normalized
+                            sessionStore.write(normalized)
+                            normalized
                         }
                     }.getOrNull()
                 }
