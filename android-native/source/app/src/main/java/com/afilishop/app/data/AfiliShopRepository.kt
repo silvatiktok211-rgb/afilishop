@@ -374,6 +374,12 @@ class AfiliShopRepository(context: Context) {
             }
         }
 
+        // Outra consulta pode ter renovado a sessão enquanto esta validação
+        // estava em andamento. Não gire o refresh token duas vezes.
+        session?.takeIf { latest ->
+            latest.accessToken != current.accessToken && latest.user != null
+        }?.let { return it }
+
         return refreshSession().getOrNull()
     }
 
