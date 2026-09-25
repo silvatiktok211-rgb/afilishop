@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.afilishop.app.model.SitePresentation
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -189,6 +190,7 @@ private class CommercialAccountStore(context: Context, userId: String) {
 fun CommercialAccountScreen(
     userId: String,
     padding: PaddingValues,
+    pricing: SitePresentation,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -262,6 +264,9 @@ fun CommercialAccountScreen(
             when (page) {
                 CommercialPage.HOME -> CommercialIntro(
                     modifier = Modifier.padding(inner),
+                    monthlyPrice = pricing.commercialMonthlyPriceBrl,
+                    baseSlots = pricing.commercialBaseSlots,
+                    extraSlotPrice = pricing.commercialExtraSlotPriceBrl,
                     onActivate = { page = CommercialPage.FORM },
                 )
                 CommercialPage.FORM -> CommercialApplicationForm(
@@ -296,6 +301,8 @@ fun CommercialAccountScreen(
                 CommercialPage.CAMPAIGN -> CommercialCampaignComposer(
                     modifier = Modifier.padding(inner),
                     balance = store.balance(),
+                    qualifiedViewPrice = pricing.commercialQualifiedViewPriceBrl,
+                    minCampaignBudget = pricing.commercialMinCampaignBudgetBrl,
                     onCreate = { campaign ->
                         val updated = listOf(campaign) + store.campaigns()
                         store.saveCampaigns(updated)
@@ -324,7 +331,14 @@ fun CommercialAccountScreen(
 }
 
 @Composable
-private fun CommercialIntro(modifier: Modifier, onActivate: () -> Unit) {
+private fun CommercialIntro(
+    modifier: Modifier,
+    monthlyPrice: Double,
+    baseSlots: Int,
+    extraSlotPrice: Double,
+    onActivate: () -> Unit,
+) {
+    val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     LazyColumn(
         modifier = modifier.fillMaxSize().background(Color.Black),
         contentPadding = PaddingValues(18.dp),
@@ -372,6 +386,33 @@ private fun CommercialIntro(modifier: Modifier, onActivate: () -> Unit) {
                         color = CommercialMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+        }
+        item {
+            Surface(
+                color = CommercialSurface,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .border(1.dp, CommercialOrange.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Plano comercial", color = CommercialMuted, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "${money.format(monthlyPrice)}/mês",
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        "$baseSlots slots de anúncios ativos • slot extra ${money.format(extraSlotPrice)}",
+                        color = CommercialMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "A cobrança é confirmada antes da ativação. Alterações de preço são controladas pelo painel administrativo.",
+                        color = CommercialMuted,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -866,13 +907,22 @@ private fun CampaignRow(campaign: LocalCampaign, money: NumberFormat) {
 private fun CommercialCampaignComposer(
     modifier: Modifier,
     balance: Double,
+    qualifiedViewPrice: Double,
+    minCampaignBudget: Double,
     onCreate: (LocalCampaign) -> Unit,
     onNeedBalance: () -> Unit,
 ) {
+    val safeViewPrice = qualifiedViewPrice.coerceAtLeast(0.001)
+    val safeMinBudget = minCampaignBudget.coerceAtLeast(1.0)
     var objective by rememberSaveable { mutableStateOf("Mais visualizações") }
-    var budget by rememberSaveable { mutableDoubleStateOf(10.0) }
+    var budget by rememberSaveable(safeMinBudget) { mutableDoubleStateOf(safeMinBudget) }
     var title by rememberSaveable { mutableStateOf("Minha campanha") }
-    val estimate = (budget / 0.02).roundToInt()
+    val estimate = (budget / safeViewPrice).roundToInt()
+    val budgetOptions = remember(safeMinBudget) {
+        listOf(safeMinBudget, safeMinBudget * 2.5, safeMinBudget * 5.0)
+            .map { kotlin.math.round(it * 100.0) / 100.0 }
+            .distinct()
+    }
     val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     LazyColumn(
@@ -918,7 +968,7 @@ private fun CommercialCampaignComposer(
         item { Text("Orçamento", fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp)) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(10.0, 25.0, 50.0).forEach { value ->
+                budgetOptions.forEach { value ->
                     val selected = budget == value
                     Surface(
                         modifier = Modifier.weight(1f).clickable { budget = value },
@@ -932,7 +982,7 @@ private fun CommercialCampaignComposer(
                         Column(Modifier.padding(12.dp)) {
                             Text(money.format(value), fontWeight = FontWeight.Black)
                             Text(
-                                "${(value / 0.02).roundToInt()} vis.",
+                                "${(value / safeViewPrice).roundToInt()} vis.",
                                 color = CommercialMuted,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -959,7 +1009,7 @@ private fun CommercialCampaignComposer(
                         color = Color.White,
                     )
                     Text(
-                        "Referência inicial: R$ 0,02 por visualização qualificada.",
+                        "Preço atual: ${money.format(safeViewPrice)} por visualização qualificada.",
                         color = CommercialMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )

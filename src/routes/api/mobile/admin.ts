@@ -25,6 +25,81 @@ async function authorize(request: Request) {
   return role?.role === "admin" ? { supabase, userId: userData.user.id } : null;
 }
 
+const MONETIZATION_DEFINITIONS = [
+  {
+    key: "premium_extra_slot_price",
+    label: "Slot extra VIP",
+    description: "Preço unitário de um slot adicional de produto.",
+    defaultValue: 4.90,
+    valueType: "currency",
+    min: 0.01,
+    max: 10000,
+  },
+  {
+    key: "vip_extra_search_price",
+    label: "Busca extra da IA VIP",
+    description: "Preço de cada busca adicional depois do limite do plano.",
+    defaultValue: 3.00,
+    valueType: "currency",
+    min: 0.01,
+    max: 10000,
+  },
+  {
+    key: "commercial_monthly_price",
+    label: "Conta comercial mensal",
+    description: "Mensalidade de acesso ao painel comercial.",
+    defaultValue: 19.90,
+    valueType: "currency",
+    min: 0,
+    max: 100000,
+  },
+  {
+    key: "commercial_base_slots",
+    label: "Slots incluídos na conta comercial",
+    description: "Quantidade de anúncios que a empresa pode manter ativos ao mesmo tempo.",
+    defaultValue: 3,
+    valueType: "integer",
+    min: 1,
+    max: 1000,
+  },
+  {
+    key: "commercial_extra_slot_price",
+    label: "Slot extra comercial",
+    description: "Preço mensal de cada slot adicional de anúncio.",
+    defaultValue: 4.90,
+    valueType: "currency",
+    min: 0.01,
+    max: 10000,
+  },
+  {
+    key: "commercial_qualified_view_price",
+    label: "Visualização qualificada de anúncio",
+    description: "Valor descontado do saldo da empresa por visualização qualificada.",
+    defaultValue: 0.02,
+    valueType: "currency",
+    min: 0.001,
+    max: 100,
+  },
+  {
+    key: "commercial_min_campaign_budget",
+    label: "Orçamento mínimo de campanha",
+    description: "Valor mínimo que uma empresa precisa reservar para iniciar uma campanha.",
+    defaultValue: 10.00,
+    valueType: "currency",
+    min: 1,
+    max: 1000000,
+  },
+] as const;
+
+const numericSettingValue = (value: unknown, fallback: number) => {
+  const raw =
+    typeof value === "object" && value !== null && "value" in value
+      ? (value as { value?: unknown }).value
+      : value;
+  const numberValue = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(numberValue) ? numberValue : fallback;
+};
+
 const adminPayloadSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("deactivate_video"), id: z.string().uuid() }),
   z.object({
@@ -54,6 +129,19 @@ const adminPayloadSchema = z.discriminatedUnion("action", [
     sortOrder: z.number().int().min(-10000).max(10000).optional(),
   }),
   z.object({ action: z.literal("delete_banner"), id: z.string().uuid() }),
+  z.object({
+    action: z.literal("update_plan_pricing"),
+    id: z.string().uuid(),
+    priceBrl: z.number().finite().min(0).max(1000000),
+    slots: z.number().int().min(0).max(10000),
+    durationDays: z.number().int().min(1).max(3650),
+    isActive: z.boolean(),
+  }),
+  z.object({
+    action: z.literal("update_monetization_setting"),
+    key: z.string().min(1).max(100),
+    numericValue: z.number().finite().min(0).max(1000000),
+  }),
 ]);
 
 type AdminPayload = z.infer<typeof adminPayloadSchema>;
@@ -71,14 +159,25 @@ export const Route = createFileRoute("/api/mobile/admin")({
         const auth = await authorize(request);
         if (!auth) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const [products, videos, profiles, banners, notifications, lives] = await Promise.all([
+        const [products, videos, profiles, banners, notifications, lives, plans, pricingRows] = await Promise.all([
           supabaseAdmin.from("products").select("id", { count: "exact", head: true }),
           supabaseAdmin.from("social_videos").select("id", { count: "exact", head: true }).eq("is_active", true),
           supabaseAdmin.from("profiles").select("id,display_name,avatar_url,created_at").order("created_at", { ascending: false }).limit(100),
           supabaseAdmin.from("banners").select("id,type,title,subtitle,media_url,link_url,is_active,sort_order").order("sort_order", { ascending: true }).limit(100),
           supabaseAdmin.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
           supabaseAdmin.from("lives").select("id", { count: "exact", head: true }).eq("is_live", true),
+          supabaseAdmin
+            .from("subscription_plans")
+            .select("id,code,name,price_brl,slots,tier,duration_days,is_active,benefits")
+            .order("tier", { ascending: true }),
+          supabaseAdmin
+            .from("site_settings")
+            .select("key,value")
+            .in("key", MONETIZATION_DEFINITIONS.map((item) => item.key)),
         ]);
+        const pricingMap = new Map(
+          (pricingRows.data || []).map((row: any) => [String(row.key), row.value]),
+        );
         return Response.json({
           ok: true,
           stats: {
@@ -90,6 +189,14 @@ export const Route = createFileRoute("/api/mobile/admin")({
           },
           users: profiles.data || [],
           banners: banners.data || [],
+          plans: plans.data || [],
+          monetization: MONETIZATION_DEFINITIONS.map((definition) => ({
+            key: definition.key,
+            label: definition.label,
+            description: definition.description,
+            value: numericSettingValue(pricingMap.get(definition.key), definition.defaultValue),
+            valueType: definition.valueType,
+          })),
         });
       },
       POST: async ({ request }) => {
@@ -192,6 +299,40 @@ export const Route = createFileRoute("/api/mobile/admin")({
             if (error) throw error;
           } else if (payload.action === "delete_banner" && payload.id) {
             const { error } = await supabaseAdmin.from("banners").delete().eq("id", payload.id);
+            if (error) throw error;
+          } else if (payload.action === "update_plan_pricing") {
+            const { error } = await supabaseAdmin
+              .from("subscription_plans")
+              .update({
+                price_brl: payload.priceBrl,
+                slots: payload.slots,
+                duration_days: payload.durationDays,
+                is_active: payload.isActive,
+              })
+              .eq("id", payload.id);
+            if (error) throw error;
+          } else if (payload.action === "update_monetization_setting") {
+            const definition = MONETIZATION_DEFINITIONS.find(
+              (item) => item.key === payload.key,
+            );
+            if (!definition) {
+              return Response.json({ ok: false, error: "unknown_monetization_key" }, { status: 400 });
+            }
+            let nextValue = payload.numericValue;
+            if (definition.valueType === "integer") nextValue = Math.round(nextValue);
+            if (nextValue < definition.min || nextValue > definition.max) {
+              return Response.json({ ok: false, error: "monetization_value_out_of_range" }, { status: 400 });
+            }
+            const { error } = await supabaseAdmin
+              .from("site_settings")
+              .upsert(
+                {
+                  key: definition.key,
+                  value: nextValue,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: "key" },
+              );
             if (error) throw error;
           } else {
             return Response.json({ ok: false, error: "unknown_action" }, { status: 400 });

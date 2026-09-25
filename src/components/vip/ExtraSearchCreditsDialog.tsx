@@ -10,7 +10,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
-const UNIT_PRICE = 3;
+const DEFAULT_UNIT_PRICE = 3;
 const brl = (value: number) =>
   `R$ ${Number(value || 0).toFixed(2).replace(".", ",")}`;
 
@@ -24,24 +24,28 @@ export function ExtraSearchCreditsDialog({
   const { user } = useAuth();
   const [quantity, setQuantity] = useState(1);
   const [balance, setBalance] = useState<number | null>(null);
+  const [unitPrice, setUnitPrice] = useState(DEFAULT_UNIT_PRICE);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!open || !user) return;
 
     void (async () => {
-      const { data, error } = await supabase.rpc(
-        "get_my_extra_search_credits" as any,
-      );
-      if (error) {
-        setBalance(null);
-        return;
-      }
-      setBalance(Number(data ?? 0));
+      const [credits, pricing] = await Promise.all([
+        supabase.rpc("get_my_extra_search_credits" as any),
+        supabase
+          .from("site_settings")
+          .select("value")
+          .eq("key", "vip_extra_search_price")
+          .maybeSingle(),
+      ]);
+      setBalance(credits.error ? null : Number(credits.data ?? 0));
+      const configured = Number((pricing.data as any)?.value ?? DEFAULT_UNIT_PRICE);
+      setUnitPrice(Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_UNIT_PRICE);
     })();
   }, [open, user?.id]);
 
-  const total = quantity * UNIT_PRICE;
+  const total = quantity * unitPrice;
 
   const confirmPurchase = async () => {
     if (!user) {
@@ -59,7 +63,7 @@ export function ExtraSearchCreditsDialog({
 
       const request = Array.isArray(data) ? data[0] : data;
       const requestId = String((request as any)?.id || "");
-      const serverUnitPrice = Number((request as any)?.unit_price_brl ?? UNIT_PRICE);
+      const serverUnitPrice = Number((request as any)?.unit_price_brl ?? unitPrice);
       const serverTotal = Number((request as any)?.total_brl ?? total);
 
       const { data: setting } = await supabase
@@ -112,7 +116,7 @@ export function ExtraSearchCreditsDialog({
                 Comprar buscas extras
               </DialogTitle>
               <DialogDescription className="text-xs text-white/85">
-                1 busca extra = {brl(UNIT_PRICE)}
+                1 busca extra = {brl(unitPrice)}
               </DialogDescription>
             </div>
           </div>
@@ -152,7 +156,7 @@ export function ExtraSearchCreditsDialog({
           <div className="space-y-1 rounded-2xl border border-border bg-muted/40 p-4">
             <div className="flex items-center justify-between text-sm text-muted-foreground">
               <span>Valor unitário</span>
-              <span className="font-semibold text-foreground">{brl(UNIT_PRICE)}</span>
+              <span className="font-semibold text-foreground">{brl(unitPrice)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold text-foreground">Total</span>

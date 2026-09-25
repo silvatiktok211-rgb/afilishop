@@ -228,6 +228,12 @@ workflows:
           grep -q 'Solicitação enviada!' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'Painel comercial' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
           grep -q 'Criar campanha' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'commercialQualifiedViewPriceBrl' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          grep -q 'Preços e monetização' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'update_plan_pricing' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          grep -q 'update_monetization_setting' ../../src/routes/api/mobile/admin.ts
+          grep -q 'vip_extra_search_price' ../../src/components/vip/ExtraSearchCreditsDialog.tsx
+          test -f ../../supabase/migrations/20260924211500_centralize_monetization_pricing.sql
           test -s app/src/main/assets/promotion/promotion_header.webp
           test -f app/src/main/java/com/afilishop/app/notifications/VideoUploadNotificationManager.kt
           grep -q 'R2_BRIDGE_BASE_URL' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt

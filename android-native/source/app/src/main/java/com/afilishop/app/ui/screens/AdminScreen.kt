@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,9 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
+import com.afilishop.app.model.AdminMonetizationSetting
+import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.ui.AfiliShopViewModel
 
 private const val MAX_BANNER_BYTES = 50L * 1024L * 1024L
@@ -225,6 +229,92 @@ fun AdminScreen(
                         "Lives ativas: ${admin?.stats?.activeLives ?: 0}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            item {
+                Text(
+                    "Preços e monetização",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                )
+                Text(
+                    "Controle os valores cobrados pelo AfiliShop sem precisar alterar o APK.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.MonetizationOn, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Central de receita", fontWeight = FontWeight.Black)
+                        Text(
+                            "Planos VIP, extras e preços da conta comercial usam estes valores. " +
+                                "O preço cobrado pela assinatura dentro do Google Play também precisa ser alterado no Play Console.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (admin?.plans.isNullOrEmpty()) {
+                item {
+                    Text(
+                        "Os planos ainda não foram retornados pelo backend administrativo.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                items(admin?.plans.orEmpty(), key = { "plan-${it.id}" }) { plan ->
+                    AdminPlanPricingCard(
+                        plan = plan,
+                        saving = state.isAdminPricingSaving,
+                        onSave = viewModel::adminUpdatePlanPricing,
+                    )
+                }
+            }
+
+            if (admin?.monetization.isNullOrEmpty()) {
+                item {
+                    Text(
+                        "Os preços extras ainda não foram retornados pelo backend.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                items(admin?.monetization.orEmpty(), key = { "price-${it.key}" }) { setting ->
+                    AdminMonetizationCard(
+                        setting = setting,
+                        saving = state.isAdminPricingSaving,
+                        onSave = viewModel::adminUpdateMonetizationSetting,
+                    )
+                }
+            }
+
+            state.adminPricingMessage?.let { message ->
+                item {
+                    Text(
+                        message,
+                        color = if (message.contains("não", ignoreCase = true) ||
+                            message.contains("revise", ignoreCase = true) ||
+                            message.contains("inválido", ignoreCase = true)
+                        ) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
 
             item {
@@ -521,3 +611,151 @@ fun AdminScreen(
         }
     }
 }
+
+@Composable
+private fun AdminPlanPricingCard(
+    plan: SubscriptionPlan,
+    saving: Boolean,
+    onSave: (String, Double, Int, Int, Boolean) -> Unit,
+) {
+    var price by remember(plan.id, plan.priceBrl) {
+        mutableStateOf(String.format(Locale.US, "%.2f", plan.priceBrl))
+    }
+    var slots by remember(plan.id, plan.slots) { mutableStateOf(plan.slots.toString()) }
+    var days by remember(plan.id, plan.durationDays) {
+        mutableStateOf((plan.durationDays ?: 30).toString())
+    }
+    var active by remember(plan.id, plan.isActive) { mutableStateOf(plan.isActive) }
+    var localError by remember(plan.id) { mutableStateOf<String?>(null) }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(plan.name, fontWeight = FontWeight.Black)
+                    Text(
+                        "Plano ${plan.code} • tier ${plan.tier}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = active, onCheckedChange = { active = it })
+            }
+            OutlinedTextField(
+                value = price,
+                onValueChange = { price = adminDecimalInput(it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Preço do plano (R$)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = slots,
+                    onValueChange = { slots = it.filter(Char::isDigit).take(5) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Slots") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = days,
+                    onValueChange = { days = it.filter(Char::isDigit).take(4) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Dias") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                )
+            }
+            localError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = {
+                    val priceValue = parseAdminDecimal(price)
+                    val slotsValue = slots.toIntOrNull()
+                    val daysValue = days.toIntOrNull()
+                    if (priceValue == null || priceValue < 0.0 ||
+                        slotsValue == null || slotsValue < 0 ||
+                        daysValue == null || daysValue < 1
+                    ) {
+                        localError = "Revise preço, slots e duração."
+                    } else {
+                        localError = null
+                        onSave(plan.id, priceValue, slotsValue, daysValue, active)
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (saving) "Salvando…" else "Salvar plano")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMonetizationCard(
+    setting: AdminMonetizationSetting,
+    saving: Boolean,
+    onSave: (String, Double) -> Unit,
+) {
+    val integerValue = setting.valueType == "integer"
+    var value by remember(setting.key, setting.value) {
+        mutableStateOf(
+            if (integerValue) setting.value.toInt().toString()
+            else String.format(Locale.US, "%.2f", setting.value),
+        )
+    }
+    var localError by remember(setting.key) { mutableStateOf<String?>(null) }
+
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(setting.label, fontWeight = FontWeight.Bold)
+            setting.description?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            OutlinedTextField(
+                value = value,
+                onValueChange = {
+                    value = if (integerValue) it.filter(Char::isDigit).take(7) else adminDecimalInput(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (integerValue) "Quantidade" else "Valor (R$)") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (integerValue) KeyboardType.Number else KeyboardType.Decimal,
+                ),
+                singleLine = true,
+            )
+            localError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(
+                onClick = {
+                    val parsed = if (integerValue) value.toIntOrNull()?.toDouble() else parseAdminDecimal(value)
+                    if (parsed == null || parsed < 0.0) {
+                        localError = "Informe um valor válido."
+                    } else {
+                        localError = null
+                        onSave(setting.key, parsed)
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (saving) "Salvando…" else "Atualizar valor")
+            }
+        }
+    }
+}
+
+private fun adminDecimalInput(raw: String): String =
+    raw.filter { it.isDigit() || it == ',' || it == '.' }.take(12)
+
+private fun parseAdminDecimal(raw: String): Double? =
+    raw.trim().replace(',', '.').toDoubleOrNull()
+

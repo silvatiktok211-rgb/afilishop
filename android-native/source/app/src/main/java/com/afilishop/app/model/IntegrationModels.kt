@@ -366,12 +366,23 @@ data class AdminBanner(
 )
 
 @Serializable
+data class AdminMonetizationSetting(
+    val key: String,
+    val label: String,
+    val description: String? = null,
+    val value: Double = 0.0,
+    val valueType: String = "currency",
+)
+
+@Serializable
 data class AdminResponse(
     val ok: Boolean = false,
     val error: String? = null,
     val stats: AdminStats? = null,
     val users: List<AdminUser> = emptyList(),
-    val banners: List<AdminBanner> = emptyList()
+    val banners: List<AdminBanner> = emptyList(),
+    val plans: List<SubscriptionPlan> = emptyList(),
+    val monetization: List<AdminMonetizationSetting> = emptyList(),
 )
 
 @Serializable
@@ -386,7 +397,12 @@ data class AdminActionRequest(
     val mediaUrl: String? = null,
     val linkUrl: String? = null,
     val isActive: Boolean? = null,
-    val sortOrder: Int? = null
+    val sortOrder: Int? = null,
+    val priceBrl: Double? = null,
+    val slots: Int? = null,
+    val durationDays: Int? = null,
+    val key: String? = null,
+    val numericValue: Double? = null,
 )
 
 @Serializable

@@ -121,6 +121,8 @@ data class AfiliShopUiState(
     val isAdminBannerUploading: Boolean = false,
     val isAdminBannerSaving: Boolean = false,
     val adminBannerMessage: String? = null,
+    val isAdminPricingSaving: Boolean = false,
+    val adminPricingMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
     val moderationMessage: String? = null,
@@ -1350,6 +1352,86 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     }
                 }
         }
+    }
+
+    fun adminUpdatePlanPricing(
+        planId: String,
+        priceBrl: Double,
+        slots: Int,
+        durationDays: Int,
+        isActive: Boolean,
+    ) {
+        if (!_uiState.value.isAdmin || planId.isBlank()) return
+        if (priceBrl < 0.0 || slots < 0 || durationDays < 1) {
+            _uiState.update { it.copy(adminPricingMessage = "Revise os valores do plano antes de salvar.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isAdminPricingSaving = true, adminPricingMessage = "Salvando plano…")
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "update_plan_pricing",
+                    id = planId,
+                    priceBrl = priceBrl,
+                    slots = slots,
+                    durationDays = durationDays,
+                    isActive = isActive,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(isAdminPricingSaving = false, adminPricingMessage = "Plano atualizado.")
+                }
+                loadAdminData()
+                loadPlans()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isAdminPricingSaving = false,
+                        adminPricingMessage = error.message ?: "Não foi possível atualizar o plano.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun adminUpdateMonetizationSetting(key: String, value: Double) {
+        if (!_uiState.value.isAdmin || key.isBlank()) return
+        if (!value.isFinite() || value < 0.0) {
+            _uiState.update { it.copy(adminPricingMessage = "Informe um valor válido.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isAdminPricingSaving = true, adminPricingMessage = "Salvando preço…")
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = "update_monetization_setting",
+                    key = key,
+                    numericValue = value,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(isAdminPricingSaving = false, adminPricingMessage = "Valor atualizado.")
+                }
+                loadAdminData()
+                refresh()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isAdminPricingSaving = false,
+                        adminPricingMessage = error.message ?: "Não foi possível atualizar o valor.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAdminPricingMessage() {
+        _uiState.update { it.copy(adminPricingMessage = null) }
     }
 
     fun clearAdminBannerMessage() {

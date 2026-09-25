@@ -162,6 +162,13 @@ data class SitePresentation(
     val systemAlertMessage: String? = null,
     val welcomeTitle: String? = null,
     val welcomeSubtitle: String? = null,
+    val premiumExtraSlotPriceBrl: Double = 4.90,
+    val vipExtraSearchPriceBrl: Double = 3.00,
+    val commercialMonthlyPriceBrl: Double = 19.90,
+    val commercialBaseSlots: Int = 3,
+    val commercialExtraSlotPriceBrl: Double = 4.90,
+    val commercialQualifiedViewPriceBrl: Double = 0.02,
+    val commercialMinCampaignBudgetBrl: Double = 10.00,
 )
 
 data class ProductBoost(

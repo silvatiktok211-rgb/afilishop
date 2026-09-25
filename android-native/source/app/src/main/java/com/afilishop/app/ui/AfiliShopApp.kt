@@ -465,6 +465,7 @@ fun AfiliShopApp(
                         CommercialAccountScreen(
                             userId = state.user?.id.orEmpty(),
                             padding = padding,
+                            pricing = state.home.presentation,
                             onBack = { navController.popBackStack() },
                         )
                     }

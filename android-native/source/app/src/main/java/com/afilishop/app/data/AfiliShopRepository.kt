@@ -91,6 +91,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -1585,6 +1586,20 @@ class AfiliShopRepository(context: Context) {
             systemAlertMessage = alert.stringFrom("message", "text", "description", "content"),
             welcomeTitle = welcome.stringFrom("title", "heading", "message"),
             welcomeSubtitle = welcome.stringFrom("subtitle", "description", "text"),
+            premiumExtraSlotPriceBrl = site["premium_extra_slot_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 4.90,
+            vipExtraSearchPriceBrl = site["vip_extra_search_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 3.00,
+            commercialMonthlyPriceBrl = site["commercial_monthly_price"].doubleFrom()
+                ?.coerceIn(0.0, 100000.0) ?: 19.90,
+            commercialBaseSlots = site["commercial_base_slots"].intFrom()
+                ?.coerceIn(1, 1000) ?: 3,
+            commercialExtraSlotPriceBrl = site["commercial_extra_slot_price"].doubleFrom()
+                ?.coerceIn(0.01, 10000.0) ?: 4.90,
+            commercialQualifiedViewPriceBrl = site["commercial_qualified_view_price"].doubleFrom()
+                ?.coerceIn(0.001, 100.0) ?: 0.02,
+            commercialMinCampaignBudgetBrl = site["commercial_min_campaign_budget"].doubleFrom()
+                ?.coerceIn(1.0, 1000000.0) ?: 10.00,
         )
     }
 
@@ -1660,6 +1675,17 @@ class AfiliShopRepository(context: Context) {
         if (value is JsonPrimitive) return value.intOrNull ?: value.contentOrNull?.toIntOrNull()
         val objectValue = value as? JsonObject ?: return null
         return keys.firstNotNullOfOrNull { key -> objectValue[key]?.intFrom() }
+    }
+
+    private fun JsonElement?.doubleFrom(vararg keys: String): Double? {
+        val value = this ?: return null
+        if (value is JsonPrimitive) {
+            return value.doubleOrNull ?: value.contentOrNull
+                ?.replace(',', '.')
+                ?.toDoubleOrNull()
+        }
+        val objectValue = value as? JsonObject ?: return null
+        return keys.firstNotNullOfOrNull { key -> objectValue[key]?.doubleFrom() }
     }
 
     private fun JsonElement.asString(): String? =
