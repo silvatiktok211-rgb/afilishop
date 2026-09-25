@@ -370,6 +370,7 @@ workflows:
           grep -q 'aspectRatio(4f / 5f)' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'ProfileLoadingCard' app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           grep -q 'hasCachedProfileContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
+          grep -q 'A indisponibilidade do backend não pode prender o usuário no splash' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'snapshotCache' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
           grep -q 'coroutineScope' app/src/main/java/com/afilishop/app/data/AccountSettingsRepository.kt
           grep -q 'Atualizando preferências em segundo plano' app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt

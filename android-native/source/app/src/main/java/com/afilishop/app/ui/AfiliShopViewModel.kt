@@ -203,6 +203,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 startupRefresh = true,
             )
         }
+
+        // A indisponibilidade do backend não pode prender o usuário no splash.
+        // A Home continua sincronizando em segundo plano e Room/snapshot seguem
+        // sendo usados quando existirem. Depois de um curto limite, abrimos o
+        // shell nativo para permitir navegação e novas tentativas.
+        viewModelScope.launch {
+            delay(3_500L)
+            if (!_startupReady.value && startupGate.sessionResolved) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        usingOfflineData = !hasUsableStartupHome(it.home),
+                    )
+                }
+                _startupError.value = null
+                _startupProgress.value = 100
+                _startupReady.value = true
+            }
+        }
     }
 
     private fun hasUsableStartupHome(home: HomePayload): Boolean =
