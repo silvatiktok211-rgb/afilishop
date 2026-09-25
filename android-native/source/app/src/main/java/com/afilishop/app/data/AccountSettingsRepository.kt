@@ -15,6 +15,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
@@ -388,20 +389,24 @@ class AccountSettingsRepository(context: Context) {
         header("Content-Type", "application/json")
     }
 
+    private suspend fun getTableResponse(
+        table: String,
+        token: String,
+        params: Map<String, String>,
+    ): HttpResponse = client.get("$supabaseUrl/rest/v1/$table") {
+        commonHeaders(token)
+        params.forEach { (key, value) -> url.parameters.append(key, value) }
+    }
+
     private suspend inline fun <reified T> getTable(
         table: String,
         token: String,
         params: Map<String, String>,
     ): List<T> {
-        suspend fun fetch(accessToken: String) = client.get("$supabaseUrl/rest/v1/$table") {
-            commonHeaders(accessToken)
-            params.forEach { (key, value) -> url.parameters.append(key, value) }
-        }
-
-        var response = fetch(token)
+        var response = getTableResponse(table, token, params)
         if (response.status.value == 401) {
             refreshStoredSession(token)?.let { refreshed ->
-                response = fetch(refreshed.accessToken)
+                response = getTableResponse(table, refreshed.accessToken, params)
             }
         }
 
