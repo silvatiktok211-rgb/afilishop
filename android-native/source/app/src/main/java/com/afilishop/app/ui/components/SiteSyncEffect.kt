@@ -38,6 +38,7 @@ fun SiteSyncEffect(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
     val restoredUserId = state.user?.id
     var foreground by remember(lifecycleOwner) {
         mutableStateOf(
@@ -45,6 +46,16 @@ fun SiteSyncEffect(
         )
     }
     var backgroundStartedAt by remember(lifecycleOwner) { mutableStateOf(0L) }
+
+    // Assim que o splash libera a interface, faça uma reconciliação imediata.
+    // Se o carregamento inicial falhou ou demorou, esta segunda chance acontece
+    // em segundos — não apenas no intervalo periódico de 5 minutos.
+    LaunchedEffect(startupReady, foreground, viewModel) {
+        if (startupReady && foreground) {
+            delay(1_200L)
+            viewModel.syncWithSite()
+        }
+    }
 
     // Existing account first: once the encrypted local session restores the same user.id,
     // begin loading profile, VIP/admin, conversations and the rest of the private state.
