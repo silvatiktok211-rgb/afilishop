@@ -59,6 +59,57 @@ workflows:
             echo "API_BASE_URL=$API_BASE_URL"
           } >> "$CM_ENV"
 
+      - name: Preparar snapshot de segurança conhecido
+        script: |
+          set -euo pipefail
+          FALLBACK_APK="/tmp/afilishop-known-good.apk"
+          FALLBACK_JSON="app/src/main/assets/afilishop_bootstrap.fallback.json"
+          rm -f "$FALLBACK_APK" "$FALLBACK_JSON"
+          mkdir -p app/src/main/assets
+
+          # Snapshot extraído de um APK nativo já validado/publicado. Ele só é usado
+          # quando o runner do Codemagic não consegue resolver o domínio do Supabase.
+          RELEASE_URL="https://github.com/silvatiktok211-rgb/afilishop/releases/download/android-native-v1.4.10/AfiliShop-Final-v1.4.10.apk"
+          if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180               "$RELEASE_URL" -o "$FALLBACK_APK"; then
+            python3 - <<'PY'
+          import json
+          import pathlib
+          import zipfile
+
+          apk = pathlib.Path("/tmp/afilishop-known-good.apk")
+          target = pathlib.Path("app/src/main/assets/afilishop_bootstrap.fallback.json")
+          with zipfile.ZipFile(apk) as archive:
+              raw = archive.read("assets/afilishop_bootstrap.json")
+          data = json.loads(raw)
+          required = {
+              "products": 300,
+              "categories": 20,
+              "banners": 1,
+              "premiumProducts": 10,
+              "videos": 1,
+              "profiles": 1,
+              "plans": 1,
+              "planFeatures": 1,
+          }
+          for key, minimum in required.items():
+              value = data.get(key)
+              if not isinstance(value, list) or len(value) < minimum:
+                  raise SystemExit(f"Snapshot conhecido inválido: {key}={len(value) if isinstance(value, list) else 'ausente'}")
+          if any(not str(v.get("video_url") or "").strip() for v in data["videos"]):
+              raise SystemExit("Snapshot conhecido contém vídeo sem URL")
+          target.write_bytes(raw)
+          print(
+              "Snapshot de segurança pronto:",
+              len(data["products"]), "produtos,",
+              len(data["videos"]), "vídeos,",
+              len(data["profiles"]), "perfis",
+          )
+          PY
+          else
+            echo "AVISO: release de fallback não pôde ser baixada; o build ainda tentará o backend ao vivo." >&2
+          fi
+          rm -f "$FALLBACK_APK"
+
       - name: Preparar conteúdo inicial sincronizado do APK
         script: |
           set -euo pipefail
@@ -76,6 +127,35 @@ workflows:
 
           base = os.environ["SUPABASE_URL"].rstrip("/")
           key = os.environ["SUPABASE_ANON_KEY"]
+          fallback_path = pathlib.Path("app/src/main/assets/afilishop_bootstrap.fallback.json")
+          fallback_snapshot = {}
+          if fallback_path.is_file():
+              try:
+                  fallback_snapshot = json.loads(fallback_path.read_text(encoding="utf-8"))
+              except Exception:
+                  fallback_snapshot = {}
+
+          fallback_keys = {
+              "products": "products",
+              "categories": "categories",
+              "banners": "banners",
+              "social_videos": "videos",
+              "profiles_public": "profiles",
+              "ml_products": "premiumProducts",
+              "subscription_plans": "plans",
+              "plan_features": "planFeatures",
+              "site_settings": "siteSettings",
+              "content_settings": "contentSettings",
+          }
+
+          def fallback_rows(table, allow_empty):
+              key_name = fallback_keys.get(table)
+              data = fallback_snapshot.get(key_name, []) if key_name else []
+              if isinstance(data, list) and (allow_empty or data):
+                  print(f"{table}: usando snapshot conhecido porque o backend do runner está indisponível", flush=True)
+                  return data
+              return None
+
           backend_host = urllib.parse.urlparse(base).hostname
           if not backend_host:
               raise RuntimeError("SUPABASE_URL sem hostname válido")
@@ -195,11 +275,14 @@ workflows:
                       last_error = error
                       if error.code < 500 or attempt == max_attempts:
                           raise
-                  except (urllib.error.URLError, TimeoutError, OSError) as error:
+                  except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as error:
                       last_error = error
                       if attempt == max_attempts:
+                          fallback = fallback_rows(table, allow_empty)
+                          if fallback is not None:
+                              return fallback
                           raise RuntimeError(
-                              f"{table}: backend indisponível após {max_attempts} tentativas; "
+                              f"{table}: backend indisponível após {max_attempts} tentativas e sem snapshot conhecido válido; "
                               "build cancelado para não gerar APK vazio"
                           ) from error
 
@@ -291,6 +374,7 @@ workflows:
           )
           if target.stat().st_size <= 32:
               raise RuntimeError("Snapshot inicial inválido ou vazio")
+          fallback_path.unlink(missing_ok=True)
 
           print(
               "Snapshot sincronizado:",
