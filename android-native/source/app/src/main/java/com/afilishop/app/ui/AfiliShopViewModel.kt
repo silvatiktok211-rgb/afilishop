@@ -254,6 +254,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    private fun finishStartupWithoutHome() {
+        if (_startupReady.value || startupFinishing) return
+        startupFinishing = true
+        viewModelScope.launch {
+            advanceStartupProgress(90)
+            val elapsed = SystemClock.elapsedRealtime() - startupStartedAt
+            val remainingMinimum = (600L - elapsed).coerceAtLeast(0L)
+            if (remainingMinimum > 0L) delay(remainingMinimum)
+            _startupProgress.value = 100
+            delay(90)
+            _startupReady.value = true
+            _startupError.value = null
+            startupFinishing = false
+        }
+    }
+
     fun onStartupHomePresented(home: HomePayload) {
         if (_startupReady.value) return
         updateStartupHome()
@@ -402,7 +418,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     updateStartupHome()
                 }
 
-                val homeResult = withTimeoutOrNull(20_000L) {
+                val startupHomeTimeout = if (startupRefresh && !_startupReady.value) 8_000L else 20_000L
+                val homeResult = withTimeoutOrNull(startupHomeTimeout) {
                     repository.loadHomeResult(forceRefresh = forceRefresh)
                 }
                 if (homeResult != null) {
@@ -423,7 +440,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 if (generation == homeRefreshGeneration) {
                     updateStartupHome()
                     if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
-                        _startupError.value = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
+                        _startupError.value = "Não foi possível carregar a Home. Abrindo o app para você tentar novamente."
+                        if (startupRefresh && !_startupReady.value) {
+                            finishStartupWithoutHome()
+                        }
                     }
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
