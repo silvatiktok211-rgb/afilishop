@@ -463,6 +463,7 @@ fun AfiliShopApp(
                         }
                     } else {
                         CommercialAccountScreen(
+                            viewModel = viewModel,
                             userId = state.user?.id.orEmpty(),
                             padding = padding,
                             pricing = state.home.presentation,

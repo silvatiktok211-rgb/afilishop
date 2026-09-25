@@ -25,6 +25,7 @@ import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
@@ -113,6 +114,9 @@ data class AfiliShopUiState(
     val isUploading: Boolean = false,
     val uploadProgress: Int = 0,
     val billingMessage: String? = null,
+    val commercialAccount: CommercialAccountApplication? = null,
+    val isCommercialAccountLoading: Boolean = false,
+    val commercialAccountMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
     val adminData: AdminResponse? = null,
@@ -1646,6 +1650,136 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 loadAccountData()
                 acknowledge()
             }.onFailure { error -> _uiState.update { it.copy(billingMessage = error.message ?: "Não foi possível ativar o plano.") } }
+        }
+    }
+
+    fun loadCommercialAccount() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCommercialAccountLoading = true) }
+            val account = repository.loadCommercialAccount(userId)
+            _uiState.update {
+                it.copy(
+                    commercialAccount = account,
+                    isCommercialAccountLoading = false,
+                )
+            }
+        }
+    }
+
+    fun submitCommercialAccount(
+        accountType: String,
+        companyName: String,
+        cnpj: String?,
+        website: String?,
+        segment: String,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialAccountLoading = true,
+                    commercialAccountMessage = "Enviando solicitação para análise…",
+                )
+            }
+            repository.submitCommercialAccount(
+                accountType = accountType,
+                companyName = companyName,
+                cnpj = cnpj,
+                website = website,
+                segment = segment,
+            ).onSuccess { account ->
+                _uiState.update {
+                    it.copy(
+                        commercialAccount = account,
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = "Solicitação enviada para o painel administrativo.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível enviar a solicitação.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun activateCommercialPlayBilling(
+        sku: String,
+        purchaseToken: String,
+        acknowledge: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCommercialAccountLoading = true,
+                    commercialAccountMessage = "Validando assinatura comercial com o Google Play…",
+                )
+            }
+            repository.activateCommercialPlayBilling(sku, purchaseToken).onSuccess {
+                acknowledge()
+                val userId = _uiState.value.user?.id
+                val account = userId?.let { repository.loadCommercialAccount(it) }
+                _uiState.update {
+                    it.copy(
+                        commercialAccount = account ?: it.commercialAccount,
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = "Conta comercial ativada com sucesso.",
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isCommercialAccountLoading = false,
+                        commercialAccountMessage = error.message ?: "Não foi possível ativar a assinatura comercial.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun adminReviewCommercialAccount(
+        userId: String,
+        approve: Boolean,
+        reviewNote: String? = null,
+    ) {
+        if (!_uiState.value.isAdmin || userId.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    commercialAccountMessage = if (approve) {
+                        "Aprovando conta comercial…"
+                    } else {
+                        "Rejeitando solicitação…"
+                    },
+                )
+            }
+            repository.adminAction(
+                AdminActionRequest(
+                    action = if (approve) "approve_commercial_account" else "reject_commercial_account",
+                    userId = userId,
+                    reviewNote = reviewNote,
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        commercialAccountMessage = if (approve) {
+                            "Conta aprovada. O usuário agora deve concluir o pagamento pela Google Play."
+                        } else {
+                            "Solicitação rejeitada.",
+                        },
+                    )
+                }
+                loadAdminData()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        commercialAccountMessage = error.message ?: "Não foi possível revisar a solicitação.",
+                    )
+                }
+            }
         }
     }
 

@@ -375,6 +375,25 @@ data class AdminMonetizationSetting(
 )
 
 @Serializable
+data class CommercialAccountApplication(
+    @SerialName("user_id") val userId: String,
+    @SerialName("account_type") val accountType: String = "Empresa / Loja",
+    @SerialName("company_name") val companyName: String,
+    val cnpj: String? = null,
+    val website: String? = null,
+    val segment: String? = null,
+    val status: String = "pending",
+    @SerialName("billing_status") val billingStatus: String = "inactive",
+    @SerialName("billing_expires_at") val billingExpiresAt: String? = null,
+    @SerialName("billing_provider") val billingProvider: String? = null,
+    @SerialName("review_note") val reviewNote: String? = null,
+    @SerialName("approved_at") val approvedAt: String? = null,
+    @SerialName("approved_by") val approvedBy: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
 data class AdminResponse(
     val ok: Boolean = false,
     val error: String? = null,
@@ -383,6 +402,7 @@ data class AdminResponse(
     val banners: List<AdminBanner> = emptyList(),
     val plans: List<SubscriptionPlan> = emptyList(),
     val monetization: List<AdminMonetizationSetting> = emptyList(),
+    val commercialAccounts: List<CommercialAccountApplication> = emptyList(),
 )
 
 @Serializable
@@ -403,6 +423,7 @@ data class AdminActionRequest(
     val durationDays: Int? = null,
     val key: String? = null,
     val numericValue: Double? = null,
+    val reviewNote: String? = null,
 )
 
 @Serializable

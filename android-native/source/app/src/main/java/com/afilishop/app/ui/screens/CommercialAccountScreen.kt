@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +61,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -77,7 +79,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.afilishop.app.data.PlayBillingManager
+import com.afilishop.app.data.PlayBillingSkus
 import com.afilishop.app.model.SitePresentation
+import com.afilishop.app.ui.AfiliShopViewModel
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -188,17 +194,37 @@ private class CommercialAccountStore(context: Context, userId: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommercialAccountScreen(
+    viewModel: AfiliShopViewModel,
     userId: String,
     padding: PaddingValues,
     pricing: SitePresentation,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val store = remember(userId) { CommercialAccountStore(context, userId) }
     val snackbar = remember { SnackbarHostState() }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var status by remember(userId) { mutableStateOf(store.status()) }
     var application by remember(userId) { mutableStateOf(store.application()) }
+    var playPrice by remember { mutableStateOf<String?>(null) }
+    var playProductAvailable by remember { mutableStateOf(false) }
+
+    val billingManager = remember {
+        PlayBillingManager(context) { sku, purchaseToken, acknowledge ->
+            if (sku == PlayBillingSkus.COMMERCIAL_MONTHLY) {
+                viewModel.activateCommercialPlayBilling(sku, purchaseToken, acknowledge)
+            }
+        }
+    }
+
+    DisposableEffect(billingManager) {
+        onDispose { billingManager.close() }
+    }
+
+    LaunchedEffect(userId) {
+        viewModel.loadCommercialAccount()
+    }
     var page by rememberSaveable(userId) {
         mutableStateOf(
             when (status) {
@@ -272,21 +298,49 @@ fun CommercialAccountScreen(
                 CommercialPage.FORM -> CommercialApplicationForm(
                     modifier = Modifier.padding(inner),
                     initial = application,
+                    submitting = state.isCommercialAccountLoading,
+                    message = state.commercialAccountMessage,
                     onSubmit = { submitted ->
                         application = submitted
-                        store.submit(submitted)
-                        status = CommercialStatus.PENDING
-                        page = CommercialPage.PENDING
+                        viewModel.submitCommercialAccount(
+                            accountType = submitted.accountType,
+                            companyName = submitted.companyName,
+                            cnpj = submitted.cnpj,
+                            website = submitted.website,
+                            segment = submitted.segment,
+                        )
                     },
                 )
                 CommercialPage.PENDING -> CommercialPending(
                     modifier = Modifier.padding(inner),
                     application = application,
+                    refreshing = state.isCommercialAccountLoading,
+                    onRefresh = viewModel::loadCommercialAccount,
                     onDone = onBack,
                 )
                 CommercialPage.APPROVED -> CommercialApproved(
                     modifier = Modifier.padding(inner),
-                    onDashboard = { page = CommercialPage.DASHBOARD },
+                    monthlyPrice = pricing.commercialMonthlyPriceBrl,
+                    playPrice = playPrice,
+                    playAvailable = playProductAvailable,
+                    loading = state.isCommercialAccountLoading,
+                    message = state.commercialAccountMessage,
+                    onPay = {
+                        val activity = context as? Activity
+                        if (activity == null) {
+                            pendingMessage = "Não foi possível abrir o pagamento neste dispositivo."
+                        } else if (!playProductAvailable) {
+                            pendingMessage = "A assinatura comercial ainda não foi publicada na Play Console. O fluxo já está preparado para o produto conta_comercial_monthly."
+                        } else {
+                            val code = billingManager.launchSubscription(
+                                activity,
+                                PlayBillingSkus.COMMERCIAL_MONTHLY,
+                            )
+                            if (code != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
+                                pendingMessage = "A Google Play não conseguiu iniciar o pagamento (código $code)."
+                            }
+                        }
+                    },
                     onProfile = onBack,
                 )
                 CommercialPage.DASHBOARD -> CommercialDashboard(
@@ -316,13 +370,78 @@ fun CommercialAccountScreen(
         }
     }
 
-    // Caso o backend/admin altere o status persistido para aprovado, a próxima
-    // entrada no painel abrirá diretamente o dashboard. Não existe autoaprovação.
-    LaunchedEffect(status) {
-        if (status == CommercialStatus.APPROVED && page == CommercialPage.PENDING) {
-            page = CommercialPage.APPROVED
+    // O banco é a fonte de verdade: solicitação -> análise do ADM -> aprovação ->
+    // pagamento Google Play -> painel comercial.
+    LaunchedEffect(
+        state.commercialAccount?.status,
+        state.commercialAccount?.billingStatus,
+        state.commercialAccount?.billingExpiresAt,
+    ) {
+        val remote = state.commercialAccount
+        if (remote == null) {
+            status = CommercialStatus.INACTIVE
+            page = CommercialPage.HOME
+            return@LaunchedEffect
+        }
+
+        application = CommercialApplication(
+            accountType = remote.accountType,
+            companyName = remote.companyName,
+            cnpj = remote.cnpj.orEmpty(),
+            website = remote.website.orEmpty(),
+            segment = remote.segment.orEmpty(),
+            requestedAt = remote.createdAt.orEmpty(),
+        )
+
+        when (remote.status.lowercase()) {
+            "pending" -> {
+                store.submit(application)
+                status = CommercialStatus.PENDING
+                page = CommercialPage.PENDING
+            }
+            "rejected" -> {
+                status = CommercialStatus.INACTIVE
+                page = CommercialPage.FORM
+                pendingMessage = remote.reviewNote?.takeIf { it.isNotBlank() }
+                    ?: "A solicitação precisa ser revisada antes de ser enviada novamente."
+            }
+            "approved" -> {
+                val expiresAt = remote.billingExpiresAt
+                    ?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                val billingActive = remote.billingStatus.equals("active", ignoreCase = true) &&
+                    (expiresAt == null || expiresAt.isAfter(java.time.Instant.now()))
+                status = CommercialStatus.APPROVED
+                page = if (billingActive) CommercialPage.DASHBOARD else CommercialPage.APPROVED
+            }
         }
     }
+
+    LaunchedEffect(state.commercialAccount?.status, state.commercialAccount?.billingStatus) {
+        val remote = state.commercialAccount
+        if (remote != null &&
+            remote.status.equals("approved", ignoreCase = true) &&
+            !remote.billingStatus.equals("active", ignoreCase = true)
+        ) {
+            billingManager.querySubscriptions(listOf(PlayBillingSkus.COMMERCIAL_MONTHLY)) { details ->
+                val product = details.firstOrNull { it.productId == PlayBillingSkus.COMMERCIAL_MONTHLY }
+                playProductAvailable = product != null
+                playPrice = product
+                    ?.subscriptionOfferDetails
+                    ?.firstOrNull()
+                    ?.pricingPhases
+                    ?.pricingPhaseList
+                    ?.firstOrNull()
+                    ?.formattedPrice
+            }
+        }
+    }
+
+    LaunchedEffect(state.commercialAccountMessage) {
+        state.commercialAccountMessage?.takeIf { it.isNotBlank() }?.let {
+            snackbar.showSnackbar(it)
+        }
+    }
+
     LaunchedEffect(pendingMessage) {
         val message = pendingMessage ?: return@LaunchedEffect
         snackbar.showSnackbar(message)
@@ -465,6 +584,8 @@ private fun CommercialBenefit(icon: ImageVector, title: String, subtitle: String
 private fun CommercialApplicationForm(
     modifier: Modifier,
     initial: CommercialApplication,
+    submitting: Boolean,
+    message: String?,
     onSubmit: (CommercialApplication) -> Unit,
 ) {
     var accountType by rememberSaveable { mutableStateOf(initial.accountType) }
@@ -573,13 +694,30 @@ private fun CommercialApplicationForm(
                         ),
                     )
                 },
-                enabled = companyName.isNotBlank() && segment.isNotBlank(),
+                enabled = !submitting && companyName.isNotBlank() && segment.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
             ) {
                 Icon(Icons.Default.Send, null)
-                Text("Enviar para análise", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Black)
+                Text(
+                    if (submitting) "Enviando…" else "Enviar para análise",
+                    modifier = Modifier.padding(start = 8.dp),
+                    fontWeight = FontWeight.Black,
+                )
+            }
+        }
+        message?.takeIf { it.isNotBlank() }?.let { statusMessage ->
+            item {
+                Text(
+                    statusMessage,
+                    color = if (statusMessage.contains("não", ignoreCase = true)) {
+                        Color(0xFFFF8A8A)
+                    } else {
+                        CommercialMuted
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }
@@ -629,6 +767,8 @@ private fun AccountTypeCard(
 private fun CommercialPending(
     modifier: Modifier,
     application: CommercialApplication,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onDone: () -> Unit,
 ) {
     Column(
@@ -666,9 +806,17 @@ private fun CommercialPending(
         }
 
         Spacer(Modifier.weight(1f))
+        OutlinedButton(
+            onClick = onRefresh,
+            enabled = !refreshing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text(if (refreshing) "Verificando…" else "Verificar status")
+        }
         Button(
             onClick = onDone,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp).padding(top = 8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = CommercialSurfaceAlt),
             shape = RoundedCornerShape(16.dp),
         ) {
@@ -702,9 +850,15 @@ private fun TimelineStep(done: Boolean, title: String, subtitle: String) {
 @Composable
 private fun CommercialApproved(
     modifier: Modifier,
-    onDashboard: () -> Unit,
+    monthlyPrice: Double,
+    playPrice: String?,
+    playAvailable: Boolean,
+    loading: Boolean,
+    message: String?,
+    onPay: () -> Unit,
     onProfile: () -> Unit,
 ) {
+    val money = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     Column(
         modifier = modifier.fillMaxSize().background(Color.Black).padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -726,22 +880,66 @@ private fun CommercialApproved(
             modifier = Modifier.padding(top = 24.dp),
         )
         Text(
-            "Sua conta comercial já está ativa. Agora você pode criar campanhas e anunciar seus produtos no feed.",
+            "A análise foi concluída. Para liberar anúncios e o painel comercial, finalize a assinatura pela Google Play.",
             color = CommercialMuted,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 10.dp),
         )
+
+        Surface(
+            color = CommercialSurface,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Assinatura comercial", color = CommercialMuted)
+                Text(
+                    playPrice ?: "${money.format(monthlyPrice)}/mês",
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    if (playAvailable) {
+                        "Pagamento protegido pela Google Play. A ativação só acontece depois da validação do purchase token no servidor."
+                    } else {
+                        "Produto preparado: conta_comercial_monthly. Assim que ele for criado e ativado na Play Console, este botão passa a abrir o checkout automaticamente."
+                    },
+                    color = CommercialMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         Button(
-            onClick = onDashboard,
-            modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 2.dp),
+            onClick = onPay,
+            enabled = !loading && playAvailable,
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(top = 14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = CommercialOrange),
             shape = RoundedCornerShape(16.dp),
         ) {
-            Text("Acessar painel comercial", fontWeight = FontWeight.Black)
+            Text(
+                when {
+                    loading -> "Validando…"
+                    playAvailable -> "Assinar pela Google Play"
+                    else -> "Aguardando Play Console"
+                },
+                fontWeight = FontWeight.Black,
+            )
         }
+
+        message?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                it,
+                color = CommercialMuted,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+
         OutlinedButton(
             onClick = onProfile,
-            modifier = Modifier.fillMaxWidth().height(54.dp).padding(top = 2.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp).padding(top = 8.dp),
             shape = RoundedCornerShape(16.dp),
         ) {
             Text("Voltar para o perfil")

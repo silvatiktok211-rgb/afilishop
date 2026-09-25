@@ -160,6 +160,16 @@ const adminPayloadSchema = z.discriminatedUnion("action", [
     key: z.string().min(1).max(100),
     numericValue: z.number().finite().min(0).max(1000000),
   }),
+  z.object({
+    action: z.literal("approve_commercial_account"),
+    userId: z.string().uuid(),
+    reviewNote: z.string().max(500).optional(),
+  }),
+  z.object({
+    action: z.literal("reject_commercial_account"),
+    userId: z.string().uuid(),
+    reviewNote: z.string().max(500).optional(),
+  }),
 ]);
 
 type AdminPayload = z.infer<typeof adminPayloadSchema>;
@@ -177,7 +187,8 @@ export const Route = createFileRoute("/api/mobile/admin")({
         const auth = await authorize(request);
         if (!auth) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const [products, videos, profiles, banners, notifications, lives, plans, pricingRows] = await Promise.all([
+        const adminDb = supabaseAdmin as any;
+        const [products, videos, profiles, banners, notifications, lives, plans, pricingRows, commercialAccounts] = await Promise.all([
           supabaseAdmin.from("products").select("id", { count: "exact", head: true }),
           supabaseAdmin.from("social_videos").select("id", { count: "exact", head: true }).eq("is_active", true),
           supabaseAdmin.from("profiles").select("id,display_name,avatar_url,created_at").order("created_at", { ascending: false }).limit(100),
@@ -192,6 +203,11 @@ export const Route = createFileRoute("/api/mobile/admin")({
             .from("site_settings")
             .select("key,value")
             .in("key", MONETIZATION_DEFINITIONS.map((item) => item.key)),
+          adminDb
+            .from("commercial_accounts")
+            .select("user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at")
+            .order("created_at", { ascending: false })
+            .limit(200),
         ]);
         const pricingMap = new Map(
           (pricingRows.data || []).map((row: any) => [String(row.key), row.value]),
@@ -215,6 +231,12 @@ export const Route = createFileRoute("/api/mobile/admin")({
             value: numericSettingValue(pricingMap.get(definition.key), definition.defaultValue),
             valueType: definition.valueType,
           })),
+          commercialAccounts: (commercialAccounts.data || []).sort((a: any, b: any) => {
+            const order: Record<string, number> = { pending: 0, approved: 1, rejected: 2, suspended: 3 };
+            const statusDiff = (order[String(a.status)] ?? 9) - (order[String(b.status)] ?? 9);
+            if (statusDiff !== 0) return statusDiff;
+            return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+          }),
         });
       },
       POST: async ({ request }) => {
@@ -232,6 +254,7 @@ export const Route = createFileRoute("/api/mobile/admin")({
         }
         const payload: AdminPayload = parsed.data;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const adminDb = supabaseAdmin as any;
         try {
           if (payload.action === "deactivate_video" && payload.id) {
             const { error } = await supabaseAdmin
@@ -352,6 +375,65 @@ export const Route = createFileRoute("/api/mobile/admin")({
                 { onConflict: "key" },
               );
             if (error) throw error;
+          } else if (payload.action === "approve_commercial_account") {
+            const now = new Date().toISOString();
+            const { data: updated, error } = await adminDb
+              .from("commercial_accounts")
+              .update({
+                status: "approved",
+                approved_at: now,
+                approved_by: auth.userId,
+                review_note: optionalText(payload.reviewNote) ?? null,
+              })
+              .eq("user_id", payload.userId)
+              .select("user_id,company_name")
+              .maybeSingle();
+            if (error) throw error;
+            if (!updated) {
+              return Response.json({ ok: false, error: "commercial_request_not_found" }, { status: 404 });
+            }
+            const { error: notificationError } = await supabaseAdmin
+              .from("notifications")
+              .insert({
+                user_id: payload.userId,
+                title: "Conta comercial aprovada",
+                body: "Sua solicitação foi aprovada. Abra Conta comercial e finalize a assinatura pela Google Play para liberar anúncios.",
+                type: "admin",
+                link: "commercial-account",
+                is_system_protected: true,
+              });
+            if (notificationError) {
+              console.warn("[admin] commercial approval notification failed", notificationError);
+            }
+          } else if (payload.action === "reject_commercial_account") {
+            const { data: updated, error } = await adminDb
+              .from("commercial_accounts")
+              .update({
+                status: "rejected",
+                review_note: optionalText(payload.reviewNote) ?? "Solicitação não aprovada. Revise os dados e envie novamente.",
+                approved_at: null,
+                approved_by: null,
+              })
+              .eq("user_id", payload.userId)
+              .select("user_id")
+              .maybeSingle();
+            if (error) throw error;
+            if (!updated) {
+              return Response.json({ ok: false, error: "commercial_request_not_found" }, { status: 404 });
+            }
+            const { error: notificationError } = await supabaseAdmin
+              .from("notifications")
+              .insert({
+                user_id: payload.userId,
+                title: "Solicitação comercial revisada",
+                body: optionalText(payload.reviewNote) ?? "Revise os dados da conta comercial e envie novamente.",
+                type: "admin",
+                link: "commercial-account",
+                is_system_protected: true,
+              });
+            if (notificationError) {
+              console.warn("[admin] commercial rejection notification failed", notificationError);
+            }
           } else {
             return Response.json({ ok: false, error: "unknown_action" }, { status: 400 });
           }

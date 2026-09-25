@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Image
@@ -78,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.model.AdminBanner
 import com.afilishop.app.model.AdminMonetizationSetting
+import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.SubscriptionPlan
 import com.afilishop.app.ui.AfiliShopViewModel
 
@@ -333,6 +335,21 @@ fun AdminScreen(
                     )
                 }
                 item {
+                    val pendingCommercial = admin?.commercialAccounts
+                        ?.count { it.status.equals("pending", ignoreCase = true) }
+                        ?: 0
+                    AdminShortcutCard(
+                        icon = Icons.Default.Storefront,
+                        title = if (pendingCommercial > 0) {
+                            "Contas comerciais • $pendingCommercial pendente(s)"
+                        } else {
+                            "Contas comerciais"
+                        },
+                        subtitle = "Analise solicitações, aprove ou rejeite antes de liberar o pagamento.",
+                        onClick = { selectedAdminSection = "Conta comercial" },
+                    )
+                }
+                item {
                     AdminShortcutCard(
                         icon = Icons.Default.Image,
                         title = "Banners da Home",
@@ -355,6 +372,68 @@ fun AdminScreen(
                         subtitle = "Contas recentes retornadas pelo backend administrativo.",
                         onClick = { selectedAdminSection = "Usuários" },
                     )
+                }
+            }
+
+            if (selectedAdminSection == "Conta comercial") {
+                item {
+                    Text(
+                        "Solicitações de conta comercial",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        "Toda solicitação enviada pelo usuário chega aqui. Só depois da aprovação o checkout da Google Play é liberado.",
+                        color = Color(0xFF9A9DA4),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                val commercialAccounts = admin?.commercialAccounts.orEmpty()
+                if (commercialAccounts.isEmpty()) {
+                    item {
+                        AdminEmptyState(
+                            "Nenhuma solicitação comercial",
+                            "Quando um usuário enviar o formulário de conta comercial, ele aparecerá aqui para análise.",
+                        )
+                    }
+                } else {
+                    items(
+                        commercialAccounts,
+                        key = { "commercial-account-" + it.userId },
+                    ) { account ->
+                        CommercialAccountAdminCard(
+                            account = account,
+                            onApprove = {
+                                viewModel.adminReviewCommercialAccount(
+                                    userId = account.userId,
+                                    approve = true,
+                                )
+                            },
+                            onReject = {
+                                viewModel.adminReviewCommercialAccount(
+                                    userId = account.userId,
+                                    approve = false,
+                                    reviewNote = "Solicitação não aprovada. Revise os dados e envie novamente.",
+                                )
+                            },
+                        )
+                    }
+                }
+
+                state.commercialAccountMessage?.let { message ->
+                    item {
+                        Text(
+                            message,
+                            color = if (message.contains("não", ignoreCase = true)) {
+                                Color(0xFFFF7777)
+                            } else {
+                                Color(0xFF31D88B)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
 
@@ -908,6 +987,7 @@ private fun AdminSectionSelector(
 ) {
     val sections = listOf(
         Triple("Visão geral", Icons.Default.Home, "overview"),
+        Triple("Conta comercial", Icons.Default.Storefront, "commercial"),
         Triple("Monetização", Icons.Default.MonetizationOn, "money"),
         Triple("Banners", Icons.Default.Image, "banners"),
         Triple("Moderação", Icons.Default.VideoLibrary, "moderation"),
@@ -1003,6 +1083,149 @@ private fun AdminEmptyState(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, color = Color.White, fontWeight = FontWeight.Bold)
             Text(subtitle, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CommercialAccountAdminCard(
+    account: CommercialAccountApplication,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+) {
+    val status = account.status.lowercase()
+    val statusColor = when (status) {
+        "approved" -> Color(0xFF31D88B)
+        "rejected" -> Color(0xFFFF7777)
+        "suspended" -> Color(0xFFFFB24A)
+        else -> Color(0xFFFFA347)
+    }
+    val statusLabel = when (status) {
+        "approved" -> "APROVADA"
+        "rejected" -> "REJEITADA"
+        "suspended" -> "SUSPENSA"
+        else -> "AGUARDANDO ANÁLISE"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(Color(0x22FF6A00), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Storefront, null, tint = Color(0xFFFF6A00))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        account.companyName,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        account.segment?.takeIf { it.isNotBlank() } ?: account.accountType,
+                        color = Color(0xFF9A9DA4),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Surface(
+                    color = statusColor.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        statusLabel,
+                        color = statusColor,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            account.cnpj?.takeIf { it.isNotBlank() }?.let {
+                Text("CNPJ: $it", color = Color(0xFFB7BAC0), style = MaterialTheme.typography.bodySmall)
+            }
+            account.website?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it,
+                    color = Color(0xFFB7BAC0),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                "Enviada: ${account.createdAt ?: "data indisponível"}",
+                color = Color(0xFF777C84),
+                style = MaterialTheme.typography.labelSmall,
+            )
+
+            if (status == "approved") {
+                Text(
+                    if (account.billingStatus.equals("active", ignoreCase = true)) {
+                        "Pagamento: ATIVO${account.billingExpiresAt?.let { " • até $it" }.orEmpty()}"
+                    } else {
+                        "Pagamento: aguardando assinatura pela Google Play"
+                    },
+                    color = if (account.billingStatus.equals("active", ignoreCase = true)) {
+                        Color(0xFF31D88B)
+                    } else {
+                        Color(0xFFFFA347)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            account.reviewNote?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    "Observação: $it",
+                    color = Color(0xFF9A9DA4),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            if (status != "approved") {
+                Button(
+                    onClick = onApprove,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF6A00),
+                        contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(13.dp),
+                ) {
+                    Text(
+                        "Aprovar e liberar pagamento",
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+
+            if (status == "pending") {
+                OutlinedButton(
+                    onClick = onReject,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(13.dp),
+                ) {
+                    Text("Rejeitar solicitação", color = Color(0xFFFF7777))
+                }
+            }
         }
     }
 }

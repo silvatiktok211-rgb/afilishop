@@ -234,6 +234,14 @@ workflows:
           grep -q 'Central de administração' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
           grep -q 'loadAdminDataDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
           grep -q 'adminActionDirect' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'submitCommercialAccount' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'activateCommercialPlayBilling' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'COMMERCIAL_MONTHLY' app/src/main/java/com/afilishop/app/data/PlayBillingManager.kt
+          grep -q 'Solicitações de conta comercial' app/src/main/java/com/afilishop/app/ui/screens/AdminScreen.kt
+          grep -q 'Assinar pela Google Play' app/src/main/java/com/afilishop/app/ui/screens/CommercialAccountScreen.kt
+          test -f ../../src/lib/srv/commercial-billing-core.ts
+          test -f ../../src/routes/api/mobile/commercial/billing/activate.ts
+          test -f ../../supabase/migrations/20260924233000_commercial_review_and_play_billing.sql
           grep -q 'update_plan_pricing' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'update_monetization_setting' ../../src/routes/api/mobile/admin.ts
           grep -q 'video_watch_reward_points' ../../src/routes/api/mobile/admin.ts

@@ -27,6 +27,7 @@ import com.afilishop.app.model.AdminMonetizationSetting
 import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AdminStats
 import com.afilishop.app.model.AdminUser
+import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.AuthUserUpdateRequest
 import com.afilishop.app.model.FavoriteRow
 import com.afilishop.app.model.FollowPayload
@@ -91,6 +92,7 @@ import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -1095,6 +1097,49 @@ class AfiliShopRepository(context: Context) {
         return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
+    suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
+        if (!configured || userId.isBlank()) return null
+        return runCatching {
+            getTable<CommercialAccountApplication>(
+                "commercial_accounts",
+                mapOf(
+                    "select" to "user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at",
+                    "user_id" to "eq.$userId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()
+        }.getOrNull()
+    }
+
+    suspend fun submitCommercialAccount(
+        accountType: String,
+        companyName: String,
+        cnpj: String?,
+        website: String?,
+        segment: String,
+    ): Result<CommercialAccountApplication> = runCatching {
+        val userId = session?.user?.id ?: error("Faça login para solicitar a conta comercial.")
+        val token = session?.accessToken ?: error("Sessão expirada.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/submit_commercial_account") {
+            header("apikey", anonKey)
+            bearerAuth(token)
+            header("Content-Type", "application/json")
+            setBody(
+                mapOf(
+                    "_account_type" to accountType.trim().take(40),
+                    "_company_name" to companyName.trim().take(120),
+                    "_cnpj" to cnpj?.filter(Char::isDigit)?.take(14),
+                    "_website" to website?.trim()?.take(300),
+                    "_segment" to segment.trim().take(80),
+                ),
+            )
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Não foi possível enviar a solicitação." })
+        }
+        loadCommercialAccount(userId) ?: error("Solicitação enviada, mas o status ainda não foi sincronizado.")
+    }
+
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
         val token = session?.accessToken ?: error("Sessão administrativa ausente.")
 
@@ -1201,6 +1246,18 @@ class AfiliShopRepository(context: Context) {
                     )
                 }.getOrElse { emptyList() }
             }
+            val commercialAccountsDeferred = async {
+                runCatching {
+                    getTable<CommercialAccountApplication>(
+                        "commercial_accounts",
+                        mapOf(
+                            "select" to "user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at",
+                            "order" to "created_at.desc",
+                            "limit" to "200",
+                        ),
+                    )
+                }.getOrElse { emptyList() }
+            }
 
             val users = usersDeferred.await()
             val settings = settingsDeferred.await().associateBy {
@@ -1236,6 +1293,17 @@ class AfiliShopRepository(context: Context) {
                 users = users,
                 banners = bannersDeferred.await(),
                 plans = plansDeferred.await(),
+                commercialAccounts = commercialAccountsDeferred.await()
+                    .sortedWith(
+                        compareBy<CommercialAccountApplication> {
+                            when (it.status.lowercase()) {
+                                "pending" -> 0
+                                "approved" -> 1
+                                "rejected" -> 2
+                                else -> 3
+                            }
+                        }.thenByDescending { it.createdAt.orEmpty() },
+                    ),
                 monetization = listOf(
                     setting("premium_extra_slot_price", "Slot extra VIP", "Preço unitário de um slot adicional de produto.", 4.90),
                     setting("vip_extra_search_price", "Busca extra da IA VIP", "Preço de cada busca adicional da IA.", 3.00),
@@ -1347,6 +1415,73 @@ class AfiliShopRepository(context: Context) {
                     ),
                     onConflict = "key",
                 )
+            }
+            "approve_commercial_account" -> {
+                val targetUserId = request.userId ?: return false
+                val saved = patchTable(
+                    "commercial_accounts",
+                    JsonObject(
+                        mapOf(
+                            "status" to JsonPrimitive("approved"),
+                            "approved_at" to JsonPrimitive(Instant.now().toString()),
+                            "approved_by" to JsonPrimitive(userId),
+                            "review_note" to JsonPrimitive(request.reviewNote ?: ""),
+                        ),
+                    ),
+                    mapOf("user_id" to "eq.$targetUserId"),
+                )
+                if (saved) {
+                    runCatching {
+                        postTable(
+                            "notifications",
+                            JsonObject(
+                                mapOf(
+                                    "user_id" to JsonPrimitive(targetUserId),
+                                    "title" to JsonPrimitive("Conta comercial aprovada"),
+                                    "body" to JsonPrimitive("Sua solicitação foi aprovada. Abra Conta comercial e finalize a assinatura pela Google Play."),
+                                    "type" to JsonPrimitive("admin"),
+                                    "link" to JsonPrimitive("commercial-account"),
+                                    "is_system_protected" to JsonPrimitive(true),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                saved
+            }
+            "reject_commercial_account" -> {
+                val targetUserId = request.userId ?: return false
+                val note = request.reviewNote ?: "Solicitação não aprovada. Revise os dados e envie novamente."
+                val saved = patchTable(
+                    "commercial_accounts",
+                    JsonObject(
+                        mapOf(
+                            "status" to JsonPrimitive("rejected"),
+                            "approved_at" to JsonNull,
+                            "approved_by" to JsonNull,
+                            "review_note" to JsonPrimitive(note),
+                        ),
+                    ),
+                    mapOf("user_id" to "eq.$targetUserId"),
+                )
+                if (saved) {
+                    runCatching {
+                        postTable(
+                            "notifications",
+                            JsonObject(
+                                mapOf(
+                                    "user_id" to JsonPrimitive(targetUserId),
+                                    "title" to JsonPrimitive("Solicitação comercial revisada"),
+                                    "body" to JsonPrimitive(note),
+                                    "type" to JsonPrimitive("admin"),
+                                    "link" to JsonPrimitive("commercial-account"),
+                                    "is_system_protected" to JsonPrimitive(true),
+                                ),
+                            ),
+                        )
+                    }
+                }
+                saved
             }
             else -> false
         }
@@ -1732,6 +1867,19 @@ class AfiliShopRepository(context: Context) {
             setBody(Json.encodeToString(PlayBillingActivationRequest(sku, purchaseToken)))
         }
         if (response.status.value !in 200..299) error(response.bodyAsText().ifBlank { "Falha ao ativar o plano VIP." })
+        response.bodyAsText()
+    }
+
+    suspend fun activateCommercialPlayBilling(sku: String, purchaseToken: String): Result<String> = runCatching {
+        val token = session?.accessToken ?: error("Faça login para ativar a conta comercial.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/commercial/billing/activate") {
+            header("Authorization", "Bearer $token")
+            header("Content-Type", "application/json")
+            setBody(Json.encodeToString(PlayBillingActivationRequest(sku, purchaseToken)))
+        }
+        if (response.status.value !in 200..299) {
+            error(response.bodyAsText().ifBlank { "Falha ao validar a assinatura comercial." })
+        }
         response.bodyAsText()
     }
 
