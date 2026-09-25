@@ -2,8 +2,6 @@ package com.afilishop.app.data
 
 import android.content.Context
 import com.afilishop.app.BuildConfig
-import com.afilishop.app.model.AuthSession
-import com.afilishop.app.model.RefreshTokenRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -15,7 +13,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
@@ -33,8 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 @Serializable
 private data class ProfileSettingsRow(
@@ -108,7 +103,6 @@ data class AccountSettingsSnapshot(
 class AccountSettingsRepository(context: Context) {
     companion object {
         private val snapshotCache = TimedSnapshotCache<String, AccountSettingsSnapshot>(120_000L)
-        private val sessionRefreshMutex = Mutex()
 
         fun cached(userId: String?): AccountSettingsSnapshot? =
             userId?.takeIf(String::isNotBlank)?.let(snapshotCache::get)
@@ -389,44 +383,23 @@ class AccountSettingsRepository(context: Context) {
         header("Content-Type", "application/json")
     }
 
-    private suspend fun getTableResponse(
-        table: String,
-        token: String,
-        params: Map<String, String>,
-    ): HttpResponse = client.get("$supabaseUrl/rest/v1/$table") {
-        commonHeaders(token)
-        params.forEach { (key, value) -> url.parameters.append(key, value) }
-    }
-
     private suspend inline fun <reified T> getTable(
         table: String,
         token: String,
         params: Map<String, String>,
     ): List<T> {
-        var response = getTableResponse(table, token, params)
-        if (response.status.value == 401) {
-            refreshStoredSession(token)?.let { refreshed ->
-                response = getTableResponse(table, refreshed.accessToken, params)
-            }
+        val response = client.get("$supabaseUrl/rest/v1/$table") {
+            commonHeaders(token)
+            params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
-
         check(response.status.value in 200..299) { "Não foi possível atualizar as preferências." }
         return response.body()
     }
 
     private suspend fun loadPrivateProfile(token: String): PrivateProfileRow? {
-        suspend fun fetch(accessToken: String) = client.post(
-            "$supabaseUrl/rest/v1/rpc/get_my_private_profile",
-        ) {
-            commonHeaders(accessToken)
+        val response = client.post("$supabaseUrl/rest/v1/rpc/get_my_private_profile") {
+            commonHeaders(token)
             setBody("{}")
-        }
-
-        var response = fetch(token)
-        if (response.status.value == 401) {
-            refreshStoredSession(token)?.let { refreshed ->
-                response = fetch(refreshed.accessToken)
-            }
         }
         if (response.status.value !in 200..299) return null
         val raw = response.bodyAsText()
@@ -434,28 +407,4 @@ class AccountSettingsRepository(context: Context) {
             .recoverCatching { json.decodeFromString<PrivateProfileRow>(raw) }
             .getOrNull()
     }
-
-    private suspend fun refreshStoredSession(expectedAccessToken: String): AuthSession? =
-        sessionRefreshMutex.withLock {
-            val latest = sessionStore.read() ?: return@withLock null
-            if (latest.accessToken != expectedAccessToken) return@withLock latest
-            val refreshToken = latest.refreshToken ?: return@withLock null
-
-            runCatching {
-                val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
-                    header("apikey", anonKey)
-                    header("Content-Type", "application/json")
-                    setBody(RefreshTokenRequest(refreshToken))
-                }
-                if (response.status.value !in 200..299) return@runCatching null
-                val refreshed = response.body<AuthSession>()
-                val normalized = if (refreshed.user == null) {
-                    refreshed.copy(user = latest.user)
-                } else {
-                    refreshed
-                }
-                sessionStore.write(normalized)
-                normalized
-            }.getOrNull()
-        }
 }
