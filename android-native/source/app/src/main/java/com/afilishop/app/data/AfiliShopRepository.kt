@@ -2019,7 +2019,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun listMessages(conversationId: String): List<ChatMessage> {
         if (!configured || conversationId.isBlank()) return emptyList()
         return runCatching {
-            getTable<ChatMessage>("messages", mapOf("select" to "id,conversation_id,sender_id,content,media_url,created_at,is_flagged", "conversation_id" to "eq.$conversationId", "order" to "created_at.asc", "limit" to "200"))
+            getTable<ChatMessage>("messages", mapOf("select" to "id,conversation_id,sender_id,content,attachment_url,created_at,is_flagged", "conversation_id" to "eq.$conversationId", "order" to "created_at.asc", "limit" to "200"))
         }.getOrElse { emptyList() }
     }
 
