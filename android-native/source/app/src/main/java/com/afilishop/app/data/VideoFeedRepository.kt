@@ -64,20 +64,18 @@ class VideoFeedRepository(context: Context) {
             return blendPromotedVideos(attachCachedProducts(cached), limit)
         }
 
-        return runCatching {
-            fetchVideos(
-                limit = limit,
-                creatorUserId = creatorUserId,
-                videoId = videoId,
-            )
-        }.getOrElse { emptyList() }
+        return fetchVideos(
+            limit = limit,
+            creatorUserId = creatorUserId,
+            videoId = videoId,
+        )
     }
 
     private suspend fun fetchVideos(
         limit: Int,
         creatorUserId: String? = null,
         videoId: String? = null,
-    ): List<SocialVideo> {
+    ): List<SocialVideo> = runCatching {
         val response = client.get("$supabaseUrl/rest/v1/social_videos") {
             header("apikey", anonKey)
             bearerAuth(anonKey)
@@ -97,19 +95,10 @@ class VideoFeedRepository(context: Context) {
             url.parameters.append("limit", limit.coerceIn(1, 100).toString())
         }
 
-        if (response.status.value !in 200..299) {
-            error("Supabase social_videos ${response.status.value}")
-        }
+        if (response.status.value !in 200..299) return@runCatching emptyList()
         val videos = response.body<List<SocialVideo>>()
-        val strictEnrichment = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
-        if (strictEnrichment && videos.isEmpty()) {
-            error("Feed público vazio inesperadamente.")
-        }
-        return attachProducts(
-            attachProfiles(videos, requireResolved = strictEnrichment),
-            requireResolved = strictEnrichment,
-        )
-    }
+        attachProducts(attachProfiles(videos))
+    }.getOrElse { emptyList() }
 
     private suspend fun blendPromotedVideos(
         organic: List<SocialVideo>,
@@ -165,62 +154,48 @@ class VideoFeedRepository(context: Context) {
         }
     }
 
-    private suspend fun attachProfiles(
-        videos: List<SocialVideo>,
-        requireResolved: Boolean = false,
-    ): List<SocialVideo> {
+    private suspend fun attachProfiles(videos: List<SocialVideo>): List<SocialVideo> {
         val ids = videos.mapNotNull { it.userId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-            header("apikey", anonKey)
-            bearerAuth(anonKey)
-            url.parameters.append(
-                "select",
-                "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
-            )
-            url.parameters.append("id", "in.(${ids.joinToString(",")})")
-        }
-        if (response.status.value !in 200..299) {
-            error("Supabase profiles_public ${response.status.value}")
-        }
-        val profiles = response.body<List<Profile>>()
+        val profiles = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append(
+                    "select",
+                    "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value !in 200..299) emptyList() else response.body<List<Profile>>()
+        }.getOrElse { emptyList() }
 
-        if (profiles.isEmpty()) {
-            if (requireResolved) error("Perfis públicos indisponíveis para o feed.")
-            return videos
-        }
+        if (profiles.isEmpty()) return videos
         val byId = profiles.associateBy { it.id }
         return videos.map { video ->
             video.copy(profile = video.userId?.let(byId::get))
         }
     }
 
-    private suspend fun attachProducts(
-        videos: List<SocialVideo>,
-        requireResolved: Boolean = false,
-    ): List<SocialVideo> {
+    private suspend fun attachProducts(videos: List<SocialVideo>): List<SocialVideo> {
         val ids = videos.mapNotNull { it.productId }.distinct()
         if (ids.isEmpty()) return videos
 
-        val response = client.get("$supabaseUrl/rest/v1/products") {
-            header("apikey", anonKey)
-            bearerAuth(anonKey)
-            url.parameters.append(
-                "select",
-                "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
-            )
-            url.parameters.append("id", "in.(${ids.joinToString(",")})")
-        }
-        if (response.status.value !in 200..299) {
-            error("Supabase products ${response.status.value}")
-        }
-        val products = response.body<List<Product>>()
+        val products = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/products") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append(
+                    "select",
+                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
+                )
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+            }
+            if (response.status.value !in 200..299) emptyList() else response.body<List<Product>>()
+        }.getOrElse { emptyList() }
 
-        if (products.isEmpty()) {
-            if (requireResolved) error("Produtos vinculados indisponíveis para o feed.")
-            return videos
-        }
+        if (products.isEmpty()) return videos
         val byId = products.associateBy(Product::id)
         return videos.map { video -> video.copy(product = video.productId?.let(byId::get)) }
     }
