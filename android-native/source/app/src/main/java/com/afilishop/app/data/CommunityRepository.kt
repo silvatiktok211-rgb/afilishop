@@ -3,8 +3,6 @@ package com.afilishop.app.data
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.BuildConfig
-import com.afilishop.app.model.AuthSession
-import com.afilishop.app.model.RefreshTokenRequest
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
@@ -38,8 +36,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -140,7 +136,6 @@ class CommunityRepository(context: Context) {
         private val chatProfileCache = ConcurrentHashMap<String, CommunityProfile>()
         private val chatProfileCachedAt = ConcurrentHashMap<String, Long>()
         private val publicProfileCache = ConcurrentHashMap<String, CommunityProfile>()
-        private val sessionRefreshMutex = Mutex()
         private const val PROFILE_CACHE_TTL_MS = 60_000L
 
         private fun cacheKey(viewerId: String, conversationId: String) =
@@ -328,20 +323,11 @@ class CommunityRepository(context: Context) {
         var rows = fetchRows(firstSession.accessToken, fullSelect)
             ?: fetchRows(firstSession.accessToken, minimalSelect)
 
-        // Um token restaurado pode expirar entre a abertura do app e a primeira
-        // visita ao chat. Renove aqui também, sem depender do timing do ViewModel.
-        if (rows == null) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                rows = fetchRows(refreshed.accessToken, fullSelect)
-                    ?: fetchRows(refreshed.accessToken, minimalSelect)
-            }
-        }
-
-        // Se outra parte do app renovou a sessão em paralelo, aproveite o token
-        // mais novo antes de recorrer ao cache local.
+        // Ao abrir a aba logo após restaurar o app, o token antigo pode estar
+        // sendo renovado em paralelo. Tente novamente com a sessão mais recente
+        // em vez de mostrar a lista vazia.
         if (rows == null || rows.isEmpty()) {
-            delay(250)
+            delay(350)
             val latestSession = sessionStore.read()
             if (latestSession?.user?.id == userId &&
                 latestSession.accessToken != firstSession.accessToken
@@ -390,9 +376,9 @@ class CommunityRepository(context: Context) {
         val userId = session.user?.id ?: return null
         val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
-        suspend fun fetch(token: String): CommunityConversationRow? = runCatching {
+        val row = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                commonHeaders(token)
+                commonHeaders(session.accessToken)
                 url.parameters.append("select", select)
                 url.parameters.append("id", "eq.$conversationId")
                 url.parameters.append("limit", "1")
@@ -402,37 +388,24 @@ class CommunityRepository(context: Context) {
             } else {
                 null
             }
-        }.getOrNull()
+        }.getOrNull() ?: return null
 
-        var activeSession = session
-        var row = fetch(activeSession.accessToken)
-        if (row == null) {
-            refreshStoredSession(activeSession.accessToken)?.let { refreshed ->
-                if (refreshed.user?.id == userId) {
-                    activeSession = refreshed
-                    row = fetch(refreshed.accessToken)
-                }
-            }
-        }
-        row ?: return null
-
-        if (row!!.userA != userId && row!!.userB != userId) return null
-        val resolvedRow = row!!
-        val isA = resolvedRow.userA == userId
-        val otherId = if (isA) resolvedRow.userB else resolvedRow.userA
-        val otherProfile = loadChatProfiles(listOf(otherId), activeSession.accessToken, userId).firstOrNull()
+        if (row.userA != userId && row.userB != userId) return null
+        val isA = row.userA == userId
+        val otherId = if (isA) row.userB else row.userA
+        val otherProfile = loadChatProfiles(listOf(otherId), session.accessToken, userId).firstOrNull()
 
         return CommunityConversation(
-            id = resolvedRow.id,
-            userA = resolvedRow.userA,
-            userB = resolvedRow.userB,
-            status = resolvedRow.status,
-            requestedBy = resolvedRow.requestedBy,
-            lastMessageAt = resolvedRow.lastMessageAt,
-            lastMessagePreview = resolvedRow.lastMessagePreview,
-            lastMessageSender = resolvedRow.lastMessageSender,
-            pinned = if (isA) resolvedRow.pinnedByA else resolvedRow.pinnedByB,
-            unread = if (isA) resolvedRow.unreadA else resolvedRow.unreadB,
+            id = row.id,
+            userA = row.userA,
+            userB = row.userB,
+            status = row.status,
+            requestedBy = row.requestedBy,
+            lastMessageAt = row.lastMessageAt,
+            lastMessagePreview = row.lastMessagePreview,
+            lastMessageSender = row.lastMessageSender,
+            pinned = if (isA) row.pinnedByA else row.pinnedByB,
+            unread = if (isA) row.unreadA else row.unreadB,
             otherProfile = otherProfile,
         ).also { putConversation(userId, it) }
     }
@@ -444,8 +417,7 @@ class CommunityRepository(context: Context) {
         val userId = session.user?.id ?: return cached
         return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                header("apikey", anonKey)
-                bearerAuth(anonKey)
+                commonHeaders(session.accessToken)
                 url.parameters.append(
                     "select",
                     "id,display_name,avatar_url,bio,verification_type,is_admin",
@@ -497,12 +469,11 @@ class CommunityRepository(context: Context) {
 
     suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
         if (!configured || conversationId.isBlank()) return emptyList()
-        val firstSession = sessionStore.read() ?: return emptyList()
-        val userId = firstSession.user?.id ?: return emptyList()
-
-        suspend fun fetch(token: String): List<CommunityMessage>? = runCatching {
+        val session = sessionStore.read() ?: return emptyList()
+        val userId = session.user?.id ?: return emptyList()
+        return runCatching {
             val response = client.get("$supabaseUrl/rest/v1/messages") {
-                commonHeaders(token)
+                commonHeaders(session.accessToken)
                 url.parameters.append(
                     "select",
                     "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
@@ -511,43 +482,27 @@ class CommunityRepository(context: Context) {
                 url.parameters.append("order", "created_at.desc")
                 url.parameters.append("limit", "100")
             }
-            if (response.status.value !in 200..299) null
-            else response.body<List<CommunityMessage>>().asReversed()
-        }.getOrNull()
-
-        var messages = fetch(firstSession.accessToken)
-        if (messages == null) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                messages = fetch(refreshed.accessToken)
+            if (response.status.value !in 200..299) {
+                cachedMessages(userId, conversationId)
+            } else {
+                response.body<List<CommunityMessage>>()
+                    .asReversed()
+                    .also { putMessages(userId, conversationId, it) }
             }
-        }
-
-        return messages
-            ?.also { putMessages(userId, conversationId, it) }
-            ?: cachedMessages(userId, conversationId)
+        }.getOrElse { cachedMessages(userId, conversationId) }
     }
 
     suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
         require(configured && conversationId.isNotBlank() && content.isNotBlank()) {
             "Mensagem inválida."
         }
-        val firstSession = sessionStore.read() ?: error("Faça login para enviar mensagens.")
-        val userId = firstSession.user?.id ?: error("Usuário inválido.")
-
-        suspend fun send(token: String) = client.post("$supabaseUrl/rest/v1/messages") {
-            commonHeaders(token)
+        val session = sessionStore.read() ?: error("Faça login para enviar mensagens.")
+        val userId = session.user?.id ?: error("Usuário inválido.")
+        val response = client.post("$supabaseUrl/rest/v1/messages") {
+            commonHeaders(session.accessToken)
             header("Content-Type", "application/json")
             header("Prefer", "return=representation")
             setBody(CommunityMessageInsert(conversationId, userId, content.trim()))
-        }
-
-        var response = send(firstSession.accessToken)
-        if (response.status.value == 401) {
-            val refreshed = refreshStoredSession(firstSession.accessToken)
-            if (refreshed?.user?.id == userId) {
-                response = send(refreshed.accessToken)
-            }
         }
         if (response.status.value !in 200..299) {
             error(response.bodyAsText().ifBlank { "Não foi possível enviar a mensagem." })
@@ -795,8 +750,7 @@ class CommunityRepository(context: Context) {
             } else {
                 runCatching {
                     val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                        header("apikey", anonKey)
-                        bearerAuth(anonKey)
+                        commonHeaders(token)
                         url.parameters.append(
                             "select",
                             "id,display_name,avatar_url,bio,verification_type,is_admin",
@@ -823,30 +777,6 @@ class CommunityRepository(context: Context) {
             chatProfileCache[profileCacheKey(viewerId, id)] ?: publicProfileCache[id]
         }
     }
-
-    private suspend fun refreshStoredSession(expectedAccessToken: String): AuthSession? =
-        sessionRefreshMutex.withLock {
-            val latest = sessionStore.read() ?: return@withLock null
-            if (latest.accessToken != expectedAccessToken) return@withLock latest
-            val refreshToken = latest.refreshToken ?: return@withLock null
-
-            runCatching {
-                val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
-                    header("apikey", anonKey)
-                    header("Content-Type", "application/json")
-                    setBody(RefreshTokenRequest(refreshToken))
-                }
-                if (response.status.value !in 200..299) return@runCatching null
-                val refreshed = response.body<AuthSession>()
-                val normalized = if (refreshed.user == null) {
-                    refreshed.copy(user = latest.user)
-                } else {
-                    refreshed
-                }
-                sessionStore.write(normalized)
-                normalized
-            }.getOrNull()
-        }
 
     private fun io.ktor.client.request.HttpRequestBuilder.commonHeaders(token: String) {
         header("apikey", anonKey)
