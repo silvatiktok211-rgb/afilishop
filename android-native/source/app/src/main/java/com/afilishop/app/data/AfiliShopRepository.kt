@@ -401,15 +401,54 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
+    private suspend fun loadSiteBootstrapHome(): HomePayload? {
+        val appBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appBaseUrl.isBlank()) return null
+
+        return runCatching {
+            val response = client.get("$appBaseUrl/api/mobile/bootstrap") {
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) {
+                error("Site bootstrap ${response.status.value}")
+            }
+
+            val snapshot = response.body<BundledContentSnapshot>()
+            val creators = snapshot.profiles.associateBy { it.id }
+            val premium = snapshot.premiumProducts.map { row ->
+                row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
+            }
+            HomePayload(
+                products = snapshot.products,
+                categories = snapshot.categories,
+                banners = snapshot.banners,
+                premiumProducts = premium.ifEmpty {
+                    snapshot.products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
+                },
+                presentation = parsePresentation(
+                    snapshot.siteSettings,
+                    snapshot.contentSettings,
+                ),
+            )
+        }.getOrNull()?.takeIf { home ->
+            home.products.isNotEmpty() ||
+                home.premiumProducts.isNotEmpty() ||
+                home.categories.isNotEmpty() ||
+                home.banners.isNotEmpty()
+        }
+    }
+
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
+            val local = loadCachedPublicHome(bundledHome())
+            val siteHome = loadSiteBootstrapHome()
             return HomeLoadResult(
-                home = loadCachedPublicHome(bundledHome()),
-                usingOfflineData = false,
+                home = siteHome ?: local,
+                usingOfflineData = siteHome == null && hasUsableBundledHome(local),
             )
         }
 
-        return coroutineScope {
+        val direct = coroutineScope {
             val productsRequest = async {
                 publicContentCache.products(
                     forceRefresh = forceRefresh,
@@ -526,7 +565,19 @@ class AfiliShopRepository(context: Context) {
                     bannerResult.offlineFallback,
             )
         }
+
+        if (hasUsableBundledHome(direct.home)) return direct
+
+        val siteHome = loadSiteBootstrapHome()
+        return if (siteHome != null) {
+            HomeLoadResult(home = siteHome, usingOfflineData = false)
+        } else {
+            direct
+        }
     }
+
+    private fun hasUsableBundledHome(home: HomePayload): Boolean =
+        home.products.isNotEmpty() || home.premiumProducts.isNotEmpty()
 
     suspend fun loadHome(): HomePayload = loadHomeResult().home
 
