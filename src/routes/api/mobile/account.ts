@@ -58,10 +58,11 @@ export const Route = createFileRoute("/api/mobile/account")({
             saves,
             points,
             pointTransactions,
+            blockedUsers,
           ] = await Promise.all([
             supabase
               .from("profiles")
-              .select("id,display_name,avatar_url,bio,verification_type,is_admin")
+              .select("id,display_name,avatar_url,bio,phone,hide_last_seen,welcome_type,welcome_video_url,verification_type,is_admin")
               .eq("id", userId)
               .maybeSingle(),
             supabase
@@ -119,7 +120,26 @@ export const Route = createFileRoute("/api/mobile/account")({
               .eq("user_id", userId)
               .order("created_at", { ascending: false })
               .limit(100),
+            supabase
+              .from("blocked_users")
+              .select("blocked_id,created_at")
+              .eq("blocker_id", userId)
+              .order("created_at", { ascending: false })
+              .limit(100),
           ]);
+
+          const blockedIds = Array.from(
+            new Set((blockedUsers.data ?? []).map((row) => row.blocked_id).filter(Boolean)),
+          );
+          const blockedProfiles = blockedIds.length
+            ? await supabase
+                .from("profiles_public")
+                .select("id,display_name,avatar_url")
+                .in("id", blockedIds)
+            : { data: [], error: null };
+          const blockedProfilesById = new Map(
+            (blockedProfiles.data ?? []).map((row) => [row.id, row]),
+          );
 
           const broadcastIds = (notifications.data ?? [])
             .filter((item) => !item.user_id)
@@ -163,6 +183,8 @@ export const Route = createFileRoute("/api/mobile/account")({
             ["saves", saves.error],
             ["points", points.error],
             ["pointTransactions", pointTransactions.error],
+            ["blockedUsers", blockedUsers.error],
+            ["blockedProfiles", blockedProfiles.error],
           ]
             .filter(([, error]) => Boolean(error))
             .map(([name]) => name);
@@ -196,6 +218,26 @@ export const Route = createFileRoute("/api/mobile/account")({
               savedVideoIds: (saves.data ?? []).map((row) => row.video_id),
               points: points.data ?? null,
               pointTransactions: pointTransactions.data ?? [],
+              settings: {
+                displayName: profile.data?.display_name ?? "",
+                avatarUrl: profile.data?.avatar_url ?? null,
+                bio: profile.data?.bio ?? "",
+                phone: profile.data?.phone ?? "",
+                welcomeType: profile.data?.welcome_type ?? "animation",
+                welcomeVideoUrl: profile.data?.welcome_video_url ?? null,
+                activityStatusEnabled: profile.data?.hide_last_seen !== true,
+                allowPromo: notificationPreferences.data?.allow_promo ?? true,
+                allowPriceAlerts: notificationPreferences.data?.allow_price_alerts ?? true,
+                blockedAccounts: (blockedUsers.data ?? []).map((row) => {
+                  const blocked = blockedProfilesById.get(row.blocked_id);
+                  return {
+                    id: row.blocked_id,
+                    displayName: blocked?.display_name?.trim() || "Usuário da AfiliShop",
+                    avatarUrl: blocked?.avatar_url ?? null,
+                    blockedAt: row.created_at ?? null,
+                  };
+                }),
+              },
               warnings,
             },
             {
