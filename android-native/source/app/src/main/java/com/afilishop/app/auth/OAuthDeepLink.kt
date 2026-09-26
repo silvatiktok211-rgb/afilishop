@@ -16,10 +16,9 @@ internal object OAuthDeepLink {
     /**
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
-     * O broker exige retorno HTTPS no domínio publicado. A página final
-     * O Android Auth Tab observa diretamente o host/caminho HTTPS e fecha a
-     * janela assim que o broker devolve a sessão. O afilishop:// da página é
-     * mantido somente como compatibilidade para navegadores sem Auth Tab.
+     * O broker da Lovable aceita redirect_uri de aplicativo. Retornar direto
+     * para afilishop:// evita depender do App Link HTTPS, que só pode ser
+     * verificado quando o domínio publica o certificado real do app nativo.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
@@ -37,8 +36,9 @@ internal object OAuthDeepLink {
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
         val callback = buildString {
-            append(origin)
-            append(HTTPS_CALLBACK_PATH)
+            append(APP_SCHEME)
+            append("://")
+            append(APP_CALLBACK_HOST)
             append("?oauth_state=")
             append(encode(state))
             append("&app_package=")
