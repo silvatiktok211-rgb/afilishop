@@ -112,6 +112,23 @@ export const Route = createFileRoute("/api/mobile/auth")({
             );
           }
 
+          if (action === "recover") {
+            if (!email) {
+              return Response.json({ ok: false, error: "invalid_email" }, { status: 400 });
+            }
+            const { error } = await supabase.auth.resetPasswordForEmail(email);
+            if (error) {
+              return Response.json(
+                { ok: false, error: safeMessage(error) },
+                { status: error.status || 400, headers: { "Cache-Control": "no-store" } },
+              );
+            }
+            return Response.json(
+              { ok: true },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          }
+
           return Response.json({ ok: false, error: "unsupported_action" }, { status: 400 });
         } catch (error) {
           console.error(
