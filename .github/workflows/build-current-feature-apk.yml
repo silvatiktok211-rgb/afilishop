@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - fix/native-build-safe-2026-09-17
+      - fix/last-good-plus-r2-minimal-2026-09-25
     paths:
       - "android-native/source/**"
       - ".github/workflows/build-current-feature-apk.yml"
