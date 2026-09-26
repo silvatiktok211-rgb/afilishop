@@ -240,9 +240,9 @@ class CommunityRepository(context: Context) {
     private val client = HttpClient(Android) {
         install(ContentNegotiation) { json(wireJson) }
         install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 10_000
-            socketTimeoutMillis = 30_000
+            requestTimeoutMillis = 12_000
+            connectTimeoutMillis = 6_000
+            socketTimeoutMillis = 12_000
         }
         expectSuccess = false
     }
