@@ -47,6 +47,7 @@ export const Route = createFileRoute("/api/mobile/account")({
           const userId = user.id;
           const [
             profile,
+            privateProfile,
             subscription,
             roles,
             effectiveTier,
@@ -62,9 +63,10 @@ export const Route = createFileRoute("/api/mobile/account")({
           ] = await Promise.all([
             supabase
               .from("profiles")
-              .select("id,display_name,avatar_url,bio,phone,hide_last_seen,welcome_type,welcome_video_url,verification_type,is_admin")
+              .select("id,display_name,avatar_url,bio,hide_last_seen,welcome_type,welcome_video_url,verification_type,is_admin")
               .eq("id", userId)
               .maybeSingle(),
+            supabase.rpc("get_my_private_profile"),
             supabase
               .from("user_subscriptions")
               .select("tier,status,plan_id,expires_at,slots_total,slots_used")
@@ -171,6 +173,7 @@ export const Route = createFileRoute("/api/mobile/account")({
 
           const warnings = [
             ["profile", profile.error],
+            ["privateProfile", privateProfile.error],
             ["subscription", subscription.error],
             ["roles", roles.error],
             ["effectiveTier", effectiveTier.error],
@@ -222,7 +225,9 @@ export const Route = createFileRoute("/api/mobile/account")({
                 displayName: profile.data?.display_name ?? "",
                 avatarUrl: profile.data?.avatar_url ?? null,
                 bio: profile.data?.bio ?? "",
-                phone: profile.data?.phone ?? "",
+                phone: Array.isArray(privateProfile.data)
+                  ? privateProfile.data[0]?.phone ?? ""
+                  : (privateProfile.data as any)?.phone ?? "",
                 welcomeType: profile.data?.welcome_type ?? "animation",
                 welcomeVideoUrl: profile.data?.welcome_video_url ?? null,
                 activityStatusEnabled: profile.data?.hide_last_seen !== true,
