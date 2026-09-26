@@ -439,7 +439,23 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 if (generation == homeRefreshGeneration) {
                     updateStartupHome()
                     if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
-                        _startupError.value = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
+                        val message = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
+                        if (startupRefresh && !_startupReady.value) {
+                            // Nunca aprisiona o usuário no splash por falha de rede.
+                            // A Home real já possui estado vazio + ação de tentar novamente.
+                            _startupError.value = null
+                            _startupProgress.value = 100
+                            _startupReady.value = true
+                            _uiState.update {
+                                it.copy(
+                                    error = message,
+                                    isLoading = false,
+                                    isSyncing = false,
+                                )
+                            }
+                        } else {
+                            _startupError.value = message
+                        }
                     }
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
