@@ -1,0 +1,132 @@
+name: AfiliShop Pre-R2 Recovery APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/pre-r2-recovery-2026-09-26
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/pre-r2-recovery-apk.yml"
+      - ".env"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android-native/source
+
+    steps:
+      - name: Checkout recovery branch
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Load Lovable/Supabase public backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          read_env_value() {
+            local value
+            value="$(sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"; value="${value%\"}"
+            value="${value#\'}"; value="${value%\'}"
+            printf '%s' "$value"
+          }
+
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          [ -n "$supabase_url" ] || supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+
+          test "$supabase_url" = "https://mdfmqslxlpwjczleyfjn.supabase.co"
+          test -n "$supabase_key"
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify pre-R2 functional surface
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/AuthScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/SettingsScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/ProductDetailScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
+          test -f app/src/main/java/com/afilishop/app/ui/screens/VideosScreen.kt
+          test -f app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'SUPABASE_URL' app/build.gradle
+          grep -q 'API_BASE_URL' app/build.gradle
+          grep -q 'loadHomeResult' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'signIn' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'signUp' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          if grep -q 'R2_BRIDGE_BASE_URL\|r2-upload-url\|uploadVideoToR2' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt; then
+            echo "R2 leaked into the pre-R2 recovery repository"
+            exit 1
+          fi
+
+      - name: Ensure Android SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root"
+          sdkmanager_bin="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager_bin" ]; then
+            sdkmanager_bin="$(command -v sdkmanager)"
+          fi
+          test -x "$sdkmanager_bin"
+          yes | "$sdkmanager_bin" --licenses >/dev/null 2>&1 || true
+          [ -d "$sdk_root/platforms/android-36" ] || "$sdkmanager_bin" "platforms;android-36"
+          [ -d "$sdk_root/build-tools/35.0.0" ] || "$sdkmanager_bin" "build-tools;35.0.0"
+
+      - name: Build installable debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew clean assembleDebug --no-daemon --stacktrace
+
+      - name: Validate APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)"
+          test -n "$apk"
+          test -s "$apk"
+          cp "$apk" "$GITHUB_WORKSPACE/AfiliShop-Pre-R2-Recovery.apk"
+          unzip -t "$GITHUB_WORKSPACE/AfiliShop-Pre-R2-Recovery.apk" >/dev/null
+          ls -lh "$GITHUB_WORKSPACE/AfiliShop-Pre-R2-Recovery.apk"
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          tag="afilishop-pre-r2-recovery"
+          asset="AfiliShop-Pre-R2-Recovery.apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --clobber
+          else
+            gh release create "$tag" "$asset" \
+              --title "AfiliShop Pre-R2 Recovery" \
+              --notes "APK de recuperação baseado no último commit anterior à entrada do R2. Backend principal: Lovable/Supabase. R2 não participa do carregamento do app." \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
