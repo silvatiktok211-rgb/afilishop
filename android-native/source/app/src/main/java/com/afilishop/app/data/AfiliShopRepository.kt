@@ -133,6 +133,24 @@ internal data class BundledContentSnapshot(
 )
 
 @Serializable
+private data class MobileAuthRequest(
+    val action: String,
+    val email: String? = null,
+    val password: String? = null,
+    val displayName: String? = null,
+    val refreshToken: String? = null,
+)
+
+@Serializable
+private data class MobileAuthResponse(
+    val ok: Boolean = false,
+    val session: AuthSession? = null,
+    val userId: String? = null,
+    val requiresEmailConfirmation: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
 internal data class MobileAccountSnapshot(
     val ok: Boolean = false,
     val userId: String? = null,
@@ -393,15 +411,46 @@ class AfiliShopRepository(context: Context) {
         return refreshSession().getOrNull()
     }
 
+    private suspend fun mobileAuth(request: MobileAuthRequest): MobileAuthResponse? {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+        return runCatching {
+            val response = client.post("$baseUrl/api/mobile/auth") {
+                header("Content-Type", "application/json")
+                setBody(request)
+            }
+            if (response.status.value !in 200..299) {
+                runCatching { response.body<MobileAuthResponse>() }.getOrNull()
+            } else {
+                response.body<MobileAuthResponse>()
+            }
+        }.getOrNull()
+    }
+
     suspend fun refreshSession(): Result<AuthSession> = runCatching {
         val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
-        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(RefreshTokenRequest(refreshToken))
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+                    header("apikey", anonKey)
+                    header("Content-Type", "application/json")
+                    setBody(RefreshTokenRequest(refreshToken))
+                }
+                if (response.status.value in 200..299) response.body<AuthSession>() else null
+            }.getOrNull()
+        } else {
+            null
         }
-        if (response.status.value !in 200..299) error("Não foi possível renovar a sessão.")
-        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
+
+        val refreshed = direct ?: mobileAuth(
+            MobileAuthRequest(
+                action = "refresh",
+                refreshToken = refreshToken,
+            ),
+        )?.session ?: error("Não foi possível renovar a sessão.")
+
+        refreshed.also { session = it; sessionStore.write(it) }
     }
 
     suspend fun loadCachedPublicHome(current: HomePayload = bundledHome()): HomePayload {
@@ -790,25 +839,89 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun signIn(email: String, password: String): Result<AuthSession> = runCatching {
-        require(configured) { "Configure SUPABASE_URL e SUPABASE_ANON_KEY para autenticar." }
-        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=password") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(SignInRequest(email, password))
+        val normalizedEmail = email.trim()
+        require(normalizedEmail.isNotBlank() && password.isNotBlank()) { "Informe e-mail e senha." }
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.post("$supabaseUrl/auth/v1/token?grant_type=password") {
+                    header("apikey", anonKey)
+                    header("Content-Type", "application/json")
+                    setBody(SignInRequest(normalizedEmail, password))
+                }
+                if (response.status == HttpStatusCode.OK) response.body<AuthSession>() else null
+            }.getOrNull()
+        } else {
+            null
         }
-        if (response.status != HttpStatusCode.OK) error("Não foi possível entrar (${response.status.value}).")
-        response.body<AuthSession>().also { session = it; sessionStore.write(it) }
+
+        val bridged = if (direct == null) {
+            mobileAuth(
+                MobileAuthRequest(
+                    action = "sign_in",
+                    email = normalizedEmail,
+                    password = password,
+                ),
+            )
+        } else {
+            null
+        }
+
+        val active = direct ?: bridged?.session ?: when (bridged?.error) {
+            "invalid_credentials" -> error("E-mail ou senha inválidos.")
+            "email_not_confirmed" -> error("Confirme seu e-mail antes de entrar.")
+            else -> error("Não foi possível entrar agora. Tente novamente.")
+        }
+        active.also { session = it; sessionStore.write(it) }
     }
 
     suspend fun signUp(email: String, password: String, displayName: String): Result<AuthSession?> = runCatching {
-        require(configured) { "Configure SUPABASE_URL e SUPABASE_ANON_KEY para cadastrar." }
-        val response = client.post("$supabaseUrl/auth/v1/signup") {
-            header("apikey", anonKey)
-            header("Content-Type", "application/json")
-            setBody(SignUpRequest(email, password, mapOf("display_name" to displayName)))
+        val normalizedEmail = email.trim()
+        require(normalizedEmail.isNotBlank() && password.length >= 6) {
+            "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
         }
-        if (response.status.value !in 200..299) error("Não foi possível criar a conta (${response.status.value}).")
-        if (response.bodyAsText().isBlank()) null else response.body<AuthSession>().also { session = it; sessionStore.write(it) }
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.post("$supabaseUrl/auth/v1/signup") {
+                    header("apikey", anonKey)
+                    header("Content-Type", "application/json")
+                    setBody(SignUpRequest(normalizedEmail, password, mapOf("display_name" to displayName.trim())))
+                }
+                if (response.status.value !in 200..299) {
+                    null
+                } else {
+                    val body = response.bodyAsText()
+                    if (body.isBlank()) null else wireJson.decodeFromString<AuthSession>(body)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        if (direct != null) {
+            return@runCatching direct.also { session = it; sessionStore.write(it) }
+        }
+
+        val bridged = mobileAuth(
+            MobileAuthRequest(
+                action = "sign_up",
+                email = normalizedEmail,
+                password = password,
+                displayName = displayName.trim(),
+            ),
+        ) ?: error("Não foi possível criar a conta agora.")
+
+        if (!bridged.ok) {
+            when (bridged.error) {
+                "already_registered" -> error("Este e-mail já está cadastrado.")
+                "invalid_email" -> error("Informe um e-mail válido.")
+                "invalid_password" -> error("A senha informada não foi aceita.")
+                else -> error("Não foi possível criar a conta agora.")
+            }
+        }
+
+        bridged.session?.also { session = it; sessionStore.write(it) }
     }
 
     suspend fun isFollowing(followerId: String, followingId: String): Boolean {
