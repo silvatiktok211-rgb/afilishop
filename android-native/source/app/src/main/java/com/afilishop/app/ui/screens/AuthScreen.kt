@@ -368,22 +368,13 @@ fun AuthScreen(
                                         pendingOAuthUri = uri
                                         triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
-                                            val authTab = AuthTabIntent.Builder().build()
-                                            if (BuildConfig.APPLICATION_ID.endsWith(".debug")) {
-                                                // A prévia usa o esquema nativo observado pelo Auth
-                                                // Tab e não depende do certificado final da Play.
-                                                triedCustomSchemeAuthTab = true
-                                                authTab.launch(oauthLauncher, uri, "afilishop")
-                                            } else {
-                                                // A versão Play observa o callback HTTPS verificado,
-                                                // fecha o Google e entrega a sessão sem botão Voltar.
-                                                authTab.launch(
-                                                    oauthLauncher,
-                                                    uri,
-                                                    OAuthDeepLink.HTTPS_CALLBACK_HOST,
-                                                    OAuthDeepLink.HTTPS_CALLBACK_PATH,
-                                                )
-                                            }
+                                            // O broker Lovable retorna diretamente para o esquema
+                                            // nativo. Prévia e Play usam o mesmo caminho e não
+                                            // dependem do assetlinks legado do antigo TWA.
+                                            triedCustomSchemeAuthTab = true
+                                            AuthTabIntent.Builder()
+                                                .build()
+                                                .launch(oauthLauncher, uri, "afilishop")
                                         }.isSuccess
                                         if (!opened) {
                                             runCatching {
