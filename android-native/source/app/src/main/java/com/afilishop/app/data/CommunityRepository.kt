@@ -132,6 +132,7 @@ private data class CommunityUserReportInsert(
 private data class CommunityBridgeResponse(
     val ok: Boolean = false,
     val conversation: CommunityConversationRow? = null,
+    val conversationId: String? = null,
     val conversations: List<CommunityConversationRow> = emptyList(),
     val profiles: List<CommunityProfile> = emptyList(),
     val messages: List<CommunityMessage> = emptyList(),
@@ -141,8 +142,9 @@ private data class CommunityBridgeResponse(
 @Serializable
 private data class CommunityBridgeAction(
     val action: String,
-    val conversationId: String,
-    val content: String,
+    val conversationId: String? = null,
+    val content: String? = null,
+    val targetUserId: String? = null,
 )
 
 class CommunityRepository(context: Context) {
@@ -259,6 +261,53 @@ class CommunityRepository(context: Context) {
                 conversationId?.takeIf(String::isNotBlank)?.let {
                     url.parameters.append("conversationId", it)
                 }
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            response.body<CommunityBridgeResponse>().takeIf { it.ok }
+        }.getOrNull()
+    }
+
+    private suspend fun searchProfilesBridge(
+        query: String,
+        limit: Int,
+    ): List<CommunityProfile>? {
+        val session = sessionStore.read() ?: return null
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/community") {
+                bearerAuth(session.accessToken)
+                header("Accept", "application/json")
+                url.parameters.append("mode", "profiles")
+                if (query.isNotBlank()) url.parameters.append("search", query)
+                url.parameters.append("limit", limit.coerceIn(1, 50).toString())
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            response.body<CommunityBridgeResponse>().takeIf { it.ok }?.profiles
+        }.getOrNull()
+    }
+
+    private suspend fun communityActionBridge(
+        action: String,
+        conversationId: String? = null,
+        targetUserId: String? = null,
+    ): CommunityBridgeResponse? {
+        val session = sessionStore.read() ?: return null
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+
+        return runCatching {
+            val response = client.post("$baseUrl/api/mobile/community") {
+                bearerAuth(session.accessToken)
+                header("Content-Type", "application/json")
+                setBody(
+                    CommunityBridgeAction(
+                        action = action,
+                        conversationId = conversationId,
+                        targetUserId = targetUserId,
+                    ),
+                )
             }
             if (response.status.value !in 200..299) return@runCatching null
             response.body<CommunityBridgeResponse>().takeIf { it.ok }
@@ -466,59 +515,88 @@ class CommunityRepository(context: Context) {
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
         val cached = cachedProfiles(query, limit)
-        if (!configured) return cached
         val session = sessionStore.read() ?: return cached
         val userId = session.user?.id ?: return cached
-        return runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
-                commonHeaders(session.accessToken)
-                url.parameters.append(
-                    "select",
-                    "id,display_name,avatar_url,bio,verification_type,is_admin",
-                )
-                url.parameters.append("id", "neq.$userId")
-                val term = query.trim()
-                if (term.isNotBlank()) url.parameters.append("display_name", "ilike.%$term%")
-                url.parameters.append("order", "display_name.asc")
-                url.parameters.append("limit", limit.coerceIn(1, 50).toString())
-            }
-            if (response.status.value in 200..299) {
-                response.body<List<CommunityProfile>>().also { profiles ->
-                    profiles.forEach { profile ->
-                        publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
-                    }
+        val safeLimit = limit.coerceIn(1, 50)
+        val term = query.trim()
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
+                    commonHeaders(session.accessToken)
+                    url.parameters.append(
+                        "select",
+                        "id,display_name,avatar_url,bio,verification_type,is_admin",
+                    )
+                    url.parameters.append("id", "neq.$userId")
+                    if (term.isNotBlank()) url.parameters.append("display_name", "ilike.%$term%")
+                    url.parameters.append("order", "display_name.asc")
+                    url.parameters.append("limit", safeLimit.toString())
                 }
-            } else {
-                cached
-            }
-        }.getOrElse { cached }
+                if (response.status.value in 200..299) {
+                    response.body<List<CommunityProfile>>()
+                } else {
+                    null
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val profiles = direct ?: searchProfilesBridge(term, safeLimit) ?: cached
+        profiles.forEach { profile ->
+            publicProfileCache[profile.id] = profile.copy(lastSeenAt = null)
+        }
+        return profiles
     }
 
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
-        require(configured && targetUserId.isNotBlank()) { "Usuário inválido." }
+        require(targetUserId.isNotBlank()) { "Usuário inválido." }
         val session = sessionStore.read() ?: error("Faça login para iniciar uma conversa.")
-        val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            setBody(mapOf("target_user_id" to targetUserId))
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
+                    commonHeaders(session.accessToken)
+                    header("Content-Type", "application/json")
+                    setBody(mapOf("target_user_id" to targetUserId))
+                }
+                if (response.status.value in 200..299) response.body<String>() else null
+            }.getOrNull()
+        } else {
+            null
         }
-        if (response.status.value !in 200..299) {
-            error(response.bodyAsText().ifBlank { "Não foi possível iniciar a conversa." })
-        }
-        response.body<String>()
+
+        direct ?: communityActionBridge(
+            action = "start_conversation",
+            targetUserId = targetUserId,
+        )?.conversationId?.takeIf(String::isNotBlank)
+            ?: error("Não foi possível iniciar a conversa.")
     }
 
     suspend fun acceptConversation(conversationId: String): Boolean {
-        if (!configured || conversationId.isBlank()) return false
+        if (conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
-        val response = client.patch("$supabaseUrl/rest/v1/conversations") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            header("Prefer", "return=minimal")
-            url.parameters.append("id", "eq.$conversationId")
-            setBody(mapOf("status" to "accepted"))
+
+        val direct = if (configured) {
+            runCatching {
+                val response = client.patch("$supabaseUrl/rest/v1/conversations") {
+                    commonHeaders(session.accessToken)
+                    header("Content-Type", "application/json")
+                    header("Prefer", "return=minimal")
+                    url.parameters.append("id", "eq.$conversationId")
+                    setBody(mapOf("status" to "accepted"))
+                }
+                response.status.value in 200..299
+            }.getOrDefault(false)
+        } else {
+            false
         }
-        return response.status.value in 200..299
+
+        return direct || communityActionBridge(
+            action = "accept_conversation",
+            conversationId = conversationId,
+        ) != null
     }
 
     suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
