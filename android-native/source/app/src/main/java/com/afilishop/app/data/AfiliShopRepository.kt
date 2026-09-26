@@ -133,6 +133,25 @@ internal data class BundledContentSnapshot(
 )
 
 @Serializable
+internal data class MobileAccountSnapshot(
+    val ok: Boolean = false,
+    val userId: String? = null,
+    val profile: Profile? = null,
+    val subscription: UserSubscription? = null,
+    val isAdmin: Boolean = false,
+    val effectiveTier: Int = 0,
+    val conversations: List<Conversation> = emptyList(),
+    val notificationPreferences: NotificationPreferences = NotificationPreferences(),
+    val notifications: List<NotificationItem> = emptyList(),
+    val favoriteIds: List<String> = emptyList(),
+    val likedVideoIds: List<String> = emptyList(),
+    val savedVideoIds: List<String> = emptyList(),
+    val points: PointBalance? = null,
+    val pointTransactions: List<PointTransaction> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
 private data class VideoViewEventInsert(
     @SerialName("video_id") val videoId: String,
     @SerialName("user_id") val userId: String? = null,
@@ -2146,6 +2165,26 @@ class AfiliShopRepository(context: Context) {
             error(response.bodyAsText().ifBlank { "Falha ao validar a assinatura comercial." })
         }
         response.bodyAsText()
+    }
+
+    internal suspend fun loadMobileAccountSnapshot(): MobileAccountSnapshot? {
+        val active = session ?: restoreSession() ?: return null
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+
+        suspend fun request(token: String): MobileAccountSnapshot? = runCatching {
+            val response = client.get("$baseUrl/api/mobile/account") {
+                bearerAuth(token)
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            response.body<MobileAccountSnapshot>().takeIf { it.ok }
+        }.getOrNull()
+
+        request(active.accessToken)?.let { return it }
+
+        val refreshed = refreshSession().getOrNull() ?: return null
+        return request(refreshed.accessToken)
     }
 
     suspend fun loadSubscription(userId: String): UserSubscription? {
