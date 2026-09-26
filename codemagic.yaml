@@ -180,9 +180,71 @@ workflows:
           )
           PY
           then
-            echo "AVISO: atualização online do snapshot falhou; preservando o snapshot versionado para não bloquear a compilação."
-            test -s "$BOOTSTRAP_FILE"
+            echo "AVISO: consulta direta ao Supabase falhou; tentando bootstrap público do site."
+            if ! python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import urllib.request
+
+          target = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
+          url = os.environ.get("API_BASE_URL", "https://afilishop.lovable.app").rstrip("/") + "/api/mobile/bootstrap"
+          request = urllib.request.Request(url, headers={"Accept": "application/json"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              data = json.load(response)
+
+          required = (
+              "products",
+              "categories",
+              "banners",
+              "premiumProducts",
+              "profiles",
+              "videos",
+              "plans",
+              "planFeatures",
+              "siteSettings",
+              "contentSettings",
+          )
+          if not isinstance(data, dict) or any(not isinstance(data.get(key, []), list) for key in required):
+              raise SystemExit("bootstrap público retornou formato inválido")
+
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(
+              json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+              encoding="utf-8",
+          )
+          print("Snapshot inicial obtido pelo site.")
+          PY
+            then
+              echo "AVISO: bootstrap público indisponível; criando snapshot vazio válido. O app carregará o conteúdo ao vivo ao iniciar."
+              python3 - <<'PY'
+          import datetime
+          import json
+          import pathlib
+
+          target = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          snapshot = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "products": [],
+              "categories": [],
+              "banners": [],
+              "premiumProducts": [],
+              "profiles": [],
+              "videos": [],
+              "plans": [],
+              "planFeatures": [],
+              "siteSettings": [],
+              "contentSettings": [],
+          }
+          target.write_text(
+              json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
+              encoding="utf-8",
+          )
+          PY
+            fi
           fi
+          test -s "$BOOTSTRAP_FILE"
 
       - name: Configurar Android SDK e Gradle
         script: |
