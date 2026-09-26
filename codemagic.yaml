@@ -207,44 +207,55 @@ workflows:
           )
           if not isinstance(data, dict) or any(not isinstance(data.get(key, []), list) for key in required):
               raise SystemExit("bootstrap público retornou formato inválido")
+          if not data.get("products"):
+              raise SystemExit("bootstrap público retornou zero produtos")
+          if not data.get("categories"):
+              raise SystemExit("bootstrap público retornou zero categorias")
+          if not data.get("videos"):
+              raise SystemExit("bootstrap público retornou zero vídeos")
 
           target.parent.mkdir(parents=True, exist_ok=True)
           target.write_text(
               json.dumps(data, ensure_ascii=False, separators=(",", ":")),
               encoding="utf-8",
           )
-          print("Snapshot inicial obtido pelo site.")
+          print(
+              "Snapshot inicial obtido pelo site:",
+              len(data["products"]), "produtos,",
+              len(data["categories"]), "categorias,",
+              len(data["videos"]), "vídeos",
+          )
           PY
             then
-              echo "AVISO: bootstrap público indisponível; criando snapshot vazio válido. O app carregará o conteúdo ao vivo ao iniciar."
-              python3 - <<'PY'
-          import datetime
+              echo "ERRO: Supabase e Lovable indisponíveis. O build foi interrompido para NUNCA gerar um APK vazio." >&2
+              exit 1
+            fi
+          fi
+
+          test -s "$BOOTSTRAP_FILE"
+          python3 - <<'PY'
           import json
           import pathlib
 
           target = pathlib.Path("app/src/main/assets/afilishop_bootstrap.json")
-          target.parent.mkdir(parents=True, exist_ok=True)
-          snapshot = {
-              "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "products": [],
-              "categories": [],
-              "banners": [],
-              "premiumProducts": [],
-              "profiles": [],
-              "videos": [],
-              "plans": [],
-              "planFeatures": [],
-              "siteSettings": [],
-              "contentSettings": [],
+          data = json.loads(target.read_text(encoding="utf-8"))
+          checks = {
+              "products": 1,
+              "categories": 1,
+              "videos": 1,
           }
-          target.write_text(
-              json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
-              encoding="utf-8",
+          missing = [name for name, minimum in checks.items() if len(data.get(name, [])) < minimum]
+          if missing:
+              raise SystemExit(
+                  "APK vazio bloqueado: conteúdo inicial ausente em " + ", ".join(missing)
+              )
+          print(
+              "Conteúdo do APK validado:",
+              len(data["products"]), "produtos,",
+              len(data["categories"]), "categorias,",
+              len(data["videos"]), "vídeos",
           )
           PY
-            fi
-          fi
-          test -s "$BOOTSTRAP_FILE"
 
       - name: Configurar Android SDK e Gradle
         script: |
