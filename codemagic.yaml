@@ -252,6 +252,40 @@ workflows:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
           java -version
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERRO: sdkmanager não encontrado" >&2
+            exit 1
+          fi
+
+          attempt=1
+          max_attempts=4
+          until [ -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" ]; do
+            rm -rf "$ANDROID_SDK_ROOT/build-tools/35.0.0" \
+                   "$ANDROID_SDK_ROOT/.temp" \
+                   "$ANDROID_SDK_ROOT/temp" \
+                   "$HOME/.android/cache" || true
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            if yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "build-tools;35.0.0" "platforms;android-36"; then
+              if [ -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2" ]; then
+                break
+              fi
+            fi
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "ERRO: Android Build Tools 35.0.0 não pôde ser instalado após $max_attempts tentativas." >&2
+              exit 1
+            fi
+            wait_seconds=$((attempt * 15))
+            echo "SDK corrompido/incompleto; limpando e tentando novamente em ${wait_seconds}s..."
+            sleep "$wait_seconds"
+            attempt=$((attempt + 1))
+          done
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --list_installed | grep -E 'build-tools;35\.0\.0|platforms;android-36' || true
           ./gradlew --version
 
       - name: Preparar dependências Gradle com repetição segura
