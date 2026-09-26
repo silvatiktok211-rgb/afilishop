@@ -342,6 +342,13 @@ workflows:
           grep -q 'loadCommunityBridge' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
           grep -q 'searchProfilesBridge' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
           grep -q 'mobile-oauth-callback.html' app/src/main/java/com/afilishop/app/auth/OAuthDeepLink.kt
+          grep -q 'append(APP_SCHEME)' app/src/main/java/com/afilishop/app/auth/OAuthDeepLink.kt
+          grep -q 'afilishop://oauth-callback' ../../public/mobile-oauth-start.html
+          grep -q 'resetPasswordForEmail' ../../src/routes/api/mobile/auth.ts
+          if grep -q 'window.location.replace(appUrl)' ../../public/mobile-oauth-callback.html; then
+            echo "ERRO: callback HTTPS voltou a tentar abrir o app sem gesto do usuário" >&2
+            exit 1
+          fi
           test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
