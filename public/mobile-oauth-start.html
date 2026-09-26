@@ -34,9 +34,9 @@
         return;
       }
 
-      // O broker gerenciado aceita o retorno HTTPS do domínio publicado.
-      // O Android Auth Tab captura o deep link emitido pela página final.
-      const callback = new URL("/mobile-oauth-callback.html", window.location.origin);
+      // O broker gerenciado aceita retorno direto para o esquema do app.
+      // Isso evita depender da verificação HTTPS/assetlinks do TWA antigo.
+      const callback = new URL("afilishop://oauth-callback");
       callback.searchParams.set("oauth_state", state);
       callback.searchParams.set("app_package", appPackage);
 
