@@ -741,6 +741,34 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull() ?: bundledProduct(id)
     }
 
+    private suspend fun loadSiteBootstrapVideos(): List<SocialVideo> {
+        val appBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appBaseUrl.isBlank()) return emptyList()
+
+        return runCatching {
+            val response = client.get("$appBaseUrl/api/mobile/bootstrap") {
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) return@runCatching emptyList()
+
+            val snapshot = response.body<BundledContentSnapshot>()
+            publicContentCache.seedRemoteContent(
+                products = snapshot.products,
+                categories = snapshot.categories,
+                banners = snapshot.banners,
+                videos = snapshot.videos,
+            )
+            val profiles = snapshot.profiles.associateBy(Profile::id)
+            val products = snapshot.products.associateBy(Product::id)
+            snapshot.videos.map { video ->
+                video.copy(
+                    profile = video.profile ?: video.userId?.let(profiles::get),
+                    product = video.product ?: video.productId?.let(products::get),
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
     suspend fun loadCachedPublicVideos(
         current: List<SocialVideo> = bundledContent.videos,
     ): List<SocialVideo> {
@@ -749,9 +777,12 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
-        if (!configured) return loadCachedPublicVideos(bundledContent.videos)
+        if (!configured) {
+            val cached = loadCachedPublicVideos(bundledContent.videos)
+            return cached.ifEmpty { loadSiteBootstrapVideos() }
+        }
 
-        return publicContentCache.videos(
+        val direct = publicContentCache.videos(
             forceRefresh = forceRefresh,
             fallback = bundledContent.videos,
         ) {
@@ -763,6 +794,8 @@ class AfiliShopRepository(context: Context) {
             ))
             attachVideoProfiles(videos)
         }.value
+
+        return direct.ifEmpty { loadSiteBootstrapVideos() }
     }
 
     suspend fun shouldRefreshPublicVideos(): Boolean =
