@@ -97,7 +97,28 @@ export const Route = createFileRoute("/api/mobile/community")({
         try {
           const url = new URL(request.url);
           const conversationId = url.searchParams.get("conversationId")?.trim() || "";
+          const mode = url.searchParams.get("mode")?.trim() || "";
+          const search = url.searchParams.get("search")?.trim() || "";
+          const limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit") || 30) || 30));
           const { supabase, userId } = auth;
+
+          if (mode === "profiles") {
+            let query = supabase
+              .from("profiles_public")
+              .select("id,display_name,avatar_url,bio,verification_type,is_admin")
+              .neq("id", userId)
+              .order("display_name", { ascending: true })
+              .limit(limit);
+            if (search) query = query.ilike("display_name", `%${search}%`);
+
+            const profilesResult = await query;
+            if (profilesResult.error) throw profilesResult.error;
+
+            return Response.json(
+              { ok: true, conversations: [], profiles: profilesResult.data ?? [], messages: [] },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          }
 
           if (conversationId) {
             const conversationResult = await supabase
@@ -185,6 +206,40 @@ export const Route = createFileRoute("/api/mobile/community")({
         try {
           const raw = await request.json();
           const action = typeof raw?.action === "string" ? raw.action : "";
+
+          if (action === "start_conversation") {
+            const targetUserId =
+              typeof raw?.targetUserId === "string" ? raw.targetUserId.trim() : "";
+            if (!targetUserId || targetUserId === auth.userId) {
+              return Response.json({ ok: false, error: "invalid_target" }, { status: 400 });
+            }
+            const { data, error } = await auth.supabase.rpc("start_conversation", {
+              target_user_id: targetUserId,
+            });
+            if (error) throw error;
+            return Response.json(
+              { ok: true, conversationId: typeof data === "string" ? data : String(data ?? "") },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          }
+
+          if (action === "accept_conversation") {
+            const conversationId =
+              typeof raw?.conversationId === "string" ? raw.conversationId.trim() : "";
+            if (!conversationId) {
+              return Response.json({ ok: false, error: "invalid_conversation" }, { status: 400 });
+            }
+            const { error } = await auth.supabase
+              .from("conversations")
+              .update({ status: "accepted" })
+              .eq("id", conversationId);
+            if (error) throw error;
+            return Response.json(
+              { ok: true, conversationId },
+              { headers: { "Cache-Control": "no-store" } },
+            );
+          }
+
           if (action !== "send_message") {
             return Response.json({ ok: false, error: "unsupported_action" }, { status: 400 });
           }
