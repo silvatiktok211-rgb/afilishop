@@ -74,7 +74,8 @@ workflows:
       - name: Preparar conteúdo inicial do APK
         script: |
           set -euo pipefail
-          python3 - <<'PY'
+          BOOTSTRAP_FILE="app/src/main/assets/afilishop_bootstrap.json"
+          if ! python3 - <<'PY'
           import datetime
           import json
           import os
@@ -178,6 +179,10 @@ workflows:
               len(videos), "vídeos",
           )
           PY
+          then
+            echo "AVISO: atualização online do snapshot falhou; preservando o snapshot versionado para não bloquear a compilação."
+            test -s "$BOOTSTRAP_FILE"
+          fi
 
       - name: Configurar Android SDK e Gradle
         script: |
