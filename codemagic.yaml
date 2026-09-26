@@ -320,6 +320,24 @@ workflows:
         script: |
           set -euo pipefail
           test -f app/src/main/java/com/afilishop/app/ui/AfiliShopApp.kt
+          for screen in \
+            AccountSettingsScreens AdminScreen AuthScreen CommercialAccountScreen CommunityScreen \
+            ConversationScreen CreatorAnalyticsScreen CreatorWalletScreen ExploreScreen FavoritesScreen \
+            HomeScreen LiveScreen NativeSplashScreen NewMessageScreen NotificationsScreen PointsScreen \
+            ProductDetailScreen ProfileFramePicker ProfileScreen ResetPasswordScreen SettingsScreen \
+            StoreScreen TermsScreen UploadScreen VideoBoostReferenceScreen VideoFeedActionsSheet \
+            VideoInteractionRail VideoPromotionSheet VideosScreen VipAssistantScreen VipScreen
+          do
+            test -f "app/src/main/java/com/afilishop/app/ui/screens/${screen}.kt"
+          done
+          test -f app/src/main/java/com/afilishop/app/ui/StartupGate.kt
+          test -f ../../src/routes/api/mobile/bootstrap.ts
+          test -f ../../src/routes/api/mobile/account.ts
+          test -f ../../src/routes/api/mobile/community.ts
+          grep -q 'loadSiteBootstrapHome' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadMobileAccountSnapshot' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'loadCommunityBridge' app/src/main/java/com/afilishop/app/data/CommunityRepository.kt
+          grep -q 'mobile-oauth-callback.html' app/src/main/java/com/afilishop/app/auth/OAuthDeepLink.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/HomeScreen.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/ProfileScreen.kt
           test -f app/src/main/java/com/afilishop/app/ui/screens/UploadScreen.kt
