@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.ui.AfiliShopApp
@@ -35,8 +34,6 @@ class MainActivity : ComponentActivity() {
     private var incomingIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val systemSplash = installSplashScreen()
-
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawableResource(android.R.color.black)
         incomingIntent = intent
@@ -48,10 +45,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         val appViewModel = ViewModelProvider(this, factory)[AfiliShopViewModel::class.java]
-
-        // Android owns the launch window. Its plain black theme hands off directly
-        // to our branded progress screen, without a second logo or timed animation.
-        systemSplash.setOnExitAnimationListener { it.remove() }
 
         setContent {
             var themeMode by remember { mutableStateOf(themePreferences.read()) }
