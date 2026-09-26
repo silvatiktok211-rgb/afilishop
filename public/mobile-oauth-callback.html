@@ -30,9 +30,6 @@
         incoming.set(key, value);
       });
 
-      // Remove tokens do histórico e da barra antes de mostrar qualquer estado.
-      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
-
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
       const state = incoming.get("oauth_state") || incoming.get("state") || "";
       const appPackage = incoming.get("app_package") || "";
@@ -73,20 +70,16 @@
       const isAndroid = /Android/i.test(navigator.userAgent);
       button.href = isAndroid ? intentUrl : appUrl;
 
-      // Navegadores com AndroidX Auth Tab fecham antes de executar este HTML,
-      // pois capturam diretamente o callback HTTPS. Este trecho é apenas a
-      // compatibilidade para navegadores antigos: tenta o esquema do app e,
-      // se ele for ignorado, o intent explícito do pacote instalado.
-      if (isAndroid) {
-        window.location.replace(appUrl);
-        window.setTimeout(() => window.location.replace(intentUrl), 450);
-      }
+      // Esta página é apenas o plano B. O fluxo principal retorna direto para
+      // afilishop://oauth-callback. Aqui o retorno exige um gesto explícito do
+      // usuário, que o Chrome permite dentro do Custom Tab.
+      status.textContent = outgoing.has("access_token")
+        ? "Login concluído. Toque abaixo para voltar ao aplicativo."
+        : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
 
-      window.setTimeout(() => {
-        status.textContent = outgoing.has("access_token")
-          ? "Login concluído. Se o app não abriu, toque abaixo."
-          : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
-      }, 1200);
+      // O destino já foi preservado no botão; agora é seguro remover os tokens
+      // da barra sem disparar navegação automática nem voltar ao seletor Google.
+      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
     })();
   </script>
 </body>
