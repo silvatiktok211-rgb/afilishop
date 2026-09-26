@@ -482,6 +482,12 @@ class AfiliShopRepository(context: Context) {
             }
 
             val snapshot = response.body<BundledContentSnapshot>()
+            publicContentCache.seedRemoteContent(
+                products = snapshot.products,
+                categories = snapshot.categories,
+                banners = snapshot.banners,
+                videos = snapshot.videos,
+            )
             val creators = snapshot.profiles.associateBy { it.id }
             val premium = snapshot.premiumProducts.map { row ->
                 row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
