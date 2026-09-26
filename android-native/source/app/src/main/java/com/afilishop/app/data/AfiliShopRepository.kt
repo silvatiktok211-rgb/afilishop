@@ -881,7 +881,7 @@ class AfiliShopRepository(context: Context) {
             "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
         }
 
-        val direct = if (configured) {
+        val directAttempt: Pair<Boolean, AuthSession?> = if (configured) {
             runCatching {
                 val response = client.post("$supabaseUrl/auth/v1/signup") {
                     header("apikey", anonKey)
@@ -889,18 +889,29 @@ class AfiliShopRepository(context: Context) {
                     setBody(SignUpRequest(normalizedEmail, password, mapOf("display_name" to displayName.trim())))
                 }
                 if (response.status.value !in 200..299) {
-                    null
+                    false to null
                 } else {
                     val body = response.bodyAsText()
-                    if (body.isBlank()) null else wireJson.decodeFromString<AuthSession>(body)
+                    val signedInSession = if (
+                        body.isBlank() ||
+                        !body.contains("\"access_token\"")
+                    ) {
+                        null
+                    } else {
+                        runCatching { wireJson.decodeFromString<AuthSession>(body) }.getOrNull()
+                    }
+                    true to signedInSession
                 }
-            }.getOrNull()
+            }.getOrDefault(false to null)
         } else {
-            null
+            false to null
         }
 
-        if (direct != null) {
-            return@runCatching direct.also { session = it; sessionStore.write(it) }
+        if (directAttempt.first) {
+            return@runCatching directAttempt.second?.also {
+                session = it
+                sessionStore.write(it)
+            }
         }
 
         val bridged = mobileAuth(
