@@ -1501,37 +1501,62 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             startupReady.first { it }
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
-            val account = coroutineScope {
-                val notifications = async { repository.loadNotifications(userId) }
-                val notificationPreferences = async {
-                    repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
+
+            val bridgedAccount = withTimeoutOrNull(8_000L) {
+                repository.loadMobileAccountSnapshot()
+            }
+            val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
+                val savedVideos = withTimeoutOrNull(8_000L) {
+                    repository.loadSavedVideosSnapshot(userId)
                 }
-                val conversations = async { repository.listConversations(userId) }
-                val subscription = async { repository.loadSubscription(userId) }
-                val isAdmin = async { repository.isAdmin(userId) }
-                val effectiveTier = async { repository.loadEffectiveTier(userId) }
-                val profile = async { repository.loadProfile(userId) }
-                val favoriteIds = async { repository.loadFavoriteIds(userId) }
-                val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
-                val savedVideoIds = async { repository.loadSavedVideoIdsSnapshot(userId) }
-                val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
-                val points = async { repository.loadPoints(userId) }
-                val pointTransactions = async { repository.loadPointTransactions(userId) }
                 AccountSnapshot(
-                    notifications = notifications.await(),
-                    notificationPreferences = notificationPreferences.await(),
-                    conversations = conversations.await(),
-                    subscription = subscription.await(),
-                    isAdmin = isAdmin.await(),
-                    effectiveTier = effectiveTier.await(),
-                    profile = profile.await(),
-                    favoriteIds = favoriteIds.await(),
-                    likedVideoIds = likedVideoIds.await(),
-                    savedVideoIds = savedVideoIds.await(),
-                    savedVideos = savedVideos.await(),
-                    points = points.await(),
-                    pointTransactions = pointTransactions.await(),
+                    notifications = bridgedAccount.notifications,
+                    notificationPreferences = bridgedAccount.notificationPreferences,
+                    conversations = bridgedAccount.conversations,
+                    subscription = bridgedAccount.subscription,
+                    isAdmin = bridgedAccount.isAdmin,
+                    effectiveTier = bridgedAccount.effectiveTier,
+                    profile = bridgedAccount.profile,
+                    favoriteIds = bridgedAccount.favoriteIds.toSet(),
+                    likedVideoIds = bridgedAccount.likedVideoIds.toSet(),
+                    savedVideoIds = bridgedAccount.savedVideoIds.toSet(),
+                    savedVideos = savedVideos,
+                    points = bridgedAccount.points,
+                    pointTransactions = bridgedAccount.pointTransactions,
                 )
+            } else {
+                coroutineScope {
+                    val notifications = async { repository.loadNotifications(userId) }
+                    val notificationPreferences = async {
+                        repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
+                    }
+                    val conversations = async { repository.listConversations(userId) }
+                    val subscription = async { repository.loadSubscription(userId) }
+                    val isAdmin = async { repository.isAdmin(userId) }
+                    val effectiveTier = async { repository.loadEffectiveTier(userId) }
+                    val profile = async { repository.loadProfile(userId) }
+                    val favoriteIds = async { repository.loadFavoriteIds(userId) }
+                    val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
+                    val savedVideoIds = async { repository.loadSavedVideoIdsSnapshot(userId) }
+                    val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
+                    val points = async { repository.loadPoints(userId) }
+                    val pointTransactions = async { repository.loadPointTransactions(userId) }
+                    AccountSnapshot(
+                        notifications = notifications.await(),
+                        notificationPreferences = notificationPreferences.await(),
+                        conversations = conversations.await(),
+                        subscription = subscription.await(),
+                        isAdmin = isAdmin.await(),
+                        effectiveTier = effectiveTier.await(),
+                        profile = profile.await(),
+                        favoriteIds = favoriteIds.await(),
+                        likedVideoIds = likedVideoIds.await(),
+                        savedVideoIds = savedVideoIds.await(),
+                        savedVideos = savedVideos.await(),
+                        points = points.await(),
+                        pointTransactions = pointTransactions.await(),
+                    )
+                }
             }
             _uiState.update { state ->
                 if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
