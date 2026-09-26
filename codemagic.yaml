@@ -515,6 +515,28 @@ workflows:
             find app/build/outputs -maxdepth 6 -type f -print || true
             exit 1
           fi
+          PACKAGED_BOOTSTRAP="$(mktemp)"
+          if ! unzip -p "$APK_PATH" assets/afilishop_bootstrap.json > "$PACKAGED_BOOTSTRAP"; then
+            echo "ERRO: o APK não contém o catálogo inicial da AfiliShop" >&2
+            exit 1
+          fi
+          python3 - "$PACKAGED_BOOTSTRAP" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          counts = {
+              "products": len(data.get("products", [])),
+              "categories": len(data.get("categories", [])),
+              "videos": len(data.get("videos", [])),
+          }
+          if any(value <= 0 for value in counts.values()):
+              raise SystemExit(f"APK vazio bloqueado depois da compilação: {counts}")
+          print("APK contém vitrine real:", counts)
+          PY
+          rm -f "$PACKAGED_BOOTSTRAP"
+
           mkdir -p "$CM_EXPORT_DIR"
           cp "$APK_PATH" "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
           test -s "$CM_EXPORT_DIR/AfiliShop-Nativo-Seguro.apk"
