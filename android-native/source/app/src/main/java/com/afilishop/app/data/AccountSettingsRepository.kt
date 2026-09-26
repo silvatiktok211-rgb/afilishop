@@ -80,6 +80,13 @@ private data class UnblockRequest(
     @SerialName("target_user_id") val targetUserId: String,
 )
 
+@Serializable
+private data class AccountSettingsBridgeResponse(
+    val ok: Boolean = false,
+    val settings: AccountSettingsSnapshot? = null,
+)
+
+@Serializable
 data class BlockedAccount(
     val id: String,
     val displayName: String,
@@ -87,6 +94,7 @@ data class BlockedAccount(
     val blockedAt: String? = null,
 )
 
+@Serializable
 data class AccountSettingsSnapshot(
     val displayName: String = "",
     val avatarUrl: String? = null,
@@ -131,9 +139,9 @@ class AccountSettingsRepository(context: Context) {
     private val clientDelegate = lazy {
         HttpClient(Android) {
             install(HttpTimeout) {
-                requestTimeoutMillis = 30_000
-                connectTimeoutMillis = 10_000
-                socketTimeoutMillis = 30_000
+                requestTimeoutMillis = 12_000
+                connectTimeoutMillis = 6_000
+                socketTimeoutMillis = 12_000
             }
             install(ContentNegotiation) { json(json) }
             expectSuccess = false
@@ -142,6 +150,21 @@ class AccountSettingsRepository(context: Context) {
     private val client by clientDelegate
 
     suspend fun rememberedPreferences(userId: String): AccountSettingsSnapshot? = preferenceStore.read(userId)
+
+    private suspend fun loadFromLovable(accessToken: String): AccountSettingsSnapshot? {
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank()) return null
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/account") {
+                bearerAuth(accessToken)
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            response.body<AccountSettingsBridgeResponse>()
+                .takeIf { it.ok }
+                ?.settings
+        }.getOrNull()
+    }
 
     suspend fun load(forceRefresh: Boolean = false): AccountSettingsSnapshot {
         val session = withContext(Dispatchers.IO) { sessionStore.read() }
@@ -154,6 +177,8 @@ class AccountSettingsRepository(context: Context) {
 
         return try {
             snapshotCache.getOrLoad(userId, forceRefresh) {
+                loadFromLovable(session.accessToken)?.let { return@getOrLoad it }
+
                 coroutineScope {
                     val profileDeferred = async {
                         getTable<ProfileSettingsRow>(
