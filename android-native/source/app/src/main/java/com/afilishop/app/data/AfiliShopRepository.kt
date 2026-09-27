@@ -528,7 +528,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.products,
                 ) {
-                    getAllTable<Product>(
+                    getAllPublicTable<Product>(
                         "products",
                         mapOf(
                             "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
@@ -543,7 +543,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.categories,
                 ) {
-                    getAllTable<Category>(
+                    getAllPublicTable<Category>(
                         "categories",
                         mapOf(
                             "select" to "id,name,slug,icon",
@@ -558,7 +558,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.banners,
                 ) {
-                    getAllTable<Banner>(
+                    getAllPublicTable<Banner>(
                         "banners",
                         mapOf(
                             "select" to "id,type,media_url,title,subtitle,link_url",
@@ -571,7 +571,7 @@ class AfiliShopRepository(context: Context) {
             }
             val premiumRequest = async {
                 runCatching {
-                    val rows = getAllTable<PremiumProductRow>("ml_products", mapOf(
+                    val rows = getAllPublicTable<PremiumProductRow>("ml_products", mapOf(
                         "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
                         "availability" to "eq.true",
                         "order" to "last_updated.desc",
@@ -581,7 +581,7 @@ class AfiliShopRepository(context: Context) {
                         emptyMap()
                     } else {
                         runCatching {
-                            getAllTable<Profile>("profiles_public", mapOf(
+                            getAllPublicTable<Profile>("profiles_public", mapOf(
                                 "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
                                 "id" to "in.(${creatorIds.joinToString(",")})",
                             ), pageSize = 1_000)
@@ -596,17 +596,17 @@ class AfiliShopRepository(context: Context) {
             }
             val siteSettingsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
                 }.getOrElse { emptyList() }.ifEmpty { bundledContent.siteSettings }
             }
             val contentSettingsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
                 }.getOrElse { emptyList() }.ifEmpty { bundledContent.contentSettings }
             }
             val boostsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("product_boosts", mapOf("select" to "*"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("product_boosts", mapOf("select" to "*"), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
 
@@ -675,7 +675,7 @@ class AfiliShopRepository(context: Context) {
         }
 
         return runCatching {
-            getAllTable<Product>("products", mapOf(
+            getAllPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                 "category_id" to "eq.$categoryId",
                 "order" to "priority_tier.desc,created_at.desc",
@@ -706,7 +706,7 @@ class AfiliShopRepository(context: Context) {
         }
 
         return runCatching {
-            getAllTable<Product>("products", mapOf(
+            getAllPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
                 "title" to "ilike.*$normalizedQuery*",
                 "order" to "created_at.desc",
@@ -727,12 +727,12 @@ class AfiliShopRepository(context: Context) {
     suspend fun getProduct(id: String): Product? {
         if (!configured) return bundledProduct(id)
         return runCatching {
-            val regular = getTable<Product>("products", mapOf(
+            val regular = getPublicTable<Product>("products", mapOf(
                 "select" to "id,title,description,price,currency,image_url,images,affiliate_url,original_affiliate_url,old_price,discount_percentage,free_shipping,category_id",
                 "id" to "eq.$id",
                 "limit" to "1"
             )).firstOrNull()
-            regular ?: getTable<PremiumProductRow>("ml_products", mapOf(
+            regular ?: getPublicTable<PremiumProductRow>("ml_products", mapOf(
                 "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
                 "id" to "eq.$id",
                 "availability" to "eq.true",
@@ -2608,6 +2608,50 @@ class AfiliShopRepository(context: Context) {
         var offset = 0
         while (true) {
             val page = getTable<T>(
+                table,
+                params + mapOf(
+                    "limit" to safePageSize.toString(),
+                    "offset" to offset.toString(),
+                ),
+            )
+            items += page
+            if (page.size < safePageSize) break
+            offset += page.size
+        }
+        return items
+    }
+
+    /**
+     * Storefront reads are public and must not inherit a persisted user token.
+     * A stale/expired session must never be able to blank products, categories
+     * or banners. This restores the original native app behavior: the public
+     * catalogue is fetched with the project public key only.
+     */
+    private suspend inline fun <reified T> getPublicTable(
+        table: String,
+        params: Map<String, String>,
+    ): List<T> {
+        val response = client.get("$supabaseUrl/rest/v1/$table") {
+            header("apikey", anonKey)
+            params.forEach { (key, value) -> url.parameters.append(key, value) }
+        }
+        if (response.status.value !in 200..299) {
+            error("Supabase public ${response.status.value}")
+        }
+        return response.body()
+    }
+
+    private suspend inline fun <reified T> getAllPublicTable(
+        table: String,
+        baseParams: Map<String, String>,
+        pageSize: Int = 200,
+    ): List<T> {
+        val safePageSize = pageSize.coerceIn(1, 1_000)
+        val params = baseParams - "limit" - "offset"
+        val items = mutableListOf<T>()
+        var offset = 0
+        while (true) {
+            val page = getPublicTable<T>(
                 table,
                 params + mapOf(
                     "limit" to safePageSize.toString(),
