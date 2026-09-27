@@ -2633,6 +2633,10 @@ class AfiliShopRepository(context: Context) {
     ): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
+            // Keep storefront reads independent from any stale user session, but
+            // authenticate exactly like the previously working native flow:
+            // the project's public anon key is both the API key and bearer.
+            bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) {
