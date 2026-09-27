@@ -528,7 +528,7 @@ class AfiliShopRepository(context: Context) {
         return try {
             val home = coroutineScope {
                 val productsRequest = async {
-                    getAllTable<Product>(
+                    getAllPublicTable<Product>(
                         "products",
                         mapOf(
                             "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
@@ -538,7 +538,7 @@ class AfiliShopRepository(context: Context) {
                     )
                 }
                 val categoriesRequest = async {
-                    getAllTable<Category>(
+                    getAllPublicTable<Category>(
                         "categories",
                         mapOf(
                             "select" to "id,name,slug,icon",
@@ -548,7 +548,7 @@ class AfiliShopRepository(context: Context) {
                     )
                 }
                 val bannersRequest = async {
-                    getAllTable<Banner>(
+                    getAllPublicTable<Banner>(
                         "banners",
                         mapOf(
                             "select" to "id,type,media_url,title,subtitle,link_url",
@@ -623,7 +623,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.products,
                 ) {
-                    getAllTable<Product>(
+                    getAllPublicTable<Product>(
                         "products",
                         mapOf(
                             "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
@@ -640,7 +640,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.categories,
                 ) {
-                    getAllTable<Category>(
+                    getAllPublicTable<Category>(
                         "categories",
                         mapOf(
                             "select" to "id,name,slug,icon",
@@ -655,7 +655,7 @@ class AfiliShopRepository(context: Context) {
                     forceRefresh = forceRefresh,
                     fallback = bundledContent.banners,
                 ) {
-                    getAllTable<Banner>(
+                    getAllPublicTable<Banner>(
                         "banners",
                         mapOf(
                             "select" to "id,type,media_url,title,subtitle,link_url",
@@ -668,7 +668,7 @@ class AfiliShopRepository(context: Context) {
             }
             val premiumRequest = async {
                 runCatching {
-                    val rows = getAllTable<PremiumProductRow>("ml_products", mapOf(
+                    val rows = getAllPublicTable<PremiumProductRow>("ml_products", mapOf(
                         "select" to "id,ml_item_id,affiliate_link,original_affiliate_url,title,current_price,original_price,discount_percentage,thumbnail,images,user_id,availability",
                         "availability" to "eq.true",
                         "order" to "last_updated.desc",
@@ -678,7 +678,7 @@ class AfiliShopRepository(context: Context) {
                         emptyMap()
                     } else {
                         runCatching {
-                            getAllTable<Profile>("profiles_public", mapOf(
+                            getAllPublicTable<Profile>("profiles_public", mapOf(
                                 "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
                                 "id" to "in.(${creatorIds.joinToString(",")})",
                             ), pageSize = 1_000)
@@ -693,17 +693,17 @@ class AfiliShopRepository(context: Context) {
             }
             val siteSettingsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("site_settings", mapOf("select" to "key,value"), pageSize = 1_000)
                 }.getOrElse { emptyList() }.ifEmpty { bundledContent.siteSettings }
             }
             val contentSettingsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("content_settings", mapOf("select" to "key,value"), pageSize = 1_000)
                 }.getOrElse { emptyList() }.ifEmpty { bundledContent.contentSettings }
             }
             val boostsRequest = async {
                 runCatching {
-                    getAllTable<JsonObject>("product_boosts", mapOf("select" to "*"), pageSize = 1_000)
+                    getAllPublicTable<JsonObject>("product_boosts", mapOf("select" to "*"), pageSize = 1_000)
                 }.getOrElse { emptyList() }
             }
 
@@ -772,7 +772,7 @@ class AfiliShopRepository(context: Context) {
         }
 
         return runCatching {
-            getAllTable<Product>("products", mapOf(
+            getAllPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id",
                 "category_id" to "eq.$categoryId",
                 "order" to "priority_tier.desc,created_at.desc",
@@ -803,7 +803,7 @@ class AfiliShopRepository(context: Context) {
         }
 
         return runCatching {
-            getAllTable<Product>("products", mapOf(
+            getAllPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url",
                 "title" to "ilike.*$normalizedQuery*",
                 "order" to "created_at.desc",
@@ -952,7 +952,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
-            getTable<Product>("products", mapOf(
+            getPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
                 "created_by" to "eq.$userId",
                 "order" to "created_at.desc",
@@ -1115,7 +1115,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadStoreProducts(storeId: String): List<Product> {
         if (!configured || storeId.isBlank()) return emptyList()
-        return runCatching { getTable<Product>("products", mapOf("select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,store_id", "store_id" to "eq.$storeId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+        return runCatching { getPublicTable<Product>("products", mapOf("select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,store_id", "store_id" to "eq.$storeId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
     }
 
     suspend fun loadProductOffers(productId: String): List<ProductOffer> {
