@@ -166,8 +166,8 @@ android {
             // Pacote real da Play Store. A chave de upload entra somente por
             // variáveis protegidas; nunca é gravada no repositório.
             if (hasReleaseSigning) signingConfig signingConfigs.playUpload
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled false
+            shrinkResources false
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
         preview {
@@ -175,6 +175,8 @@ android {
             initWith release
             applicationIdSuffix ".debug"
             versionNameSuffix "-preview"
+            minifyEnabled false
+            shrinkResources false
             buildConfigField "String", "FIREBASE_APP_ID", "\"${firebasePreviewAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
             signingConfig hasPreviewSigning ? signingConfigs.stablePreview : signingConfigs.debug
             matchingFallbacks = ["release"]
