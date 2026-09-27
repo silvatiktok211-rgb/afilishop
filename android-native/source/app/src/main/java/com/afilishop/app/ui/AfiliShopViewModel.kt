@@ -156,53 +156,26 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val _startupError = MutableStateFlow<String?>(null)
     val startupError: StateFlow<String?> = _startupError.asStateFlow()
 
-    private val startupStartedAt = SystemClock.elapsedRealtime()
-    private val startupGate = StartupGate<HomePayload>()
-    private var startupFinishing = false
     private var homeRefreshJob: Job? = null
     private var homeRefreshGeneration = 0
     private var publicVideosJob: Job? = null
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
+    private var startupRequested = false
 
     init {
-        // Give Compose its first frame before opening and decoding the APK snapshot.
+        start()
+    }
+
+    /**
+     * Idempotente: a MainActivity pode iniciar o fluxo antes da primeira composição.
+     * Dados liberam a tela; callbacks visuais e restauração de sessão não bloqueiam a Home.
+     */
+    fun start() {
+        if (startupRequested) return
+        startupRequested = true
         restoreSession(startupRestore = true)
-        viewModelScope.launch {
-            val initial = withContext(Dispatchers.IO) {
-                AfiliShopUiState(
-                    home = repository.startupHome(),
-                    videos = repository.startupVideos(),
-                    plans = repository.startupPlans(),
-                    planFeatures = repository.startupPlanFeatures(),
-                )
-            }
-            val startupHome = initial.home
-            val startupVideos = initial.videos
-            val startupPlans = initial.plans
-            val startupPlanFeatures = initial.planFeatures
-            val hasStartupHome = hasUsableStartupHome(startupHome)
-            val hasAnyStartupContent = hasStartupHome ||
-                startupHome.categories.isNotEmpty() ||
-                startupHome.banners.isNotEmpty() ||
-                startupVideos.isNotEmpty()
-
-            if (hasAnyStartupContent) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = !hasStartupHome,
-                    home = startupHome,
-                    videos = startupVideos,
-                    plans = startupPlans,
-                    planFeatures = startupPlanFeatures,
-                )
-            }
-
-            updateStartupHome()
-            refresh(
-                showLoading = !hasStartupHome,
-                startupRefresh = true,
-            )
-        }
+        startInitialLoad()
     }
 
     private fun hasUsableStartupHome(home: HomePayload): Boolean =
@@ -214,67 +187,112 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    private fun finishStartupIfReady() {
-        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
-        if (
-            startupFinishing ||
-            _startupReady.value ||
-            !startupGate.ready
-        ) return
+    private fun startInitialLoad() {
+        homeRefreshJob?.cancel()
+        val generation = ++homeRefreshGeneration
+        homeRefreshJob = viewModelScope.launch {
+            _startupReady.value = false
+            _startupError.value = null
+            _startupProgress.value = 15
+            _uiState.update {
+                it.copy(isLoading = true, isSyncing = false, error = null)
+            }
 
-        startupFinishing = true
-        viewModelScope.launch {
-            advanceStartupProgress(90)
-            val elapsed = SystemClock.elapsedRealtime() - startupStartedAt
-            val remainingMinimum = (600L - elapsed).coerceAtLeast(0L)
-            if (remainingMinimum > 0L) delay(remainingMinimum)
-            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
-            if (!startupGate.ready) {
-                startupFinishing = false
+            val cachedHome = runCatching {
+                repository.loadCachedPublicHome(_uiState.value.home)
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                _uiState.value.home
+            }
+            if (hasUsableStartupHome(cachedHome)) {
+                _uiState.update { it.copy(home = cachedHome) }
+            }
+            advanceStartupProgress(35)
+
+            val result = withTimeoutOrNull(20_000L) {
+                repository.loadInitialHomeResult()
+            }
+            if (generation != homeRefreshGeneration) return@launch
+
+            if (result == null) {
+                failStartup("O carregamento inicial excedeu 20 segundos. Verifique a conexão e tente novamente.")
                 return@launch
             }
+            if (!hasUsableStartupHome(result.home)) {
+                failStartup(
+                    result.errorMessage ?: "O backend não retornou produtos para a primeira tela.",
+                )
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    home = result.home,
+                    isLoading = false,
+                    usingOfflineData = result.usingOfflineData,
+                    error = null,
+                    lastSyncedAt = if (result.usingOfflineData) it.lastSyncedAt else Instant.now().toString(),
+                )
+            }
+            _startupError.value = null
             _startupProgress.value = 100
-            delay(90)
-            startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
-            if (!startupGate.ready) {
-                _startupProgress.value = 85
-                startupFinishing = false
-                return@launch
-            }
             _startupReady.value = true
-            _startupError.value = null
+
+            if (publicVideosJob?.isActive != true) {
+                publicVideosJob = viewModelScope.launch {
+                    val cached = runCatching {
+                        repository.loadCachedPublicVideos(_uiState.value.videos)
+                    }.getOrElse { _uiState.value.videos }
+                    if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
+
+                    val fresh = runCatching { repository.loadVideos() }.getOrElse { emptyList() }
+                    if (fresh.isNotEmpty()) _uiState.update { it.copy(videos = fresh) }
+                }
+            }
+
+            viewModelScope.launch {
+                val enriched = runCatching {
+                    repository.loadHomeResult(forceRefresh = true)
+                }.getOrNull()
+                if (enriched != null && hasUsableStartupHome(enriched.home)) {
+                    _uiState.update { current ->
+                        current.copy(
+                            home = enriched.home,
+                            usingOfflineData = enriched.usingOfflineData,
+                            lastSyncedAt = if (!enriched.usingOfflineData) {
+                                Instant.now().toString()
+                            } else current.lastSyncedAt,
+                        )
+                    }
+                }
+            }
         }
     }
 
-    private fun updateStartupHome() {
-        startupGate.home = _uiState.value.home.takeIf(::hasUsableStartupHome)
-        if (startupGate.home != null) {
-            _startupError.value = null
-            advanceStartupProgress(75)
+    private fun failStartup(message: String) {
+        _startupError.value = message
+        _startupProgress.value = _startupProgress.value.coerceAtLeast(70)
+        _startupReady.value = false
+        _uiState.update {
+            it.copy(isLoading = false, isSyncing = false, error = message)
         }
     }
 
+    // Compatibilidade com a Home atual; a UI não é mais condição para concluir o startup.
     fun onStartupHomePresented(home: HomePayload) {
-        if (_startupReady.value) return
-        updateStartupHome()
-        startupGate.homePresented(home)
-        finishStartupIfReady()
+        if (!_startupReady.value && hasUsableStartupHome(home)) {
+            _startupError.value = null
+            _startupProgress.value = 100
+            _startupReady.value = true
+        }
     }
 
-    fun onStartupRouteChanged(route: String) {
-        if (!_startupReady.value) startupGate.routeChanged(route)
-    }
-
-    fun onStartupSecondaryRoutePresented(route: String) {
-        if (_startupReady.value) return
-        startupGate.secondaryRoutePresented(route)
-        finishStartupIfReady()
-    }
+    fun onStartupRouteChanged(route: String) = Unit
+    fun onStartupSecondaryRoutePresented(route: String) = Unit
 
     fun retryStartup() {
-        if (_startupReady.value || homeRefreshJob?.isActive == true) return
-        _startupError.value = null
-        refresh(showLoading = true, startupRefresh = true, forceRefresh = true)
+        if (homeRefreshJob?.isActive == true) homeRefreshJob?.cancel()
+        startInitialLoad()
     }
 
     fun restoreExternalSession(accessToken: String, refreshToken: String? = null) {
@@ -356,9 +374,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         }
                     }
                 } finally {
-                    startupGate.sessionResolved = true
-                    advanceStartupProgress(60)
-                    finishStartupIfReady()
+                    // Login/sessão é independente do catálogo público e nunca bloqueia a primeira tela.
+                    advanceStartupProgress(45)
                 }
                 return@launch
             }
@@ -382,6 +399,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (!forceRefresh) return
             homeRefreshJob?.cancel()
         }
+
         val generation = ++homeRefreshGeneration
         homeRefreshJob = viewModelScope.launch {
             _uiState.update {
@@ -392,92 +410,71 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 )
             }
             try {
-                val cachedHome = runCatching {
-                    repository.loadCachedPublicHome(_uiState.value.home)
-                }.getOrElse {
-                    if (it is CancellationException) throw it
-                    _uiState.value.home
-                }
+                val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
                 if (hasUsableStartupHome(cachedHome)) {
                     _uiState.update { it.copy(home = cachedHome, isLoading = false) }
-                    updateStartupHome()
-                    // Let the first useful Home finish its images before background traffic.
-                    if (!startupReady.value) startupReady.first { it }
                 }
 
-                val homeResult = withTimeoutOrNull(20_000L) {
+                val result = withTimeoutOrNull(20_000L) {
                     repository.loadHomeResult(forceRefresh = forceRefresh)
                 }
-                if (homeResult != null) {
+
+                if (result == null) {
+                    if (!hasUsableStartupHome(_uiState.value.home)) {
+                        val message = "O catálogo demorou mais de 20 segundos para responder."
+                        _uiState.update { it.copy(error = message) }
+                        if (startupRefresh && !_startupReady.value) failStartup(message)
+                    }
+                } else if (hasUsableStartupHome(result.home)) {
                     _uiState.update { current ->
-                        val refreshedHome = homeResult.home
-                        val nextHome = if (
-                            hasUsableStartupHome(refreshedHome) ||
-                            !hasUsableStartupHome(current.home)
-                        ) {
-                            refreshedHome
-                        } else {
-                            current.home
-                        }
                         current.copy(
-                            home = nextHome,
+                            home = result.home,
                             isLoading = false,
-                            usingOfflineData = homeResult.usingOfflineData || nextHome !== refreshedHome,
-                            lastSyncedAt = if (!homeResult.usingOfflineData && nextHome === refreshedHome) {
+                            usingOfflineData = result.usingOfflineData,
+                            error = null,
+                            lastSyncedAt = if (!result.usingOfflineData) {
                                 Instant.now().toString()
-                            } else {
-                                current.lastSyncedAt
-                            },
+                            } else current.lastSyncedAt,
                         )
                     }
+                    if (!_startupReady.value) {
+                        _startupError.value = null
+                        _startupProgress.value = 100
+                        _startupReady.value = true
+                    }
+                } else if (!hasUsableStartupHome(_uiState.value.home)) {
+                    val message = result.errorMessage ?: "O backend respondeu sem produtos visíveis."
+                    _uiState.update { it.copy(error = message, usingOfflineData = false) }
+                    if (startupRefresh && !_startupReady.value) failStartup(message)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                _uiState.update { it.copy(usingOfflineData = hasUsableStartupHome(it.home)) }
+            } catch (error: Exception) {
+                if (!hasUsableStartupHome(_uiState.value.home)) {
+                    val message = error.message?.take(180) ?: "Falha inesperada ao carregar o catálogo."
+                    _uiState.update { it.copy(error = message) }
+                    if (startupRefresh && !_startupReady.value) failStartup(message)
+                }
             } finally {
                 if (generation == homeRefreshGeneration) {
-                    updateStartupHome()
-                    if ((startupRefresh || !startupReady.value) && startupGate.home == null) {
-                        val message = "Não foi possível carregar a Home. Verifique a conexão e tente novamente."
-                        if (startupRefresh && !_startupReady.value) {
-                            // Nunca aprisiona o usuário no splash por falha de rede.
-                            // A Home real já possui estado vazio + ação de tentar novamente.
-                            _startupError.value = null
-                            _startupProgress.value = 100
-                            _startupReady.value = true
-                            _uiState.update {
-                                it.copy(
-                                    error = message,
-                                    isLoading = false,
-                                    isSyncing = false,
-                                )
-                            }
-                        } else {
-                            _startupError.value = message
-                        }
-                    }
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
             }
         }
 
-        // A slow video request must not delay the Home, its error state, or its retry.
         if (publicVideosJob?.isActive != true || forceRefresh) {
             publicVideosJob?.cancel()
             publicVideosJob = viewModelScope.launch {
-                try {
-                    val cached = repository.loadCachedPublicVideos(_uiState.value.videos)
-                    if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
-                    startupReady.first { it }
-                    val fresh = repository.loadVideos(forceRefresh = forceRefresh)
-                    _uiState.update {
-                        if (fresh.isNotEmpty() || it.videos.isEmpty()) it.copy(videos = fresh) else it
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Keep the snapshot/cache already displayed.
+                val cached = runCatching {
+                    repository.loadCachedPublicVideos(_uiState.value.videos)
+                }.getOrElse { _uiState.value.videos }
+                if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
+
+                val fresh = runCatching {
+                    repository.loadVideos(forceRefresh = forceRefresh)
+                }.getOrElse { emptyList() }
+                if (fresh.isNotEmpty() || _uiState.value.videos.isEmpty()) {
+                    _uiState.update { it.copy(videos = fresh) }
                 }
             }
         }

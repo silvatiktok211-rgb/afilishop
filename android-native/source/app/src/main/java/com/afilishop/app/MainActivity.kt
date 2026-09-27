@@ -45,6 +45,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         val appViewModel = ViewModelProvider(this, factory)[AfiliShopViewModel::class.java]
+        // Inicializa o pipeline do Supabase/estado antes de desenhar a primeira tela.
+        // start() é idempotente; o init do ViewModel continua protegendo outros entry points.
+        appViewModel.start()
 
         setContent {
             var themeMode by remember { mutableStateOf(themePreferences.read()) }

@@ -115,6 +115,7 @@ import java.util.UUID
 data class HomeLoadResult(
     val home: HomePayload,
     val usingOfflineData: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 @Serializable
@@ -512,6 +513,100 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
+    /**
+     * Caminho estável da primeira tela: replica a arquitetura original do app nativo.
+     * Consulta o Supabase diretamente e não depende de snapshot, R2, sessão ou UI.
+     */
+    suspend fun loadInitialHomeResult(): HomeLoadResult {
+        if (!configured) {
+            return HomeLoadResult(
+                home = HomePayload(),
+                errorMessage = "Configuração pública do Supabase ausente no APK.",
+            )
+        }
+
+        return try {
+            val home = coroutineScope {
+                val productsRequest = async {
+                    getAllTable<Product>(
+                        "products",
+                        mapOf(
+                            "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                            "order" to "priority_tier.desc,created_at.desc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
+                val categoriesRequest = async {
+                    getAllTable<Category>(
+                        "categories",
+                        mapOf(
+                            "select" to "id,name,slug,icon",
+                            "order" to "name.asc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
+                val bannersRequest = async {
+                    getAllTable<Banner>(
+                        "banners",
+                        mapOf(
+                            "select" to "id,type,media_url,title,subtitle,link_url",
+                            "is_active" to "eq.true",
+                            "order" to "sort_order.asc",
+                        ),
+                        pageSize = 1_000,
+                    )
+                }
+
+                HomePayload(
+                    products = productsRequest.await(),
+                    categories = categoriesRequest.await(),
+                    banners = bannersRequest.await(),
+                )
+            }
+
+            if (home.products.isNotEmpty()) {
+                HomeLoadResult(home = home)
+            } else {
+                val siteHome = loadSiteBootstrapHome()
+                if (siteHome != null && hasUsableBundledHome(siteHome)) {
+                    HomeLoadResult(home = siteHome)
+                } else {
+                    HomeLoadResult(
+                        home = home,
+                        errorMessage = "O Supabase respondeu, mas retornou zero produtos visíveis.",
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            val siteHome = loadSiteBootstrapHome()
+            if (siteHome != null && hasUsableBundledHome(siteHome)) {
+                HomeLoadResult(home = siteHome)
+            } else {
+                val cached = loadCachedPublicHome(bundledHome())
+                HomeLoadResult(
+                    home = cached,
+                    usingOfflineData = hasUsableBundledHome(cached),
+                    errorMessage = if (hasUsableBundledHome(cached)) {
+                        null
+                    } else {
+                        "Falha ao carregar o catálogo do Supabase: ${startupFailureReason(error)}"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun startupFailureReason(error: Throwable): String {
+        val raw = error.message
+            ?.replace(supabaseUrl, "Supabase")
+            ?.replace(anonKey, "[chave pública]")
+            ?.trim()
+            .orEmpty()
+        return raw.take(180).ifBlank { error::class.java.simpleName.ifBlank { "erro de rede" } }
+    }
+
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
             val local = loadCachedPublicHome(bundledHome())
@@ -535,7 +630,9 @@ class AfiliShopRepository(context: Context) {
                             "order" to "priority_tier.desc,created_at.desc",
                         ),
                         pageSize = 1_000,
-                    )
+                    ).also { products ->
+                        if (products.isEmpty()) error("Supabase retornou zero produtos visíveis")
+                    }
                 }
             }
             val categoriesRequest = async {
