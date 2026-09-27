@@ -57,9 +57,49 @@ android {
         versionCode 34
         versionName "1.4.23"
 
-        def supabaseUrl = project.findProperty("SUPABASE_URL") ?: System.getenv("SUPABASE_URL") ?: ""
-        def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?: System.getenv("SUPABASE_ANON_KEY") ?: ""
-        def apiBaseUrl = project.findProperty("API_BASE_URL") ?: System.getenv("API_BASE_URL") ?: "https://afilishop.lovable.app"
+        // Keep the native APK attached to the same public backend as the web app.
+        // CI properties still win, but a build can no longer silently become an
+        // "empty app" just because CodeMagic did not propagate CM_ENV.
+        def repoEnv = rootProject.file("../../.env")
+        def repoEnvValues = [:]
+        if (repoEnv.exists()) {
+            repoEnv.eachLine { rawLine ->
+                def line = rawLine.trim()
+                if (line && !line.startsWith("#") && line.contains("=")) {
+                    def splitAt = line.indexOf("=")
+                    def key = line.substring(0, splitAt).trim()
+                    def value = line.substring(splitAt + 1).trim()
+                    if ((value.startsWith("\"") && value.endsWith("\"")) ||
+                        (value.startsWith("'") && value.endsWith("'"))) {
+                        value = value.substring(1, value.length() - 1)
+                    }
+                    repoEnvValues[key] = value
+                }
+            }
+        }
+
+        def supabaseUrl = project.findProperty("SUPABASE_URL") ?:
+            System.getenv("SUPABASE_URL") ?:
+            repoEnvValues["SUPABASE_URL"] ?:
+            repoEnvValues["VITE_SUPABASE_URL"] ?:
+            ""
+        def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?:
+            System.getenv("SUPABASE_ANON_KEY") ?:
+            System.getenv("SUPABASE_PUBLISHABLE_KEY") ?:
+            repoEnvValues["SUPABASE_ANON_KEY"] ?:
+            repoEnvValues["SUPABASE_PUBLISHABLE_KEY"] ?:
+            repoEnvValues["VITE_SUPABASE_PUBLISHABLE_KEY"] ?:
+            ""
+        def apiBaseUrl = project.findProperty("API_BASE_URL") ?:
+            System.getenv("API_BASE_URL") ?:
+            "https://afilishop.lovable.app"
+
+        if (!supabaseUrl || !supabaseAnonKey) {
+            throw new GradleException("AfiliShop production Supabase public configuration is missing")
+        }
+        if (supabaseUrl != "https://mdfmqslxlpwjczleyfjn.supabase.co") {
+            throw new GradleException("Refusing to build AfiliShop against an unexpected Supabase backend")
+        }
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${apiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
