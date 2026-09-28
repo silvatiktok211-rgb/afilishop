@@ -5,7 +5,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
@@ -37,7 +37,12 @@ class FavoriteProductsRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(context.applicationContext)
-    private val client = HttpClient(Android) {
+    private val client = HttpClient(OkHttp) {
+        engine {
+            config {
+                dns(AfiliShopDns)
+            }
+        }
         install(HttpTimeout) {
             requestTimeoutMillis = 30_000
             connectTimeoutMillis = 10_000
