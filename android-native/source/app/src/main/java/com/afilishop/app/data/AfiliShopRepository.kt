@@ -1587,24 +1587,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
-        val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-
-        // Prefer the server endpoint when it is deployed and recognizes the
-        // current session. Older/stale deployments may answer 403 even though
-        // the same account is an admin in user_roles. In that case use the
-        // Supabase RLS-protected path instead of leaving the native panel empty.
-        val remote = runCatching {
-            val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
-                bearerAuth(token)
-            }
-            val body = response.body<AdminResponse>()
-            if (response.status.value !in 200..299 || !body.ok) {
-                error(body.error ?: "Acesso administrativo negado.")
-            }
-            body
-        }.getOrNull()
-
-        remote ?: loadAdminDataDirect()
+        // Painel administrativo usa as mesmas tabelas/RLS do Supabase.
+        loadAdminDataDirect()
     }
 
     private suspend fun loadAdminDataDirect(): AdminResponse {
@@ -1779,27 +1763,10 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun adminAction(request: AdminActionRequest): Result<Boolean> = runCatching {
-        val token = session?.accessToken ?: error("Sessão administrativa ausente.")
-        val remoteResult = runCatching {
-            val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/admin") {
-                bearerAuth(token)
-                header("Content-Type", "application/json")
-                setBody(request)
-            }
-            val body = response.body<AdminResponse>()
-            if (response.status.value !in 200..299 || !body.ok) {
-                error(body.error ?: "Ação administrativa rejeitada.")
-            }
-            true
+        if (!adminActionDirect(request)) {
+            error("Ação administrativa rejeitada pelo Supabase.")
         }
-
-        if (remoteResult.getOrDefault(false)) {
-            true
-        } else if (adminActionDirect(request)) {
-            true
-        } else {
-            error(remoteResult.exceptionOrNull()?.message ?: "Ação administrativa rejeitada.")
-        }
+        true
     }
 
     private suspend fun adminActionDirect(request: AdminActionRequest): Boolean {
