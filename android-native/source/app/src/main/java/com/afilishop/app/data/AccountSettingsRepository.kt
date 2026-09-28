@@ -182,8 +182,6 @@ class AccountSettingsRepository(context: Context) {
 
         return try {
             snapshotCache.getOrLoad(userId, forceRefresh) {
-                loadFromLovable(session.accessToken)?.let { return@getOrLoad it }
-
                 coroutineScope {
                     val profileDeferred = async {
                         getTable<ProfileSettingsRow>(
