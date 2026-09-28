@@ -1342,29 +1342,18 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun requestPasswordReset(email: String): Boolean {
+        if (!configured) return false
         val normalizedEmail = email.trim()
         if (normalizedEmail.isBlank()) return false
 
-        val direct = if (configured) {
-            runCatching {
-                val response = client.post("$supabaseUrl/auth/v1/recover") {
-                    header("apikey", anonKey)
-                    header("Content-Type", "application/json")
-                    setBody(mapOf("email" to normalizedEmail))
-                }
-                response.status.value in 200..299
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-
-        if (direct) return true
-        return mobileAuth(
-            MobileAuthRequest(
-                action = "recover",
-                email = normalizedEmail,
-            ),
-        )?.ok == true
+        return runCatching {
+            val response = client.post("$supabaseUrl/auth/v1/recover") {
+                header("apikey", anonKey)
+                header("Content-Type", "application/json")
+                setBody(mapOf("email" to normalizedEmail))
+            }
+            response.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun updatePassword(password: String): Boolean {
