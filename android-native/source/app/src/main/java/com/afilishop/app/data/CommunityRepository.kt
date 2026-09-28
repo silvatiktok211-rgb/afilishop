@@ -14,7 +14,6 @@ import io.github.jan.supabase.realtime.realtime
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
@@ -230,14 +229,23 @@ class CommunityRepository(context: Context) {
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
-            httpEngine = OkHttp.create()
+            httpEngine = OkHttp.create {
+                config {
+                    dns(AfiliShopDns)
+                }
+            }
             accessToken = { sessionStore.read()?.accessToken }
             install(Realtime)
         }
     }
     private val realtimeClient
         get() = realtimeClientHolder.value
-    private val client = HttpClient(Android) {
+    private val client = HttpClient(OkHttp) {
+        engine {
+            config {
+                dns(AfiliShopDns)
+            }
+        }
         install(ContentNegotiation) { json(wireJson) }
         install(HttpTimeout) {
             requestTimeoutMillis = 12_000
