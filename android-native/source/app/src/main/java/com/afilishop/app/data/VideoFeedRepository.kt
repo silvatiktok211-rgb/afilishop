@@ -21,7 +21,6 @@ class VideoFeedRepository(context: Context) {
     private val publicContentCache = PublicContentCache(context.applicationContext)
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
-    private val siteBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
     private val promotionRepository = VideoPromotionRepository(context.applicationContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
@@ -59,8 +58,8 @@ class VideoFeedRepository(context: Context) {
     ): List<SocialVideo> {
         val isGeneralFeed = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
 
-        if (isGeneralFeed) {
-            val cached = if (configured) {
+        val source = if (isGeneralFeed) {
+            if (configured) {
                 publicContentCache.videos(
                     forceRefresh = forceRefresh,
                     fallback = emptyList(),
@@ -70,18 +69,7 @@ class VideoFeedRepository(context: Context) {
             } else {
                 emptyList()
             }
-
-            val source = cached.ifEmpty {
-                loadSiteBootstrapVideos(
-                    limit = limit,
-                    creatorUserId = null,
-                    videoId = null,
-                )
-            }
-            return blendPromotedVideos(attachCachedProducts(source), limit)
-        }
-
-        val direct = if (configured) {
+        } else if (configured) {
             fetchVideos(
                 limit = limit,
                 creatorUserId = creatorUserId,
@@ -91,52 +79,7 @@ class VideoFeedRepository(context: Context) {
             emptyList()
         }
 
-        return direct.ifEmpty {
-            loadSiteBootstrapVideos(
-                limit = limit,
-                creatorUserId = creatorUserId,
-                videoId = videoId,
-            )
-        }
-    }
-
-    private suspend fun loadSiteBootstrapVideos(
-        limit: Int,
-        creatorUserId: String?,
-        videoId: String?,
-    ): List<SocialVideo> {
-        if (siteBaseUrl.isBlank()) return emptyList()
-
-        return runCatching {
-            val response = client.get("$siteBaseUrl/api/mobile/bootstrap") {
-                header("Accept", "application/json")
-            }
-            if (response.status.value !in 200..299) return@runCatching emptyList()
-
-            val snapshot = response.body<BundledContentSnapshot>()
-            publicContentCache.seedRemoteContent(
-                products = snapshot.products,
-                categories = snapshot.categories,
-                banners = snapshot.banners,
-                videos = snapshot.videos,
-            )
-
-            val profilesById = snapshot.profiles.associateBy(Profile::id)
-            val productsById = snapshot.products.associateBy(Product::id)
-
-            snapshot.videos
-                .asSequence()
-                .filter { videoId.isNullOrBlank() || it.id == videoId }
-                .filter { creatorUserId.isNullOrBlank() || it.userId == creatorUserId }
-                .map { video ->
-                    video.copy(
-                        profile = video.profile ?: video.userId?.let(profilesById::get),
-                        product = video.product ?: video.productId?.let(productsById::get),
-                    )
-                }
-                .take(limit.coerceIn(1, 100))
-                .toList()
-        }.getOrElse { emptyList() }
+        return blendPromotedVideos(attachCachedProducts(source), limit)
     }
 
     private suspend fun fetchVideos(
