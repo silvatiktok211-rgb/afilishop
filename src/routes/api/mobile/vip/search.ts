@@ -135,7 +135,7 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
             const data = actionPayload.data;
             switch (data.action) {
               case "config":
-                result = { ok: true, config: await readAssistantConfig(supabase) };
+                result = { ok: true, config: await readAssistantConfig(supabase as any) };
                 break;
               case "usage":
                 result = { ok: true, usage: await assistantGetUsage() };

@@ -5,15 +5,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
-// Google OAuth uses the Lovable Cloud managed provider.
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/cadastro")({
   head: () => {
-    const url = "https://afilishop.lovable.app/cadastro";
+    const url = typeof window !== "undefined" ? `${window.location.origin}/cadastro` : "/cadastro";
     const title = "Criar conta — AfiliShop";
     const desc = "Crie sua conta grátis na AfiliShop: salve favoritos, siga criadores, ganhe pontos e publique seus links de afiliado.";
     return {
@@ -84,11 +82,11 @@ function SignupPage() {
     }
     setLoading(true);
     try {
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: `${window.location.origin}/`,
-        extraParams: { prompt: "select_account" },
-      });
+      const result = await supabase.auth.signInWithOAuth({ provider: "google", options: {
+        redirectTo: `${window.location.origin}/`, queryParams: { prompt: "select_account" },
+      } });
       if (result.error) throw result.error;
+      if (result.data.url) window.location.assign(result.data.url);
     } catch (err: any) {
       console.error("Google signup error:", err);
       toast.error(err?.message || "Erro ao entrar com Google");

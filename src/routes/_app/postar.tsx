@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useVip } from "@/hooks/useVip";
 import { supabase } from "@/integrations/supabase/client";
+import { uploadMedia } from "@/lib/native-media";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -196,18 +197,9 @@ function PostarPage() {
 
     setUploading(true);
     try {
-      const ext = file.name.split(".").pop() || "mp4";
-      const path = `${user.id}/${Date.now()}.${ext}`;
       setProgress(20);
-      const { error: uploadError } = await supabase.storage.from("videos").upload(path, file, {
-        contentType: file.type || "video/mp4",
-        cacheControl: "31536000",
-        upsert: false,
-      });
-      if (uploadError) throw uploadError;
-
+      const publicVideo = await uploadMedia(file);
       setProgress(70);
-      const { data: publicVideo } = supabase.storage.from("videos").getPublicUrl(path);
       const fullDescription = [description.trim(), hashtags.trim()].filter(Boolean).join("\n\n");
       const { error: insertError } = await supabase.from("social_videos").insert({
         user_id: user.id,
