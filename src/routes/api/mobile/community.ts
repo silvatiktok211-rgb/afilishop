@@ -41,24 +41,25 @@ const messageSelect =
   "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged";
 
 async function loadConversations(supabase: ReturnType<typeof createUserClient>, userId: string) {
-  let result = await supabase
+  const fullResult = await supabase
     .from("conversations")
     .select(fullConversationSelect)
     .or(`user_a.eq.${userId},user_b.eq.${userId}`)
     .order("last_message_at", { ascending: false })
     .limit(100);
 
-  if (result.error) {
-    result = await supabase
+  if (fullResult.error) {
+    const minimalResult = await supabase
       .from("conversations")
       .select(minimalConversationSelect)
       .or(`user_a.eq.${userId},user_b.eq.${userId}`)
       .order("last_message_at", { ascending: false })
       .limit(100);
+    if (minimalResult.error) throw minimalResult.error;
+    return minimalResult.data ?? [];
   }
 
-  if (result.error) throw result.error;
-  return result.data ?? [];
+  return fullResult.data ?? [];
 }
 
 async function loadProfiles(

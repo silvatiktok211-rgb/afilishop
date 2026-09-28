@@ -6,7 +6,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -54,7 +53,7 @@ export const Route = createFileRoute("/login")({
     };
   },
   head: () => {
-    const url = "https://afilishop.lovable.app/login";
+    const url = typeof window !== "undefined" ? `${window.location.origin}/login` : "/login";
     const title = "Entrar — AfiliShop";
     const desc = "Acesse sua conta AfiliShop para salvar favoritos, acompanhar ofertas, publicar vídeos e gerenciar seus links de afiliado.";
     return {
@@ -110,7 +109,7 @@ function LoginPage() {
   }, [user, profile, authLoading, getDashboardRoute, navigate, next, isMobileOAuth]);
 
   // O APK usa exatamente o mesmo login do site. A página guarda apenas o
-  // estado do retorno Android; a Lovable autentica e o cliente Supabase do site
+  // estado do retorno Android; o Supabase autentica e o cliente do site
   // restaura a sessão antes de enviá-la de volta ao aplicativo.
   useEffect(() => {
     if (!isMobileOAuth || authLoading || mobileOAuthStarted.current) return;
@@ -159,12 +158,11 @@ function LoginPage() {
       const redirectTo = new URL("/", window.location.origin);
       redirectTo.searchParams.set("mobile_oauth", "complete");
 
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: redirectTo.toString(),
-        extraParams: { prompt: "select_account" },
-      });
+      const result = await supabase.auth.signInWithOAuth({ provider: "google", options: {
+        redirectTo: redirectTo.toString(), queryParams: { prompt: "select_account" },
+      } });
       if (result.error) throw result.error;
-      if (result.redirected) return;
+      if (result.data.url) { window.location.assign(result.data.url); return; }
 
       // Em navegadores incorporados a biblioteca pode concluir sem navegação.
       // Nesse caso ela já chamou supabase.auth.setSession; devolva a sessão real.
@@ -172,7 +170,7 @@ function LoginPage() {
         data: { session: completedSession },
       } = await supabase.auth.getSession();
       if (!completedSession?.access_token) {
-        throw new Error("A Lovable não devolveu uma sessão válida.");
+        throw new Error("O Supabase não devolveu uma sessão válida.");
       }
       returnToAndroid(completedSession);
     };
@@ -235,11 +233,11 @@ function LoginPage() {
       }
 
       if (provider === "google") {
-        const result = await lovable.auth.signInWithOAuth("google", {
-          redirect_uri: redirectTo,
-          extraParams: { prompt: "select_account" },
-        });
+        const result = await supabase.auth.signInWithOAuth({ provider: "google", options: {
+          redirectTo, queryParams: { prompt: "select_account" },
+        } });
         if (result.error) throw result.error;
+        if (result.data.url) window.location.assign(result.data.url);
         return;
       }
 

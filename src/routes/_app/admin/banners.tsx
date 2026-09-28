@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Trash2, ImageIcon, Video, Upload, Loader2, Pencil, X, ArrowUp, ArrowDown, Save } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { uploadMedia } from "@/lib/native-media";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,15 +94,7 @@ function BannersAdmin() {
     }
     setUploading(true);
     try {
-      const ext = file.name.split(".").pop() || "bin";
-      const path = `${user?.id ?? "anon"}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage.from("banners").upload(path, file, {
-        contentType: file.type,
-        upsert: false,
-        cacheControl: "31536000",
-      });
-      if (error) throw error;
-      const { data: pub } = supabase.storage.from("banners").getPublicUrl(path);
+      const pub = await uploadMedia(file);
       const type: "image" | "video" = file.type.startsWith("video/") ? "video" : "image";
       setForm((f) => ({ ...f, media_url: pub.publicUrl, type }));
       toast.success("Mídia enviada");

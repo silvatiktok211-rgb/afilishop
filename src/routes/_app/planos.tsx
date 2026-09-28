@@ -172,6 +172,25 @@ function PlanosPage() {
     toast.success("Solicitação registrada. O plano será atualizado após a confirmação do pagamento.");
   };
 
+  const onBuyMercadoPago = async (plan: Plan) => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) throw new Error("Entre novamente para continuar a compra.");
+    setBuying(plan.id);
+    try {
+      const response = await fetch("/api/checkout/mercadopago", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ planId: plan.id }),
+      });
+      const checkout = await response.json() as { checkoutUrl?: string };
+      if (!response.ok || !checkout.checkoutUrl) throw new Error("Checkout indisponível no momento.");
+      window.location.assign(checkout.checkoutUrl);
+    } finally {
+      setBuying(null);
+    }
+  };
+
   const onBuy = async (plan: Plan) => {
     if (!user) {
       toast.info("Faça login.");
@@ -182,7 +201,12 @@ function PlanosPage() {
     if (isTwa && PLAN_TO_SKU[plan.code]) {
       await onBuyAndroid(plan);
     } else {
-      await onBuyWhatsapp(plan);
+      try {
+        await onBuyMercadoPago(plan);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Não foi possível iniciar o pagamento.");
+        if (whatsapp.enabled && whatsapp.number) await onBuyWhatsapp(plan);
+      }
     }
   };
 
