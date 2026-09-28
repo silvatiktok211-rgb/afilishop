@@ -4,7 +4,7 @@ import android.content.Context
 import com.afilishop.app.BuildConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
@@ -137,7 +137,12 @@ class AccountSettingsRepository(context: Context) {
     private val preferenceStore = AccountPreferencesStore(context.applicationContext)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val clientDelegate = lazy {
-        HttpClient(Android) {
+        HttpClient(OkHttp) {
+        engine {
+            config {
+                dns(AfiliShopDns)
+            }
+        }
             install(HttpTimeout) {
                 requestTimeoutMillis = 12_000
                 connectTimeoutMillis = 6_000
