@@ -71,7 +71,7 @@ import com.afilishop.app.notifications.PushTokenStore
 import com.afilishop.app.notifications.VideoUploadNotificationManager
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -255,7 +255,12 @@ class AfiliShopRepository(context: Context) {
         explicitNulls = false
     }
     private val clientDelegate = lazy {
-        HttpClient(Android) {
+        HttpClient(OkHttp) {
+        engine {
+            config {
+                dns(AfiliShopDns)
+            }
+        }
             install(HttpTimeout) {
                 requestTimeoutMillis = 15_000
                 connectTimeoutMillis = 10_000
