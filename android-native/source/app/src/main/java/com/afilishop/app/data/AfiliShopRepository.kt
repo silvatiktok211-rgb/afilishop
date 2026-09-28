@@ -71,7 +71,7 @@ import com.afilishop.app.notifications.PushTokenStore
 import com.afilishop.app.notifications.VideoUploadNotificationManager
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -255,12 +255,7 @@ class AfiliShopRepository(context: Context) {
         explicitNulls = false
     }
     private val clientDelegate = lazy {
-        HttpClient(OkHttp) {
-        engine {
-            config {
-                dns(AfiliShopDns)
-            }
-        }
+        HttpClient(Android) {
             install(HttpTimeout) {
                 requestTimeoutMillis = 15_000
                 connectTimeoutMillis = 10_000
@@ -531,75 +526,79 @@ class AfiliShopRepository(context: Context) {
         }
 
         return try {
-            val home = coroutineScope {
-                val productsRequest = async {
-                    getAllPublicTable<Product>(
-                        "products",
-                        mapOf(
-                            "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
-                            "order" to "priority_tier.desc,created_at.desc",
-                        ),
-                        pageSize = 1_000,
-                    )
-                }
-                val categoriesRequest = async {
-                    getAllPublicTable<Category>(
-                        "categories",
-                        mapOf(
-                            "select" to "id,name,slug,icon",
-                            "order" to "name.asc",
-                        ),
-                        pageSize = 1_000,
-                    )
-                }
-                val bannersRequest = async {
-                    getAllPublicTable<Banner>(
-                        "banners",
-                        mapOf(
-                            "select" to "id,type,media_url,title,subtitle,link_url",
-                            "is_active" to "eq.true",
-                            "order" to "sort_order.asc",
-                        ),
-                        pageSize = 1_000,
-                    )
-                }
+            // This is intentionally the same public REST path used by the first
+            // working native app: products are the source of truth for startup.
+            // Categories/banners are optional and may never blank a valid catalogue.
+            val products = getAllPublicTable<Product>(
+                "products",
+                mapOf(
+                    "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                    "order" to "priority_tier.desc,created_at.desc",
+                ),
+                pageSize = 1_000,
+            )
 
-                HomePayload(
-                    products = productsRequest.await(),
-                    categories = categoriesRequest.await(),
-                    banners = bannersRequest.await(),
-                )
-            }
-
-            if (home.products.isNotEmpty()) {
-                HomeLoadResult(home = home)
-            } else {
-                val siteHome = loadSiteBootstrapHome()
-                if (siteHome != null && hasUsableBundledHome(siteHome)) {
-                    HomeLoadResult(home = siteHome)
+            if (products.isEmpty()) {
+                val cached = loadCachedPublicHome(HomePayload())
+                return if (hasUsableBundledHome(cached)) {
+                    HomeLoadResult(home = cached, usingOfflineData = true)
                 } else {
                     HomeLoadResult(
-                        home = home,
+                        home = HomePayload(),
                         errorMessage = "O Supabase respondeu, mas retornou zero produtos visíveis.",
                     )
                 }
             }
-        } catch (error: Exception) {
-            val siteHome = loadSiteBootstrapHome()
-            if (siteHome != null && hasUsableBundledHome(siteHome)) {
-                HomeLoadResult(home = siteHome)
-            } else {
-                val cached = loadCachedPublicHome(bundledHome())
-                HomeLoadResult(
-                    home = cached,
-                    usingOfflineData = hasUsableBundledHome(cached),
-                    errorMessage = if (hasUsableBundledHome(cached)) {
-                        null
-                    } else {
-                        "Falha ao carregar o catálogo do Supabase: ${startupFailureReason(error)}"
-                    },
+
+            val categories = runCatching {
+                getAllPublicTable<Category>(
+                    "categories",
+                    mapOf(
+                        "select" to "id,name,slug,icon",
+                        "order" to "name.asc",
+                    ),
+                    pageSize = 1_000,
                 )
-            }
+            }.getOrElse { emptyList() }
+
+            val banners = runCatching {
+                getAllPublicTable<Banner>(
+                    "banners",
+                    mapOf(
+                        "select" to "id,type,media_url,title,subtitle,link_url",
+                        "is_active" to "eq.true",
+                        "order" to "sort_order.asc",
+                    ),
+                    pageSize = 1_000,
+                )
+            }.getOrElse { emptyList() }
+
+            publicContentCache.seedRemoteContent(
+                products = products,
+                categories = categories,
+                banners = banners,
+                videos = emptyList(),
+            )
+
+            HomeLoadResult(
+                home = HomePayload(
+                    products = products,
+                    categories = categories,
+                    banners = banners,
+                ),
+                usingOfflineData = false,
+            )
+        } catch (error: Exception) {
+            val cached = loadCachedPublicHome(HomePayload())
+            HomeLoadResult(
+                home = cached,
+                usingOfflineData = hasUsableBundledHome(cached),
+                errorMessage = if (hasUsableBundledHome(cached)) {
+                    null
+                } else {
+                    "Falha ao carregar o catálogo do Supabase: ${startupFailureReason(error)}"
+                },
+            )
         }
     }
 
