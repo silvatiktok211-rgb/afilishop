@@ -2354,7 +2354,9 @@ class AfiliShopRepository(context: Context) {
     private suspend inline fun <reified T> postSocialEvent(table: String, payload: T): Boolean = videoEventResult {
         val response = client.post("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            bearerAuth(session?.accessToken ?: anonKey)
+            session?.accessToken
+                ?.takeIf(String::isNotBlank)
+                ?.let { bearerAuth(it) }
             header("Content-Type", "application/json")
             header("Prefer", "return=minimal")
             setBody(wireJson.encodeToString(payload))
@@ -2578,11 +2580,10 @@ class AfiliShopRepository(context: Context) {
         params: Map<String, String>,
     ): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
+            // Public reads use the project key only as "apikey", exactly as the
+            // first working native app did. Authorization is only for a real
+            // signed-in user's access token.
             header("apikey", anonKey)
-            // Keep storefront reads independent from any stale user session, but
-            // authenticate exactly like the previously working native flow:
-            // the project's public anon key is both the API key and bearer.
-            bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) {
@@ -2618,7 +2619,9 @@ class AfiliShopRepository(context: Context) {
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            bearerAuth(session?.accessToken ?: anonKey)
+            session?.accessToken
+                ?.takeIf(String::isNotBlank)
+                ?.let { bearerAuth(it) }
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
