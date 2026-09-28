@@ -410,19 +410,9 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend fun mobileAuth(request: MobileAuthRequest): MobileAuthResponse? {
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-        return runCatching {
-            val response = client.post("$baseUrl/api/mobile/auth") {
-                header("Content-Type", "application/json")
-                setBody(request)
-            }
-            if (response.status.value !in 200..299) {
-                runCatching { response.body<MobileAuthResponse>() }.getOrNull()
-            } else {
-                response.body<MobileAuthResponse>()
-            }
-        }.getOrNull()
+        // Mantido apenas por compatibilidade binária do código antigo.
+        // O aplicativo nativo não depende mais do backend Lovable.
+        return null
     }
 
     suspend fun refreshSession(): Result<AuthSession> = runCatching {
@@ -461,46 +451,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend fun loadSiteBootstrapHome(): HomePayload? {
-        val appBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (appBaseUrl.isBlank()) return null
-
-        return runCatching {
-            val response = client.get("$appBaseUrl/api/mobile/bootstrap") {
-                header("Accept", "application/json")
-            }
-            if (response.status.value !in 200..299) {
-                error("Site bootstrap ${response.status.value}")
-            }
-
-            val snapshot = response.body<BundledContentSnapshot>()
-            publicContentCache.seedRemoteContent(
-                products = snapshot.products,
-                categories = snapshot.categories,
-                banners = snapshot.banners,
-                videos = snapshot.videos,
-            )
-            val creators = snapshot.profiles.associateBy { it.id }
-            val premium = snapshot.premiumProducts.map { row ->
-                row.toProduct().copy(sellerProfile = row.userId?.let(creators::get))
-            }
-            HomePayload(
-                products = snapshot.products,
-                categories = snapshot.categories,
-                banners = snapshot.banners,
-                premiumProducts = premium.ifEmpty {
-                    snapshot.products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
-                },
-                presentation = parsePresentation(
-                    snapshot.siteSettings,
-                    snapshot.contentSettings,
-                ),
-            )
-        }.getOrNull()?.takeIf { home ->
-            home.products.isNotEmpty() ||
-                home.premiumProducts.isNotEmpty() ||
-                home.categories.isNotEmpty() ||
-                home.banners.isNotEmpty()
-        }
+        // Fallback web desativado: o catálogo vem diretamente do Supabase.
+        return null
     }
 
     /**
@@ -826,31 +778,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend fun loadSiteBootstrapVideos(): List<SocialVideo> {
-        val appBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (appBaseUrl.isBlank()) return emptyList()
-
-        return runCatching {
-            val response = client.get("$appBaseUrl/api/mobile/bootstrap") {
-                header("Accept", "application/json")
-            }
-            if (response.status.value !in 200..299) return@runCatching emptyList()
-
-            val snapshot = response.body<BundledContentSnapshot>()
-            publicContentCache.seedRemoteContent(
-                products = snapshot.products,
-                categories = snapshot.categories,
-                banners = snapshot.banners,
-                videos = snapshot.videos,
-            )
-            val profiles = snapshot.profiles.associateBy(Profile::id)
-            val products = snapshot.products.associateBy(Product::id)
-            snapshot.videos.map { video ->
-                video.copy(
-                    profile = video.profile ?: video.userId?.let(profiles::get),
-                    product = video.product ?: video.productId?.let(products::get),
-                )
-            }
-        }.getOrElse { emptyList() }
+        // Fallback web desativado: o feed vem diretamente do Supabase.
+        return emptyList()
     }
 
     suspend fun loadCachedPublicVideos(
