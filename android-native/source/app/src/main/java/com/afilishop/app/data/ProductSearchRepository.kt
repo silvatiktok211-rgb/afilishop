@@ -4,7 +4,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
@@ -29,7 +29,12 @@ class ProductSearchRepository {
     private val siteBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
-    private val client = HttpClient(Android) {
+    private val client = HttpClient(OkHttp) {
+        engine {
+            config {
+                dns(AfiliShopDns)
+            }
+        }
         install(HttpTimeout) {
             requestTimeoutMillis = 30_000
             connectTimeoutMillis = 10_000
