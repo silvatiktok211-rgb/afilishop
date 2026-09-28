@@ -65,6 +65,7 @@ class ProductSearchRepository {
                     val pageSize = minOf(1_000, requested - products.size)
                     val response = client.get("$supabaseUrl/rest/v1/products") {
                         header("apikey", anonKey)
+                        bearerAuth(anonKey)
                         url.parameters.append(
                             "select",
                             "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
