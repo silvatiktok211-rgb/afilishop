@@ -8,6 +8,27 @@ import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
+    fun buildsDirectSupabaseGoogleFlow() {
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        val url = OAuthDeepLink.supabaseGoogleUrl(
+            supabaseUrl = "https://mdfmqslxlpwjczleyfjn.supabase.co",
+            state = state,
+            appPackage = "com.afilishop.app",
+        )
+
+        assertNotNull(url)
+        assertTrue(url!!.startsWith("https://mdfmqslxlpwjczleyfjn.supabase.co/auth/v1/authorize?"))
+        val parameters = OAuthDeepLink.parameters(url)
+        assertEquals("google", parameters["provider"])
+
+        val callback = parameters["redirect_to"].orEmpty()
+        assertTrue(callback.startsWith("afilishop://oauth-callback?"))
+        val callbackParameters = OAuthDeepLink.parameters(callback)
+        assertEquals(state, callbackParameters["oauth_state"])
+        assertEquals("com.afilishop.app", callbackParameters["app_package"])
+    }
+
+    @Test
     fun buildsLovableManagedGoogleFlowWithoutOpeningTheSite() {
         val state = "AfiliShopState_0123456789abcdef0123456789"
         val url = OAuthDeepLink.managedGoogleUrl(
