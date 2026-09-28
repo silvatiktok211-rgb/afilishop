@@ -14,6 +14,45 @@ internal object OAuthDeepLink {
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /**
+     * Google OAuth direto no Supabase. O redirect final volta para o esquema
+     * nativo do APK; nenhuma página ou função da Lovable participa do login.
+     */
+    fun supabaseGoogleUrl(supabaseUrl: String, state: String, appPackage: String): String? {
+        if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
+        val base = supabaseUrl.trimEnd('/').toUriOrNull() ?: return null
+        if (
+            !base.scheme.equals("https", ignoreCase = true) ||
+            base.host.isNullOrBlank() ||
+            !base.host.endsWith(".supabase.co", ignoreCase = true) ||
+            base.port !in setOf(-1, 443) ||
+            !base.userInfo.isNullOrBlank() ||
+            !base.rawQuery.isNullOrBlank() ||
+            !base.rawFragment.isNullOrBlank()
+        ) {
+            return null
+        }
+
+        val callback = buildString {
+            append(APP_SCHEME)
+            append("://")
+            append(APP_CALLBACK_HOST)
+            append("?oauth_state=")
+            append(encode(state))
+            append("&app_package=")
+            append(encode(appPackage))
+        }
+        val origin = "https://${base.host}"
+        return buildString {
+            append(origin)
+            append("/auth/v1/authorize")
+            append("?provider=google")
+            append("&redirect_to=")
+            append(encode(callback))
+            append("&prompt=select_account")
+        }
+    }
+
+    /**
      * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
      *
      * O broker da Lovable aceita redirect_uri de aplicativo. Retornar direto
