@@ -89,6 +89,7 @@ class VideoFeedRepository(context: Context) {
     ): List<SocialVideo> = runCatching {
         val response = client.get("$supabaseUrl/rest/v1/social_videos") {
             header("apikey", anonKey)
+            bearerAuth(anonKey)
             // Os campos de som reutilizável só podem entrar aqui depois que
             // video_sounds.sql estiver implantado no Supabase ativo. Pedir
             // colunas inexistentes faz o PostgREST rejeitar todo o feed.
@@ -171,6 +172,7 @@ class VideoFeedRepository(context: Context) {
         val profiles = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
+                bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
                     "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
@@ -194,6 +196,7 @@ class VideoFeedRepository(context: Context) {
         val products = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/products") {
                 header("apikey", anonKey)
+                bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
                     "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
