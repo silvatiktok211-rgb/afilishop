@@ -2580,10 +2580,10 @@ class AfiliShopRepository(context: Context) {
         params: Map<String, String>,
     ): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
-            // Public reads use the project key only as "apikey", exactly as the
-            // first working native app did. Authorization is only for a real
-            // signed-in user's access token.
+            // Public storefront reads stay independent from stale user sessions
+            // but use the anon JWT as bearer, matching the last known-good build.
             header("apikey", anonKey)
+            bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) {
@@ -2619,9 +2619,7 @@ class AfiliShopRepository(context: Context) {
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
         val response = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            session?.accessToken
-                ?.takeIf(String::isNotBlank)
-                ?.let { bearerAuth(it) }
+            bearerAuth(session?.accessToken?.takeIf(String::isNotBlank) ?: anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
         if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
