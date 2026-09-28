@@ -157,18 +157,8 @@ class AccountSettingsRepository(context: Context) {
     suspend fun rememberedPreferences(userId: String): AccountSettingsSnapshot? = preferenceStore.read(userId)
 
     private suspend fun loadFromLovable(accessToken: String): AccountSettingsSnapshot? {
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-        return runCatching {
-            val response = client.get("$baseUrl/api/mobile/account") {
-                bearerAuth(accessToken)
-                header("Accept", "application/json")
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<AccountSettingsBridgeResponse>()
-                .takeIf { it.ok }
-                ?.settings
-        }.getOrNull()
+        // Compatibilidade com versões antigas; configurações são lidas do Supabase.
+        return null
     }
 
     suspend fun load(forceRefresh: Boolean = false): AccountSettingsSnapshot {
