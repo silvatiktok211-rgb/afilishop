@@ -279,6 +279,14 @@ workflows:
           grep -q 'hasCachedSavedContent' app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt
           grep -q 'if (!task.isSuccessful)' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
           grep -q 'markFirebaseTokenFailure' app/src/main/java/com/afilishop/app/ui/components/NativePushRegistrar.kt
+          test -s app/google-services.json
+          grep -q 'com.afilishop.app' app/google-services.json
+          grep -q 'com.afilishop.app.debug' app/google-services.json
+          grep -q 'FirebaseMessagingService' app/src/main/java/com/afilishop/app/notifications/AfiliShopMessagingService.kt
+          grep -q 'user_push_tokens' app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt
+          grep -q 'com.google.firebase.messaging.default_notification_icon' app/src/main/AndroidManifest.xml
+          test -s app/src/main/res/drawable-nodpi/afilishop_app_icon.png
+          grep -q '@drawable/afilishop_app_icon' app/src/main/res/values/themes.xml
           grep -q 'R.drawable.afilishop_app_icon' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt
           if grep -q 'afilishop_splash_art' app/src/main/java/com/afilishop/app/ui/screens/NativeSplashScreen.kt; then
             echo "ERRO: splash ainda referencia o WebP que causava crash no Android" >&2

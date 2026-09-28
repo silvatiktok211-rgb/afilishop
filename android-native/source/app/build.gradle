@@ -46,6 +46,15 @@ def firebasePreviewAppId = project.findProperty("FIREBASE_PREVIEW_APP_ID") ?:
     firebasePreviewClient?.client_info?.mobilesdk_app_id ?:
     firebaseProductionAppId
 
+if (!firebaseApiKeyValue ||
+    !firebaseProjectIdValue ||
+    !firebaseSenderIdValue ||
+    !firebaseProductionAppId ||
+    !firebasePreviewAppId
+) {
+    throw new GradleException("AfiliShop Firebase Android configuration is missing")
+}
+
 android {
     namespace "com.afilishop.app"
     compileSdk 36
