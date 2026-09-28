@@ -798,7 +798,7 @@ class AfiliShopRepository(context: Context) {
             forceRefresh = forceRefresh,
             fallback = bundledContent.videos,
         ) {
-            val videos = getTable<SocialVideo>("social_videos", mapOf(
+            val videos = getPublicTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
@@ -819,7 +819,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun loadProfileVideos(userId: String, limit: Int = 100): List<SocialVideo> {
         if (!configured || userId.isBlank()) return emptyList()
         return runCatching {
-            val videos = getTable<SocialVideo>("social_videos", mapOf(
+            val videos = getPublicTable<SocialVideo>("social_videos", mapOf(
                 "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                 "user_id" to "eq.$userId",
                 "is_active" to "eq.true",
@@ -878,7 +878,7 @@ class AfiliShopRepository(context: Context) {
         val userIds = videos.mapNotNull { it.userId }.distinct()
         if (userIds.isEmpty()) return videos
         val profiles = runCatching {
-            getTable<Profile>("profiles_public", mapOf(
+            getPublicTable<Profile>("profiles_public", mapOf(
                 "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
                 "id" to "in.(${userIds.joinToString(",")})",
             ))
