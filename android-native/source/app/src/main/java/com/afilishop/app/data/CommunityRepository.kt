@@ -258,42 +258,16 @@ class CommunityRepository(context: Context) {
     suspend fun currentUserId(): String? = sessionStore.read()?.user?.id
 
     private suspend fun loadCommunityBridge(conversationId: String? = null): CommunityBridgeResponse? {
-        val session = sessionStore.read() ?: return null
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-
-        return runCatching {
-            val response = client.get("$baseUrl/api/mobile/community") {
-                bearerAuth(session.accessToken)
-                header("Accept", "application/json")
-                conversationId?.takeIf(String::isNotBlank)?.let {
-                    url.parameters.append("conversationId", it)
-                }
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<CommunityBridgeResponse>().takeIf { it.ok }
-        }.getOrNull()
+        // Lovable pode estar pausado; comunidade usa somente Supabase direto.
+        return null
     }
 
     private suspend fun searchProfilesBridge(
         query: String,
         limit: Int,
     ): List<CommunityProfile>? {
-        val session = sessionStore.read() ?: return null
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-
-        return runCatching {
-            val response = client.get("$baseUrl/api/mobile/community") {
-                bearerAuth(session.accessToken)
-                header("Accept", "application/json")
-                url.parameters.append("mode", "profiles")
-                if (query.isNotBlank()) url.parameters.append("search", query)
-                url.parameters.append("limit", limit.coerceIn(1, 50).toString())
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<CommunityBridgeResponse>().takeIf { it.ok }?.profiles
-        }.getOrNull()
+        // Compatibilidade de assinatura: fallback web desativado.
+        return null
     }
 
     private suspend fun communityActionBridge(
@@ -301,50 +275,16 @@ class CommunityRepository(context: Context) {
         conversationId: String? = null,
         targetUserId: String? = null,
     ): CommunityBridgeResponse? {
-        val session = sessionStore.read() ?: return null
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-
-        return runCatching {
-            val response = client.post("$baseUrl/api/mobile/community") {
-                bearerAuth(session.accessToken)
-                header("Content-Type", "application/json")
-                setBody(
-                    CommunityBridgeAction(
-                        action = action,
-                        conversationId = conversationId,
-                        targetUserId = targetUserId,
-                    ),
-                )
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<CommunityBridgeResponse>().takeIf { it.ok }
-        }.getOrNull()
+        // Operações são executadas pelas tabelas/RPCs do Supabase.
+        return null
     }
 
     private suspend fun sendMessageBridge(
         conversationId: String,
         content: String,
     ): CommunityMessage? {
-        val session = sessionStore.read() ?: return null
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isBlank()) return null
-
-        return runCatching {
-            val response = client.post("$baseUrl/api/mobile/community") {
-                bearerAuth(session.accessToken)
-                header("Content-Type", "application/json")
-                setBody(
-                    CommunityBridgeAction(
-                        action = "send_message",
-                        conversationId = conversationId,
-                        content = content,
-                    ),
-                )
-            }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<CommunityBridgeResponse>().takeIf { it.ok }?.message
-        }.getOrNull()
+        // Mensagens são gravadas diretamente no Supabase.
+        return null
     }
 
     private fun mapConversations(
