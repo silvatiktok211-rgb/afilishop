@@ -87,27 +87,34 @@ class VideoFeedRepository(context: Context) {
         creatorUserId: String? = null,
         videoId: String? = null,
     ): List<SocialVideo> = runCatching {
-        val response = client.get("$supabaseUrl/rest/v1/social_videos") {
-            header("apikey", anonKey)
-            bearerAuth(anonKey)
-            // Os campos de som reutilizável só podem entrar aqui depois que
-            // video_sounds.sql estiver implantado no Supabase ativo. Pedir
-            // colunas inexistentes faz o PostgREST rejeitar todo o feed.
-            url.parameters.append(
-                "select",
-                "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-            )
-            url.parameters.append("is_active", "eq.true")
-            videoId?.let { url.parameters.append("id", "eq.$it") }
-            creatorUserId?.takeIf { it.isNotBlank() }?.let {
-                url.parameters.append("user_id", "eq.$it")
+        suspend fun request(select: String): List<SocialVideo>? {
+            val response = client.get("$supabaseUrl/rest/v1/social_videos") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append("select", select)
+                url.parameters.append("is_active", "eq.true")
+                videoId?.let { url.parameters.append("id", "eq.$it") }
+                creatorUserId?.takeIf { it.isNotBlank() }?.let {
+                    url.parameters.append("user_id", "eq.$it")
+                }
+                url.parameters.append("order", "created_at.desc")
+                url.parameters.append("limit", limit.coerceIn(1, 100).toString())
             }
-            url.parameters.append("order", "created_at.desc")
-            url.parameters.append("limit", limit.coerceIn(1, 100).toString())
+            if (response.status.value !in 200..299) return null
+            return response.body<List<SocialVideo>>()
         }
 
-        if (response.status.value !in 200..299) return@runCatching emptyList()
-        val videos = response.body<List<SocialVideo>>()
+        // Tenta primeiro o schema completo atual. Se o banco reativado ainda
+        // estiver sem alguma migration recente (ex.: shares_count/saves_count),
+        // repete com o conjunto de colunas que existe desde a criação do feed.
+        // Assim uma coluna opcional ausente não transforma todos os vídeos em
+        // uma lista vazia.
+        val videos = request(
+            "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+        ) ?: request(
+            "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at",
+        ).orEmpty()
+
         attachProducts(attachProfiles(videos))
     }.getOrElse { emptyList() }
 
