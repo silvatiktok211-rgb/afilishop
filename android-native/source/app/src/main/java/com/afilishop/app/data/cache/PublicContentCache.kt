@@ -204,7 +204,22 @@ class PublicContentCache(context: Context) {
         fetch: suspend () -> T,
         save: suspend (T) -> Unit,
     ): PublicRefreshResult<T> {
-        val first = read()
+        // Cache is never allowed to become a dependency of the live storefront.
+        // If Room/metadata is stale or broken after an app upgrade, continue with
+        // the same direct Supabase request used by the original native app.
+        val noCache = PublicCachedValue(
+            value = fallback,
+            hasStoredValue = false,
+            isFresh = false,
+        )
+        val first = try {
+            read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            noCache
+        }
+
         if (!forceRefresh && first.hasStoredValue && first.isFresh) {
             return PublicRefreshResult(
                 value = first.value,
@@ -215,7 +230,14 @@ class PublicContentCache(context: Context) {
         }
 
         return mutex.withLock {
-            val latest = read()
+            val latest = try {
+                read()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                noCache
+            }
+
             if (!forceRefresh && latest.hasStoredValue && latest.isFresh) {
                 return@withLock PublicRefreshResult(
                     value = latest.value,
@@ -225,28 +247,33 @@ class PublicContentCache(context: Context) {
                 )
             }
 
-            runCatching { fetch() }
-                .fold(
-                    onSuccess = { fresh ->
-                        save(fresh)
-                        metadata.markUpdated(kind, System.currentTimeMillis())
-                        PublicRefreshResult(
-                            value = fresh,
-                            networkRequested = true,
-                            refreshed = true,
-                            offlineFallback = false,
-                        )
-                    },
-                    onFailure = {
-                        if (it is CancellationException) throw it
-                        PublicRefreshResult(
-                            value = if (latest.hasStoredValue) latest.value else fallback,
-                            networkRequested = true,
-                            refreshed = false,
-                            offlineFallback = true,
-                        )
-                    },
+            try {
+                val fresh = fetch()
+
+                // Network data wins. Persisting it is best-effort only: a Room
+                // failure must never turn a successful Supabase response into an
+                // empty Home.
+                runCatching {
+                    save(fresh)
+                    metadata.markUpdated(kind, System.currentTimeMillis())
+                }
+
+                PublicRefreshResult(
+                    value = fresh,
+                    networkRequested = true,
+                    refreshed = true,
+                    offlineFallback = false,
                 )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                PublicRefreshResult(
+                    value = if (latest.hasStoredValue) latest.value else fallback,
+                    networkRequested = true,
+                    refreshed = false,
+                    offlineFallback = true,
+                )
+            }
         }
     }
 
