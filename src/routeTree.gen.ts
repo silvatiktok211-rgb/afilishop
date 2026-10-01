@@ -39,7 +39,10 @@ import { Route as AppMensagensIndexRouteImport } from './routes/_app/mensagens.i
 import { Route as AppAdminIndexRouteImport } from './routes/_app/admin/index'
 import { Route as ApiPublicSendPushRouteImport } from './routes/api/public/send-push'
 import { Route as ApiMobileLivesRouteImport } from './routes/api/mobile/lives'
+import { Route as ApiMobileCommunityRouteImport } from './routes/api/mobile/community'
+import { Route as ApiMobileBootstrapRouteImport } from './routes/api/mobile/bootstrap'
 import { Route as ApiMobileAdminRouteImport } from './routes/api/mobile/admin'
+import { Route as ApiMobileAccountRouteImport } from './routes/api/mobile/account'
 import { Route as AppProdutoIdRouteImport } from './routes/_app/produto.$id'
 import { Route as AppPerfilUserIdRouteImport } from './routes/_app/perfil.$userId'
 import { Route as AppMensagensConversationIdRouteImport } from './routes/_app/mensagens.$conversationId'
@@ -225,9 +228,24 @@ const ApiMobileLivesRoute = ApiMobileLivesRouteImport.update({
   path: '/api/mobile/lives',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMobileCommunityRoute = ApiMobileCommunityRouteImport.update({
+  id: '/api/mobile/community',
+  path: '/api/mobile/community',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileBootstrapRoute = ApiMobileBootstrapRouteImport.update({
+  id: '/api/mobile/bootstrap',
+  path: '/api/mobile/bootstrap',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMobileAdminRoute = ApiMobileAdminRouteImport.update({
   id: '/api/mobile/admin',
   path: '/api/mobile/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMobileAccountRoute = ApiMobileAccountRouteImport.update({
+  id: '/api/mobile/account',
+  path: '/api/mobile/account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppProdutoIdRoute = AppProdutoIdRouteImport.update({
@@ -452,7 +470,10 @@ export interface FileRoutesByFullPath {
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
+  '/api/mobile/account': typeof ApiMobileAccountRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
+  '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
+  '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -516,7 +537,10 @@ export interface FileRoutesByTo {
   '/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/produto/$id': typeof AppProdutoIdRoute
+  '/api/mobile/account': typeof ApiMobileAccountRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
+  '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
+  '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/admin': typeof AppAdminIndexRoute
@@ -583,7 +607,10 @@ export interface FileRoutesById {
   '/_app/mensagens/$conversationId': typeof AppMensagensConversationIdRoute
   '/_app/perfil/$userId': typeof AppPerfilUserIdRouteWithChildren
   '/_app/produto/$id': typeof AppProdutoIdRoute
+  '/api/mobile/account': typeof ApiMobileAccountRoute
   '/api/mobile/admin': typeof ApiMobileAdminRoute
+  '/api/mobile/bootstrap': typeof ApiMobileBootstrapRoute
+  '/api/mobile/community': typeof ApiMobileCommunityRoute
   '/api/mobile/lives': typeof ApiMobileLivesRoute
   '/api/public/send-push': typeof ApiPublicSendPushRoute
   '/_app/admin/': typeof AppAdminIndexRoute
@@ -650,7 +677,10 @@ export interface FileRouteTypes {
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
+    | '/api/mobile/account'
     | '/api/mobile/admin'
+    | '/api/mobile/bootstrap'
+    | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
     | '/admin/'
@@ -714,7 +744,10 @@ export interface FileRouteTypes {
     | '/mensagens/$conversationId'
     | '/perfil/$userId'
     | '/produto/$id'
+    | '/api/mobile/account'
     | '/api/mobile/admin'
+    | '/api/mobile/bootstrap'
+    | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
     | '/admin'
@@ -780,7 +813,10 @@ export interface FileRouteTypes {
     | '/_app/mensagens/$conversationId'
     | '/_app/perfil/$userId'
     | '/_app/produto/$id'
+    | '/api/mobile/account'
     | '/api/mobile/admin'
+    | '/api/mobile/bootstrap'
+    | '/api/mobile/community'
     | '/api/mobile/lives'
     | '/api/public/send-push'
     | '/_app/admin/'
@@ -812,7 +848,10 @@ export interface RootRouteChildren {
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
+  ApiMobileAccountRoute: typeof ApiMobileAccountRoute
   ApiMobileAdminRoute: typeof ApiMobileAdminRoute
+  ApiMobileBootstrapRoute: typeof ApiMobileBootstrapRoute
+  ApiMobileCommunityRoute: typeof ApiMobileCommunityRoute
   ApiMobileLivesRoute: typeof ApiMobileLivesRoute
   ApiPublicSendPushRoute: typeof ApiPublicSendPushRoute
   ApiMobileBillingActivateRoute: typeof ApiMobileBillingActivateRoute
@@ -1034,11 +1073,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMobileLivesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mobile/community': {
+      id: '/api/mobile/community'
+      path: '/api/mobile/community'
+      fullPath: '/api/mobile/community'
+      preLoaderRoute: typeof ApiMobileCommunityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/bootstrap': {
+      id: '/api/mobile/bootstrap'
+      path: '/api/mobile/bootstrap'
+      fullPath: '/api/mobile/bootstrap'
+      preLoaderRoute: typeof ApiMobileBootstrapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mobile/admin': {
       id: '/api/mobile/admin'
       path: '/api/mobile/admin'
       fullPath: '/api/mobile/admin'
       preLoaderRoute: typeof ApiMobileAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mobile/account': {
+      id: '/api/mobile/account'
+      path: '/api/mobile/account'
+      fullPath: '/api/mobile/account'
+      preLoaderRoute: typeof ApiMobileAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/produto/$id': {
@@ -1412,7 +1472,10 @@ const rootRouteChildren: RootRouteChildren = {
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
+  ApiMobileAccountRoute: ApiMobileAccountRoute,
   ApiMobileAdminRoute: ApiMobileAdminRoute,
+  ApiMobileBootstrapRoute: ApiMobileBootstrapRoute,
+  ApiMobileCommunityRoute: ApiMobileCommunityRoute,
   ApiMobileLivesRoute: ApiMobileLivesRoute,
   ApiPublicSendPushRoute: ApiPublicSendPushRoute,
   ApiMobileBillingActivateRoute: ApiMobileBillingActivateRoute,
