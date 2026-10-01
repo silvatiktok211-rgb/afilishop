@@ -806,12 +806,22 @@ class AfiliShopRepository(context: Context) {
             forceRefresh = forceRefresh,
             fallback = bundledContent.videos,
         ) {
-            val videos = getPublicTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+            val common = mapOf(
                 "is_active" to "eq.true",
                 "order" to "created_at.desc",
-                "limit" to "40"
-            ))
+                "limit" to "40",
+            )
+            val videos = runCatching {
+                getPublicTable<SocialVideo>(
+                    "social_videos",
+                    common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
+                )
+            }.getOrElse {
+                getPublicTable<SocialVideo>(
+                    "social_videos",
+                    common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
+                )
+            }
             attachVideoProfiles(videos)
         }.value
     }
@@ -826,15 +836,22 @@ class AfiliShopRepository(context: Context) {
      */
     suspend fun loadProfileVideos(userId: String, limit: Int = 100): List<SocialVideo> {
         if (!configured || userId.isBlank()) return emptyList()
+        val common = mapOf(
+            "user_id" to "eq.$userId",
+            "is_active" to "eq.true",
+            "order" to "created_at.desc",
+            "limit" to limit.coerceIn(1, 200).toString(),
+        )
         return runCatching {
-            val videos = getPublicTable<SocialVideo>("social_videos", mapOf(
-                "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-                "user_id" to "eq.$userId",
-                "is_active" to "eq.true",
-                "order" to "created_at.desc",
-                "limit" to limit.coerceIn(1, 200).toString(),
-            ))
-            videos
+            getPublicTable<SocialVideo>(
+                "social_videos",
+                common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
+            )
+        }.recoverCatching {
+            getPublicTable<SocialVideo>(
+                "social_videos",
+                common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
+            )
         }.getOrElse { emptyList() }
     }
 
