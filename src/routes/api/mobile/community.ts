@@ -41,7 +41,7 @@ const messageSelect =
   "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged";
 
 async function loadConversations(supabase: ReturnType<typeof createUserClient>, userId: string) {
-  let result = await supabase
+  let result: { data: any[] | null; error: any } = await supabase
     .from("conversations")
     .select(fullConversationSelect)
     .or(`user_a.eq.${userId},user_b.eq.${userId}`)
