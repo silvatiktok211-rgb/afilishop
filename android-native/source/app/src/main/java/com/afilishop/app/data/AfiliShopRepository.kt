@@ -431,29 +431,17 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun refreshSession(): Result<AuthSession> = runCatching {
+        require(configured) { "Supabase não configurado no aplicativo." }
         val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
-
-        val direct = if (configured) {
-            runCatching {
-                val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
-                    header("apikey", anonKey)
-                    header("Content-Type", "application/json")
-                    setBody(RefreshTokenRequest(refreshToken))
-                }
-                if (response.status.value in 200..299) response.body<AuthSession>() else null
-            }.getOrNull()
-        } else {
-            null
+        val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+            header("apikey", anonKey)
+            header("Content-Type", "application/json")
+            setBody(RefreshTokenRequest(refreshToken))
         }
-
-        val refreshed = direct ?: mobileAuth(
-            MobileAuthRequest(
-                action = "refresh",
-                refreshToken = refreshToken,
-            ),
-        )?.session ?: error("Não foi possível renovar a sessão.")
-
-        refreshed.also {
+        if (response.status.value !in 200..299) {
+            error("Não foi possível renovar a sessão.")
+        }
+        response.body<AuthSession>().also {
             session = it
             sessionStore.write(it)
         }
@@ -618,15 +606,12 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
-            val siteHome = loadSiteBootstrapHome()
-            if (siteHome != null) {
-                return HomeLoadResult(home = siteHome, usingOfflineData = false)
-            }
             val local = loadCachedPublicHome(bundledHome())
             return HomeLoadResult(
                 home = local,
                 usingOfflineData = hasUsableBundledHome(local),
-                errorMessage = if (hasUsableBundledHome(local)) null else "Supabase e Lovable indisponíveis no aplicativo.",
+                errorMessage = if (hasUsableBundledHome(local)) null else
+                    "Configuração pública do Supabase ausente no APK.",
             )
         }
 
@@ -750,15 +735,12 @@ class AfiliShopRepository(context: Context) {
             )
         }
 
-        if (hasUsableBundledHome(direct.home)) return direct
-
-        val siteHome = loadSiteBootstrapHome()
-        return if (siteHome != null) {
-            HomeLoadResult(home = siteHome, usingOfflineData = false)
+        return if (hasUsableBundledHome(direct.home)) {
+            direct
         } else {
             direct.copy(
                 errorMessage = direct.errorMessage
-                    ?: "Supabase e Lovable responderam sem catálogo utilizável.",
+                    ?: "O Supabase respondeu sem catálogo utilizável.",
             )
         }
     }
@@ -891,8 +873,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
         if (!configured) {
-            return loadSiteBootstrapVideos()
-                .ifEmpty { loadCachedPublicVideos(bundledContent.videos) }
+            return loadCachedPublicVideos(bundledContent.videos)
         }
 
         val direct = publicContentCache.videos(
@@ -920,10 +901,11 @@ class AfiliShopRepository(context: Context) {
             }
         }.value
 
-        if (direct.isNotEmpty()) return direct
-
-        return loadSiteBootstrapVideos()
-            .ifEmpty { loadCachedPublicVideos(bundledContent.videos) }
+        return if (direct.isNotEmpty()) {
+            direct
+        } else {
+            loadCachedPublicVideos(bundledContent.videos)
+        }
     }
 
     suspend fun shouldRefreshPublicVideos(): Boolean =
@@ -2401,19 +2383,6 @@ class AfiliShopRepository(context: Context) {
     internal suspend fun loadMobileAccountSnapshot(): MobileAccountSnapshot? {
         val active = synchronizeSession() ?: return null
         val userId = active.user?.id ?: return null
-
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
-        if (baseUrl.isNotBlank()) {
-            val bridged = runCatching {
-                val response = client.get("$baseUrl/api/mobile/account") {
-                    bearerAuth(active.accessToken)
-                    header("Accept", "application/json")
-                }
-                if (response.status.value !in 200..299) return@runCatching null
-                response.body<MobileAccountSnapshot>()
-            }.getOrNull()
-            if (bridged?.ok == true) return bridged
-        }
 
         return coroutineScope {
             val profile = async { loadProfile(userId) }
