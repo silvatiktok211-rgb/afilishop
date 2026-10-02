@@ -172,6 +172,30 @@ jobs:
               reachedGoogle: lastUrl.hostname === 'accounts.google.com', errorType, navigationResponses: events,
               scope: 'No credentials, token exchange, app callback or database writes performed'
             }));
+            const androidContext = await browser.newContext({userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
+            const callbackPage = await androidContext.newPage();
+            const cdp = await androidContext.newCDPSession(callbackPage);
+            await cdp.send('Page.enable');
+            const attemptedReturns = [];
+            cdp.on('Page.frameRequestedNavigation', event => {
+              const url = new URL(event.url);
+              if (['afilishop:', 'intent:'].includes(url.protocol)) {
+                const parameters = url.searchParams;
+                attemptedReturns.push({scheme: url.protocol, host: url.hostname,
+                  statePreserved: parameters.get('oauth_state') === state,
+                  packagePreserved: parameters.get('app_package') === 'com.afilishop.app.debug',
+                  syntheticAccessPreserved: parameters.get('access_token') === 'SYNTHETIC_NOT_A_REAL_TOKEN'});
+              }
+            });
+            const callbackQuery = new URLSearchParams({oauth_state: state, app_package: 'com.afilishop.app.debug'});
+            let callbackStatus = null, callbackError = null;
+            try {
+              const response = await callbackPage.goto('https://afilishop.lovable.app/mobile-oauth-callback.html?' + callbackQuery + '#access_token=SYNTHETIC_NOT_A_REAL_TOKEN&refresh_token=SYNTHETIC_NOT_A_REFRESH_TOKEN', {waitUntil: 'domcontentloaded', timeout: 30000});
+              callbackStatus = response && response.status();
+            } catch (error) { callbackError = error.name; }
+            await callbackPage.waitForTimeout(2000);
+            console.log('ANDROID_CALLBACK_BROWSER_PROBE', JSON.stringify({callbackStatus, callbackError, attemptedReturns,
+              scope: 'Synthetic values only; Android user-agent simulation, no real session or installed app'}));
             await browser.close();
           })().catch(error => { console.log('BROWSER_PROBE_ERROR', error.name); process.exit(1); });
           JS
