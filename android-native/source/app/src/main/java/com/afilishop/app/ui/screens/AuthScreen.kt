@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,7 +52,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -199,8 +200,7 @@ fun AuthScreen(
         }
     }
     val presentation = state.home.presentation
-    val brandName = presentation.brandName.ifBlank { "AfiliShop" }
-    val brandLogo = presentation.logoUrl?.let(::resolvedAuthAsset)
+    val brandName = "AfiliShop"
     val loginBackground = presentation.loginBackgroundUrl?.let(::resolvedAuthAsset)
 
     val googleInteraction = remember { MutableInteractionSource() }
@@ -294,30 +294,14 @@ fun AuthScreen(
                                 CircleShape,
                             ),
                     )
-                    if (!brandLogo.isNullOrBlank()) {
-                        AsyncImage(
-                            model = brandLogo,
-                            contentDescription = "Logo $brandName",
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "A",
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                    }
+                    Image(
+                        painter = painterResource(R.drawable.afilishop_login_astronaut),
+                        contentDescription = "Astronauta AfiliShop",
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                    )
                 }
                 Text(
                     brandName,
@@ -356,7 +340,7 @@ fun AuthScreen(
                         )
 
                         if (mode != AuthMode.RECOVER) {
-                            OutlinedButton(
+                            Button(
                                 onClick = {
                                     viewModel.clearMessage()
                                     oauthLaunchError = null
@@ -400,6 +384,10 @@ fun AuthScreen(
                                     },
                                 enabled = !state.isLoading,
                                 interactionSource = googleInteraction,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFFF641E),
+                                    contentColor = Color.White,
+                                ),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_google_g),
@@ -557,7 +545,7 @@ fun AuthScreen(
                 }
 
                 Text(
-                    "Sua sessão é mantida com segurança no dispositivo. Credenciais privadas do backend não ficam expostas no app.",
+                    "Sua sessão é mantida com segurança no dispositivo.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
