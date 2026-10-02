@@ -105,6 +105,7 @@ jobs:
           state = 'AfiliShopReadOnlyProbe_0123456789abcdef0123456789'
           callback = 'afilishop://oauth-callback?' + urlencode({'oauth_state': state, 'app_package': 'com.afilishop.app.debug'})
           endpoints = [
+              ('site_mobile_login', 'https://afilishop.lovable.app/login?' + urlencode({'mobile_oauth': 'google', 'oauth_state': state, 'app_package': 'com.afilishop.app.debug'})),
               ('lovable_google_broker', 'https://afilishop.lovable.app/~oauth/initiate?' + urlencode({'provider': 'google', 'redirect_uri': callback, 'state': state, 'prompt': 'select_account'})),
               ('direct_supabase_google', 'https://mdfmqslxlpwjczleyfjn.supabase.co/auth/v1/authorize?' + urlencode({'provider': 'google', 'redirect_to': callback, 'prompt': 'select_account'})),
           ]
@@ -123,9 +124,9 @@ jobs:
                   if response.code >= 400:
                       try:
                           body = json.loads(response.read())
-                          for key in ['code', 'error_code', 'error']:
+                          for key in ['code', 'error_code', 'error', 'msg', 'message']:
                               value = body.get(key)
-                              if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_ -]{1,80}', value):
+                              if isinstance(value, str) and len(value) <= 300 and not re.search(r'eyJ[A-Za-z0-9_-]+\.', value):
                                   result[key] = value
                       except Exception:
                           pass
