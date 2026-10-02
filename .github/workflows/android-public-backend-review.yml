@@ -1,0 +1,91 @@
+name: AfiliShop original backend read-only review
+on:
+  push:
+    branches: [audit/android-public-backend-2026-10-02]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out exact source
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" source
+      - name: Check public resources without changing rows
+        working-directory: source
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          values = {}
+          for line in Path('.env').read_text().splitlines():
+              if '=' in line and not line.lstrip().startswith('#'):
+                  key, value = line.split('=', 1)
+                  values[key.strip()] = value.strip().strip('\"\'')
+          url = values.get('SUPABASE_URL') or values.get('VITE_SUPABASE_URL')
+          key = values.get('SUPABASE_PUBLISHABLE_KEY') or values.get('VITE_SUPABASE_PUBLISHABLE_KEY')
+          assert url == 'https://mdfmqslxlpwjczleyfjn.supabase.co' and key
+          def probe(path, query=None):
+              endpoint = url + path + ('?' + urlencode(query) if query else '')
+              request = Request(endpoint, headers={'apikey': key, 'Authorization': 'Bearer ' + key})
+              try:
+                  with urlopen(request, timeout=12) as response:
+                      status, raw = response.status, response.read()
+              except HTTPError as error:
+                  status, raw = error.code, error.read()
+              except Exception as error:
+                  return {'status': None, 'error_type': type(error).__name__}
+              try:
+                  body = json.loads(raw)
+              except Exception:
+                  return {'status': status, 'json': False}
+              result = {'status': status, 'json': True}
+              if isinstance(body, list):
+                  result['visible_sample_rows'] = len(body)
+              elif isinstance(body, dict):
+                  result['code'] = body.get('code')
+                  if path == '/auth/v1/settings':
+                      external = body.get('external') or {}
+                      result['direct_supabase_google_enabled'] = external.get('google')
+              return result
+          queries = [
+              ('products', 'id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at', 1),
+              ('categories', 'id,name,slug,icon', 1),
+              ('banners', 'id,type,media_url,title,subtitle,link_url', 1),
+              ('social_videos', 'id,video_url,description,user_id,likes_count,comments_count,saves_count,shares_count,views_count', 1),
+              ('profiles_public', 'id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count', 0),
+              ('video_likes', 'video_id,user_id', 0),
+              ('video_comments', 'id,video_id,user_id,content,parent_id,created_at', 0),
+              ('user_points', 'balance,updated_at,user_id', 0),
+              ('point_transactions', 'id,delta,reason,ref_id,created_at,user_id', 0),
+              ('user_subscriptions', 'tier,status,plan_id,expires_at,slots_total,slots_used,user_id', 0),
+              ('user_roles', 'user_id,role', 0),
+              ('commercial_accounts', 'user_id,account_type,company_name,cnpj,website,segment,status,billing_status,billing_expires_at,billing_provider,review_note,approved_at,approved_by,created_at,updated_at', 0),
+              ('commercial_account_documents', 'id,user_id,kind,storage_path,file_name,content_type,size_bytes,created_at,updated_at', 0),
+              ('notifications', 'read_at', 0),
+              ('notifications', 'is_read', 0),
+              ('notifications', 'read', 0),
+          ]
+          results = []
+          for table, columns, limit in queries:
+              params = {'select': columns, 'limit': str(limit)}
+              if table == 'banners':
+                  params['is_active'] = 'eq.true'
+              result = {'resource': table, 'columns': columns, **probe('/rest/v1/' + table, params)}
+              results.append(result)
+              print('READ_ONLY_PROBE', json.dumps(result))
+          auth = {'resource': 'auth_settings', **probe('/auth/v1/settings')}
+          results.append(auth)
+          print('READ_ONLY_PROBE', json.dumps(auth))
+          summary = 'Read-only backend probes: no writes, no user session, public column contracts only. HTTP 200 does not establish authenticated INSERT/DELETE permissions.\n\n```json\n' + json.dumps(results, indent=2) + '\n```\n'
+          Path(os.environ['GITHUB_STEP_SUMMARY']).write_text(summary)
+          PY
