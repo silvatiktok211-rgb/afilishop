@@ -210,9 +210,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             advanceStartupProgress(35)
 
             val result = withTimeoutOrNull(20_000L) {
-                // Use the full direct-Supabase loader that existed before R2:
-                // products + premium catalog + categories + banners + settings.
-                // Lovable is not part of this startup path.
+                // Carrega o mesmo catálogo compartilhado do site: Supabase ao vivo
+                // com a ponte Lovable como recuperação, sem envolver o R2.
                 repository.loadHomeResult(forceRefresh = true)
             }
             if (generation != homeRefreshGeneration) return@launch
