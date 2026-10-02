@@ -157,8 +157,19 @@ class AccountSettingsRepository(context: Context) {
     suspend fun rememberedPreferences(userId: String): AccountSettingsSnapshot? = preferenceStore.read(userId)
 
     private suspend fun loadFromLovable(accessToken: String): AccountSettingsSnapshot? {
-        // Compatibilidade com versões antigas; configurações são lidas do Supabase.
-        return null
+        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (baseUrl.isBlank() || accessToken.isBlank()) return null
+
+        return runCatching {
+            val response = client.get("$baseUrl/api/mobile/account") {
+                bearerAuth(accessToken)
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) return@runCatching null
+            response.body<AccountSettingsBridgeResponse>()
+                .takeIf { it.ok }
+                ?.settings
+        }.getOrNull()
     }
 
     suspend fun load(forceRefresh: Boolean = false): AccountSettingsSnapshot {
@@ -166,8 +177,13 @@ class AccountSettingsRepository(context: Context) {
         val userId = session?.user?.id
         val cachedSnapshot = cached(userId)
 
-        if (!configured || session == null || userId.isNullOrBlank()) {
+        if (session == null || userId.isNullOrBlank()) {
             return cachedSnapshot ?: AccountSettingsSnapshot()
+        }
+        if (!configured) {
+            return loadFromLovable(session.accessToken)
+                ?: cachedSnapshot
+                ?: AccountSettingsSnapshot()
         }
 
         return try {
@@ -262,7 +278,10 @@ class AccountSettingsRepository(context: Context) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            cached(userId) ?: preferenceStore.read(userId) ?: AccountSettingsSnapshot()
+            loadFromLovable(session.accessToken)
+                ?: cached(userId)
+                ?: preferenceStore.read(userId)
+                ?: AccountSettingsSnapshot()
         }
     }
 
