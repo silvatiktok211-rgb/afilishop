@@ -4,7 +4,21 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import { fetchMLProduct } from "./ml.functions";
 
 const inputSchema = z.object({
-  url: z.string().trim().url().max(2048),
+  url: z.string().trim().url().max(2048).transform((value, ctx) => {
+    const parsed = new URL(value);
+    const hostname = parsed.hostname.toLowerCase();
+    const blockedHost =
+      hostname === "localhost" ||
+      hostname === "0.0.0.0" ||
+      hostname === "::1" ||
+      hostname.endsWith(".local") ||
+      /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+    if (parsed.protocol !== "https:" || blockedHost) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Somente endereços HTTPS públicos são permitidos" });
+      return z.NEVER;
+    }
+    return parsed.toString();
+  }),
 });
 
 export type ExtractedProduct = {
