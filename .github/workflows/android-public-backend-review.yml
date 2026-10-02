@@ -135,3 +135,44 @@ jobs:
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
               output.write('\nOAuth entry point checks only; no sign-in, token exchange or callback execution.\n\n```json\n' + json.dumps(results, indent=2) + '\n```\n')
           PY
+
+      - name: Check Lovable mobile login in a browser without an account
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir browser-check
+          cd browser-check
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.56.1
+          npx playwright install --with-deps chromium
+          cat > probe.cjs <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({headless: true});
+            const page = await browser.newPage();
+            const events = [];
+            page.on('response', response => {
+              const url = new URL(response.url());
+              if (['afilishop.lovable.app', 'oauth.lovable.app', 'accounts.google.com'].includes(url.hostname) && response.request().isNavigationRequest()) {
+                events.push({host: url.hostname, path: url.pathname, status: response.status()});
+              }
+            });
+            const state = 'AfiliShopBrowserProbe_0123456789abcdef0123456789';
+            const query = new URLSearchParams({mobile_oauth: 'google', oauth_state: state, app_package: 'com.afilishop.app.debug'});
+            let errorType = null;
+            try {
+              await page.goto('https://afilishop.lovable.app/login?' + query, {waitUntil: 'domcontentloaded', timeout: 45000});
+              await page.waitForURL(url => url.hostname === 'accounts.google.com', {timeout: 15000});
+            } catch (error) {
+              errorType = error.name;
+            }
+            const lastUrl = new URL(page.url());
+            console.log('BROWSER_LOGIN_PROBE', JSON.stringify({
+              finalHost: lastUrl.hostname, finalPath: lastUrl.pathname,
+              reachedGoogle: lastUrl.hostname === 'accounts.google.com', errorType, navigationResponses: events,
+              scope: 'No credentials, token exchange, app callback or database writes performed'
+            }));
+            await browser.close();
+          })().catch(error => { console.log('BROWSER_PROBE_ERROR', error.name); process.exit(1); });
+          JS
+          node probe.cjs
