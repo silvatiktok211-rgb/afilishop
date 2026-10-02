@@ -151,11 +151,12 @@ jobs:
             const browser = await chromium.launch({headless: true});
             const page = await browser.newPage();
             const events = [];
-            let googlePrompt = null;
+            let googlePrompt = null, googleHintMatched = false;
             page.on('request', request => {
               const url = new URL(request.url());
               if (url.hostname === 'accounts.google.com' && url.pathname.includes('/o/oauth2/')) {
                 googlePrompt = url.searchParams.get('prompt');
+                googleHintMatched = url.searchParams.get('login_hint') === 'afilishop-synthetic@example.invalid';
               }
             });
             page.on('response', response => {
@@ -166,7 +167,7 @@ jobs:
             });
             const state = 'AfiliShopBrowserProbe_0123456789abcdef0123456789';
             const callback = 'https://afilishop.lovable.app/mobile-oauth-callback.html?' + new URLSearchParams({oauth_state: state, app_package: 'com.afilishop.app.debug'});
-            const query = new URLSearchParams({provider: 'google', redirect_uri: callback, state, prompt: 'select_account'});
+            const query = new URLSearchParams({provider: 'google', redirect_uri: callback, state, prompt: 'consent', login_hint: 'afilishop-synthetic@example.invalid'});
             let errorType = null;
             try {
               await page.goto('https://afilishop.lovable.app/~oauth/initiate?' + query, {waitUntil: 'domcontentloaded', timeout: 45000});
@@ -177,7 +178,7 @@ jobs:
             const lastUrl = new URL(page.url());
             console.log('BROWSER_LOGIN_PROBE', JSON.stringify({
               finalHost: lastUrl.hostname, finalPath: lastUrl.pathname,
-              reachedGoogle: lastUrl.hostname === 'accounts.google.com', googlePrompt, siteLoginPageVisited: events.some(event => event.host === 'afilishop.lovable.app' && event.path === '/login'), errorType, navigationResponses: events,
+              reachedGoogle: lastUrl.hostname === 'accounts.google.com', googlePrompt, googleHintMatched, siteLoginPageVisited: events.some(event => event.host === 'afilishop.lovable.app' && event.path === '/login'), errorType, navigationResponses: events,
               scope: 'No credentials, token exchange, app callback or database writes performed'
             }));
             const androidContext = await browser.newContext({userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
