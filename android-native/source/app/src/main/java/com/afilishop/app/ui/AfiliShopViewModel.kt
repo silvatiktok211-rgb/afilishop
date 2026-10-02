@@ -210,9 +210,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             advanceStartupProgress(35)
 
             val result = withTimeoutOrNull(20_000L) {
-                // Carrega o mesmo catálogo compartilhado do site: Supabase ao vivo
-                // com a ponte Lovable como recuperação, sem envolver o R2.
-                repository.loadHomeResult(forceRefresh = true)
+                // O primeiro frame usa o mesmo caminho do Android nativo original:
+                // products/categories/banners direto do Supabase, sem Lovable e sem R2.
+                repository.loadInitialHomeResult()
             }
             if (generation != homeRefreshGeneration) return@launch
 
@@ -483,7 +483,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     /**
-     * Atualiza silenciosamente o app a partir do mesmo backend do site.
+     * Atualiza silenciosamente o app a partir do Supabase principal.
      * Mantém o conteúdo atual se a rede cair e impede sincronizações sobrepostas.
      */
     fun syncWithSite() {
