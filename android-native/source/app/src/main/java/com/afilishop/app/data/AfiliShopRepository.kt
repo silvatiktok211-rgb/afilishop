@@ -325,7 +325,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     fun googleOAuthUrl(): String? {
-        if (!configured) return null
+        val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appUrl.isBlank()) return null
 
         val randomBytes = ByteArray(32).also(secureRandom::nextBytes)
         val state = Base64.encodeToString(
@@ -334,10 +335,11 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        // OAuth direto no Supabase principal. O aplicativo não depende mais
-        // do broker oauth.lovable.app nem do site Lovable para entrar com Google.
-        return OAuthDeepLink.supabaseGoogleUrl(
-            supabaseUrl = supabaseUrl,
+        // Mantém o mesmo fluxo que funcionava no app: o login Google é iniciado
+        // pelo broker gerenciado da Lovable. Supabase continua sendo o backend
+        // de dados/autenticação da sessão retornada; R2 continua somente na mídia.
+        return OAuthDeepLink.managedGoogleUrl(
+            appBaseUrl = appUrl,
             state = state,
             appPackage = BuildConfig.APPLICATION_ID,
         ) ?: run {
