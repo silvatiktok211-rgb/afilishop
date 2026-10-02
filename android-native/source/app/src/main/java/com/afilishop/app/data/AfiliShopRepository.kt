@@ -856,8 +856,31 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend fun loadSiteBootstrapVideos(): List<SocialVideo> {
-        // Fallback web desativado: o feed vem diretamente do Supabase.
-        return emptyList()
+        val appBaseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appBaseUrl.isBlank()) return emptyList()
+
+        return runCatching {
+            val response = client.get("$appBaseUrl/api/mobile/bootstrap") {
+                header("Accept", "application/json")
+            }
+            if (response.status.value !in 200..299) return@runCatching emptyList()
+
+            val snapshot = response.body<BundledContentSnapshot>()
+            publicContentCache.seedRemoteContent(
+                products = snapshot.products,
+                categories = snapshot.categories,
+                banners = snapshot.banners,
+                videos = snapshot.videos,
+            )
+            val profiles = snapshot.profiles.associateBy { it.id }
+            val products = snapshot.products.associateBy { it.id }
+            snapshot.videos.map { video ->
+                video.copy(
+                    profile = video.profile ?: video.userId?.let(profiles::get),
+                    product = video.product ?: video.productId?.let(products::get),
+                )
+            }
+        }.getOrElse { emptyList() }
     }
 
     suspend fun loadCachedPublicVideos(
@@ -869,10 +892,11 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
         if (!configured) {
-            return loadCachedPublicVideos(bundledContent.videos)
+            return loadSiteBootstrapVideos()
+                .ifEmpty { loadCachedPublicVideos(bundledContent.videos) }
         }
 
-        return publicContentCache.videos(
+        val direct = publicContentCache.videos(
             forceRefresh = forceRefresh,
             fallback = bundledContent.videos,
         ) {
@@ -892,8 +916,15 @@ class AfiliShopRepository(context: Context) {
                     common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
                 )
             }
-            attachVideoProfiles(videos)
+            attachVideoProfiles(videos).also {
+                if (it.isEmpty()) error("Supabase retornou zero vídeos visíveis")
+            }
         }.value
+
+        if (direct.isNotEmpty()) return direct
+
+        return loadSiteBootstrapVideos()
+            .ifEmpty { loadCachedPublicVideos(bundledContent.videos) }
     }
 
     suspend fun shouldRefreshPublicVideos(): Boolean =
