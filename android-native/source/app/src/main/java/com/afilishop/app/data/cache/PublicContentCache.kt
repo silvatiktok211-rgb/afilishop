@@ -26,6 +26,7 @@ data class PublicRefreshResult<T>(
     val networkRequested: Boolean,
     val refreshed: Boolean,
     val offlineFallback: Boolean,
+    val failure: Throwable? = null,
 )
 
 class PublicContentCache(context: Context) {
@@ -266,12 +267,13 @@ class PublicContentCache(context: Context) {
                 )
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 PublicRefreshResult(
                     value = if (latest.hasStoredValue) latest.value else fallback,
                     networkRequested = true,
                     refreshed = false,
                     offlineFallback = true,
+                    failure = error,
                 )
             }
         }

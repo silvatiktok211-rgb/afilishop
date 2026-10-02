@@ -16,6 +16,9 @@ workflows:
         - pattern: 'fix/last-good-plus-r2-minimal-2026-09-25'
           include: true
           source: true
+        - pattern: 'fix/advanced-original-backend-2026-10-02'
+          include: true
+          source: true
       cancel_previous_builds: true
     environment:
       java: 17
@@ -259,7 +262,7 @@ workflows:
             echo "ERRO: título genérico do chat voltou" >&2
             exit 1
           fi
-          grep -q 'versionName "1.4.23"' app/build.gradle
+          grep -q 'versionName "1.4.24"' app/build.gradle
           test -f app/src/main/res/drawable/ai_vip_avatar.jpg
           grep -q 'R.drawable.ai_vip_avatar' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt
           grep -q 'QuickChatActions' app/src/main/java/com/afilishop/app/ui/screens/VipAssistantScreen.kt

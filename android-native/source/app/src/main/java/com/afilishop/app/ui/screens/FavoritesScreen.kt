@@ -26,7 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.data.FavoriteProductsRepository
+import com.afilishop.app.data.backendFailureMessage
+import kotlinx.coroutines.CancellationException
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -64,8 +64,7 @@ fun FavoritesScreen(
     onVideo: (String, String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val repository = remember { FavoriteProductsRepository(context) }
+    val repository = remember(viewModel) { FavoriteProductsRepository(viewModel::loadFavoriteProducts) }
     val userId = state.user?.id
     val cachedProducts = remember(userId) { FavoriteProductsRepository.cached(userId) }
     var products by remember(userId) { mutableStateOf(cachedProducts) }
@@ -73,12 +72,11 @@ fun FavoritesScreen(
         mutableStateOf(cachedProducts.isEmpty() && userId != null)
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(PRODUCTS_TAB) }
+    var productsError by remember(userId) { mutableStateOf<String?>(null) }
+    var retryProducts by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(repository) {
-        onDispose { repository.close() }
-    }
-
-    LaunchedEffect(userId) {
+    LaunchedEffect(userId, retryProducts) {
+        productsError = null
         if (userId != null) {
             val cached = FavoriteProductsRepository.cached(userId)
             if (cached.isNotEmpty()) {
@@ -97,7 +95,13 @@ fun FavoritesScreen(
             // Refresh in the background while cached/local content remains usable.
             viewModel.loadFavorites()
             viewModel.loadSavedVideos()
-            products = repository.load()
+            try {
+                products = repository.load(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                productsError = backendFailureMessage(error, "favoritos")
+            }
         } else {
             products = emptyList()
         }
@@ -173,6 +177,13 @@ fun FavoritesScreen(
                 }
             }
 
+            if (selectedTab == PRODUCTS_TAB && productsError != null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Text(productsError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { retryProducts++ }) { Text("Tentar novamente") }
+                }
+            }
+
             when {
                 state.user == null -> FavoritesEmpty(
                     modifier = Modifier.fillMaxSize(),
@@ -194,6 +205,8 @@ fun FavoritesScreen(
                     title = "Atualizando seus vídeos salvos…",
                     subtitle = "Você pode continuar usando a tela enquanto a lista sincroniza.",
                 )
+
+                selectedTab == PRODUCTS_TAB && products.isEmpty() && productsError != null -> Unit
 
                 selectedTab == PRODUCTS_TAB && products.isEmpty() -> FavoritesEmpty(
                     modifier = Modifier.fillMaxSize(),
@@ -334,3 +347,4 @@ private fun FavoritesEmpty(
         }
     }
 }
+

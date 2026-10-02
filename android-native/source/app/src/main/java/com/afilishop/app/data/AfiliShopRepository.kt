@@ -6,6 +6,9 @@ import com.afilishop.app.auth.OAuthDeepLink
 import android.util.Base64
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.data.cache.PublicContentCache
+import com.afilishop.app.data.cache.PublicRefreshResult
+import io.ktor.client.statement.HttpResponse
+import kotlinx.coroutines.CancellationException
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
@@ -241,6 +244,7 @@ class AfiliShopRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+    private val sessionRefreshCoordinator = SessionRefreshCoordinator()
     private val sessionStore = SessionStore(appContext)
     private val videoUploadNotifications = VideoUploadNotificationManager(appContext)
     private val publicContentCache by lazy { PublicContentCache(appContext) }
@@ -378,9 +382,11 @@ class AfiliShopRepository(context: Context) {
                 header("apikey", anonKey)
                 bearerAuth(accessToken)
             }
-            if (response.status.value !in 200..299) error("Link de recuperação expirado.")
+            requireBackendSuccess(response, "sessão")
             val user = response.body<AuthUser>()
-            AuthSession(accessToken, refreshToken, user = user).also { session = it; sessionStore.write(it) }
+            val retainedRefresh = refreshToken?.takeIf(String::isNotBlank)
+                ?: session?.takeIf { it.user?.id == user.id }?.refreshToken
+            AuthSession(accessToken, retainedRefresh, user = user).also { session = it; sessionStore.write(it) }
         }.getOrNull()
     }
 
@@ -398,23 +404,29 @@ class AfiliShopRepository(context: Context) {
         val current = session ?: restoreSession() ?: return null
         if (!configured) return current
 
-        val verifiedUser = runCatching {
+        return try {
             val response = client.get("$supabaseUrl/auth/v1/user") {
                 header("apikey", anonKey)
                 bearerAuth(current.accessToken)
             }
-            if (response.status.value !in 200..299) return@runCatching null
-            response.body<AuthUser>()
-        }.getOrNull()
-
-        if (verifiedUser != null) {
-            return current.copy(user = verifiedUser).also {
+            if (response.status.value == 401) {
+                response.bodyAsText()
+                return refreshAfterUnauthorized(current.accessToken).getOrThrow()
+            }
+            requireBackendSuccess(response, "sessão")
+            current.copy(user = response.body<AuthUser>()).also {
                 session = it
                 sessionStore.write(it)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // An outage must not discard the locally authenticated account or refresh token.
+            if (error is BackendFailure && error.kind in setOf(
+                    BackendFailureKind.AUTHENTICATION, BackendFailureKind.PERMISSION,
+                )) throw error
+            current
         }
-
-        return refreshSession().getOrNull()
     }
 
     private suspend fun mobileAuth(request: MobileAuthRequest): MobileAuthResponse? {
@@ -423,24 +435,28 @@ class AfiliShopRepository(context: Context) {
         return null
     }
 
-    suspend fun refreshSession(): Result<AuthSession> = runCatching {
+    suspend fun refreshSession(): Result<AuthSession> = refreshAfterUnauthorized(session?.accessToken)
+
+    private suspend fun refreshAfterUnauthorized(staleAccessToken: String?): Result<AuthSession> =
+        sessionRefreshCoordinator.refresh(staleAccessToken, { session ?: restoreSession() }, ::refreshSessionLocked)
+
+    private suspend fun refreshSessionLocked(): Result<AuthSession> = runCatching {
         require(configured) { "Supabase não configurado no aplicativo." }
-        val refreshToken = session?.refreshToken ?: error("Sessão expirada. Entre novamente.")
+        val refreshToken = session?.refreshToken?.takeIf(String::isNotBlank)
+            ?: throw BackendFailure(BackendFailureKind.AUTHENTICATION, null, null, "Sua sessão expirou. Entre novamente.")
 
         val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
             header("apikey", anonKey)
             header("Content-Type", "application/json")
             setBody(RefreshTokenRequest(refreshToken))
         }
-        if (response.status.value !in 200..299) {
-            error("Não foi possível renovar a sessão.")
-        }
+        requireBackendSuccess(response, "renovação da sessão")
 
         response.body<AuthSession>().also {
             session = it
             sessionStore.write(it)
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun loadCachedPublicHome(current: HomePayload = bundledHome()): HomePayload {
         val products = publicContentCache.readProducts()
@@ -664,6 +680,7 @@ class AfiliShopRepository(context: Context) {
             val productResult = productsRequest.await()
             val categoryResult = categoriesRequest.await()
             val bannerResult = bannersRequest.await()
+            val loadFailure = productResult.failure ?: categoryResult.failure ?: bannerResult.failure
             val boosts = parseProductBoosts(boostsRequest.await()).associateBy(ProductBoost::productId)
             val products = productResult.value.sortedWith(
                 compareByDescending<Product> { boosts[it.id]?.weight ?: 0 }
@@ -688,6 +705,7 @@ class AfiliShopRepository(context: Context) {
                 usingOfflineData = productResult.offlineFallback ||
                     categoryResult.offlineFallback ||
                     bannerResult.offlineFallback,
+                errorMessage = loadFailure?.let { backendFailureMessage(it, "catálogo") },
             )
         }
 
@@ -798,8 +816,14 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun loadVideos(forceRefresh: Boolean = false): List<SocialVideo> {
+        val result = loadVideosResult(forceRefresh)
+        if (result.value.isEmpty()) result.failure?.let { throw it }
+        return result.value
+    }
+
+    suspend fun loadVideosResult(forceRefresh: Boolean = false): PublicRefreshResult<List<SocialVideo>> {
         if (!configured) {
-            return loadCachedPublicVideos(bundledContent.videos)
+            error("Configuração pública do Supabase ausente no APK.")
         }
 
         return publicContentCache.videos(
@@ -817,13 +841,15 @@ class AfiliShopRepository(context: Context) {
                     common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
                 )
             }.getOrElse {
+                if (it is CancellationException) throw it
+                if ((it as? BackendFailure)?.kind != BackendFailureKind.SCHEMA) throw it
                 getPublicTable<SocialVideo>(
                     "social_videos",
                     common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
                 )
             }
             attachVideoProfiles(videos)
-        }.value
+        }
     }
 
     suspend fun shouldRefreshPublicVideos(): Boolean =
@@ -847,12 +873,14 @@ class AfiliShopRepository(context: Context) {
                 "social_videos",
                 common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
             )
-        }.recoverCatching {
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            if ((it as? BackendFailure)?.kind != BackendFailureKind.SCHEMA) throw it
             getPublicTable<SocialVideo>(
                 "social_videos",
                 common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"),
             )
-        }.getOrElse { emptyList() }
+        }
     }
 
     suspend fun loadSavedVideosSnapshot(userId: String, limit: Int = Int.MAX_VALUE): List<SocialVideo>? {
@@ -889,14 +917,12 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfileProducts(userId: String, limit: Int = 30): List<Product> {
         if (!configured || userId.isBlank()) return emptyList()
-        return runCatching {
-            getPublicTable<Product>("products", mapOf(
+        return getPublicTable<Product>("products", mapOf(
                 "select" to "id,title,price,currency,image_url,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
                 "created_by" to "eq.$userId",
                 "order" to "created_at.desc",
                 "limit" to limit.coerceIn(1, 100).toString(),
-            ))
-        }.getOrElse { emptyList() }
+        ))
     }
 
     private suspend fun attachVideoProfiles(videos: List<SocialVideo>): List<SocialVideo> {
@@ -986,7 +1012,22 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadFavoriteIds(userId: String): Set<String> {
         if (!configured || userId.isBlank()) return emptySet()
-        return runCatching { getTable<FavoriteRow>("favorites", mapOf("select" to "product_id", "user_id" to "eq.$userId", "limit" to "500")).map { it.productId }.toSet() }.getOrDefault(emptySet())
+        return getTable<FavoriteRow>("favorites", mapOf("select" to "product_id", "user_id" to "eq.$userId", "limit" to "500")).map { it.productId }.toSet()
+    }
+
+    suspend fun loadFavoriteProducts(): List<Product> {
+        val active = synchronizeSession() ?: return emptyList()
+        val userId = active.user?.id ?: return emptyList()
+        val ids = loadFavoriteIds(userId).toList()
+        if (ids.isEmpty()) return emptyList()
+        val products = ids.chunked(100).flatMap { batch ->
+            getPublicTable<Product>("products", mapOf(
+                "select" to "id,title,price,currency,image_url,images,old_price,discount_percentage,free_shipping,affiliate_url,original_affiliate_url,priority_tier,category_id,created_at",
+                "id" to "in.(${batch.joinToString(",")})",
+                "limit" to batch.size.toString(),
+            ))
+        }.associateBy(Product::id)
+        return ids.mapNotNull(products::get)
     }
 
     suspend fun toggleFavorite(userId: String, productId: String): Result<Boolean> = runCatching {
@@ -999,12 +1040,12 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadPoints(userId: String): PointBalance? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<PointBalance>("user_points", mapOf("select" to "balance,updated_at", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return getTable<PointBalance>("user_points", mapOf("select" to "balance,updated_at", "user_id" to "eq.$userId", "limit" to "1")).firstOrNull()
     }
 
     suspend fun loadPointTransactions(userId: String): List<PointTransaction> {
         if (!configured || userId.isBlank()) return emptyList()
-        return runCatching { getTable<PointTransaction>("point_transactions", mapOf("select" to "id,delta,reason,ref_id,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "100")) }.getOrElse { emptyList() }
+        return getTable<PointTransaction>("point_transactions", mapOf("select" to "id,delta,reason,ref_id,created_at", "user_id" to "eq.$userId", "order" to "created_at.desc", "limit" to "100"))
     }
 
     suspend fun loadStore(slug: String): Store? {
@@ -1330,7 +1371,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull()
     }
 
     suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
@@ -2608,12 +2649,10 @@ class AfiliShopRepository(context: Context) {
             // Public storefront reads stay independent from stale user sessions
             // but use the anon JWT as bearer, matching the last known-good build.
             header("apikey", anonKey)
-            bearerAuth(anonKey)
+            if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
-        if (response.status.value !in 200..299) {
-            error("Supabase public ${response.status.value}")
-        }
+        requireBackendSuccess(response, table)
         return response.body()
     }
 
@@ -2642,13 +2681,27 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend inline fun <reified T> getTable(table: String, params: Map<String, String>): List<T> {
-        val response = client.get("$supabaseUrl/rest/v1/$table") {
+        val response = authenticatedTableResponse(table, params)
+        return response.body()
+    }
+
+    private suspend fun authenticatedTableResponse(table: String, params: Map<String, String>): HttpResponse {
+        suspend fun request(token: String?): HttpResponse = client.get("$supabaseUrl/rest/v1/$table") {
             header("apikey", anonKey)
-            bearerAuth(session?.accessToken?.takeIf(String::isNotBlank) ?: anonKey)
+            if (!token.isNullOrBlank()) bearerAuth(token)
+            else if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
             params.forEach { (key, value) -> url.parameters.append(key, value) }
         }
-        if (response.status.value !in 200..299) error("Supabase ${response.status.value}")
-        return response.body()
+        val token = session?.accessToken?.takeIf(String::isNotBlank)
+        val response = requestWithSessionRefresh(token, ::request, ::refreshAfterUnauthorized)
+        requireBackendSuccess(response, table)
+        return response
+    }
+
+    private suspend fun requireBackendSuccess(response: HttpResponse, resource: String) {
+        if (response.status.value !in 200..299) {
+            throw BackendFailure.http(response.status.value, resource, response.bodyAsText())
+        }
     }
     private companion object {
         const val CONTENT_SNAPSHOT_ASSET = "afilishop_bootstrap.json"

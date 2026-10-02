@@ -15,6 +15,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,11 +91,21 @@ fun AfiliShopApp(
     val context = LocalContext.current
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route.orEmpty()
     val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
+    LaunchedEffect(state.error, startupReady) {
+        val message = state.error
+        if (startupReady && !message.isNullOrBlank()) {
+            if (snackbarHostState.showSnackbar(message, "Tentar novamente", withDismissAction = true) == SnackbarResult.ActionPerformed) {
+                viewModel.refresh(forceRefresh = true, manualRefresh = true)
+                if (state.user != null) viewModel.loadAccountData()
+            }
+        }
+    }
     LaunchedEffect(currentRoute, startupReady) {
         if (startupReady || currentRoute.isBlank()) return@LaunchedEffect
         viewModel.onStartupRouteChanged(currentRoute)
@@ -225,6 +238,7 @@ fun AfiliShopApp(
     MaterialTheme(colorScheme = if (darkChrome) AfiliRouteDarkColors else MaterialTheme.colorScheme) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (currentRoute in bottomRoutes && currentRoute != "upload") {
                     AfiliBottomBar(

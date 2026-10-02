@@ -5,6 +5,8 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.backendFailureMessage
+import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -209,11 +211,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             }
             advanceStartupProgress(35)
 
-            val result = withTimeoutOrNull(20_000L) {
-                // Use the full direct-Supabase loader that existed before R2:
-                // products + premium catalog + categories + banners + settings.
-                // Lovable is not part of this startup path.
-                repository.loadHomeResult(forceRefresh = true)
+            val result = try {
+                withTimeoutOrNull(20_000L) { repository.loadHomeResult(forceRefresh = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failStartup(backendFailureMessage(error, "catálogo"))
+                return@launch
             }
             if (generation != homeRefreshGeneration) return@launch
 
@@ -233,7 +237,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     home = result.home,
                     isLoading = false,
                     usingOfflineData = result.usingOfflineData,
-                    error = null,
+                    error = result.errorMessage,
                     lastSyncedAt = if (result.usingOfflineData) it.lastSyncedAt else Instant.now().toString(),
                 )
             }
@@ -248,8 +252,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     }.getOrElse { _uiState.value.videos }
                     if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
 
-                    val fresh = runCatching { repository.loadVideos() }.getOrElse { emptyList() }
-                    if (fresh.isNotEmpty()) _uiState.update { it.copy(videos = fresh) }
+                    refreshPublicVideos()
                 }
             }
 
@@ -262,6 +265,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         current.copy(
                             home = enriched.home,
                             usingOfflineData = enriched.usingOfflineData,
+                            error = enriched.errorMessage,
                             lastSyncedAt = if (!enriched.usingOfflineData) {
                                 Instant.now().toString()
                             } else current.lastSyncedAt,
@@ -355,6 +359,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    private suspend fun synchronizeAccountSession(): AuthSession? = try {
+        repository.synchronizeSession()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        val message = backendFailureMessage(error, "sessão")
+        _uiState.update { it.copy(authMessage = message, error = message) }
+        null
+    }
+
     fun restoreSession(startupRestore: Boolean = false) {
         viewModelScope.launch {
             if (startupRestore) {
@@ -366,7 +380,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     if (storedSession?.user != null) {
                         _uiState.update { it.copy(user = storedSession.user) }
                         viewModelScope.launch synchronize@{
-                            val synchronizedSession = repository.synchronizeSession()
+                            val synchronizedSession = synchronizeAccountSession()
                             if (synchronizedSession?.user != null) {
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
                                 startupReady.first { it }
@@ -383,7 +397,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 return@launch
             }
 
-            val synchronizedSession = repository.synchronizeSession()
+            val synchronizedSession = synchronizeAccountSession()
             if (synchronizedSession?.user != null) {
                 _uiState.update { it.copy(user = synchronizedSession.user) }
                 loadAccountData()
@@ -423,18 +437,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
 
                 if (result == null) {
-                    if (!hasUsableStartupHome(_uiState.value.home)) {
-                        val message = "O catálogo demorou mais de 20 segundos para responder."
-                        _uiState.update { it.copy(error = message) }
-                        if (startupRefresh && !_startupReady.value) failStartup(message)
-                    }
+                    val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
+                    _uiState.update { it.copy(error = message, usingOfflineData = true) }
+                    if (startupRefresh && !_startupReady.value) failStartup(message)
                 } else if (hasUsableStartupHome(result.home)) {
                     _uiState.update { current ->
                         current.copy(
                             home = result.home,
                             isLoading = false,
                             usingOfflineData = result.usingOfflineData,
-                            error = null,
+                            error = result.errorMessage,
                             lastSyncedAt = if (!result.usingOfflineData) {
                                 Instant.now().toString()
                             } else current.lastSyncedAt,
@@ -453,11 +465,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (!hasUsableStartupHome(_uiState.value.home)) {
-                    val message = error.message?.take(180) ?: "Falha inesperada ao carregar o catálogo."
-                    _uiState.update { it.copy(error = message) }
-                    if (startupRefresh && !_startupReady.value) failStartup(message)
-                }
+                val message = backendFailureMessage(error, "catálogo")
+                _uiState.update { it.copy(error = message, usingOfflineData = true) }
+                if (startupRefresh && !_startupReady.value) failStartup(message)
             } finally {
                 if (generation == homeRefreshGeneration) {
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
@@ -473,13 +483,24 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }.getOrElse { _uiState.value.videos }
                 if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
 
-                val fresh = runCatching {
-                    repository.loadVideos(forceRefresh = forceRefresh)
-                }.getOrElse { emptyList() }
-                if (fresh.isNotEmpty() || _uiState.value.videos.isEmpty()) {
-                    _uiState.update { it.copy(videos = fresh) }
-                }
+                refreshPublicVideos(forceRefresh)
             }
+        }
+    }
+
+    private suspend fun refreshPublicVideos(forceRefresh: Boolean = false) {
+        try {
+            val result = repository.loadVideosResult(forceRefresh)
+            _uiState.update { current ->
+                current.copy(
+                    videos = if (result.failure == null || result.value.isNotEmpty()) result.value else current.videos,
+                    error = result.failure?.let { backendFailureMessage(it, "vídeos") } ?: current.error,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _uiState.update { it.copy(error = backendFailureMessage(error, "vídeos")) }
         }
     }
 
@@ -492,7 +513,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (!siteSyncMutex.tryLock()) return@launch
 
             try {
-                val synchronizedSession = repository.synchronizeSession()
+                val synchronizedSession = synchronizeAccountSession()
                 if (synchronizedSession?.user != null) {
                     _uiState.update { it.copy(user = synchronizedSession.user) }
                 }
@@ -502,45 +523,25 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
                 if (shouldRefreshHome || shouldRefreshVideos) {
                     val (home, videos) = coroutineScope {
-                        val homeRequest = if (shouldRefreshHome) {
-                            async { repository.loadHome() }
-                        } else {
-                            null
-                        }
-                        val videosRequest = if (shouldRefreshVideos) {
-                            async { repository.loadVideos() }
-                        } else {
-                            null
-                        }
+                        val homeRequest = if (shouldRefreshHome) async { repository.loadHomeResult() } else null
+                        val videosRequest = if (shouldRefreshVideos) async { repository.loadVideosResult() } else null
                         homeRequest?.await() to videosRequest?.await()
                     }
-
                     _uiState.update { current ->
-                        val nextHome = home?.let { refreshed ->
-                            val hasHomeData =
-                                refreshed.products.isNotEmpty() ||
-                                    refreshed.premiumProducts.isNotEmpty() ||
-                                    refreshed.categories.isNotEmpty() ||
-                                    refreshed.banners.isNotEmpty()
-                            if (hasHomeData || current.home == HomePayload()) {
-                                refreshed
-                            } else {
-                                current.home
-                            }
-                        } ?: current.home
-
-                        val nextVideos = videos?.let { refreshed ->
-                            if (refreshed.isNotEmpty() || current.videos.isEmpty()) {
-                                refreshed
-                            } else {
-                                current.videos
-                            }
-                        } ?: current.videos
-
                         current.copy(
-                            home = nextHome,
-                            videos = nextVideos,
-                            lastSyncedAt = Instant.now().toString(),
+                            home = home?.let {
+                                if (it.errorMessage == null || hasUsableStartupHome(it.home)) it.home else current.home
+                            } ?: current.home,
+                            videos = videos?.let {
+                                if (it.failure == null || it.value.isNotEmpty()) it.value else current.videos
+                            } ?: current.videos,
+                            usingOfflineData = home?.usingOfflineData ?: current.usingOfflineData,
+                            error = home?.errorMessage
+                                ?: videos?.failure?.let { backendFailureMessage(it, "vídeos") }
+                                ?: current.error,
+                            lastSyncedAt = if (home?.usingOfflineData == true || videos?.offlineFallback == true) {
+                                current.lastSyncedAt
+                            } else Instant.now().toString(),
                         )
                     }
                 }
@@ -548,6 +549,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 // Private account data keeps its existing behavior. We do not cache
                 // balances, subscriptions, messages or unread notifications here.
                 if (_uiState.value.user != null) loadAccountData()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "sincronização")) }
             } finally {
                 siteSyncMutex.unlock()
             }
@@ -644,8 +649,19 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun loadFavorites() {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { _uiState.update { it.copy(favoriteIds = repository.loadFavoriteIds(userId)) } }
+        viewModelScope.launch {
+            try {
+                val ids = repository.loadFavoriteIds(userId)
+                _uiState.update { if (it.user?.id == userId) it.copy(favoriteIds = ids) else it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "favoritos")) }
+            }
+        }
     }
+
+    suspend fun loadFavoriteProducts(): List<Product> = repository.loadFavoriteProducts()
 
     fun toggleFavorite(productId: String) {
         val userId = _uiState.value.user?.id ?: return
@@ -659,12 +675,18 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadPoints() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            val (points, transactions) = coroutineScope {
-                val pointsRequest = async { repository.loadPoints(userId) }
-                val transactionsRequest = async { repository.loadPointTransactions(userId) }
-                pointsRequest.await() to transactionsRequest.await()
+            try {
+                val (points, transactions) = coroutineScope {
+                    val pointsRequest = async { repository.loadPoints(userId) }
+                    val transactionsRequest = async { repository.loadPointTransactions(userId) }
+                    pointsRequest.await() to transactionsRequest.await()
+                }
+                _uiState.update { if (it.user?.id == userId) it.copy(points = points, pointTransactions = transactions) else it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "carteira")) }
             }
-            _uiState.update { it.copy(points = points, pointTransactions = transactions) }
         }
     }
 
@@ -1051,56 +1073,65 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             )
         }
         socialProfileLoadJob = viewModelScope.launch {
-            coroutineScope {
-                launch {
-                    val freshProfile = repository.loadProfile(userId)
-                    if (freshProfile != null) {
+            try {
+                coroutineScope {
+                    launch {
+                        val freshProfile = repository.loadProfile(userId)
+                        if (freshProfile != null) {
+                            _uiState.update {
+                                if (it.publicProfileId == userId) it.copy(socialProfile = freshProfile) else it
+                            }
+                        }
+                    }
+                    launch {
+                        val freshVideos = repository.loadProfileVideos(userId)
                         _uiState.update {
-                            if (it.publicProfileId == userId) it.copy(socialProfile = freshProfile) else it
+                            if (it.publicProfileId != userId) {
+                                it
+                            } else if (freshVideos.isNotEmpty() || cachedVideos.isEmpty()) {
+                                it.copy(profileVideos = freshVideos)
+                            } else {
+                                it
+                            }
                         }
                     }
-                }
-                launch {
-                    val freshVideos = repository.loadProfileVideos(userId)
-                    _uiState.update {
-                        if (it.publicProfileId != userId) {
-                            it
-                        } else if (freshVideos.isNotEmpty() || cachedVideos.isEmpty()) {
-                            it.copy(profileVideos = freshVideos)
+                    launch {
+                        val freshProducts = repository.loadProfileProducts(userId)
+                        _uiState.update {
+                            if (it.publicProfileId != userId) {
+                                it
+                            } else if (freshProducts.isNotEmpty() || cachedProducts.isEmpty()) {
+                                it.copy(profileProducts = freshProducts)
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                    launch {
+                        val following = if (viewerId != null && viewerId != userId) {
+                            repository.isFollowing(viewerId, userId)
                         } else {
-                            it
+                            false
+                        }
+                        _uiState.update {
+                            if (it.publicProfileId == userId) {
+                                it.copy(isFollowingPublicProfile = following)
+                            } else {
+                                it
+                            }
                         }
                     }
                 }
-                launch {
-                    val freshProducts = repository.loadProfileProducts(userId)
-                    _uiState.update {
-                        if (it.publicProfileId != userId) {
-                            it
-                        } else if (freshProducts.isNotEmpty() || cachedProducts.isEmpty()) {
-                            it.copy(profileProducts = freshProducts)
-                        } else {
-                            it
-                        }
-                    }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update {
+                    if (it.publicProfileId == userId) it.copy(error = backendFailureMessage(error, "perfil")) else it
                 }
-                launch {
-                    val following = if (viewerId != null && viewerId != userId) {
-                        repository.isFollowing(viewerId, userId)
-                    } else {
-                        false
-                    }
-                    _uiState.update {
-                        if (it.publicProfileId == userId) {
-                            it.copy(isFollowingPublicProfile = following)
-                        } else {
-                            it
-                        }
-                    }
+            } finally {
+                _uiState.update {
+                    if (it.publicProfileId == userId) it.copy(isProfileLoading = false) else it
                 }
-            }
-            _uiState.update {
-                if (it.publicProfileId == userId) it.copy(isProfileLoading = false) else it
             }
         }
     }
@@ -1127,7 +1158,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     phone = phone,
                 ),
             )
-            val profile = repository.loadProfile(userId)
+            val profile = try {
+                repository.loadProfile(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "perfil")) }
+                _uiState.value.profile
+            }
             _uiState.update {
                 it.copy(
                     profile = profile,
@@ -1160,7 +1198,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 userId,
                 ProfileUpdatePayload(avatarUrl = url),
             )
-            val profile = repository.loadProfile(userId)
+            val profile = try {
+                repository.loadProfile(userId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "foto de perfil")) }
+                _uiState.value.profile
+            }
             _uiState.update {
                 it.copy(
                     isUploading = false,
@@ -1502,95 +1547,107 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update { it.copy(isSavedVideosLoading = it.savedVideos.isEmpty()) }
 
-            val bridgedAccount = withTimeoutOrNull(8_000L) {
-                repository.loadMobileAccountSnapshot()
-            }
-            val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
-                val savedVideos = withTimeoutOrNull(8_000L) {
-                    repository.loadSavedVideosSnapshot(userId)
+            try {
+                val bridgedAccount = withTimeoutOrNull(8_000L) {
+                    repository.loadMobileAccountSnapshot()
                 }
-                AccountSnapshot(
-                    notifications = bridgedAccount.notifications,
-                    notificationPreferences = bridgedAccount.notificationPreferences,
-                    conversations = bridgedAccount.conversations,
-                    subscription = bridgedAccount.subscription,
-                    isAdmin = bridgedAccount.isAdmin,
-                    effectiveTier = bridgedAccount.effectiveTier,
-                    profile = bridgedAccount.profile,
-                    favoriteIds = bridgedAccount.favoriteIds.toSet(),
-                    likedVideoIds = bridgedAccount.likedVideoIds.toSet(),
-                    savedVideoIds = bridgedAccount.savedVideoIds.toSet(),
-                    savedVideos = savedVideos,
-                    points = bridgedAccount.points,
-                    pointTransactions = bridgedAccount.pointTransactions,
-                )
-            } else {
-                coroutineScope {
-                    val notifications = async { repository.loadNotifications(userId) }
-                    val notificationPreferences = async {
-                        repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
+                val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
+                    val savedVideos = withTimeoutOrNull(8_000L) {
+                        repository.loadSavedVideosSnapshot(userId)
                     }
-                    val conversations = async { repository.listConversations(userId) }
-                    val subscription = async { repository.loadSubscription(userId) }
-                    val isAdmin = async { repository.isAdmin(userId) }
-                    val effectiveTier = async { repository.loadEffectiveTier(userId) }
-                    val profile = async { repository.loadProfile(userId) }
-                    val favoriteIds = async { repository.loadFavoriteIds(userId) }
-                    val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
-                    val savedVideoIds = async { repository.loadSavedVideoIdsSnapshot(userId) }
-                    val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
-                    val points = async { repository.loadPoints(userId) }
-                    val pointTransactions = async { repository.loadPointTransactions(userId) }
                     AccountSnapshot(
-                        notifications = notifications.await(),
-                        notificationPreferences = notificationPreferences.await(),
-                        conversations = conversations.await(),
-                        subscription = subscription.await(),
-                        isAdmin = isAdmin.await(),
-                        effectiveTier = effectiveTier.await(),
-                        profile = profile.await(),
-                        favoriteIds = favoriteIds.await(),
-                        likedVideoIds = likedVideoIds.await(),
-                        savedVideoIds = savedVideoIds.await(),
-                        savedVideos = savedVideos.await(),
-                        points = points.await(),
-                        pointTransactions = pointTransactions.await(),
+                        notifications = bridgedAccount.notifications,
+                        notificationPreferences = bridgedAccount.notificationPreferences,
+                        conversations = bridgedAccount.conversations,
+                        subscription = bridgedAccount.subscription,
+                        isAdmin = bridgedAccount.isAdmin,
+                        effectiveTier = bridgedAccount.effectiveTier,
+                        profile = bridgedAccount.profile,
+                        favoriteIds = bridgedAccount.favoriteIds.toSet(),
+                        likedVideoIds = bridgedAccount.likedVideoIds.toSet(),
+                        savedVideoIds = bridgedAccount.savedVideoIds.toSet(),
+                        savedVideos = savedVideos,
+                        points = bridgedAccount.points,
+                        pointTransactions = bridgedAccount.pointTransactions,
                     )
-                }
-            }
-            _uiState.update { state ->
-                if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
-                    state
                 } else {
-                    val interactionsAreCurrent = videoInteractions.canApply(snapshot, state.user?.id)
-                    state.copy(
-                        likedVideoIds = if (interactionsAreCurrent) {
-                            account.likedVideoIds ?: state.likedVideoIds
-                        } else {
-                            state.likedVideoIds
-                        },
-                        savedVideoIds = if (interactionsAreCurrent) {
-                            account.savedVideoIds ?: state.savedVideoIds
-                        } else {
-                            state.savedVideoIds
-                        },
-                        savedVideos = if (interactionsAreCurrent) {
-                            account.savedVideos ?: state.savedVideos
-                        } else {
-                            state.savedVideos
-                        },
-                        isSavedVideosLoading = false,
-                        notifications = account.notifications,
-                        notificationPreferences = account.notificationPreferences,
-                        conversations = account.conversations,
-                        subscription = account.subscription,
-                        isAdmin = account.isAdmin,
-                        effectiveTier = account.effectiveTier,
-                        profile = account.profile,
-                        favoriteIds = account.favoriteIds,
-                        points = account.points,
-                        pointTransactions = account.pointTransactions,
-                    )
+                    coroutineScope {
+                        val notifications = async { repository.loadNotifications(userId) }
+                        val notificationPreferences = async {
+                            repository.loadNotificationPreferences(userId) ?: NotificationPreferences()
+                        }
+                        val conversations = async { repository.listConversations(userId) }
+                        val subscription = async { repository.loadSubscription(userId) }
+                        val isAdmin = async { repository.isAdmin(userId) }
+                        val effectiveTier = async { repository.loadEffectiveTier(userId) }
+                        val profile = async { repository.loadProfile(userId) }
+                        val favoriteIds = async { repository.loadFavoriteIds(userId) }
+                        val likedVideoIds = async { repository.loadLikedVideoIdsSnapshot(userId) }
+                        val savedVideoIds = async { repository.loadSavedVideoIdsSnapshot(userId) }
+                        val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
+                        val points = async { repository.loadPoints(userId) }
+                        val pointTransactions = async { repository.loadPointTransactions(userId) }
+                        AccountSnapshot(
+                            notifications = notifications.await(),
+                            notificationPreferences = notificationPreferences.await(),
+                            conversations = conversations.await(),
+                            subscription = subscription.await(),
+                            isAdmin = isAdmin.await(),
+                            effectiveTier = effectiveTier.await(),
+                            profile = profile.await(),
+                            favoriteIds = favoriteIds.await(),
+                            likedVideoIds = likedVideoIds.await(),
+                            savedVideoIds = savedVideoIds.await(),
+                            savedVideos = savedVideos.await(),
+                            points = points.await(),
+                            pointTransactions = pointTransactions.await(),
+                        )
+                    }
+                }
+                _uiState.update { state ->
+                    if (!videoInteractions.isCurrent(snapshot.session, state.user?.id)) {
+                        state
+                    } else {
+                        val interactionsAreCurrent = videoInteractions.canApply(snapshot, state.user?.id)
+                        state.copy(
+                            likedVideoIds = if (interactionsAreCurrent) {
+                                account.likedVideoIds ?: state.likedVideoIds
+                            } else {
+                                state.likedVideoIds
+                            },
+                            savedVideoIds = if (interactionsAreCurrent) {
+                                account.savedVideoIds ?: state.savedVideoIds
+                            } else {
+                                state.savedVideoIds
+                            },
+                            savedVideos = if (interactionsAreCurrent) {
+                                account.savedVideos ?: state.savedVideos
+                            } else {
+                                state.savedVideos
+                            },
+                            isSavedVideosLoading = false,
+                            notifications = account.notifications,
+                            notificationPreferences = account.notificationPreferences,
+                            conversations = account.conversations,
+                            subscription = account.subscription,
+                            isAdmin = account.isAdmin,
+                            effectiveTier = account.effectiveTier,
+                            profile = account.profile,
+                            favoriteIds = account.favoriteIds,
+                            points = account.points,
+                            pointTransactions = account.pointTransactions,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { state ->
+                    if (state.user?.id == userId) state.copy(error = backendFailureMessage(error, "conta")) else state
+                }
+            } finally {
+                _uiState.update { state ->
+                    if (state.user?.id == userId) state.copy(isSavedVideosLoading = false) else state
                 }
             }
         }
@@ -2301,3 +2358,4 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
+

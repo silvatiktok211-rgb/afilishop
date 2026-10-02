@@ -63,8 +63,8 @@ android {
         applicationId "com.afilishop.app"
         minSdk 26
         targetSdk 36
-        versionCode 34
-        versionName "1.4.23"
+        versionCode 35
+        versionName "1.4.24"
 
         // Keep the native APK attached to the same public backend as the web app.
         // CI properties still win, but a build can no longer silently become an
@@ -87,21 +87,21 @@ android {
             }
         }
 
-        def supabaseUrl = project.findProperty("SUPABASE_URL") ?:
-            System.getenv("SUPABASE_URL") ?:
-            repoEnvValues["SUPABASE_URL"] ?:
-            repoEnvValues["VITE_SUPABASE_URL"] ?:
-            ""
-        def supabaseAnonKey = project.findProperty("SUPABASE_ANON_KEY") ?:
-            System.getenv("SUPABASE_ANON_KEY") ?:
-            System.getenv("SUPABASE_PUBLISHABLE_KEY") ?:
-            repoEnvValues["SUPABASE_ANON_KEY"] ?:
-            repoEnvValues["SUPABASE_PUBLISHABLE_KEY"] ?:
-            repoEnvValues["VITE_SUPABASE_PUBLISHABLE_KEY"] ?:
-            ""
-        def apiBaseUrl = project.findProperty("API_BASE_URL") ?:
-            System.getenv("API_BASE_URL") ?:
-            "https://afilishop.lovable.app"
+        // Ignore blank overrides and accept the same public-key aliases as the site.
+        def publicSetting = { List<String> names ->
+            def sources = [names.collect { project.findProperty(it) },
+                           names.collect { System.getenv(it) },
+                           names.collect { repoEnvValues[it] }]
+            sources.flatten().find { it != null && !it.toString().trim().isEmpty() }
+                ?.toString()?.trim() ?: ""
+        }
+        def supabaseUrl = publicSetting(["SUPABASE_URL", "VITE_SUPABASE_URL"]).replaceAll('/+$', '')
+        def supabaseAnonKey = publicSetting([
+            "SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEY",
+            "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_SUPABASE_ANON_KEY",
+        ])
+        def apiBaseUrl = (publicSetting(["API_BASE_URL"]) ?: "https://afilishop.lovable.app")
+            .replaceAll('/+$', '')
 
         if (!supabaseUrl || !supabaseAnonKey) {
             throw new GradleException("AfiliShop production Supabase public configuration is missing")
@@ -109,8 +109,27 @@ android {
         if (supabaseUrl != "https://mdfmqslxlpwjczleyfjn.supabase.co") {
             throw new GradleException("Refusing to build AfiliShop against an unexpected Supabase backend")
         }
+        if (apiBaseUrl != "https://afilishop.lovable.app") {
+            throw new GradleException("API_BASE_URL must use the existing AfiliShop site")
+        }
+        if (supabaseAnonKey.startsWith("sb_secret_")) {
+            throw new GradleException("The APK requires a public Supabase key")
+        }
+        if (supabaseAnonKey.startsWith("eyJ")) {
+            try {
+                def payload = new JsonSlurper().parseText(
+                    new String(Base64.urlDecoder.decode(supabaseAnonKey.split('\\.')[1]), 'UTF-8')
+                )
+                if (payload.role != "anon" || payload.ref != "mdfmqslxlpwjczleyfjn") {
+                    throw new GradleException("Supabase key does not belong to the existing public backend")
+                }
+            } catch (Exception ignored) {
+                throw new GradleException("Invalid public Supabase configuration in the Android build")
+            }
+        }
         buildConfigField "String", "SUPABASE_URL", "\"${supabaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "SUPABASE_ANON_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "SUPABASE_PUBLISHABLE_KEY", "\"${supabaseAnonKey.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${apiBaseUrl.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_API_KEY", "\"${firebaseApiKeyValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseProductionAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
