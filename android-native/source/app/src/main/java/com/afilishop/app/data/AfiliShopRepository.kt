@@ -340,8 +340,8 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        // Use the same Lovable-managed Google authentication as the store website.
-        return OAuthDeepLink.managedGoogleUrl(
+        // Let the store's official Lovable SDK initiate OAuth and return its session.
+        return OAuthDeepLink.siteGoogleUrl(
             appBaseUrl = BuildConfig.API_BASE_URL,
             state = state,
             appPackage = BuildConfig.APPLICATION_ID,

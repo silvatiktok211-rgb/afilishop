@@ -8,6 +8,51 @@ import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
+    fun buildsGoogleLoginThroughTheStoreLovableSdk() {
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        for (appPackage in listOf("com.afilishop.app", "com.afilishop.app.debug")) {
+            val url = OAuthDeepLink.siteGoogleUrl("https://afilishop.lovable.app/", state, appPackage)
+            assertNotNull(url)
+            assertTrue(url!!.startsWith("https://afilishop.lovable.app/login?"))
+            val parameters = OAuthDeepLink.parameters(url)
+            assertEquals("google", parameters["mobile_oauth"])
+            assertEquals(state, parameters["oauth_state"])
+            assertEquals(appPackage, parameters["app_package"])
+            assertEquals(setOf("mobile_oauth", "oauth_state", "app_package"), parameters.keys)
+            assertFalse(url.contains("/auth/v1/authorize"))
+            assertFalse(url.contains("/~oauth/initiate"))
+        }
+    }
+
+    @Test
+    fun refusesUntrustedSiteLoginDestinations() {
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        val untrusted = listOf(
+            "http://afilishop.lovable.app",
+            "https://afilishop.lovable.app.evil.example",
+            "https://afilishop.lovable.app@evil.example",
+            "https://user@afilishop.lovable.app",
+            "https://afilishop.lovable.app:8443",
+            "https://afilishop.lovable.app?next=https://evil.example",
+            "https://afilishop.lovable.app#fragment",
+            "https://afilishop.lovable.app/unexpected",
+        )
+        for (baseUrl in untrusted) {
+            assertEquals(baseUrl, null, OAuthDeepLink.siteGoogleUrl(baseUrl, state, "com.afilishop.app"))
+        }
+    }
+
+    @Test
+    fun refusesInvalidMobileStateOrPackage() {
+        val baseUrl = "https://afilishop.lovable.app"
+        val state = "AfiliShopState_0123456789abcdef0123456789"
+        for (invalidState in listOf("short", "a".repeat(129), state + "&next=evil", state + "#token")) {
+            assertEquals(null, OAuthDeepLink.siteGoogleUrl(baseUrl, invalidState, "com.afilishop.app"))
+        }
+        assertEquals(null, OAuthDeepLink.siteGoogleUrl(baseUrl, state, "com.fake.app"))
+    }
+
+    @Test
     fun buildsDirectSupabaseGoogleFlow() {
         val state = "AfiliShopState_0123456789abcdef0123456789"
         val url = OAuthDeepLink.supabaseGoogleUrl(

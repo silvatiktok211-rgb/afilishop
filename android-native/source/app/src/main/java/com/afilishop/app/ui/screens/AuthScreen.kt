@@ -368,9 +368,8 @@ fun AuthScreen(
                                         pendingOAuthUri = uri
                                         triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
-                                            // O broker Lovable retorna diretamente para o esquema
-                                            // nativo. Prévia e Play usam o mesmo caminho e não
-                                            // dependem do assetlinks legado do antigo TWA.
+                                            // O site usa o SDK oficial da Lovable e sua ponte
+                                            // entrega a sessão ao esquema nativo do aplicativo.
                                             triedCustomSchemeAuthTab = true
                                             AuthTabIntent.Builder()
                                                 .build()

@@ -14,6 +14,29 @@ internal object OAuthDeepLink {
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /**
+     * Usa a entrada mobile já existente no site. A página inicia o OAuth pelo
+     * SDK oficial da Lovable e devolve a sessão pela ponte de retorno Android.
+     */
+    fun siteGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
+        if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
+        val base = appBaseUrl.trimEnd('/').toUriOrNull() ?: return null
+        if (
+            !base.scheme.equals("https", ignoreCase = true) ||
+            !base.host.equals(HTTPS_CALLBACK_HOST, ignoreCase = true) ||
+            base.port !in setOf(-1, 443) ||
+            !base.userInfo.isNullOrBlank() ||
+            !base.rawQuery.isNullOrBlank() ||
+            !base.rawFragment.isNullOrBlank() ||
+            !base.path.isNullOrBlank()
+        ) {
+            return null
+        }
+
+        return "https://$HTTPS_CALLBACK_HOST/login?mobile_oauth=google" +
+            "&oauth_state=${encode(state)}&app_package=${encode(appPackage)}"
+    }
+
+    /**
      * Google OAuth direto no Supabase. O redirect final volta para o esquema
      * nativo do APK; nenhuma página ou função da Lovable participa do login.
      */
