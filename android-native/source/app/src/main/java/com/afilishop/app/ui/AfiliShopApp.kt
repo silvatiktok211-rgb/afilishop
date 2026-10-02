@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -139,9 +140,9 @@ fun AfiliShopApp(
         if (window != null && controller != null && currentRoute.isNotBlank()) {
             val darkBars = !startupReady || currentRoute !in lightRoutes
             @Suppress("DEPRECATION")
-            run { window.statusBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            run { window.statusBarColor = android.graphics.Color.TRANSPARENT }
             @Suppress("DEPRECATION")
-            run { window.navigationBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            run { window.navigationBarColor = android.graphics.Color.TRANSPARENT }
             controller.isAppearanceLightStatusBars = !darkBars
             controller.isAppearanceLightNavigationBars = !darkBars
         }
@@ -225,6 +226,7 @@ fun AfiliShopApp(
     MaterialTheme(colorScheme = if (darkChrome) AfiliRouteDarkColors else MaterialTheme.colorScheme) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (currentRoute in bottomRoutes && currentRoute != "upload") {
                     AfiliBottomBar(
