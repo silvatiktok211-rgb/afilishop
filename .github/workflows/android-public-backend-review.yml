@@ -89,3 +89,48 @@ jobs:
           summary = 'Read-only backend probes: no writes, no user session, public column contracts only. HTTP 200 does not establish authenticated INSERT/DELETE permissions.\n\n```json\n' + json.dumps(results, indent=2) + '\n```\n'
           Path(os.environ['GITHUB_STEP_SUMMARY']).write_text(summary)
           PY
+      - name: Check Google entry points without signing in
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode, urlsplit
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = build_opener(NoRedirect)
+          state = 'AfiliShopReadOnlyProbe_0123456789abcdef0123456789'
+          callback = 'afilishop://oauth-callback?' + urlencode({'oauth_state': state, 'app_package': 'com.afilishop.app.debug'})
+          endpoints = [
+              ('lovable_google_broker', 'https://afilishop.lovable.app/~oauth/initiate?' + urlencode({'provider': 'google', 'redirect_uri': callback, 'state': state, 'prompt': 'select_account'})),
+              ('direct_supabase_google', 'https://mdfmqslxlpwjczleyfjn.supabase.co/auth/v1/authorize?' + urlencode({'provider': 'google', 'redirect_to': callback, 'prompt': 'select_account'})),
+          ]
+          results = []
+          for name, endpoint in endpoints:
+              try:
+                  response = opener.open(Request(endpoint), timeout=15)
+              except HTTPError as error:
+                  response = error
+              except Exception as error:
+                  results.append({'entry': name, 'error_type': type(error).__name__})
+                  continue
+              with response:
+                  location = urlsplit(response.headers.get('Location') or '')
+                  result = {'entry': name, 'status': response.code, 'redirect_scheme': location.scheme, 'redirect_host': location.hostname, 'content_type': response.headers.get('Content-Type')}
+                  if response.code >= 400:
+                      try:
+                          body = json.loads(response.read())
+                          for key in ['code', 'error_code', 'error']:
+                              value = body.get(key)
+                              if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_ -]{1,80}', value):
+                                  result[key] = value
+                      except Exception:
+                          pass
+                  results.append(result)
+                  print('OAUTH_ENTRY_PROBE', json.dumps(result))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+              output.write('\nOAuth entry point checks only; no sign-in, token exchange or callback execution.\n\n```json\n' + json.dumps(results, indent=2) + '\n```\n')
+          PY
