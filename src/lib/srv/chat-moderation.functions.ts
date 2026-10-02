@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
 
 const Input = z.object({
   messageId: z.string().uuid(),
@@ -34,9 +35,21 @@ function quickHeuristics(text: string): Verdict | null {
 }
 
 export const moderateChatMessage = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((d: unknown) => Input.parse(d))
-  .handler(async ({ data }) => {
-    const { messageId, conversationId, senderId, content } = data;
+  .handler(async ({ data, context }) => {
+    const { messageId, conversationId } = data;
+    const { data: message, error: messageError } = await context.supabase
+      .from("messages")
+      .select("id,conversation_id,sender_id,content")
+      .eq("id", messageId)
+      .eq("conversation_id", conversationId)
+      .maybeSingle();
+    if (messageError || !message || message.sender_id !== context.userId) {
+      throw new Error("Forbidden: message moderation is limited to the sender's own message");
+    }
+    const senderId = context.userId;
+    const content = message.content;
 
     // Fast path: heuristics
     let verdict: Verdict | null = quickHeuristics(content);

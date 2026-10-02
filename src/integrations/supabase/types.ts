@@ -705,6 +705,32 @@ export type Database = {
         }
         Relationships: []
       }
+      live_viewers: {
+        Row: {
+          joined_at: string
+          live_id: string
+          user_id: string
+        }
+        Insert: {
+          joined_at?: string
+          live_id: string
+          user_id: string
+        }
+        Update: {
+          joined_at?: string
+          live_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_viewers_live_id_fkey"
+            columns: ["live_id"]
+            isOneToOne: false
+            referencedRelation: "lives"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lives: {
         Row: {
           channel: string

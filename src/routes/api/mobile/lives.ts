@@ -84,14 +84,30 @@ export const Route = createFileRoute("/api/mobile/lives")({
             if (!live || !live.is_live) return Response.json({ ok: false, error: "live_not_active" }, { status: 404 });
             const uid = secureUid();
             const agora = await buildLiveToken(live.channel, uid, ROLE_SUBSCRIBER);
-            const viewers = (live.viewers_count || 0) + 1;
-            await supabaseAdmin.from("lives").update({ viewers_count: viewers, peak_viewers: Math.max(live.peak_viewers || 0, viewers) }).eq("id", live.id);
+            const { data: membership } = await supabaseAdmin
+              .from("live_viewers")
+              .insert({ live_id: live.id, user_id: userId })
+              .select("live_id")
+              .maybeSingle();
+            if (membership) {
+              const viewers = (live.viewers_count || 0) + 1;
+              await supabaseAdmin.from("lives").update({ viewers_count: viewers, peak_viewers: Math.max(live.peak_viewers || 0, viewers) }).eq("id", live.id);
+            }
             return Response.json({ ok: true, live, ...agora, uid, channel: live.channel });
           }
 
           if (payload.action === "leave") {
-            const { data: live } = await supabaseAdmin.from("lives").select("viewers_count").eq("id", payload.liveId).maybeSingle();
-            if (live) await supabaseAdmin.from("lives").update({ viewers_count: Math.max((live.viewers_count || 1) - 1, 0) }).eq("id", payload.liveId);
+            const { data: membership } = await supabaseAdmin
+              .from("live_viewers")
+              .delete()
+              .eq("live_id", payload.liveId)
+              .eq("user_id", userId)
+              .select("live_id")
+              .maybeSingle();
+            if (membership) {
+              const { data: live } = await supabaseAdmin.from("lives").select("viewers_count").eq("id", payload.liveId).maybeSingle();
+              if (live) await supabaseAdmin.from("lives").update({ viewers_count: Math.max((live.viewers_count || 1) - 1, 0) }).eq("id", payload.liveId);
+            }
             return Response.json({ ok: true });
           }
 

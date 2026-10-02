@@ -4,8 +4,39 @@ import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware
 import { fetchMLProduct } from "./ml.functions";
 
 const inputSchema = z.object({
-  url: z.string().trim().url().max(2048),
+  url: z.string().trim().url().max(2048).transform((value, ctx) => {
+    const parsed = new URL(value);
+    const hostname = parsed.hostname.toLowerCase();
+    const blockedHost =
+      hostname === "localhost" ||
+      hostname === "0.0.0.0" ||
+      hostname === "::1" ||
+      hostname.endsWith(".local") ||
+      /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+    if (parsed.protocol !== "https:" || blockedHost) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Somente endereços HTTPS públicos são permitidos" });
+      return z.NEVER;
+    }
+    return parsed.toString();
+  }),
 });
+
+function isAllowedPublicHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    const hostname = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === "https:" &&
+      hostname !== "localhost" &&
+      hostname !== "0.0.0.0" &&
+      hostname !== "::1" &&
+      !hostname.endsWith(".local") &&
+      !/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname)
+    );
+  } catch {
+    return false;
+  }
+}
 
 export type ExtractedProduct = {
   title: string | null;
@@ -530,10 +561,17 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
   const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
 
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: "follow",
-      headers: {
+    let currentUrl = url;
+    let res: Response | undefined;
+    for (let redirects = 0; redirects <= 5; redirects += 1) {
+      if (!isAllowedPublicHttpsUrl(currentUrl)) {
+        clearTimeout(timeoutId);
+        return { error: "O endereço informado não é permitido." };
+      }
+      res = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
         "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -546,10 +584,19 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
         "Sec-Fetch-Mode": "navigate",
         "Sec-Fetch-Site": "none",
         "Sec-Fetch-User": "?1",
-      },
-    });
+        },
+      });
+      if (![301, 302, 303, 307, 308].includes(res.status)) break;
+      const location = res.headers.get("location");
+      if (!location || redirects === 5) {
+        clearTimeout(timeoutId);
+        return { error: "O site redirecionou muitas vezes." };
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+    }
     
     clearTimeout(timeoutId);
+    if (!res) return { error: "Não foi possível acessar o endereço." };
     
     if (!res.ok) {
       console.error(`[Extract] Fetch failed with status ${res.status} for ${url}`);
@@ -558,7 +605,7 @@ async function fetchHtml(url: string): Promise<{ html: string; finalUrl: string 
     
     const html = await res.text();
     console.log(`[Extract] Successfully fetched ${html.length} bytes from ${url}`);
-    return { html, finalUrl: res.url || url };
+    return { html, finalUrl: currentUrl };
   } catch (e) {
     clearTimeout(timeoutId);
     if (e instanceof Error && e.name === "AbortError") {

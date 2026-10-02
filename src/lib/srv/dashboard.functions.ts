@@ -252,6 +252,7 @@ export const getDashboardStats = createServerFn({ method: "GET" })
  * Record video view event (retention tracking)
  */
 export const recordVideoProgress = createServerFn({ method: "POST" })
+  .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => {
     const value = input as {
       videoId: string;
@@ -265,24 +266,15 @@ export const recordVideoProgress = createServerFn({ method: "POST" })
       durationSeconds: value.durationSeconds,
     };
   })
-  .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("video_view_events").insert({
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.from("video_view_events").insert({
       video_id: data.videoId,
+      user_id: context.userId,
       progress_pct: data.progressPct,
       completed: data.progressPct >= 80,
       duration_seconds: data.durationSeconds,
     });
     if (error) throw new Error(error.message);
-
-    const { count } = await supabaseAdmin
-      .from("video_view_events")
-      .select("id", { count: "exact", head: true })
-      .eq("video_id", data.videoId);
-    await supabaseAdmin
-      .from("social_videos")
-      .update({ views_count: count ?? 0 })
-      .eq("id", data.videoId);
 
     return { ok: true };
   });
