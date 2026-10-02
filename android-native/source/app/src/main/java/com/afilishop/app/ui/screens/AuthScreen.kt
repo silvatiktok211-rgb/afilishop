@@ -368,8 +368,8 @@ fun AuthScreen(
                                         pendingOAuthUri = uri
                                         triedCustomSchemeAuthTab = false
                                         val opened = runCatching {
-                                            // O site usa o SDK oficial da Lovable e sua ponte
-                                            // entrega a sessão ao esquema nativo do aplicativo.
+                                            // O broker Lovable abre o seletor do Google. A ponte
+                                            // devolve a sessão ao esquema nativo do aplicativo.
                                             triedCustomSchemeAuthTab = true
                                             AuthTabIntent.Builder()
                                                 .build()

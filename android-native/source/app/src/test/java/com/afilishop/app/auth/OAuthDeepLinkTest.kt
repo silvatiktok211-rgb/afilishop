@@ -8,19 +8,22 @@ import org.junit.Test
 
 class OAuthDeepLinkTest {
     @Test
-    fun buildsGoogleLoginThroughTheStoreLovableSdk() {
+    fun requestsGoogleAccountSelectionWithoutStoreLoginForBothPackages() {
         val state = "AfiliShopState_0123456789abcdef0123456789"
         for (appPackage in listOf("com.afilishop.app", "com.afilishop.app.debug")) {
-            val url = OAuthDeepLink.siteGoogleUrl("https://afilishop.lovable.app/", state, appPackage)
+            val url = OAuthDeepLink.managedGoogleUrl("https://afilishop.lovable.app/", state, appPackage)
             assertNotNull(url)
-            assertTrue(url!!.startsWith("https://afilishop.lovable.app/login?"))
+            assertTrue(url!!.startsWith("https://afilishop.lovable.app/~oauth/initiate?"))
             val parameters = OAuthDeepLink.parameters(url)
-            assertEquals("google", parameters["mobile_oauth"])
-            assertEquals(state, parameters["oauth_state"])
-            assertEquals(appPackage, parameters["app_package"])
-            assertEquals(setOf("mobile_oauth", "oauth_state", "app_package"), parameters.keys)
+            assertEquals("google", parameters["provider"])
+            assertEquals(state, parameters["state"])
+            assertEquals("select_account", parameters["prompt"])
+            val callback = parameters["redirect_uri"].orEmpty()
+            assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
+            assertEquals(state, OAuthDeepLink.parameters(callback)["oauth_state"])
+            assertEquals(appPackage, OAuthDeepLink.parameters(callback)["app_package"])
             assertFalse(url.contains("/auth/v1/authorize"))
-            assertFalse(url.contains("/~oauth/initiate"))
+            assertFalse(url.contains("/login"))
         }
     }
 
@@ -38,7 +41,7 @@ class OAuthDeepLinkTest {
             "https://afilishop.lovable.app/unexpected",
         )
         for (baseUrl in untrusted) {
-            assertEquals(baseUrl, null, OAuthDeepLink.siteGoogleUrl(baseUrl, state, "com.afilishop.app"))
+            assertEquals(baseUrl, null, OAuthDeepLink.managedGoogleUrl(baseUrl, state, "com.afilishop.app"))
         }
     }
 
@@ -47,9 +50,9 @@ class OAuthDeepLinkTest {
         val baseUrl = "https://afilishop.lovable.app"
         val state = "AfiliShopState_0123456789abcdef0123456789"
         for (invalidState in listOf("short", "a".repeat(129), state + "&next=evil", state + "#token")) {
-            assertEquals(null, OAuthDeepLink.siteGoogleUrl(baseUrl, invalidState, "com.afilishop.app"))
+            assertEquals(null, OAuthDeepLink.managedGoogleUrl(baseUrl, invalidState, "com.afilishop.app"))
         }
-        assertEquals(null, OAuthDeepLink.siteGoogleUrl(baseUrl, state, "com.fake.app"))
+        assertEquals(null, OAuthDeepLink.managedGoogleUrl(baseUrl, state, "com.fake.app"))
     }
 
     @Test
@@ -93,7 +96,7 @@ class OAuthDeepLinkTest {
         assertEquals("select_account", brokerParameters["prompt"])
 
         val callback = brokerParameters["redirect_uri"].orEmpty()
-        assertTrue(callback.startsWith("afilishop://oauth-callback?"))
+        assertTrue(callback.startsWith("https://afilishop.lovable.app/mobile-oauth-callback.html?"))
         val callbackParameters = OAuthDeepLink.parameters(callback)
         assertEquals(state, callbackParameters["oauth_state"])
         assertEquals("com.afilishop.app", callbackParameters["app_package"])

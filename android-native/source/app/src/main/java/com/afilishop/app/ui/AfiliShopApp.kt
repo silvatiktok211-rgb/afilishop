@@ -195,9 +195,8 @@ fun AfiliShopApp(
                     refreshToken = refreshToken,
                     returnedState = authParams["oauth_state"] ?: authParams["state"],
                     onSuccess = {
-                        val destination = pendingPrivateRoute ?: "account"
                         pendingPrivateRoute = null
-                        navController.navigate(destination) {
+                        navController.navigate("videos") {
                             popUpTo("login") { inclusive = true }
                             launchSingleTop = true
                         }
@@ -761,15 +760,10 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onDone = {
-                            val destination = pendingPrivateRoute
                             pendingPrivateRoute = null
-                            if (destination == null) {
-                                navController.popBackStack()
-                            } else {
-                                navController.navigate(destination) {
-                                    popUpTo("login") { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                            navController.navigate("videos") {
+                                popUpTo("login") { inclusive = true }
+                                launchSingleTop = true
                             }
                         },
                     )

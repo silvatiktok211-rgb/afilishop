@@ -14,29 +14,6 @@ internal object OAuthDeepLink {
     private val statePattern = Regex("^[A-Za-z0-9_-]{32,128}$")
 
     /**
-     * Usa a entrada mobile já existente no site. A página inicia o OAuth pelo
-     * SDK oficial da Lovable e devolve a sessão pela ponte de retorno Android.
-     */
-    fun siteGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
-        if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
-        val base = appBaseUrl.trimEnd('/').toUriOrNull() ?: return null
-        if (
-            !base.scheme.equals("https", ignoreCase = true) ||
-            !base.host.equals(HTTPS_CALLBACK_HOST, ignoreCase = true) ||
-            base.port !in setOf(-1, 443) ||
-            !base.userInfo.isNullOrBlank() ||
-            !base.rawQuery.isNullOrBlank() ||
-            !base.rawFragment.isNullOrBlank() ||
-            !base.path.isNullOrBlank()
-        ) {
-            return null
-        }
-
-        return "https://$HTTPS_CALLBACK_HOST/login?mobile_oauth=google" +
-            "&oauth_state=${encode(state)}&app_package=${encode(appPackage)}"
-    }
-
-    /**
      * Google OAuth direto no Supabase. O redirect final volta para o esquema
      * nativo do APK; nenhuma página ou função da Lovable participa do login.
      */
@@ -76,11 +53,9 @@ internal object OAuthDeepLink {
     }
 
     /**
-     * Abre o mesmo Google OAuth gerenciado pela Lovable usado pelo site.
-     *
-     * O broker da Lovable aceita redirect_uri de aplicativo. Retornar direto
-     * para afilishop:// evita depender do App Link HTTPS, que só pode ser
-     * verificado quando o domínio publica o certificado real do app nativo.
+     * Abre diretamente o Google gerenciado pela Lovable com seleção de conta.
+     * O broker recebe a ponte HTTPS permitida, que retorna automaticamente ao
+     * esquema nativo observado pelo Auth Tab, sem abrir o login da loja.
      */
     fun managedGoogleUrl(appBaseUrl: String, state: String, appPackage: String): String? {
         if (!statePattern.matches(state) || appPackage !in allowedPackages) return null
@@ -91,16 +66,16 @@ internal object OAuthDeepLink {
             base.port !in setOf(-1, 443) ||
             !base.userInfo.isNullOrBlank() ||
             !base.rawQuery.isNullOrBlank() ||
-            !base.rawFragment.isNullOrBlank()
+            !base.rawFragment.isNullOrBlank() ||
+            !base.path.isNullOrBlank()
         ) {
             return null
         }
 
         val origin = "https://$HTTPS_CALLBACK_HOST"
         val callback = buildString {
-            append(APP_SCHEME)
-            append("://")
-            append(APP_CALLBACK_HOST)
+            append(origin)
+            append(HTTPS_CALLBACK_PATH)
             append("?oauth_state=")
             append(encode(state))
             append("&app_package=")
