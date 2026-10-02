@@ -288,7 +288,9 @@ class AfiliShopRepository(context: Context) {
         }.getOrDefault(BundledContentSnapshot())
     }
 
-    private val videoMembershipRequests by lazy { VideoMembershipRequests(client, supabaseUrl, anonKey) }
+    private val videoMembershipRequests by lazy {
+        VideoMembershipRequests(client, supabaseUrl, anonKey, ::refreshAfterUnauthorized)
+    }
 
     var session: AuthSession? = null
         private set
@@ -338,9 +340,9 @@ class AfiliShopRepository(context: Context) {
         )
         if (!oauthPreferences.edit().putString(PENDING_GOOGLE_STATE, state).commit()) return null
 
-        // OAuth direto no mesmo Supabase que guarda usuários e dados do app.
-        return OAuthDeepLink.supabaseGoogleUrl(
-            supabaseUrl = supabaseUrl,
+        // Use the same Lovable-managed Google authentication as the store website.
+        return OAuthDeepLink.managedGoogleUrl(
+            appBaseUrl = BuildConfig.API_BASE_URL,
             state = state,
             appPackage = BuildConfig.APPLICATION_ID,
         ) ?: run {
@@ -1113,7 +1115,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
         if (content.isBlank()) return false
-        return postTable("product_comments", ProductCommentInsert(productId, userId, content, parentId))
+        return postComment("product_comments", userId, ProductCommentInsert(productId, userId, content.trim(), parentId))
     }
 
     suspend fun listVideoComments(videoId: String): List<VideoComment> {
@@ -1138,12 +1140,34 @@ class AfiliShopRepository(context: Context) {
                 ),
             ).associateBy(Profile::id)
             comments.map { it.copy(profile = profiles[it.userId]) }
-        }.getOrElse { emptyList() }
+        }.getOrThrow()
     }
 
     suspend fun addVideoComment(userId: String, videoId: String, content: String, parentId: String? = null): Boolean {
         if (content.isBlank()) return false
-        return postTable("video_comments", VideoCommentInsert(videoId, userId, content, parentId))
+        return postComment("video_comments", userId, VideoCommentInsert(videoId, userId, content.trim(), parentId))
+    }
+
+    private suspend inline fun <reified T> postComment(table: String, userId: String, payload: T): Boolean {
+        require(configured) { "Supabase não configurado no aplicativo." }
+        val active = session ?: restoreSession()
+            ?: throw BackendFailure(BackendFailureKind.AUTHENTICATION, null, null, "Entre para comentar.")
+        require(active.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
+        val response = requestWithSessionRefresh(
+            active.accessToken,
+            { token ->
+                client.post("$supabaseUrl/rest/v1/$table") {
+                    header("apikey", anonKey)
+                    bearerAuth(requireNotNull(token))
+                    header("Content-Type", "application/json")
+                    header("Prefer", "return=minimal")
+                    setBody(wireJson.encodeToString(payload))
+                }
+            },
+            ::refreshAfterUnauthorized,
+        )
+        requireBackendSuccess(response, table)
+        return true
     }
 
     suspend fun deleteOwnVideoComment(commentId: String): Boolean {

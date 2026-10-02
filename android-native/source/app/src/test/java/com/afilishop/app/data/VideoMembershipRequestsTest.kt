@@ -1,5 +1,6 @@
 package com.afilishop.app.data
 
+import com.afilishop.app.model.AuthSession
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -11,6 +12,80 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoMembershipRequestsTest {
+    @Test fun expiredWriteRenewsOnceAndConfirmsWithNewToken() = runBlocking {
+        var writes = 0
+        var refreshes = 0
+        HttpClient(MockEngine { request ->
+            if (request.method == HttpMethod.Post) {
+                writes++
+                if (request.headers["Authorization"] == "Bearer expired") {
+                    respond("{\"code\":\"PGRST301\"}", HttpStatusCode.Unauthorized)
+                } else {
+                    assertEquals("Bearer renewed", request.headers["Authorization"])
+                    assertEquals("resolution=ignore-duplicates,return=minimal", request.headers["Prefer"])
+                    respond("", HttpStatusCode.Created)
+                }
+            } else {
+                assertEquals("Bearer renewed", request.headers["Authorization"])
+                respond("[{\"video_id\":\"video-a\"}]")
+            }
+        }).use { client ->
+            val api = VideoMembershipRequests(client, "https://example.test", "key") { stale ->
+                assertEquals("expired", stale)
+                refreshes++
+                Result.success(AuthSession("renewed"))
+            }
+            assertTrue(api.set("video_likes", "user-a", "video-a", true, "expired"))
+        }
+        assertEquals(2, writes)
+        assertEquals(1, refreshes)
+    }
+
+    @Test fun expiredConfirmationRenewsWithoutRepeatingTheWrite() = runBlocking {
+        var writes = 0
+        var reads = 0
+        HttpClient(MockEngine { request ->
+            if (request.method == HttpMethod.Delete) {
+                writes++
+                respond("", HttpStatusCode.NoContent)
+            } else {
+                reads++
+                if (request.headers["Authorization"] == "Bearer expired") {
+                    respond("{}", HttpStatusCode.Unauthorized)
+                } else {
+                    assertEquals("Bearer renewed", request.headers["Authorization"])
+                    respond("[]")
+                }
+            }
+        }).use { client ->
+            val api = VideoMembershipRequests(client, "https://example.test", "key") {
+                Result.success(AuthSession("renewed"))
+            }
+            assertFalse(api.set("video_saves", "user-a", "video-a", false, "expired"))
+        }
+        assertEquals(1, writes)
+        assertEquals(2, reads)
+    }
+
+    @Test fun persistentUnauthorizedStopsAfterOneRetry() = runBlocking {
+        var requests = 0
+        var refreshes = 0
+        HttpClient(MockEngine {
+            requests++
+            respond("{}", HttpStatusCode.Unauthorized)
+        }).use { client ->
+            val api = VideoMembershipRequests(client, "https://example.test", "key") {
+                refreshes++
+                Result.success(AuthSession("renewed"))
+            }
+            val failure = runCatching { api.set("video_likes", "user-a", "video-a", true, "expired") }.exceptionOrNull()
+            assertTrue(failure is VideoMembershipException)
+            assertEquals("HTTP_401", (failure as VideoMembershipException).code)
+        }
+        assertEquals(2, requests)
+        assertEquals(1, refreshes)
+    }
+
     @Test fun duplicateRetryUsesConflictIgnoreAndConfirmsMembership() = runBlocking {
         var writes = 0
         var reads = 0

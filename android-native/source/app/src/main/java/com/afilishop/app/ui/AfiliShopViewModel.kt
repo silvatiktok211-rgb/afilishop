@@ -98,6 +98,7 @@ data class AfiliShopUiState(
     val productComments: List<ProductComment> = emptyList(),
     val videoComments: List<VideoComment> = emptyList(),
     val isCommentsLoading: Boolean = false,
+    val isCommentSending: Boolean = false,
     val error: String? = null,
     val authMessage: String? = null,
     val notifications: List<NotificationItem> = emptyList(),
@@ -726,7 +727,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun addProductComment(productId: String, content: String) {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
+        viewModelScope.launch {
+            try {
+                if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "comentário")) }
+            }
+        }
     }
 
     fun toggleVideoLike(videoId: String, displayedVideo: SocialVideo? = null) {
@@ -977,17 +986,38 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadVideoComments(videoId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isCommentsLoading = true) }
-            val comments = repository.listVideoComments(videoId)
-            _uiState.update { it.copy(videoComments = comments, isCommentsLoading = false) }
+            try {
+                val comments = repository.listVideoComments(videoId)
+                _uiState.update { it.copy(videoComments = comments) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentários")) }
+            } finally {
+                _uiState.update { it.copy(isCommentsLoading = false) }
+            }
         }
     }
 
-    fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
+    fun addVideoComment(videoId: String, content: String, parentId: String? = null, onSuccess: () -> Unit = {}) {
         val userId = _uiState.value.user?.id ?: return
+        if (content.isBlank() || _uiState.value.isCommentSending) return
+        _uiState.update { it.copy(isCommentSending = true, videoActionMessage = null) }
         viewModelScope.launch {
-            if (repository.addVideoComment(userId, videoId, content, parentId)) {
-                loadVideoComments(videoId)
-                refreshVideoCounts(videoId)
+            try {
+                if (repository.addVideoComment(userId, videoId, content, parentId) && _uiState.value.user?.id == userId) {
+                    onSuccess()
+                    loadVideoComments(videoId)
+                    refreshVideoCounts(videoId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (_uiState.value.user?.id == userId) {
+                    _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentário")) }
+                }
+            } finally {
+                _uiState.update { it.copy(isCommentSending = false) }
             }
         }
     }
