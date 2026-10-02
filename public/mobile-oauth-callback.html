@@ -30,6 +30,9 @@
         incoming.set(key, value);
       });
 
+      // Os parâmetros já foram copiados; retire a sessão do histórico.
+      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
+
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
       const state = incoming.get("oauth_state") || incoming.get("state") || "";
       const appPackage = incoming.get("app_package") || "";
@@ -70,16 +73,17 @@
       const isAndroid = /Android/i.test(navigator.userAgent);
       button.href = isAndroid ? intentUrl : appUrl;
 
-      // Esta página é apenas o plano B. O fluxo principal retorna direto para
-      // afilishop://oauth-callback. Aqui o retorno exige um gesto explícito do
-      // usuário, que o Chrome permite dentro do Custom Tab.
+      // O Auth Tab captura o esquema e encerra a autenticação imediatamente.
+      // O botão permanece como compatibilidade para navegadores sem esse suporte.
+      if (isAndroid) {
+        window.location.replace(appUrl);
+        window.setTimeout(() => window.location.replace(intentUrl), 450);
+      }
+
       status.textContent = outgoing.has("access_token")
         ? "Login concluído. Toque abaixo para voltar ao aplicativo."
         : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
 
-      // O destino já foi preservado no botão; agora é seguro remover os tokens
-      // da barra sem disparar navegação automática nem voltar ao seletor Google.
-      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
     })();
   </script>
 </body>

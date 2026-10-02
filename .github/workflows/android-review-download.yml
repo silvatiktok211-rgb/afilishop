@@ -24,6 +24,19 @@ jobs:
           git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" source
           test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
 
+      - name: Reuse Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Reuse existing preview signing identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view android-preview-signing-key >/dev/null 2>&1; then
+            key_path="$RUNNER_TEMP/afilishop-preview.p12"
+            gh release download android-preview-signing-key --pattern afilishop-preview.p12 --output "$key_path"
+            echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
+
       - name: Compile, lint and test
         working-directory: source/android-native/source
         shell: bash
