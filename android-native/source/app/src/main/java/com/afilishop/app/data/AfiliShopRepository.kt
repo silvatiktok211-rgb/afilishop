@@ -1093,10 +1093,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun toggleFollow(followerId: String, followingId: String): Result<Boolean> = runCatching {
         require(followerId != followingId) { "Você não pode seguir a própria conta." }
         val exists = isFollowing(followerId, followingId)
-        if (exists) {
-            if (!deleteTable("user_follows", mapOf("follower_id" to "eq.$followerId", "following_id" to "eq.$followingId"))) error("Não foi possível deixar de seguir.")
-        } else if (!postTable("user_follows", FollowPayload(followerId, followingId))) error("Não foi possível seguir o perfil.")
-        !exists
+        setFollow(followerId, followingId, !exists)
     }
 
     suspend fun loadFavoriteIds(userId: String): Set<String> {

@@ -1003,11 +1003,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     suspend fun setSocialFollowing(id: String, following: Boolean): Boolean {
         val viewer = _uiState.value.user?.id ?: error("Entre para seguir este perfil.")
         val result = repository.setFollow(viewer, id, following)
-        if (_uiState.value.user?.id == viewer) {
-            _uiState.update { it.copy(profile = it.profile?.let { profile ->
-                if (profile.id == viewer) profile.copy(followingCount = ((profile.followingCount ?: 0) + if (following) 1 else -1).coerceAtLeast(0)) else profile
-            }) }
+        _uiState.update { state ->
+            if (state.user?.id == viewer && state.publicProfileId == id) state.copy(isFollowingPublicProfile = result) else state
         }
+        // Reconcile totals from the server: a repeated request on another device
+        // must not increment the local count a second time.
+        try {
+            val ownProfile = repository.loadProfile(viewer)
+            val targetProfile = if (_uiState.value.publicProfileId == id) repository.loadProfile(id) else null
+            _uiState.update { state ->
+                if (state.user?.id != viewer) state else state.copy(
+                    profile = ownProfile ?: state.profile,
+                    socialProfile = if (state.publicProfileId == id) targetProfile ?: state.socialProfile else state.socialProfile,
+                )
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (_: Exception) { /* The follow already succeeded; reconciliation retries on refresh. */ }
         return result
     }
 
@@ -1242,7 +1253,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun toggleFollow(userId: String) {
         val viewerId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { repository.toggleFollow(viewerId, userId).onSuccess { following -> _uiState.update { it.copy(isFollowingPublicProfile = following) } } }
+        viewModelScope.launch {
+            try { setSocialFollowing(userId, !repository.isFollowing(viewerId, userId))
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { if (it.user?.id == viewerId) it.copy(error = "Não foi possível atualizar este perfil.") else it }
+            }
+        }
     }
 
     fun updateProfile(

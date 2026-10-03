@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,6 +16,8 @@ import com.afilishop.app.ui.components.ProfileFrameAvatar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,6 +35,7 @@ fun SocialUsersSheet(
     var error by remember(userId) { mutableStateOf<String?>(null) }
     var pending by remember(userId) { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     LaunchedEffect(userId, followers, query, viewerId, revision) {
         loading = true
@@ -49,6 +53,23 @@ fun SocialUsersSheet(
         } finally { loading = false }
     }
 
+    LaunchedEffect(userId, followers, query, viewerId, revision, listState) {
+        snapshotFlow {
+            val nearEnd = (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= rows.size - 6
+            if (rows.isNotEmpty() && nearEnd && more && !loading && error == null) offset else -1
+        }.distinctUntilChanged().filter { it >= 0 }.collect { pageOffset ->
+            loading = true
+            try {
+                val page = viewModel.socialUsers(userId, followers, query, pageOffset)
+                rows = (rows + page).distinctBy { it.id }
+                offset = pageOffset + page.size
+                more = page.size == 30
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (_: Exception) { error = "Não foi possível carregar mais usuários."
+            } finally { loading = false }
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
             TabRow(selectedTabIndex = if (followers) 0 else 1) {
@@ -63,7 +84,7 @@ fun SocialUsersSheet(
             }
             if (loading && rows.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             if (!loading && rows.isEmpty() && error == null) Text("Nenhum usuário encontrado.")
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(rows, key = { it.id }) { user ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).clickable { onDismiss(); onProfile(user.id) }, verticalAlignment = Alignment.CenterVertically) {
@@ -96,23 +117,9 @@ fun SocialUsersSheet(
                     }
                 }
                 if (more) item {
-                    TextButton(enabled = !loading, onClick = {
-                        val tabAtStart = followers
-                        val queryAtStart = query
-                        loading = true
-                        scope.launch {
-                            try {
-                                val page = viewModel.socialUsers(userId, tabAtStart, queryAtStart, offset)
-                                if (followers == tabAtStart && query == queryAtStart) {
-                                    rows = (rows + page).distinctBy { it.id }
-                                    offset += page.size
-                                    more = page.size == 30
-                                }
-                            } catch (cancelled: CancellationException) { throw cancelled
-                            } catch (_: Exception) { error = "Não foi possível carregar mais usuários."
-                            } finally { loading = false }
-                        }
-                    }) { Text(if (loading) "Carregando…" else "Ver mais") }
+                    if (loading) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
             }
         }

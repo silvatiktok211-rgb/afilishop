@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProfileFramesTest {
+    @Test fun inactivityHidesFrameAndReturnRestoresTheSameSelection() {
+        val earned = ProfileFrameSelection("owner", 3, "dragon", xp = 500)
+        assertNotNull(ProfileFrames.visibleFrame(earned))
+        val inactive = earned.copy(benefitsActive = false)
+        assertNull(ProfileFrames.visibleFrame(inactive))
+        assertEquals(500L, inactive.xp)
+        assertEquals("dragon", inactive.selectedFrameId)
+        assertEquals(ProfileFrames.visibleFrame(earned), ProfileFrames.visibleFrame(inactive.copy(benefitsActive = true)))
+    }
+
     @Test fun eachLevelOffersMasculineAndFeminineStyles() {
         for (level in 1..4) {
             for (style in FrameStyle.values()) {
