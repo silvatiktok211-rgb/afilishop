@@ -252,6 +252,19 @@ class CommunityRepository(context: Context) {
         }.getOrElse { emptyList() }
     }
 
+    suspend fun deleteMessage(messageId: String): Boolean {
+        if (!configured || messageId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val response = client.delete("$supabaseUrl/rest/v1/messages") {
+            commonHeaders(session.accessToken)
+            header("Prefer", "return=minimal")
+            url.parameters.append("id", "eq.$messageId")
+            url.parameters.append("sender_id", "eq.$userId")
+        }
+        return response.status.value in 200..299
+    }
+
     suspend fun sendMessage(conversationId: String, content: String): Boolean {
         if (!configured || conversationId.isBlank() || content.isBlank()) return false
         val session = sessionStore.read() ?: return false
