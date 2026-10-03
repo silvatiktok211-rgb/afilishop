@@ -66,13 +66,6 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ../../AfiliShop-fix-notification-deep-links.apk
 
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AfiliShop-fix-notification-deep-links
-          path: AfiliShop-fix-notification-deep-links.apk
-          retention-days: 7
-
       - name: Publish prerelease APK
         working-directory: .
         env:
