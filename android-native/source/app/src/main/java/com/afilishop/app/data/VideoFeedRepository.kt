@@ -81,7 +81,7 @@ class VideoFeedRepository {
                 bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
-                    "id,username,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
+                    "id,username,display_name,avatar_url,bio,verification_type,is_admin,level,active_frame_url,followers_count,following_count",
                 )
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
