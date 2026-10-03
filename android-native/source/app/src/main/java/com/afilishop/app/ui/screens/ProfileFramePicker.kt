@@ -74,7 +74,7 @@ fun ProfileFramePicker(
         loading = true
         errorMessage = null
         try {
-            val loaded = repository?.refresh(userId) ?: error("As molduras ainda não estão disponíveis.")
+            val loaded = repository?.refresh(userId) ?: error("Não foi possível carregar as molduras.")
             current = loaded
             selected = ProfileFrames.visibleFrame(loaded, isAdmin)?.id
         } catch (cancelled: CancellationException) {
@@ -182,7 +182,7 @@ fun ProfileFramePicker(
                         errorMessage = null
                         scope.launch {
                             try {
-                                repository?.select(userId, selected) ?: error("As molduras ainda não estão disponíveis.")
+                                repository?.select(userId, selected) ?: error("Não foi possível carregar as molduras.")
                                 onDismiss()
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
