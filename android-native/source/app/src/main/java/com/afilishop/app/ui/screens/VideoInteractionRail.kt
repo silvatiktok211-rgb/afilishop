@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ private val RailBorder = Color.White.copy(alpha = 0.14f)
 @Composable
 internal fun VideoInteractionRail(
     avatarUrl: String?,
+    userId: String?,
     canOpenProfile: Boolean,
     liked: Boolean,
     saved: Boolean,
@@ -108,6 +110,7 @@ internal fun VideoInteractionRail(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         CreatorAvatarButton(
             avatarUrl = avatarUrl,
+            userId = userId,
             size = dimensions.avatar,
             enabled = canOpenProfile,
             onClick = onProfile,
@@ -174,51 +177,19 @@ internal fun VideoInteractionRail(
 @Composable
 private fun CreatorAvatarButton(
     avatarUrl: String?,
+    userId: String?,
     size: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
+    ProfileFrameAvatar(
+        userId = userId,
+        avatarUrl = avatarUrl,
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
-        shape = CircleShape,
-        color = RailBackground,
-        shadowElevation = 5.dp,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
-                .padding(2.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = "Abrir perfil",
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(Color(0xFF242424)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Person,
-                        contentDescription = "Abrir perfil",
-                        tint = Color.White,
-                        modifier = Modifier.size(size * 0.50f),
-                    )
-                }
-            }
-        }
-    }
+        description = "Abrir perfil",
+    )
 }
 
 @Composable
