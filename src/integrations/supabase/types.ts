@@ -1295,8 +1295,10 @@ export type Database = {
           body: string | null
           count: number
           created_at: string
+          expires_at: string | null
           group_key: string | null
           id: string
+          is_active: boolean
           is_system_protected: boolean | null
           link: string | null
           product_id: string | null
@@ -1310,8 +1312,10 @@ export type Database = {
           body?: string | null
           count?: number
           created_at?: string
+          expires_at?: string | null
           group_key?: string | null
           id?: string
+          is_active?: boolean
           is_system_protected?: boolean | null
           link?: string | null
           product_id?: string | null
@@ -1325,8 +1329,10 @@ export type Database = {
           body?: string | null
           count?: number
           created_at?: string
+          expires_at?: string | null
           group_key?: string | null
           id?: string
+          is_active?: boolean
           is_system_protected?: boolean | null
           link?: string | null
           product_id?: string | null
@@ -3251,6 +3257,32 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      active_notifications_get: {
+        Args: never
+        Returns: {
+          actor_id: string | null
+          body: string | null
+          count: number
+          created_at: string
+          expires_at: string | null
+          group_key: string | null
+          id: string
+          is_active: boolean
+          is_system_protected: boolean | null
+          link: string | null
+          product_id: string | null
+          read_at: string | null
+          title: string
+          type: Database["public"]["Enums"]["notification_type"]
+          user_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "notifications"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       admin_approve_extra_search_request: {
         Args: { _request_id: string }
         Returns: {
@@ -3480,6 +3512,10 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      notification_route_is_valid: {
+        Args: { _link: string; _viewer: string }
+        Returns: boolean
+      }
       profile_frame_select: {
         Args: { _frame_id: string }
         Returns: {
@@ -3510,6 +3546,7 @@ export type Database = {
         Args: { target_id: string }
         Returns: undefined
       }
+      refresh_smart_notifications: { Args: never; Returns: boolean }
       reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
       set_social_follow: {
         Args: { _following: boolean; _target_user_id: string }
