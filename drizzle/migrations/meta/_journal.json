@@ -8,6 +8,27 @@
       "when": 1790985470446,
       "tag": "0000_fix_selected_security_findings",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791064177366,
+      "tag": "0001_native_social_interactions_and_moderation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791064211937,
+      "tag": "0002_profile_frame_xp_and_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791064243120,
+      "tag": "0003_active_and_balanced_notifications",
+      "breakpoints": true
     }
   ]
 }

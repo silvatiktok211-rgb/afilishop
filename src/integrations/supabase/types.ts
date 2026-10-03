@@ -857,6 +857,39 @@ export type Database = {
           },
         ]
       }
+      message_likes: {
+        Row: {
+          created_at: string
+          message_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          message_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_likes_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "message_likes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       message_reactions: {
         Row: {
           created_at: string
@@ -903,6 +936,7 @@ export type Database = {
           flag_severity: string | null
           id: string
           is_flagged: boolean
+          likes_count: number
           read_at: string | null
           reply_to_id: string | null
           sender_id: string
@@ -920,6 +954,7 @@ export type Database = {
           flag_severity?: string | null
           id?: string
           is_flagged?: boolean
+          likes_count?: number
           read_at?: string | null
           reply_to_id?: string | null
           sender_id: string
@@ -937,6 +972,7 @@ export type Database = {
           flag_severity?: string | null
           id?: string
           is_flagged?: boolean
+          likes_count?: number
           read_at?: string | null
           reply_to_id?: string | null
           sender_id?: string
@@ -1062,6 +1098,7 @@ export type Database = {
           images: Json
           last_updated: string
           ml_item_id: string
+          moderation_disabled: boolean
           original_affiliate_url: string | null
           original_price: number | null
           quantity: number
@@ -1087,6 +1124,7 @@ export type Database = {
           images?: Json
           last_updated?: string
           ml_item_id: string
+          moderation_disabled?: boolean
           original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
@@ -1112,6 +1150,7 @@ export type Database = {
           images?: Json
           last_updated?: string
           ml_item_id?: string
+          moderation_disabled?: boolean
           original_affiliate_url?: string | null
           original_price?: number | null
           quantity?: number
@@ -1125,6 +1164,41 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      moderation_audit: {
+        Row: {
+          action: string
+          actor_id: string
+          created_at: string
+          id: string
+          reason: string
+          user_id: string
+        }
+        Insert: {
+          action: string
+          actor_id: string
+          created_at?: string
+          id?: string
+          reason?: string
+          user_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string
+          created_at?: string
+          id?: string
+          reason?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "moderation_audit_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       monthly_performance: {
         Row: {
@@ -1221,8 +1295,10 @@ export type Database = {
           body: string | null
           count: number
           created_at: string
+          expires_at: string | null
           group_key: string | null
           id: string
+          is_active: boolean
           is_system_protected: boolean | null
           link: string | null
           product_id: string | null
@@ -1236,8 +1312,10 @@ export type Database = {
           body?: string | null
           count?: number
           created_at?: string
+          expires_at?: string | null
           group_key?: string | null
           id?: string
+          is_active?: boolean
           is_system_protected?: boolean | null
           link?: string | null
           product_id?: string | null
@@ -1251,8 +1329,10 @@ export type Database = {
           body?: string | null
           count?: number
           created_at?: string
+          expires_at?: string | null
           group_key?: string | null
           id?: string
+          is_active?: boolean
           is_system_protected?: boolean | null
           link?: string | null
           product_id?: string | null
@@ -1514,6 +1594,7 @@ export type Database = {
         Row: {
           content: string
           created_at: string
+          edited_at: string | null
           id: string
           image_url: string | null
           is_promoted: boolean | null
@@ -1527,6 +1608,7 @@ export type Database = {
         Insert: {
           content: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           image_url?: string | null
           is_promoted?: boolean | null
@@ -1540,6 +1622,7 @@ export type Database = {
         Update: {
           content?: string
           created_at?: string
+          edited_at?: string | null
           id?: string
           image_url?: string | null
           is_promoted?: boolean | null
@@ -1750,6 +1833,7 @@ export type Database = {
           id: string
           image_url: string | null
           images: string[] | null
+          moderation_disabled: boolean
           old_price: number | null
           original_affiliate_url: string | null
           price: number | null
@@ -1770,6 +1854,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           images?: string[] | null
+          moderation_disabled?: boolean
           old_price?: number | null
           original_affiliate_url?: string | null
           price?: number | null
@@ -1790,6 +1875,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           images?: string[] | null
+          moderation_disabled?: boolean
           old_price?: number | null
           original_affiliate_url?: string | null
           price?: number | null
@@ -1827,6 +1913,7 @@ export type Database = {
           live_permission: boolean
           locale: string
           phone: string | null
+          posting_paused: boolean
           premium_tutorial_done: boolean
           role: string | null
           social_links: Json
@@ -1858,6 +1945,7 @@ export type Database = {
           live_permission?: boolean
           locale?: string
           phone?: string | null
+          posting_paused?: boolean
           premium_tutorial_done?: boolean
           role?: string | null
           social_links?: Json
@@ -1889,6 +1977,7 @@ export type Database = {
           live_permission?: boolean
           locale?: string
           phone?: string | null
+          posting_paused?: boolean
           premium_tutorial_done?: boolean
           role?: string | null
           social_links?: Json
@@ -2153,6 +2242,7 @@ export type Database = {
           is_active: boolean
           is_featured: boolean
           likes_count: number
+          moderation_disabled: boolean
           product_external_url: string | null
           product_id: string | null
           product_image: string | null
@@ -2174,6 +2264,7 @@ export type Database = {
           is_active?: boolean
           is_featured?: boolean
           likes_count?: number
+          moderation_disabled?: boolean
           product_external_url?: string | null
           product_id?: string | null
           product_image?: string | null
@@ -2195,6 +2286,7 @@ export type Database = {
           is_active?: boolean
           is_featured?: boolean
           likes_count?: number
+          moderation_disabled?: boolean
           product_external_url?: string | null
           product_id?: string | null
           product_image?: string | null
@@ -2590,11 +2682,46 @@ export type Database = {
           },
         ]
       }
+      video_comment_likes: {
+        Row: {
+          comment_id: string
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          comment_id: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          comment_id?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_comment_likes_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: false
+            referencedRelation: "video_comments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "video_comment_likes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       video_comments: {
         Row: {
           content: string
           created_at: string
+          edited_at: string | null
           id: string
+          likes_count: number
           parent_id: string | null
           user_id: string
           video_id: string
@@ -2602,7 +2729,9 @@ export type Database = {
         Insert: {
           content: string
           created_at?: string
+          edited_at?: string | null
           id?: string
+          likes_count?: number
           parent_id?: string | null
           user_id: string
           video_id: string
@@ -2610,7 +2739,9 @@ export type Database = {
         Update: {
           content?: string
           created_at?: string
+          edited_at?: string | null
           id?: string
+          likes_count?: number
           parent_id?: string | null
           user_id?: string
           video_id?: string
@@ -3101,6 +3232,7 @@ export type Database = {
     }
     Functions: {
       accept_conversation: { Args: { conv_id: string }; Returns: undefined }
+      account_is_active: { Args: { _id: string }; Returns: boolean }
       activate_subscription_plan: {
         Args: { _plan_id: string; _user_id: string }
         Returns: {
@@ -3123,6 +3255,32 @@ export type Database = {
           to: "user_subscriptions"
           isOneToOne: true
           isSetofReturn: false
+        }
+      }
+      active_notifications_get: {
+        Args: never
+        Returns: {
+          actor_id: string | null
+          body: string | null
+          count: number
+          created_at: string
+          expires_at: string | null
+          group_key: string | null
+          id: string
+          is_active: boolean
+          is_system_protected: boolean | null
+          link: string | null
+          product_id: string | null
+          read_at: string | null
+          title: string
+          type: Database["public"]["Enums"]["notification_type"]
+          user_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "notifications"
+          isOneToOne: false
+          isSetofReturn: true
         }
       }
       admin_approve_extra_search_request: {
@@ -3160,6 +3318,7 @@ export type Database = {
         Args: { ban: boolean; target_user_id: string }
         Returns: undefined
       }
+      admin_deactivate_video: { Args: { _video_id: string }; Returns: boolean }
       admin_delete_user: {
         Args: { target_user_id: string }
         Returns: undefined
@@ -3167,6 +3326,10 @@ export type Database = {
       admin_delete_video: {
         Args: { _ip?: string; _reason?: string; _video_id: string }
         Returns: undefined
+      }
+      admin_moderate_user: {
+        Args: { _action: string; _reason?: string; _user_id: string }
+        Returns: boolean
       }
       admin_reject_extra_search_request: {
         Args: { _notes?: string; _request_id: string }
@@ -3211,6 +3374,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_user_history: {
+        Args: { _user_id: string }
+        Returns: {
+          created_at: string
+          detail: string
+          id: string
+          kind: string
+        }[]
+      }
+      app_activity: { Args: never; Returns: boolean }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
       boost_product: {
         Args: { _kind?: string; _product_id: string }
@@ -3257,6 +3430,10 @@ export type Database = {
         }
       }
       delete_user_account: { Args: never; Returns: undefined }
+      edit_social_text: {
+        Args: { _content: string; _id: string; _kind: string }
+        Returns: boolean
+      }
       effective_tier: { Args: { _user_id: string }; Returns: number }
       expire_subscriptions: { Args: never; Returns: number }
       expired_chat_story_paths: {
@@ -3335,6 +3512,32 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      notification_route_is_valid: {
+        Args: { _link: string; _viewer: string }
+        Returns: boolean
+      }
+      profile_frame_select: {
+        Args: { _frame_id: string }
+        Returns: {
+          benefits_active: boolean
+          level: number
+          next_level_xp: number
+          selected_frame_id: string
+          user_id: string
+          xp: number
+        }[]
+      }
+      profile_frames_get: {
+        Args: { _user_ids: string[] }
+        Returns: {
+          benefits_active: boolean
+          level: number
+          next_level_xp: number
+          selected_frame_id: string
+          user_id: string
+          xp: number
+        }[]
+      }
       prune_vip_ai_search_history: {
         Args: { _max_rows?: number; _retention_days?: number; _user_id: string }
         Returns: undefined
@@ -3343,7 +3546,20 @@ export type Database = {
         Args: { target_id: string }
         Returns: undefined
       }
+      refresh_smart_notifications: { Args: never; Returns: boolean }
       reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
+      set_social_follow: {
+        Args: { _following: boolean; _target_user_id: string }
+        Returns: boolean
+      }
+      set_social_like: {
+        Args: { _id: string; _kind: string; _liked: boolean }
+        Returns: {
+          id: string
+          liked: boolean
+          likes_count: number
+        }[]
+      }
       set_video_metric_goal: {
         Args: {
           _duration_minutes: number
@@ -3353,6 +3569,31 @@ export type Database = {
           _video_id: string
         }
         Returns: undefined
+      }
+      social_likes_get: {
+        Args: { _ids: string[]; _kind: string }
+        Returns: {
+          id: string
+          liked: boolean
+          likes_count: number
+        }[]
+      }
+      social_users_get: {
+        Args: {
+          _followers: boolean
+          _offset?: number
+          _query?: string
+          _user_id: string
+        }
+        Returns: {
+          avatar_url: string
+          bio: string
+          display_name: string
+          following: boolean
+          id: string
+          mutual: boolean
+          verification_type: string
+        }[]
       }
       start_conversation: { Args: { target_user_id: string }; Returns: string }
       tick_video_auto_metrics: { Args: never; Returns: number }
