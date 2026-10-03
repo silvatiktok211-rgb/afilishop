@@ -216,6 +216,21 @@ GRANT SELECT ON public.video_comment_likes TO anon, authenticated;
 CREATE POLICY public_comment_likes ON public.video_comment_likes FOR SELECT USING (true);
 -- No direct private-message reaction reads; the RPC verifies membership.
 
+CREATE FUNCTION public.enforce_social_like_count()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN NEW.likes_count := 0;
+  ELSIF NEW.likes_count IS DISTINCT FROM OLD.likes_count AND current_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION 'Derived like count' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER enforce_social_like_count BEFORE INSERT OR UPDATE ON public.video_comments
+FOR EACH ROW EXECUTE FUNCTION public.enforce_social_like_count();
+CREATE TRIGGER enforce_social_like_count BEFORE INSERT ON public.messages
+FOR EACH ROW EXECUTE FUNCTION public.enforce_social_like_count();
+
 CREATE OR REPLACE FUNCTION public.edit_social_text(_kind text, _id uuid, _content text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE me uuid := auth.uid(); value text := trim(_content);

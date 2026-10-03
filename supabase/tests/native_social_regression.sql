@@ -6,12 +6,14 @@ INSERT INTO public.profiles(id,display_name) VALUES
  ('00000000-0000-0000-0000-000000000004','Conta moderada');
 INSERT INTO public.user_roles VALUES ('00000000-0000-0000-0000-000000000003','admin');
 INSERT INTO public.social_videos(id,user_id,description) VALUES ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Vídeo');
-INSERT INTO public.video_comments(id,video_id,user_id,content) VALUES
- ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Original');
+INSERT INTO public.video_comments(id,video_id,user_id,content,likes_count) VALUES
+ ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Original',987);
 INSERT INTO public.conversations(id,user_a,user_b,unread_b) VALUES
  ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1);
-INSERT INTO public.messages(id,conversation_id,sender_id,content) VALUES
- ('40000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Olá');
+INSERT INTO public.messages(id,conversation_id,sender_id,content,likes_count) VALUES
+ ('40000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Olá',987);
+SELECT public.assert_true((SELECT likes_count = 0 FROM public.video_comments),'cannot seed fake comment likes');
+SELECT public.assert_true((SELECT likes_count = 0 FROM public.messages),'cannot seed fake message likes');
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
 SELECT public.set_social_follow('00000000-0000-0000-0000-000000000001',true);
@@ -36,6 +38,12 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Non-admin moderation accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$ BEGIN
+  BEGIN UPDATE public.video_comments SET likes_count = 987;
+    RAISE EXCEPTION 'Forged comment count accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN UPDATE public.messages SET likes_count = 987;
+    RAISE EXCEPTION 'Forged message count accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
 SELECT public.edit_social_text('video','20000000-0000-0000-0000-000000000001','Corrigido');
 SELECT public.edit_social_text('message','40000000-0000-0000-0000-000000000001','Corrigido');
 SELECT public.assert_true((SELECT content = 'Corrigido' AND edited_at IS NOT NULL FROM public.messages),'owner can edit message');
@@ -49,6 +57,7 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Outsider message reaction accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+SELECT public.assert_true((SELECT count(*) > 0 FROM public.admin_user_history('00000000-0000-0000-0000-000000000001')),'administrator can query account history');
 SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','pause','Teste');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
 DO $$ BEGIN
