@@ -38,6 +38,7 @@ import com.afilishop.app.ui.components.AfiliBottomBar
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
+import com.afilishop.app.ui.components.ProfileFrameProvider
 import com.afilishop.app.ui.screens.AccountSecurityScreen
 import com.afilishop.app.ui.screens.AdminScreen
 import com.afilishop.app.ui.screens.AuthScreen
@@ -185,8 +186,9 @@ fun AfiliShopApp(
         if (initialIntent != null && !isRecoveryLink) onIntentConsumed()
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
+    ProfileFrameProvider {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
         bottomBar = {
             if (currentRoute in bottomRoutes && currentRoute != "upload") {
                 AfiliBottomBar(
@@ -689,5 +691,6 @@ fun AfiliShopApp(
                 ProductDetailScreen(viewModel, id, padding, onBack = { navController.popBackStack() })
             }
         }
+    }
     }
 }
