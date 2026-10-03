@@ -42,12 +42,15 @@ object ProfileFrames {
     private val byId = all.associateBy(ProfileFrame::id)
     fun find(id: String?): ProfileFrame? = byId[id]
     fun levelName(level: Int): String = levelNames[level.coerceIn(1, 4) - 1]
-    fun canSelect(id: String?, level: Int): Boolean =
-        id == null || (level in 1..4 && find(id)?.minimumLevel?.let { it <= level } == true)
+    fun canSelect(id: String?, level: Int, isAdmin: Boolean = false): Boolean =
+        id == null || isAdmin || (level in 1..4 && find(id)?.minimumLevel?.let { it <= level } == true)
 
-    /** Unknown IDs and out-of-range levels are not rendered as earned frames. */
-    fun visibleFrame(selection: ProfileFrameSelection?): ProfileFrame? = selection?.let {
-        find(it.selectedFrameId)?.takeIf { frame -> canSelect(frame.id, it.level) }
+    /** Unknown IDs are never rendered; admins may use any known frame. */
+    fun visibleFrame(
+        selection: ProfileFrameSelection?,
+        isAdmin: Boolean = false,
+    ): ProfileFrame? = selection?.let {
+        find(it.selectedFrameId)?.takeIf { frame -> canSelect(frame.id, it.level, isAdmin) }
     }
 }
 
