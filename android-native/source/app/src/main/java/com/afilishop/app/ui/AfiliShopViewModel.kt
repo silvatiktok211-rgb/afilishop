@@ -1749,6 +1749,42 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun clearNotifications(onResult: (Boolean) -> Unit = {}) {
+        val userId = _uiState.value.user?.id ?: return
+        val snapshot = _uiState.value.notifications
+        val removable = snapshot.filterNot { it.isSystemProtected }
+
+        if (removable.isEmpty()) {
+            onResult(true)
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                notifications = state.notifications.filter { it.isSystemProtected },
+            )
+        }
+
+        viewModelScope.launch {
+            val cleared = runCatching {
+                repository.clearNotifications(userId, snapshot)
+            }.getOrDefault(false)
+
+            if (_uiState.value.user?.id != userId) return@launch
+
+            if (!cleared) {
+                val refreshed = runCatching {
+                    repository.loadNotifications(userId)
+                }.getOrElse { snapshot }
+                _uiState.update { state ->
+                    state.copy(notifications = refreshed)
+                }
+            }
+
+            onResult(cleared)
+        }
+    }
+
     fun loadConversation(conversationId: String) {
         viewModelScope.launch { _uiState.update { it.copy(messages = repository.listMessages(conversationId)) } }
     }
