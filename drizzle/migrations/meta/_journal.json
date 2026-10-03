@@ -29,6 +29,13 @@
       "when": 1791064243120,
       "tag": "0003_active_and_balanced_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791069737899,
+      "tag": "0004_profile_image_and_gif_covers",
+      "breakpoints": true
     }
   ]
 }
