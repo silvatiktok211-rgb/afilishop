@@ -3351,6 +3351,7 @@ export type Database = {
           kind: string
         }[]
       }
+      app_activity: { Args: never; Returns: boolean }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
       boost_product: {
         Args: { _kind?: string; _product_id: string }
@@ -3479,6 +3480,28 @@ export type Database = {
       is_editor: { Args: { user_id: string }; Returns: boolean }
       is_vip_user: { Args: { _user_id: string }; Returns: boolean }
       mark_conversation_read: { Args: { conv_id: string }; Returns: undefined }
+      profile_frame_select: {
+        Args: { _frame_id: string }
+        Returns: {
+          benefits_active: boolean
+          level: number
+          next_level_xp: number
+          selected_frame_id: string
+          user_id: string
+          xp: number
+        }[]
+      }
+      profile_frames_get: {
+        Args: { _user_ids: string[] }
+        Returns: {
+          benefits_active: boolean
+          level: number
+          next_level_xp: number
+          selected_frame_id: string
+          user_id: string
+          xp: number
+        }[]
+      }
       prune_vip_ai_search_history: {
         Args: { _max_rows?: number; _retention_days?: number; _user_id: string }
         Returns: undefined
