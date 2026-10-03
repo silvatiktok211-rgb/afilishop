@@ -898,17 +898,18 @@ fun ConversationScreen(
                     onClick = {
                         val user = currentUserId
                         messagePendingDelete = null
-                        if (user == null || pendingMessage.senderId != user) return@Button
+                        if (user != null && pendingMessage.senderId == user) {
+                            deletingMessageIds = deletingMessageIds + pendingMessage.id
+                            messages = messages.filterNot { it.id == pendingMessage.id }
 
-                        deletingMessageIds = deletingMessageIds + pendingMessage.id
-                        messages = messages.filterNot { it.id == pendingMessage.id }
-
-                        scope.launch {
-                            val deleted = repository.deleteMessage(pendingMessage.id)
-                            deletingMessageIds = deletingMessageIds - pendingMessage.id
-                            if (!deleted) {
-                                messages = repository.loadMessages(conversationId)
-                                snackbarHostState.showSnackbar("Não foi possível excluir a mensagem.")
+                            scope.launch {
+                                val deleted = repository.deleteMessage(pendingMessage.id)
+                                deletingMessageIds = deletingMessageIds - pendingMessage.id
+                                if (!deleted) {
+                                    messages = repository.loadMessages(conversationId)
+                                        .filterNot { it.id in deletingMessageIds }
+                                    snackbarHostState.showSnackbar("Não foi possível excluir a mensagem.")
+                                }
                             }
                         }
                     },
