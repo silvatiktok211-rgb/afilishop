@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.model.Profile
+import com.afilishop.app.model.ProfileFrameOption
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
 import com.afilishop.app.model.PointTransaction
@@ -102,6 +103,7 @@ data class AfiliShopUiState(
     val uploadedImageUrl: String? = null,
     val uploadedImagePath: String? = null,
     val isUploading: Boolean = false,
+    val isProfileFrameUpdating: Boolean = false,
     val billingMessage: String? = null,
     val isAdmin: Boolean = false,
     val effectiveTier: Int = 0,
@@ -881,6 +883,61 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun updateProfileFrame(frame: ProfileFrameOption?) {
+        val current = _uiState.value
+        val userId = current.user?.id ?: return
+        val currentProfile = current.profile ?: return
+        val unlocked = frame == null || frame.isUnlocked(
+            currentLevel = currentProfile.level,
+            isAdmin = current.isAdmin,
+        )
+        if (!unlocked) {
+            _uiState.update {
+                it.copy(accountMessage = "Essa moldura exige um nível maior.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isProfileFrameUpdating = true, accountMessage = null)
+            }
+            val frameUrl = frame?.frameUrl
+            val ok = repository.updateProfileFrame(frameUrl)
+            val refreshedProfile = repository.loadProfile(userId)
+
+            _uiState.update { state ->
+                val resolvedProfile = refreshedProfile ?: state.profile
+                val resolvedFrame = resolvedProfile?.activeFrameUrl
+                    ?: frameUrl?.takeIf { ok }
+                    ?: state.profile?.activeFrameUrl
+                val updated = state.withProfileFrame(
+                    userId = userId,
+                    activeFrameUrl = if (ok) resolvedFrame else state.profile?.activeFrameUrl,
+                    level = resolvedProfile?.level,
+                )
+                updated.copy(
+                    profile = if (resolvedProfile?.id == userId) {
+                        resolvedProfile.copy(activeFrameUrl = if (ok) resolvedFrame else resolvedProfile.activeFrameUrl)
+                    } else {
+                        updated.profile
+                    },
+                    socialProfile = if (updated.socialProfile?.id == userId && resolvedProfile != null) {
+                        resolvedProfile.copy(activeFrameUrl = if (ok) resolvedFrame else resolvedProfile.activeFrameUrl)
+                    } else {
+                        updated.socialProfile
+                    },
+                    isProfileFrameUpdating = false,
+                    accountMessage = if (ok) {
+                        if (frame == null) "Moldura removida." else "Moldura equipada."
+                    } else {
+                        "Não foi possível atualizar a moldura."
+                    },
+                )
+            }
+        }
+    }
+
     fun uploadProfileAvatar(uri: Uri, contentType: String) {
         val userId = _uiState.value.user?.id ?: return
         val extension = when {
@@ -1483,6 +1540,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     adminBannerMessage = null,
                     isAdmin = false,
                     effectiveTier = 0,
+                    isProfileFrameUpdating = false,
                     notifications = emptyList(),
                     conversations = emptyList(),
                     messages = emptyList(),
@@ -1530,6 +1588,37 @@ private data class AccountSnapshot(
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
 )
+
+internal fun AfiliShopUiState.withProfileFrame(
+    userId: String,
+    activeFrameUrl: String?,
+    level: Int? = null,
+): AfiliShopUiState {
+    fun apply(profile: Profile?): Profile? {
+        if (profile?.id != userId) return profile
+        return profile.copy(
+            level = level ?: profile.level,
+            activeFrameUrl = activeFrameUrl,
+        )
+    }
+
+    fun apply(video: SocialVideo): SocialVideo =
+        if (video.userId == userId) video.copy(profile = apply(video.profile)) else video
+
+    return copy(
+        profile = apply(profile),
+        socialProfile = apply(socialProfile),
+        videos = videos.map(::apply),
+        profileVideos = profileVideos.map(::apply),
+        savedVideos = savedVideos.map(::apply),
+        productComments = productComments.map { comment ->
+            if (comment.userId == userId) comment.copy(profile = apply(comment.profile)) else comment
+        },
+        videoComments = videoComments.map { comment ->
+            if (comment.userId == userId) comment.copy(profile = apply(comment.profile)) else comment
+        },
+    )
+}
 
 internal fun AfiliShopUiState.withAdjustedVideoCounts(
     videoId: String,
