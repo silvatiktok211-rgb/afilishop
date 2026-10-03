@@ -1894,6 +1894,29 @@ export type Database = {
           },
         ]
       }
+      profile_covers: {
+        Row: {
+          object_path: string
+          user_id: string
+        }
+        Insert: {
+          object_path: string
+          user_id: string
+        }
+        Update: {
+          object_path?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_covers_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null
