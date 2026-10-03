@@ -5,23 +5,24 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <meta name="robots" content="noindex,nofollow" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'" />
   <title>Entrando na AfiliShop</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #0b1018; color: #fff; }
     main { width: min(88vw, 360px); text-align: center; }
-    .mark { width: 58px; height: 58px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 20px; background: #ff641e; font-size: 28px; font-weight: 900; box-shadow: 0 14px 40px #ff641e55; }
+    .mark { width: 104px; height: 104px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 50%; object-fit: cover; background: #ff641e; font-size: 28px; font-weight: 900; box-shadow: 0 14px 40px #ff641e55; }
+    a[hidden] { display: none; }
     p { color: #aeb7c7; }
     a { display: inline-block; margin-top: 16px; padding: 14px 20px; border-radius: 999px; background: #ff641e; color: #fff; font-weight: 800; text-decoration: none; }
   </style>
 </head>
 <body>
   <main>
-    <div class="mark" aria-hidden="true">A</div>
+    <img class="mark" src="/images/afilishop-login-astronaut.jpg" alt="Astronauta AfiliShop" width="104" height="104" />
     <strong>AfiliShop</strong>
-    <p id="status">Concluindo seu login com Google…</p>
-    <a id="open-app">Voltar para o aplicativo</a>
+    <p id="status" role="status" aria-live="polite">Concluindo seu login com Google…</p>
+    <a id="open-app" hidden>Voltar para o aplicativo</a>
   </main>
   <script>
     (() => {
@@ -29,6 +30,9 @@
       new URLSearchParams(window.location.hash.replace(/^#/, "")).forEach((value, key) => {
         incoming.set(key, value);
       });
+
+      // Os parâmetros já foram copiados; retire a sessão do histórico.
+      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
 
       const allowedPackages = new Set(["com.afilishop.app", "com.afilishop.app.debug"]);
       const state = incoming.get("oauth_state") || incoming.get("state") || "";
@@ -59,7 +63,7 @@
 
       if (!outgoing.has("access_token") && !outgoing.has("error")) {
         outgoing.set("error", "google_login_not_completed");
-        outgoing.set("error_description", "A Lovable não devolveu uma sessão Google válida.");
+        outgoing.set("error_description", "Não foi possível validar a sessão do Google. Tente novamente no aplicativo.");
       }
 
       const query = outgoing.toString();
@@ -69,17 +73,29 @@
 
       const isAndroid = /Android/i.test(navigator.userAgent);
       button.href = isAndroid ? intentUrl : appUrl;
+      button.hidden = false;
 
-      // Esta página é apenas o plano B. O fluxo principal retorna direto para
-      // afilishop://oauth-callback. Aqui o retorno exige um gesto explícito do
-      // usuário, que o Chrome permite dentro do Custom Tab.
+      // O Auth Tab captura o esquema e fecha. Cancele a segunda abertura
+      // quando o app assumir a tela, evitando entregar a mesma sessão duas vezes.
+      let fallbackTimer;
+      const cancelFallback = () => window.clearTimeout(fallbackTimer);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) cancelFallback();
+      });
+      window.addEventListener("pagehide", cancelFallback, { once: true });
+      button.addEventListener("click", cancelFallback);
+
       status.textContent = outgoing.has("access_token")
-        ? "Login concluído. Toque abaixo para voltar ao aplicativo."
-        : "Não foi possível concluir o login. Toque abaixo para voltar ao aplicativo.";
+        ? "Voltando para o AfiliShop…"
+        : "Não foi possível concluir o login. Volte ao aplicativo para tentar novamente.";
 
-      // O destino já foi preservado no botão; agora é seguro remover os tokens
-      // da barra sem disparar navegação automática nem voltar ao seletor Google.
-      window.history.replaceState(null, document.title, "/mobile-oauth-callback.html");
+      if (isAndroid) {
+        fallbackTimer = window.setTimeout(() => {
+          if (!document.hidden) window.location.replace(intentUrl);
+        }, 450);
+        window.location.replace(appUrl);
+      }
+
     })();
   </script>
 </body>

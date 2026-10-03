@@ -124,9 +124,12 @@ fun AfiliShopApp(
     val deepLinkHost = initialIntent?.data?.host
     val sharedText = initialIntent?.getStringExtra(Intent.EXTRA_TEXT)
     val notificationRoute = remember(initialIntent) {
-        notificationDestination(
-            initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK),
-        )
+        initialIntent
+            ?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_ROUTE)
+            ?.takeIf { it.isNotBlank() }
+            ?: notificationDestination(
+                initialIntent?.getStringExtra(AfiliShopMessagingService.EXTRA_NOTIFICATION_LINK),
+            )
     }
     val isRecoveryLink = rawDeepLink.contains("type=recovery", ignoreCase = true) ||
         deepLinkHost == "reset-password"
@@ -195,9 +198,8 @@ fun AfiliShopApp(
                     refreshToken = refreshToken,
                     returnedState = authParams["oauth_state"] ?: authParams["state"],
                     onSuccess = {
-                        val destination = pendingPrivateRoute ?: "account"
                         pendingPrivateRoute = null
-                        navController.navigate(destination) {
+                        navController.navigate("videos") {
                             popUpTo("login") { inclusive = true }
                             launchSingleTop = true
                         }
@@ -384,6 +386,30 @@ fun AfiliShopApp(
                         },
                     )
                 }
+
+                composable(
+                    route = "videos/{videoId}",
+                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+                ) { entry ->
+                    val videoId = entry.arguments?.getString("videoId").orEmpty()
+                    VideosScreen(
+                        viewModel = viewModel,
+                        padding = padding,
+                        onProfile = { userId -> navController.navigate("profile/$userId") },
+                        onProduct = { productId -> navController.navigate("product/$productId") },
+                        startVideoId = videoId,
+                        onLogin = {
+                            pendingPrivateRoute = "videos/$videoId"
+                            navController.navigate("login")
+                        },
+                        onUseSound = { sound ->
+                            pendingUploadSound = sound
+                            viewModel.clearSelectedProduct()
+                            navController.navigate("upload")
+                        },
+                    )
+                }
+
                 composable(
                     "video/{videoId}",
                     arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
@@ -761,15 +787,10 @@ fun AfiliShopApp(
                         viewModel = viewModel,
                         padding = padding,
                         onDone = {
-                            val destination = pendingPrivateRoute
                             pendingPrivateRoute = null
-                            if (destination == null) {
-                                navController.popBackStack()
-                            } else {
-                                navController.navigate(destination) {
-                                    popUpTo("login") { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                            navController.navigate("videos") {
+                                popUpTo("login") { inclusive = true }
+                                launchSingleTop = true
                             }
                         },
                     )

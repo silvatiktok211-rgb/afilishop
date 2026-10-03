@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalOffer
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,12 +37,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +67,7 @@ import com.afilishop.app.util.openHttpUrl
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +83,10 @@ fun NotificationsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val notifications = state.notifications
     val loading = state.isLoading && notifications.isEmpty()
+    val removableCount = notifications.count { !it.isSystemProtected }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.user?.id) {
         if (state.user != null) viewModel.refreshNotifications()
@@ -108,6 +121,7 @@ fun NotificationsScreen(
 
     Scaffold(
         modifier = Modifier.padding(padding),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -136,6 +150,14 @@ fun NotificationsScreen(
                         ) {
                             Icon(Icons.Default.DoneAll, null, modifier = Modifier.size(18.dp))
                             Text("Todas", modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
+                    if (removableCount > 0) {
+                        IconButton(onClick = { showClearDialog = true }) {
+                            Icon(
+                                Icons.Default.DeleteSweep,
+                                contentDescription = "Limpar caixa de correio",
+                            )
                         }
                     }
                 },
@@ -187,6 +209,41 @@ fun NotificationsScreen(
                 }
             }
         }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Limpar caixa de correio?") },
+            text = {
+                Text(
+                    "As notificações removíveis serão apagadas. Avisos protegidos do sistema serão mantidos.",
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text("Cancelar")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearDialog = false
+                        viewModel.clearNotifications { success ->
+                            if (!success) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "Não foi possível limpar todas as notificações.",
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text("Limpar")
+                }
+            },
+        )
     }
 }
 

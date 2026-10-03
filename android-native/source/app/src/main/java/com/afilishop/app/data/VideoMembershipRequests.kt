@@ -1,5 +1,6 @@
 package com.afilishop.app.data
 
+import com.afilishop.app.model.AuthSession
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
@@ -21,40 +22,52 @@ internal class VideoMembershipRequests(
     private val client: HttpClient,
     private val baseUrl: String,
     private val publicKey: String,
+    private val refreshSession: (suspend (String?) -> Result<AuthSession>)? = null,
 ) {
     suspend fun set(table: String, userId: String, videoId: String, enabled: Boolean, accessToken: String): Boolean {
         require(table == "video_likes" || table == "video_saves")
         require(userId.isNotBlank() && videoId.isNotBlank() && accessToken.isNotBlank())
         val action = if (table == "video_likes") "a curtida" else "o salvamento"
+        var currentToken = accessToken
+        suspend fun authorized(request: suspend (String?) -> HttpResponse): HttpResponse {
+            val refresh = refreshSession ?: return request(currentToken)
+            return requestWithSessionRefresh(currentToken, request) { staleToken ->
+                refresh(staleToken).onSuccess { currentToken = it.accessToken }
+            }
+        }
         try {
             val endpoint = "$baseUrl/rest/v1/$table"
-            val response = if (enabled) {
-                client.post(endpoint) {
-                    header("apikey", publicKey)
-                    bearerAuth(accessToken)
-                    header("Content-Type", "application/json")
-                    // DO NOTHING preserves the existing row; no UPDATE permission is needed.
-                    header("Prefer", "resolution=ignore-duplicates,return=minimal")
-                    url.parameters.append("on_conflict", "video_id,user_id")
-                    setBody(Json.encodeToString(mapOf("video_id" to videoId, "user_id" to userId)))
-                }
-            } else {
-                client.delete(endpoint) {
-                    header("apikey", publicKey)
-                    bearerAuth(accessToken)
-                    header("Prefer", "return=minimal")
-                    url.parameters.append("video_id", "eq.$videoId")
-                    url.parameters.append("user_id", "eq.$userId")
+            val response = authorized { token ->
+                if (enabled) {
+                    client.post(endpoint) {
+                        header("apikey", publicKey)
+                        bearerAuth(requireNotNull(token))
+                        header("Content-Type", "application/json")
+                        // DO NOTHING preserves the row without requiring UPDATE permission.
+                        header("Prefer", "resolution=ignore-duplicates,return=minimal")
+                        url.parameters.append("on_conflict", "video_id,user_id")
+                        setBody(Json.encodeToString(mapOf("video_id" to videoId, "user_id" to userId)))
+                    }
+                } else {
+                    client.delete(endpoint) {
+                        header("apikey", publicKey)
+                        bearerAuth(requireNotNull(token))
+                        header("Prefer", "return=minimal")
+                        url.parameters.append("video_id", "eq.$videoId")
+                        url.parameters.append("user_id", "eq.$userId")
+                    }
                 }
             }
             checkResponse(response, action)
-            val confirmation = client.get(endpoint) {
-                header("apikey", publicKey)
-                bearerAuth(accessToken)
-                url.parameters.append("select", "video_id")
-                url.parameters.append("video_id", "eq.$videoId")
-                url.parameters.append("user_id", "eq.$userId")
-                url.parameters.append("limit", "1")
+            val confirmation = authorized { token ->
+                client.get(endpoint) {
+                    header("apikey", publicKey)
+                    bearerAuth(requireNotNull(token))
+                    url.parameters.append("select", "video_id")
+                    url.parameters.append("video_id", "eq.$videoId")
+                    url.parameters.append("user_id", "eq.$userId")
+                    url.parameters.append("limit", "1")
+                }
             }
             checkResponse(confirmation, action)
             val persisted = Json.parseToJsonElement(confirmation.bodyAsText()).jsonArray.any {
@@ -68,6 +81,8 @@ internal class VideoMembershipRequests(
             throw cancelled
         } catch (failure: VideoMembershipException) {
             throw failure
+        } catch (failure: BackendFailure) {
+            throw VideoMembershipException(failure.message.orEmpty(), failure.code ?: "AUTHENTICATION", failure)
         } catch (failure: Exception) {
             throw VideoMembershipException("Não foi possível confirmar $action. Verifique a conexão e tente novamente.", "CONNECTION", failure)
         }

@@ -1,0 +1,99 @@
+name: AfiliShop reviewed APK
+
+on:
+  push:
+    branches:
+      - fix/android-auth-interactions-review-2026-10-02
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check out exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" source
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Reuse Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Reuse existing preview signing identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view android-preview-signing-key >/dev/null 2>&1; then
+            key_path="$RUNNER_TEMP/afilishop-preview.p12"
+            gh release download android-preview-signing-key --pattern afilishop-preview.p12 --output "$key_path"
+            echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$key_path" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compile, lint and test
+        working-directory: source/android-native/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          echo "sdk.dir=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}" > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assemblePreview --stacktrace
+
+      - name: Verify public configuration in generated code and APK
+        working-directory: source/android-native/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zipfile, xml.etree.ElementTree as ET
+          values = {}
+          for line in Path('../../.env').read_text().splitlines():
+              if '=' in line and not line.lstrip().startswith('#'):
+                  key, value = line.split('=', 1)
+                  values[key.strip()] = value.strip().strip('\"\'')
+          expected_url = 'https://mdfmqslxlpwjczleyfjn.supabase.co'
+          expected_api = 'https://afilishop.lovable.app'
+          expected_key = values.get('SUPABASE_PUBLISHABLE_KEY') or values['VITE_SUPABASE_PUBLISHABLE_KEY']
+          assert values.get('VITE_SUPABASE_URL') == expected_url
+          code = Path('app/build/generated/source/buildConfig/debug/com/afilishop/app/BuildConfig.java').read_text()
+          for name, expected in [('SUPABASE_URL', expected_url), ('API_BASE_URL', expected_api), ('SUPABASE_ANON_KEY', expected_key), ('SUPABASE_PUBLISHABLE_KEY', expected_key)]:
+              match = re.search(r'public static final String ' + name + r' = "([^"]*)";', code)
+              assert match and match.group(1) == expected, name + ' mismatch'
+          apks = list(Path('app/build/outputs/apk/preview').glob('*.apk'))
+          assert len(apks) == 1
+          with zipfile.ZipFile(apks[0]) as archive:
+              dex = b''.join(archive.read(n) for n in archive.namelist() if re.fullmatch(r'classes\d*\.dex', n))
+          for name, value in [('SUPABASE_URL', expected_url), ('API_BASE_URL', expected_api), ('public key', expected_key)]:
+              assert value.encode() in dex, name + ' missing from APK'
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          reports = list(Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          assert reports, 'JUnit reports missing'
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, 0))
+          assert totals['failures'] == 0 and totals['errors'] == 0
+          print('Public configuration matches original store backend in generated code and preview APK; no keys printed.')
+          print('JUnit totals:', totals)
+          PY
+
+      - name: Publish separate preview download
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find source/android-native/source/app/build/outputs/apk/preview -name '*.apk' -type f | head -n 1)"
+          test -s "$apk"
+          cp "$apk" AfiliShop-Revisado-Preview.apk
+          sha256sum AfiliShop-Revisado-Preview.apk > SHA256SUMS.txt
+          tar -czf AfiliShop-Testes.tar.gz -C source/android-native/source app/build/reports app/build/test-results
+          tag="android-reviewed-${GITHUB_SHA:0:12}"
+          gh release create "$tag" AfiliShop-Revisado-Preview.apk SHA256SUMS.txt AfiliShop-Testes.tar.gz --target "$GITHUB_SHA" --title "AfiliShop - Preview revisado" --notes "APK preview com correções de barra de título, login Google gerenciado pela Lovable, renovação da sessão em curtidas e confirmação de comentários. Banco original preservado. Validação de aparelho e conta real permanece necessária." --prerelease

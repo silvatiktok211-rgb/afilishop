@@ -1503,13 +1503,16 @@ private fun VideoCommentsSheet(
                             onClick = {
                                 val text = comment.trim()
                                 if (text.isNotEmpty()) {
-                                    viewModel.addVideoComment(videoId, text, replyingTo?.id)
-                                    onCommentSent()
-                                    comment = ""
-                                    replyingTo = null
+                                    viewModel.addVideoComment(videoId, text, replyingTo?.id) {
+                                        onCommentSent()
+                                        if (comment.trim() == text) {
+                                            comment = ""
+                                            replyingTo = null
+                                        }
+                                    }
                                 }
                             },
-                            enabled = comment.isNotBlank(),
+                            enabled = comment.isNotBlank() && !state.isCommentSending,
                             modifier = Modifier.padding(start = 5.dp),
                         ) { Icon(Icons.Default.Send, "Enviar", tint = MaterialTheme.colorScheme.primary) }
                     }

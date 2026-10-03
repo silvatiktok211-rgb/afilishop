@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -98,6 +97,7 @@ data class AfiliShopUiState(
     val productComments: List<ProductComment> = emptyList(),
     val videoComments: List<VideoComment> = emptyList(),
     val isCommentsLoading: Boolean = false,
+    val isCommentSending: Boolean = false,
     val error: String? = null,
     val authMessage: String? = null,
     val notifications: List<NotificationItem> = emptyList(),
@@ -332,7 +332,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
                 loadAccountData()
-                delay(480)
                 onSuccess()
             } else {
                 _uiState.update {
@@ -614,7 +613,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             repository.signIn(email, password).onSuccess { session ->
                 _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
                 loadAccountData()
-                delay(420)
                 onSuccess()
             }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
         }
@@ -633,7 +631,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         )
                     }
                     loadAccountData()
-                    delay(420)
                     onSuccess()
                 } else {
                     _uiState.update {
@@ -726,7 +723,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun addProductComment(productId: String, content: String) {
         val userId = _uiState.value.user?.id ?: return
-        viewModelScope.launch { if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId) }
+        viewModelScope.launch {
+            try {
+                if (repository.addProductComment(userId, productId, content)) loadProductExtras(productId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(error = backendFailureMessage(error, "comentário")) }
+            }
+        }
     }
 
     fun toggleVideoLike(videoId: String, displayedVideo: SocialVideo? = null) {
@@ -977,17 +982,38 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun loadVideoComments(videoId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isCommentsLoading = true) }
-            val comments = repository.listVideoComments(videoId)
-            _uiState.update { it.copy(videoComments = comments, isCommentsLoading = false) }
+            try {
+                val comments = repository.listVideoComments(videoId)
+                _uiState.update { it.copy(videoComments = comments) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentários")) }
+            } finally {
+                _uiState.update { it.copy(isCommentsLoading = false) }
+            }
         }
     }
 
-    fun addVideoComment(videoId: String, content: String, parentId: String? = null) {
+    fun addVideoComment(videoId: String, content: String, parentId: String? = null, onSuccess: () -> Unit = {}) {
         val userId = _uiState.value.user?.id ?: return
+        if (content.isBlank() || _uiState.value.isCommentSending) return
+        _uiState.update { it.copy(isCommentSending = true, videoActionMessage = null) }
         viewModelScope.launch {
-            if (repository.addVideoComment(userId, videoId, content, parentId)) {
-                loadVideoComments(videoId)
-                refreshVideoCounts(videoId)
+            try {
+                if (repository.addVideoComment(userId, videoId, content, parentId) && _uiState.value.user?.id == userId) {
+                    onSuccess()
+                    loadVideoComments(videoId)
+                    refreshVideoCounts(videoId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (_uiState.value.user?.id == userId) {
+                    _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentário")) }
+                }
+            } finally {
+                _uiState.update { it.copy(isCommentSending = false) }
             }
         }
     }
@@ -1723,6 +1749,42 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun clearNotifications(onResult: (Boolean) -> Unit = {}) {
+        val userId = _uiState.value.user?.id ?: return
+        val snapshot = _uiState.value.notifications
+        val removable = snapshot.filterNot { it.isSystemProtected }
+
+        if (removable.isEmpty()) {
+            onResult(true)
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                notifications = state.notifications.filter { it.isSystemProtected },
+            )
+        }
+
+        viewModelScope.launch {
+            val cleared = runCatching {
+                repository.clearNotifications(userId, snapshot)
+            }.getOrDefault(false)
+
+            if (_uiState.value.user?.id != userId) return@launch
+
+            if (!cleared) {
+                val refreshed = runCatching {
+                    repository.loadNotifications(userId)
+                }.getOrElse { snapshot }
+                _uiState.update { state ->
+                    state.copy(notifications = refreshed)
+                }
+            }
+
+            onResult(cleared)
+        }
+    }
+
     fun loadConversation(conversationId: String) {
         viewModelScope.launch { _uiState.update { it.copy(messages = repository.listMessages(conversationId)) } }
     }
@@ -2358,4 +2420,3 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
-
