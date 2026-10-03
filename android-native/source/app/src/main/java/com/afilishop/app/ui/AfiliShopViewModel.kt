@@ -908,12 +908,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
             _uiState.update { state ->
                 val resolvedProfile = refreshedProfile ?: state.profile
-                val resolvedFrame = resolvedProfile?.activeFrameUrl
-                    ?: frameUrl?.takeIf { ok }
-                    ?: state.profile?.activeFrameUrl
+                val resolvedFrame = if (ok) {
+                    if (refreshedProfile != null) refreshedProfile.activeFrameUrl else frameUrl
+                } else {
+                    state.profile?.activeFrameUrl
+                }
                 val updated = state.withProfileFrame(
                     userId = userId,
-                    activeFrameUrl = if (ok) resolvedFrame else state.profile?.activeFrameUrl,
+                    activeFrameUrl = resolvedFrame,
                     level = resolvedProfile?.level,
                 )
                 updated.copy(
