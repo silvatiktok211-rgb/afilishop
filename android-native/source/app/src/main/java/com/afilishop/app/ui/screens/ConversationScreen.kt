@@ -19,13 +19,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -394,12 +395,18 @@ fun ConversationScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable(enabled = otherId != null) {
-                            otherId?.let(onProfile)
-                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = otherId != null) {
+                                otherId?.let(onProfile)
+                            },
                     ) {
                         ChatAvatar(profile = other, online = online, size = 48)
-                        Column(Modifier.padding(start = 11.dp)) {
+                        Column(
+                            Modifier
+                                .padding(start = 11.dp)
+                                .weight(1f),
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     other?.displayName ?: "Conversa AfiliShop",
@@ -439,7 +446,7 @@ fun ConversationScreen(
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
-                            modifier = Modifier.width(275.dp),
+                            modifier = Modifier.widthIn(max = 275.dp),
                             offset = DpOffset((-4).dp, 2.dp),
                             containerColor = ConversationMenu,
                             shape = RoundedCornerShape(18.dp),
@@ -679,7 +686,7 @@ fun ConversationScreen(
                         onValueChange = { content = it.take(2_000) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(56.dp),
+                            .heightIn(min = 56.dp),
                         placeholder = {
                             Text(
                                 when {
@@ -998,7 +1005,7 @@ private fun ChatMenuItem(
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(25.dp))
         },
         onClick = onClick,
-        modifier = Modifier.height(54.dp),
+        modifier = Modifier.heightIn(min = 54.dp),
     )
 }
 
@@ -1185,7 +1192,8 @@ private fun MessageBubble(
 
             Card(
                 modifier = Modifier
-                    .widthIn(max = 315.dp)
+                    .fillMaxWidth(0.78f)
+                    .widthIn(max = 420.dp)
                     .combinedClickable(
                         enabled = own,
                         onClick = {},
@@ -1316,8 +1324,9 @@ private fun ChatAttachmentPreview(
         "image" -> {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 250.dp)
-                    .height(180.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.Black.copy(alpha = 0.28f))
                     .clickable(enabled = signedUrl != null) {
@@ -1345,8 +1354,9 @@ private fun ChatAttachmentPreview(
         "video" -> {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 250.dp)
-                    .height(170.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.Black.copy(alpha = 0.34f))
                     .clickable(enabled = signedUrl != null) {
@@ -1447,7 +1457,8 @@ private fun AudioMessagePlayer(url: String?, own: Boolean) {
 
     Row(
         modifier = Modifier
-            .widthIn(min = 190.dp, max = 250.dp)
+            .widthIn(max = 360.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (own) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.22f))
             .padding(horizontal = 9.dp, vertical = 7.dp),
