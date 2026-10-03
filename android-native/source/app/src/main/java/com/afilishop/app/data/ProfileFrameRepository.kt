@@ -86,8 +86,22 @@ class ProfileFrameRepository(context: Context) {
 
     suspend fun refresh(userId: String): ProfileFrameSelection {
         require(validId(userId)) { "Entre na sua conta para escolher uma moldura." }
+        recordActivity(userId)
         return fetch(listOf(userId))[userId]
             ?: error("Não foi possível carregar as molduras deste perfil.")
+    }
+
+    private suspend fun recordActivity(userId: String) {
+        val session = sessionStore.read() ?: return
+        if (session.user?.id != userId) return
+        runCatching {
+            client.post("$baseUrl/rest/v1/rpc/app_activity") {
+                header("apikey", apiKey)
+                header("Content-Type", "application/json")
+                bearerAuth(session.accessToken)
+                setBody(emptyMap<String, String>())
+            }
+        }
     }
 
     private suspend fun fetch(ids: List<String>): Map<String, ProfileFrameSelection> = requestMutex.withLock {

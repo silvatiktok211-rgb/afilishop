@@ -124,6 +124,7 @@ fun ProfileScreen(
     onUpload: () -> Unit,
     onVideo: (userId: String, videoId: String) -> Unit,
     onProduct: (String) -> Unit,
+    onProfile: (String) -> Unit = {},
     onWallet: (() -> Unit)? = null,
     onAnalytics: (() -> Unit)? = null,
     onCommercialAccount: (() -> Unit)? = null,
@@ -165,6 +166,12 @@ fun ProfileScreen(
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showFrames by rememberSaveable(profileUserId) { mutableStateOf(false) }
+    var socialList by rememberSaveable(profileUserId) { mutableStateOf<Boolean?>(null) }
+    socialList?.let { followers ->
+        profileUserId?.let { id ->
+            SocialUsersSheet(viewModel, id, followers, state.user?.id, { socialList = null }, onProfile)
+        }
+    }
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     DisposableEffect(view) {
@@ -387,10 +394,12 @@ fun ProfileScreen(
                             ) {
                                 ProfileMetric(
                                     label = "Seguindo",
+                                    onClick = { socialList = false },
                                     value = formatMetric(profile?.followingCount ?: 0),
                                 )
                                 ProfileMetric(
                                     label = "Seguidores",
+                                    onClick = { socialList = true },
                                     value = formatMetric(profile?.followersCount ?: 0),
                                 )
                                 ProfileMetric(
@@ -907,8 +916,8 @@ private fun EmptyProfileSection(text: String, actionLabel: String?, onAction: ()
 }
 
 @Composable
-private fun ProfileMetric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun ProfileMetric(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Column(modifier = if (onClick != null) Modifier.clickable(onClick = onClick).padding(8.dp) else Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             value,
             style = MaterialTheme.typography.titleMedium,

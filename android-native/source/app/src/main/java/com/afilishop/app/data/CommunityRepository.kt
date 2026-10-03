@@ -100,6 +100,9 @@ data class CommunityMessage(
     @SerialName("read_at") val readAt: String? = null,
     @SerialName("delivered_at") val deliveredAt: String? = null,
     @SerialName("reply_to_id") val replyToId: String? = null,
+    @SerialName("likes_count") val likesCount: Int = 0,
+    @SerialName("edited_at") val editedAt: String? = null,
+    val liked: Boolean = false,
     @SerialName("attachment_type") val attachmentType: String? = null,
     @SerialName("attachment_url") val attachmentUrl: String? = null,
     @SerialName("is_flagged") val isFlagged: Boolean = false,
@@ -216,7 +219,7 @@ class CommunityRepository(context: Context) {
             message: CommunityMessage,
         ) {
             val key = cacheKey(viewerId, conversationId)
-            messageCache[key] = (messageCache[key].orEmpty() + message)
+            messageCache[key] = (messageCache[key].orEmpty().filterNot { it.id == message.id } + message)
                 .distinctBy { it.id }
                 .sortedBy { it.createdAt.orEmpty() }
         }
@@ -323,15 +326,26 @@ class CommunityRepository(context: Context) {
             filter("conversation_id", FilterOperator.EQ, conversationId)
         }
 
+        val updates = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "messages"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
+        }
+        val changes = merge(inserts.map { it.decodeRecordOrNull<CommunityMessage>() }, updates.map { it.decodeRecordOrNull<CommunityMessage>() })
         try {
             channel.subscribe(blockUntilSubscribed = true)
-            inserts.collect { action ->
-                val message = action.decodeRecordOrNull<CommunityMessage>() ?: return@collect
+            changes.collect { record ->
+                val message = record ?: return@collect
                 if (message.conversationId != conversationId) return@collect
                 currentUserId()?.let { viewerId ->
                     appendMessage(viewerId, conversationId, message)
                 }
-                emit(message)
+                val enriched = if (message.likesCount > 0) {
+                    val state = interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("social_likes_get",
+                        kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
+                            "_ids" to kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(message.id)))))).singleOrNull()
+                    message.copy(liked = state?.liked ?: false, likesCount = state?.likesCount ?: message.likesCount)
+                } else message.copy(liked = false)
+                emit(enriched)
             }
         } finally {
             runCatching { realtimeClient.realtime.removeChannel(channel) }
@@ -558,7 +572,7 @@ class CommunityRepository(context: Context) {
                     commonHeaders(session.accessToken)
                     url.parameters.append(
                         "select",
-                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged",
+                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,likes_count",
                     )
                     url.parameters.append("conversation_id", "eq.$conversationId")
                     url.parameters.append("order", "created_at.desc")
@@ -574,8 +588,12 @@ class CommunityRepository(context: Context) {
             null
         }
         if (direct != null) {
-            putMessages(userId, conversationId, direct)
-            return direct
+            val likes = interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("social_likes_get",
+                kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
+                    "_ids" to kotlinx.serialization.json.JsonArray(direct.map { kotlinx.serialization.json.JsonPrimitive(it.id) })))).associateBy { it.id }
+            val enriched = direct.map { it.copy(liked = likes[it.id]?.liked ?: false, likesCount = likes[it.id]?.likesCount ?: 0) }
+            putMessages(userId, conversationId, enriched)
+            return enriched
         }
 
         val bridged = loadCommunityBridge(conversationId)?.messages
@@ -796,21 +814,45 @@ class CommunityRepository(context: Context) {
         return response.status.value in 200..299
     }
 
-    suspend fun markRead(conversationId: String) {
-        if (!configured || conversationId.isBlank()) return
-        val session = sessionStore.read() ?: return
-        val userId = session.user?.id ?: return
-        runCatching {
-            client.patch("$supabaseUrl/rest/v1/messages") {
+    private suspend inline fun <reified T> interactionRpc(name: String, payload: kotlinx.serialization.json.JsonObject): T {
+        val session = sessionStore.read() ?: error("Entre novamente para interagir.")
+        val response = client.post("$supabaseUrl/rest/v1/rpc/$name") {
+            commonHeaders(session.accessToken)
+            header("Content-Type", "application/json")
+            setBody(payload)
+        }
+        check(response.status.value in 200..299) { "Não foi possível salvar a interação. Tente novamente." }
+        return response.body()
+    }
+
+    suspend fun editMessage(id: String, content: String): Boolean = interactionRpc("edit_social_text",
+        kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
+            "_id" to kotlinx.serialization.json.JsonPrimitive(id), "_content" to kotlinx.serialization.json.JsonPrimitive(content.trim()))))
+
+    suspend fun setMessageLike(id: String, liked: Boolean): com.afilishop.app.model.SocialLikeState =
+        interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("set_social_like",
+            kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
+                "_id" to kotlinx.serialization.json.JsonPrimitive(id), "_liked" to kotlinx.serialization.json.JsonPrimitive(liked)))).single()
+
+    fun markOpened(viewerId: String?, conversationId: String) {
+        if (viewerId == null) return
+        val key = cacheKey(viewerId, conversationId)
+        conversationCache.computeIfPresent(key) { _, row -> row.copy(unread = 0) }
+    }
+
+    suspend fun markRead(conversationId: String): Boolean {
+        if (!configured || conversationId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val ok = runCatching {
+            client.post("$supabaseUrl/rest/v1/rpc/mark_conversation_read") {
                 commonHeaders(session.accessToken)
                 header("Content-Type", "application/json")
-                header("Prefer", "return=minimal")
-                url.parameters.append("conversation_id", "eq.$conversationId")
-                url.parameters.append("sender_id", "neq.$userId")
-                url.parameters.append("read_at", "is.null")
-                setBody(mapOf("read_at" to Instant.now().toString()))
-            }
-        }
+                setBody(mapOf("conv_id" to conversationId))
+            }.status.value in 200..299
+        }.getOrDefault(false)
+        if (ok) markOpened(userId, conversationId)
+        return ok
     }
 
     fun close() {

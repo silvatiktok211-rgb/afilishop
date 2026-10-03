@@ -170,7 +170,6 @@ fun HomeScreen(
     onAccount: () -> Unit,
     onNotifications: () -> Unit,
     onCommunity: () -> Unit,
-    onToggleTheme: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
@@ -218,7 +217,8 @@ fun HomeScreen(
             .mapNotNull { it.imageUrl ?: it.images.firstOrNull() }
             .filter(String::isNotBlank).distinct()
     }
-    val heroMedia = state.home.banners.firstOrNull()?.let { it.mediaUrl to it.isVideo() }
+    val homeBanners = remember(state.home.banners) { state.home.banners.filterNot { it.isVideo() } }
+    val heroMedia = homeBanners.firstOrNull()?.let { it.mediaUrl to false }
     var homeLaidOut by remember { mutableStateOf(false) }
     var previewsSettled by remember(previewUrls) { mutableStateOf(previewUrls.isEmpty()) }
     var heroSettled by remember(heroMedia) { mutableStateOf(heroMedia?.first.isNullOrBlank()) }
@@ -336,9 +336,6 @@ fun HomeScreen(
                                         modifier = Modifier.padding(start = 4.dp),
                                     )
                                 }
-                            }
-                            IconButton(onClick = onToggleTheme) {
-                                Icon(Icons.Default.DarkMode, "Alternar tema")
                             }
                             IconButton(onClick = onNotifications) {
                                 BadgedBox(
@@ -473,7 +470,7 @@ fun HomeScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     if (state.home.banners.isNotEmpty()) {
                         BannerCarousel(
-                            banners = state.home.banners,
+                            banners = homeBanners,
                             onProduct = onProduct,
                             playbackAllowed = startupReady,
                             showMediaFallback = heroFallback,

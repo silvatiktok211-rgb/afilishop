@@ -81,7 +81,7 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
 
     var styleFilter by remember { mutableStateOf<FrameStyle?>(null) }
     val level = current?.level ?: 0
-    val allowed = current != null && ProfileFrames.canSelect(selected, level)
+    val allowed = current != null && (selected == null || current?.benefitsActive == true) && ProfileFrames.canSelect(selected, level)
     Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
@@ -108,6 +108,11 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
                 errorMessage?.let { message ->
                     Text(message, color = Color(0xFFFFB5B5), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     TextButton(onClick = { refreshKey++ }, enabled = !loading && !saving) { Text("Tentar novamente") }
+                }
+                current?.let { progress ->
+                    Text("Nível ${progress.level} · ${progress.xp} XP", fontWeight = FontWeight.Bold)
+                    progress.nextLevelXp?.let { target -> Text("Próxima moldura: $target XP", style = MaterialTheme.typography.bodySmall) }
+                    Text("Ganhe XP acessando o app, assistindo, comentando e interagindo. Após 4 dias sem acesso, as molduras ficam pausadas até você voltar.", style = MaterialTheme.typography.bodySmall)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(null, FrameStyle.MASCULINE, FrameStyle.FEMININE).forEach { style ->
@@ -137,7 +142,7 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
                             Text("Nível $group · ${ProfileFrames.levelName(group)}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
                         }
                         items(ProfileFrames.all.filter { it.minimumLevel == group && (styleFilter == null || it.style == styleFilter) }, key = { it.id }) { frame ->
-                            val unlocked = current != null && ProfileFrames.canSelect(frame.id, level)
+                            val unlocked = current?.benefitsActive == true && ProfileFrames.canSelect(frame.id, level)
                             Card(
                                 onClick = { selected = frame.id },
                                 enabled = !saving,

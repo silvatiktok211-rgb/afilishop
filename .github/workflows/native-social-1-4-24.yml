@@ -1,0 +1,71 @@
+name: Native social 1.4.24 regression
+on:
+  push:
+    branches: [fix/android-1.4.24-social-moderation]
+  pull_request:
+    paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/tests/native_social*', '.github/workflows/native-social-1-4-24.yml']
+permissions:
+  contents: read
+jobs:
+  android-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify frame catalog and assets
+        run: python3 android-native/scripts/verify-profile-frame-contract.py
+      - name: Compile, test and lint the native application
+        working-directory: android-native/source
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Upload verification reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-verification-${{ github.run_id }}
+          path: android-native/source/app/build/reports/
+          retention-days: 3
+      - name: Upload debug APK for staging review
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: afilishop-1.4.24-debug-${{ github.run_id }}
+          path: android-native/source/app/build/outputs/apk/debug/*.apk
+          retention-days: 3
+  postgres-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: native_social_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only
+      PGDATABASE: native_social_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply isolated fixture and new migrations
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_fixture.sql
+          for migration in supabase/migrations/20261003*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Authorization, read receipts, likes, moderation, XP and recommendation limits
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_regression.sql
+      - name: Concurrent reactions and recommendation requests from eight sessions
+        run: python3 supabase/tests/native_social_concurrency.py

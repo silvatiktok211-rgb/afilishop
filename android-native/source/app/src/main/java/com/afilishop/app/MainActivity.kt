@@ -31,7 +31,6 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy { AfiliShopRepository(this) }
-    private val themePreferences by lazy { ThemePreferences(this) }
     private var incomingIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +51,6 @@ class MainActivity : ComponentActivity() {
         appViewModel.start()
 
         setContent {
-            var themeMode by remember { mutableStateOf(themePreferences.read()) }
             val startupProgress by appViewModel.startupProgress.collectAsState()
             val startupReady by appViewModel.startupReady.collectAsState()
             val startupError by appViewModel.startupError.collectAsState()
@@ -75,11 +73,6 @@ class MainActivity : ComponentActivity() {
                         onIntentConsumed = {
                             setIntent(Intent(this@MainActivity, MainActivity::class.java))
                             incomingIntent = null
-                        },
-                        themeMode = themeMode,
-                        onThemeModeChange = { nextMode ->
-                            themePreferences.save(nextMode)
-                            themeMode = nextMode
                         },
                     )
 

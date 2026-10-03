@@ -17,6 +17,19 @@ import com.afilishop.app.model.LiveActionRequest
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
 import com.afilishop.app.model.LiveRoom
+import com.afilishop.app.model.SocialLikeState
+import com.afilishop.app.model.SocialUser
+import com.afilishop.app.model.AdminHistoryEntry
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.model.NotificationPreferences
 import com.afilishop.app.model.NotificationPreferencesPayload
@@ -246,6 +259,73 @@ class AfiliShopRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionRefreshCoordinator = SessionRefreshCoordinator()
     private val sessionStore = SessionStore(appContext)
+    private val realtimeClientHolder = lazy {
+        createSupabaseClient(supabaseUrl, anonKey) {
+            httpEngine = io.ktor.client.engine.okhttp.OkHttp.create { config { dns(AfiliShopDns) } }
+            accessToken = { sessionStore.read()?.accessToken }
+            install(Realtime)
+        }
+    }
+
+    fun observeVideoCounts(videoId: String): Flow<VideoCountsRow> = flow {
+        if (!configured || videoId.isBlank()) return@flow
+        val realtime = realtimeClientHolder.value
+        val channel = realtime.channel("video-counts-$videoId-${java.util.UUID.randomUUID()}")
+        val updates = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "social_videos"
+            filter("id", FilterOperator.EQ, videoId)
+        }
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            updates.collect { action ->
+                action.decodeRecordOrNull<VideoCountsRow>()?.takeIf { it.id == videoId }?.let { emit(it) }
+            }
+        } finally { runCatching { realtime.realtime.removeChannel(channel) } }
+    }
+
+    private suspend inline fun <reified T> socialRpc(name: String, payload: JsonObject): T {
+        val active = synchronizeSession()
+        val response = client.post("$supabaseUrl/rest/v1/rpc/$name") {
+            header("apikey", anonKey)
+            active?.accessToken?.let { bearerAuth(it) }
+            header("Content-Type", "application/json")
+            setBody(payload)
+        }
+        requireBackendSuccess(response, name)
+        return response.body()
+    }
+
+    suspend fun socialUsers(userId: String, followers: Boolean, query: String, offset: Int): List<SocialUser> =
+        socialRpc("social_users_get", JsonObject(mapOf(
+            "_user_id" to JsonPrimitive(userId), "_followers" to JsonPrimitive(followers),
+            "_query" to JsonPrimitive(query.take(80)), "_offset" to JsonPrimitive(offset),
+        )))
+
+    suspend fun editVideoComment(id: String, content: String): Boolean =
+        socialRpc("edit_social_text", JsonObject(mapOf(
+            "_kind" to JsonPrimitive("video"), "_id" to JsonPrimitive(id),
+            "_content" to JsonPrimitive(content.trim()),
+        )))
+
+    suspend fun setVideoCommentLike(id: String, liked: Boolean): SocialLikeState =
+        socialRpc<List<SocialLikeState>>("set_social_like", JsonObject(mapOf(
+            "_kind" to JsonPrimitive("video"), "_id" to JsonPrimitive(id), "_liked" to JsonPrimitive(liked),
+        ))).single()
+
+    suspend fun adminModerateUser(id: String, action: String, reason: String): Boolean =
+        socialRpc("admin_moderate_user", JsonObject(mapOf(
+            "_user_id" to JsonPrimitive(id), "_action" to JsonPrimitive(action),
+            "_reason" to JsonPrimitive(reason.take(500)),
+        )))
+
+    suspend fun adminUserHistory(id: String): List<AdminHistoryEntry> =
+        socialRpc("admin_user_history", JsonObject(mapOf("_user_id" to JsonPrimitive(id))))
+
+    suspend fun recordAppActivity() {
+        if (session?.user?.id == null) return
+        runCatching { socialRpc<JsonElement>("app_activity", JsonObject(emptyMap())) }
+    }
+
     private val videoUploadNotifications = VideoUploadNotificationManager(appContext)
     private val publicContentCache by lazy { PublicContentCache(appContext) }
     private val oauthPreferences = appContext.getSharedPreferences(
@@ -1003,13 +1083,17 @@ class AfiliShopRepository(context: Context) {
         return runCatching { getTable<FollowRow>("user_follows", mapOf("select" to "follower_id,following_id", "follower_id" to "eq.$followerId", "following_id" to "eq.$followingId", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
     }
 
+    suspend fun setFollow(followerId: String, followingId: String, following: Boolean): Boolean {
+        require(followerId != followingId && session?.user?.id == followerId) { "Entre para seguir este perfil." }
+        return socialRpc("set_social_follow", JsonObject(mapOf(
+            "_target_user_id" to JsonPrimitive(followingId), "_following" to JsonPrimitive(following),
+        )))
+    }
+
     suspend fun toggleFollow(followerId: String, followingId: String): Result<Boolean> = runCatching {
         require(followerId != followingId) { "Você não pode seguir a própria conta." }
         val exists = isFollowing(followerId, followingId)
-        if (exists) {
-            if (!deleteTable("user_follows", mapOf("follower_id" to "eq.$followerId", "following_id" to "eq.$followingId"))) error("Não foi possível deixar de seguir.")
-        } else if (!postTable("user_follows", FollowPayload(followerId, followingId))) error("Não foi possível seguir o perfil.")
-        !exists
+        setFollow(followerId, followingId, !exists)
     }
 
     suspend fun loadFavoriteIds(userId: String): Set<String> {
@@ -1124,7 +1208,7 @@ class AfiliShopRepository(context: Context) {
             val comments = getTable<VideoComment>(
                 "video_comments",
                 mapOf(
-                    "select" to "id,video_id,user_id,content,parent_id,created_at",
+                    "select" to "id,video_id,user_id,content,parent_id,created_at,likes_count,edited_at",
                     "video_id" to "eq.$videoId",
                     "order" to "created_at.asc",
                     "limit" to "200",
@@ -1139,7 +1223,12 @@ class AfiliShopRepository(context: Context) {
                     "id" to "in.(${userIds.joinToString(",")})",
                 ),
             ).associateBy(Profile::id)
-            comments.map { it.copy(profile = profiles[it.userId]) }
+            val likes = socialRpc<List<SocialLikeState>>("social_likes_get", JsonObject(mapOf(
+                "_kind" to JsonPrimitive("video"),
+                "_ids" to kotlinx.serialization.json.JsonArray(comments.map { JsonPrimitive(it.id) }),
+            ))).associateBy { it.id }
+            comments.map { it.copy(profile = profiles[it.userId], liked = likes[it.id]?.liked ?: false,
+                likesCount = likes[it.id]?.likesCount ?: it.likesCount) }
         }.getOrThrow()
     }
 
@@ -1625,12 +1714,15 @@ class AfiliShopRepository(context: Context) {
                     getTable<AdminUser>(
                         "profiles",
                         mapOf(
-                            "select" to "id,display_name,avatar_url,created_at",
+                            "select" to "id,display_name,avatar_url,created_at,is_banned,posting_paused,status",
                             "order" to "created_at.desc",
                             "limit" to "100",
                         ),
                     )
                 }.getOrElse { emptyList() }
+            }
+            val moderationVideosDeferred = async {
+                getTable<SocialVideo>("social_videos", mapOf("select" to "*", "order" to "created_at.desc", "limit" to "100"))
             }
             val bannersDeferred = async {
                 runCatching {
@@ -1732,6 +1824,7 @@ class AfiliShopRepository(context: Context) {
             }
 
             AdminResponse(
+                moderationVideos = moderationVideosDeferred.await(),
                 ok = true,
                 stats = AdminStats(
                     products = productsDeferred.await(),
@@ -1784,11 +1877,7 @@ class AfiliShopRepository(context: Context) {
         return when (request.action) {
             "deactivate_video" -> {
                 val id = request.id ?: return false
-                patchTable(
-                    "social_videos",
-                    JsonObject(mapOf("is_active" to JsonPrimitive(false))),
-                    mapOf("id" to "eq.$id"),
-                )
+                socialRpc<Boolean>("admin_deactivate_video", JsonObject(mapOf("_video_id" to JsonPrimitive(id))))
             }
             "create_banner" -> {
                 val mediaUrl = request.mediaUrl ?: return false
@@ -1904,7 +1993,7 @@ class AfiliShopRepository(context: Context) {
                                     "title" to JsonPrimitive("Conta comercial aprovada"),
                                     "body" to JsonPrimitive("Sua solicitação foi aprovada. Abra Conta comercial e finalize a assinatura pela Google Play."),
                                     "type" to JsonPrimitive("admin"),
-                                    "link" to JsonPrimitive("commercial-account"),
+                                    "link" to JsonPrimitive("/commercial-account"),
                                     "is_system_protected" to JsonPrimitive(true),
                                 ),
                             ),
@@ -1954,7 +2043,7 @@ class AfiliShopRepository(context: Context) {
                                     "title" to JsonPrimitive("Solicitação comercial revisada"),
                                     "body" to JsonPrimitive(note),
                                     "type" to JsonPrimitive("admin"),
-                                    "link" to JsonPrimitive("commercial-account"),
+                                    "link" to JsonPrimitive("/commercial-account"),
                                     "is_system_protected" to JsonPrimitive(true),
                                 ),
                             ),
@@ -1993,33 +2082,9 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadNotifications(userId: String): List<NotificationItem> {
         if (!configured || userId.isBlank()) return emptyList()
-        return runCatching {
-            val notifications = getTable<NotificationItem>("notifications", mapOf(
-                "select" to "id,user_id,title,body,type,link,product_id,read_at,created_at,is_system_protected,actor_id,count",
-                "or" to "(user_id.eq.$userId,user_id.is.null)",
-                "order" to "created_at.desc",
-                "limit" to "80",
-            ))
-            val broadcastIds = notifications
-                .filter { it.isBroadcast }
-                .map { it.id }
-            val states = if (broadcastIds.isEmpty()) {
-                emptyList()
-            } else {
-                getTable<NotificationUserState>("notification_user_states", mapOf(
-                    "select" to "notification_id,read_at,dismissed_at",
-                    "user_id" to "eq.$userId",
-                    "notification_id" to "in.(${broadcastIds.joinToString(",")})",
-                ))
-            }.associateBy(NotificationUserState::notificationId)
-
-            notifications.mapNotNull { notification ->
-                if (!notification.isBroadcast) return@mapNotNull notification
-                val state = states[notification.id]
-                if (!state?.dismissedAt.isNullOrBlank()) return@mapNotNull null
-                notification.copy(readAt = state?.readAt ?: notification.readAt)
-            }
-        }.getOrElse { emptyList() }
+        runCatching { socialRpc<JsonElement>("refresh_smart_notifications", JsonObject(emptyMap())) }
+        return socialRpc<List<NotificationItem>>("active_notifications_get", JsonObject(emptyMap()))
+            .filter { com.afilishop.app.notifications.notificationDestination(it.link) != null }
     }
 
     suspend fun loadNotificationPreferences(userId: String): NotificationPreferences? {
@@ -2411,6 +2476,7 @@ class AfiliShopRepository(context: Context) {
     internal suspend fun loadMobileAccountSnapshot(): MobileAccountSnapshot? {
         val active = synchronizeSession() ?: return null
         val userId = active.user?.id ?: return null
+        recordAppActivity()
 
         return coroutineScope {
             val profile = async { loadProfile(userId) }
@@ -2678,6 +2744,7 @@ class AfiliShopRepository(context: Context) {
 
     fun close() {
         if (clientDelegate.isInitialized()) client.close()
+        if (realtimeClientHolder.isInitialized()) runCatching { realtimeClientHolder.value.realtime.disconnect() }
     }
 
     private suspend inline fun <reified T> getAllTable(

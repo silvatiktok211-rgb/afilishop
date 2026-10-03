@@ -65,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -282,6 +283,9 @@ fun AdminScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
+            state.adminBannerMessage?.let { message ->
+                item { Text(message, modifier = Modifier.padding(12.dp), color = Color.White) }
+            }
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
@@ -885,7 +889,9 @@ fun AdminScreen(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            items(state.videos.take(20), key = { it.id }) { video ->
+            items(admin?.moderationVideos.orEmpty(), key = { it.id }) { video ->
+                val covers = listOfNotNull(video.thumbnailUrl, video.coverUrl, video.videoUrl).filter { it.isNotBlank() }.distinct()
+                var coverIndex by remember(video.id, covers) { mutableIntStateOf(0) }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
@@ -897,7 +903,8 @@ fun AdminScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         AsyncImage(
-                            model = video.thumbnailUrl ?: video.coverUrl,
+                            model = covers.getOrNull(coverIndex),
+                            onError = { if (coverIndex < covers.lastIndex) coverIndex++ },
                             contentDescription = video.caption,
                             modifier = Modifier
                                 .width(78.dp)
@@ -923,9 +930,10 @@ fun AdminScreen(
                             )
                             OutlinedButton(
                                 onClick = { viewModel.adminDeactivateVideo(video.id) },
+                                enabled = video.isActive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Desativar publicação", color = Color(0xFFFF7777))
+                                Text(if (video.isActive) "Desativar publicação" else "Publicação desativada", color = Color(0xFFFF7777))
                             }
                         }
                     }
@@ -999,6 +1007,7 @@ fun AdminScreen(
                                     )
                                 }
                             }
+                            AdminUserActions(user, viewModel)
                         }
                     }
                 }
@@ -1636,4 +1645,3 @@ private fun adminDecimalInput(raw: String): String =
 
 private fun parseAdminDecimal(raw: String): Double? =
     raw.trim().replace(',', '.').toDoubleOrNull()
-
