@@ -123,7 +123,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val ConversationOrange = Color(0xFFFF6A00)
@@ -308,15 +307,30 @@ fun ConversationScreen(
 
     val sendText: () -> Unit = {
         val text = content.trim()
+        val user = currentUserId
         val canSendNow = conversation?.status == "accepted" && !blocked
-        if (text.isNotBlank() && canSendNow && !sending && !uploading) {
+        if (text.isNotBlank() && user != null && canSendNow && !sending && !uploading) {
+            val optimisticId = "local-${System.nanoTime()}"
+            val optimisticMessage = CommunityMessage(
+                id = optimisticId,
+                conversationId = conversationId,
+                senderId = user,
+                content = text,
+                createdAt = Instant.now().toString(),
+            )
+
+            content = ""
             sending = true
+            messages = messages + optimisticMessage
+
             scope.launch {
+                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
                 if (repository.sendMessage(conversationId, text)) {
-                    content = ""
                     messages = repository.loadMessages(conversationId)
-                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                        .filterNot { it.id in deletingMessageIds }
                 } else {
+                    messages = messages.filterNot { it.id == optimisticId }
+                    if (content.isBlank()) content = text
                     snackbarHostState.showSnackbar("Não foi possível enviar a mensagem.")
                 }
                 sending = false
@@ -337,13 +351,25 @@ fun ConversationScreen(
     LaunchedEffect(conversationId) {
         currentUserId = repository.currentUserId()
         repository.touchLastSeen()
-        while (true) {
-            conversation = repository.loadConversation(conversationId)
-            messages = repository.loadMessages(conversationId)
-                .filterNot { it.id in deletingMessageIds }
-            repository.markRead(conversationId)
-            loading = false
-            delay(3_000)
+        conversation = repository.loadConversation(conversationId)
+        messages = repository.loadMessages(conversationId)
+            .filterNot { it.id in deletingMessageIds }
+        repository.markRead(conversationId)
+        loading = false
+    }
+
+    LaunchedEffect(conversationId, currentUserId) {
+        val user = currentUserId ?: return@LaunchedEffect
+        repository.observeMessages(conversationId).collect { incoming ->
+            if (
+                incoming.senderId != user &&
+                incoming.id !in deletingMessageIds &&
+                messages.none { it.id == incoming.id }
+            ) {
+                messages = (messages + incoming)
+                    .sortedBy { messageEpochMillis(it.createdAt) }
+                repository.markRead(conversationId)
+            }
         }
     }
 
