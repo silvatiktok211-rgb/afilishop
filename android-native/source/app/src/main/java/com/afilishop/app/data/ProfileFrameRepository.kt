@@ -147,7 +147,7 @@ class ProfileFrameRepository(context: Context) {
     }
 
     private fun checkConfigured() {
-        check(baseUrl.isNotBlank() && apiKey.isNotBlank()) { "As molduras ainda não estão disponíveis." }
+        check(baseUrl.isNotBlank() && apiKey.isNotBlank()) { "Não foi possível carregar as molduras." }
     }
 
     fun close() { scope.cancel(); client.close() }
