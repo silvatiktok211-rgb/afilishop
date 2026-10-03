@@ -415,6 +415,7 @@ fun ConversationScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     fontSize = 23.sp,
                                     fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 if (other?.isVerified == true) {
                                     Icon(
