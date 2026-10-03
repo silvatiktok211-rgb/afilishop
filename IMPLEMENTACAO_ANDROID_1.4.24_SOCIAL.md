@@ -17,13 +17,23 @@ Base: `fix/android-auth-interactions-review-2026-10-02`, commit `b0f0772517ebc94
 
 ## Ativação do backend
 
-Aplicar, em ordem, após validar em staging:
+O workflow `Activate AfiliShop 1.4.24 Supabase contracts` aplica as três migrations ao projeto conectado `mdfmqslxlpwjczleyfjn`, nesta ordem e em uma única transação:
 
 1. `20261003180000_native_social_interactions_and_moderation.sql`
 2. `20261003181000_profile_frame_xp_and_activity.sql`
 3. `20261003182000_active_and_balanced_notifications.sql`
 
-Essas migrations não foram executadas no Supabase de produção por esta entrega. O novo cliente depende desses contratos. O antigo script opcional `supabase/sql/profile_frames.sql` foi substituído por uma indicação das migrations oficiais; a regra provisória por assinatura foi removida.
+O workflow valida primeiro a implantação em PostgreSQL 17, incluindo concorrência e reaplicação sem perda de dados. Antes de gravar no projeto conectado, verifica o esquema existente; depois, confirma o histórico e os contratos publicados. A reaplicação aceita apenas migrations com exatamente o mesmo conteúdo.
+
+A execução no projeto conectado está bloqueada porque `SUPABASE_ACCESS_TOKEN` não está configurado. Criar um token administrativo com acesso a esse projeto em https://supabase.com/dashboard/account/tokens e adicioná-lo como Secret do repositório em https://github.com/silvatiktok211-rgb/afilishop/settings/secrets/actions. Não enviar o token por chat, commit ou log. Após configurar, reexecutar o job `activate-connected-project` do [workflow de ativação](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/37153658833).
+
+Para gerar o mesmo pacote SQL para um editor administrativo, sem credenciais ou acesso à rede: `python3 supabase/scripts/activate_native_social.py --emit-sql ativacao.sql`. A aplicação em produção ainda não ocorreu. O novo cliente depende desses contratos. O antigo script opcional `supabase/sql/profile_frames.sql` foi substituído por uma indicação das migrations oficiais; a regra provisória por assinatura foi removida.
+
+## Download para teste
+
+[Baixar AfiliShop 1.4.24 Social Preview](https://github.com/silvatiktok211-rgb/afilishop/releases/download/android-social-v1.4.24-9b79d7742563/AfiliShop-v1.4.24-Social-Preview.apk). O repositório é privado; o download requer uma conta do GitHub com acesso ao repositório.
+
+O APK tem 93.680.157 bytes, pacote `com.afilishop.app.debug`, versão `1.4.24-preview` e suporte ARM/ARM64. A assinatura foi conferida contra a chave estável dos previews anteriores. O [workflow de publicação](https://github.com/silvatiktok211-rgb/afilishop/actions/runs/37153473477) concluiu com sucesso. SHA-256: `bb0fe42f05196ad21a8fd93176b4cc3729ef354bea513ca62abfd0c5b813774a`.
 
 ## Validação
 
