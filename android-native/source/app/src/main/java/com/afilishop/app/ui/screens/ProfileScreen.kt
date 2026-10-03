@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,6 +113,7 @@ fun ProfileScreen(
         mutableStateOf(profile?.bio.orEmpty())
     }
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
+    var showProductActionDialog by rememberSaveable(profileUserId) { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
@@ -440,7 +443,13 @@ fun ProfileScreen(
                         count = profileProducts.size,
                         icon = Icons.Default.ShoppingBag,
                         modifier = Modifier.weight(1f),
-                        onClick = { selectedTab = ProfileTab.PRODUCTS },
+                        onClick = {
+                            if (isOwn) {
+                                showProductActionDialog = true
+                            } else {
+                                selectedTab = ProfileTab.PRODUCTS
+                            }
+                        },
                     )
                 }
             }
@@ -499,6 +508,41 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showProductActionDialog) {
+        AlertDialog(
+            onDismissRequest = { showProductActionDialog = false },
+            title = { Text("O que deseja fazer?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            showProductActionDialog = false
+                            selectedTab = ProfileTab.PRODUCTS
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Ver Produtos")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showProductActionDialog = false
+                            onUpload()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Criar Vídeo")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showProductActionDialog = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 }
 
