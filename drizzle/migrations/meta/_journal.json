@@ -8,6 +8,13 @@
       "when": 1790985470446,
       "tag": "0000_fix_selected_security_findings",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791064177366,
+      "tag": "0001_native_social_interactions_and_moderation",
+      "breakpoints": true
     }
   ]
 }
