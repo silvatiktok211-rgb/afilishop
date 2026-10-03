@@ -1,5 +1,10 @@
 package com.afilishop.app.ui.screens
 
+import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.graphics.Brush
 import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -172,6 +177,20 @@ fun ProfileScreen(
             SocialUsersSheet(viewModel, id, followers, state.user?.id, { socialList = null }, onProfile)
         }
     }
+    var pendingCover by rememberSaveable(profileUserId) { mutableStateOf<String?>(null) }
+    var confirmRemoveCover by rememberSaveable(profileUserId) { mutableStateOf(false) }
+    val coverSnackbar = remember { SnackbarHostState() }
+    val hasCoverHeader = isOwn || !profile?.coverUrl.isNullOrBlank()
+    val coverHeight = if (wideScreen) 200.dp else if (compactPhone) 148.dp else 168.dp
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        pendingCover = uri?.toString()
+    }
+    fun chooseCover() {
+        coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    LaunchedEffect(state.profileCoverMessage, isOwn) {
+        if (isOwn) state.profileCoverMessage?.let { coverSnackbar.showSnackbar(it) }
+    }
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     DisposableEffect(view) {
@@ -232,12 +251,49 @@ fun ProfileScreen(
     }
 
     MaterialTheme(colorScheme = ProfileDarkColors) {
+        pendingCover?.let { selected ->
+            AlertDialog(
+                onDismissRequest = { pendingCover = null },
+                title = { Text("Prévia da capa") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AsyncImage(
+                            model = Uri.parse(selected),
+                            contentDescription = "Prévia da nova capa",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(screenWidthDp.toFloat() / coverHeight.value).clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Text("A capa será recortada pelo centro. JPG, PNG, WebP ou GIF de até 8 MB.", style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingCover = null
+                        viewModel.uploadProfileCover(Uri.parse(selected))
+                    }, enabled = isOwn && !state.isProfileCoverSaving) { Text("Salvar capa") }
+                },
+                dismissButton = { TextButton(onClick = { pendingCover = null }) { Text("Cancelar") } },
+            )
+        }
+        if (confirmRemoveCover && isOwn) {
+            AlertDialog(
+                onDismissRequest = { confirmRemoveCover = false },
+                title = { Text("Remover capa?") },
+                text = { Text("Seu perfil ficará sem a imagem de capa.") },
+                confirmButton = { TextButton(onClick = {
+                    confirmRemoveCover = false
+                    viewModel.removeProfileCover()
+                }, enabled = !state.isProfileCoverSaving) { Text("Remover") } },
+                dismissButton = { TextButton(onClick = { confirmRemoveCover = false }) { Text("Cancelar") } },
+            )
+        }
         if (showFrames && isOwn && profileUserId != null) {
             ProfileFramePicker(profileUserId, profile?.avatarUrl, onDismiss = { showFrames = false })
         }
         Scaffold(
             modifier = Modifier.padding(padding),
             containerColor = Color.Black,
+            snackbarHost = { SnackbarHost(coverSnackbar) },
             topBar = {
                 TopAppBar(
                     title = {
@@ -337,349 +393,369 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black)
-                            .padding(
-                                start = profileHorizontalPadding,
-                                end = profileHorizontalPadding,
-                                top = if (compactPhone) 10.dp else 14.dp,
-                                bottom = 8.dp,
-                            ),
-                        horizontalAlignment = Alignment.Start,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                    Box(Modifier.fillMaxWidth()) {
+                        if (hasCoverHeader) {
+                            ProfileCoverHeader(
+                                coverUrl = profile?.coverUrl,
+                                isOwn = isOwn,
+                                saving = state.isProfileCoverSaving,
+                                modifier = Modifier.fillMaxWidth().height(coverHeight),
+                                onChoose = ::chooseCover,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = profileHorizontalPadding,
+                                    end = profileHorizontalPadding,
+                                    top = if (hasCoverHeader) coverHeight - 28.dp else if (compactPhone) 10.dp else 14.dp,
+                                    bottom = 8.dp,
+                                ),
+                            horizontalAlignment = Alignment.Start,
                         ) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                ProfileFrameAvatar(
-                                    userId = profileUserId,
-                                    avatarUrl = profile?.avatarUrl,
-                                    displayName = profile?.displayName,
-                                    modifier = Modifier.size(avatarSize),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(contentAlignment = Alignment.BottomEnd) {
+                                    ProfileFrameAvatar(
+                                        userId = profileUserId,
+                                        avatarUrl = profile?.avatarUrl,
+                                        displayName = profile?.displayName,
+                                        modifier = Modifier.size(avatarSize),
+                                    )
+
+                                    if (isOwn) {
+                                        IconButton(
+                                            onClick = {
+                                                avatarPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                            enabled = !state.isUploading,
+                                            modifier = Modifier
+                                                .size(if (compactPhone) 32.dp else 36.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                                .border(2.dp, Color.Black, CircleShape),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.PhotoCamera,
+                                                "Trocar foto",
+                                                tint = Color.Black,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = if (compactPhone) 12.dp else 18.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProfileMetric(
+                                        label = "Seguindo",
+                                        onClick = { socialList = false },
+                                        value = formatMetric(profile?.followingCount ?: 0),
+                                    )
+                                    ProfileMetric(
+                                        label = "Seguidores",
+                                        onClick = { socialList = true },
+                                        value = formatMetric(profile?.followersCount ?: 0),
+                                    )
+                                    ProfileMetric(
+                                        label = "Curtidas",
+                                        value = formatMetric(totalLikes),
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(if (compactPhone) 11.dp else 13.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    shownName,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    style = if (compactPhone) {
+                                        MaterialTheme.typography.titleMedium
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
 
-                                if (isOwn) {
-                                    IconButton(
-                                        onClick = {
-                                            avatarPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        },
-                                        enabled = !state.isUploading,
+                                if (profile?.isVerified == true) {
+                                    Icon(
+                                        Icons.Default.Verified,
+                                        "Perfil verificado",
+                                        tint = Color(0xFF1687FF),
                                         modifier = Modifier
-                                            .size(if (compactPhone) 32.dp else 36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
-                                            .border(2.dp, Color.Black, CircleShape),
+                                            .padding(start = 5.dp)
+                                            .size(if (compactPhone) 17.dp else 18.dp),
+                                    )
+                                }
+
+                                if (isOwn && tierLabel != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(start = 8.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color(0xFF2A1A08))
+                                            .border(
+                                                1.dp,
+                                                ProfileGold.copy(alpha = 0.42f),
+                                                RoundedCornerShape(50),
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Icon(
-                                            Icons.Default.PhotoCamera,
-                                            "Trocar foto",
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(18.dp),
+                                        if (tier >= 3) {
+                                            Icon(
+                                                Icons.Default.WorkspacePremium,
+                                                "VIP",
+                                                tint = ProfileGold,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                        Text(
+                                            tierLabel,
+                                            color = if (tier >= 3) ProfileGold else Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
                                         )
                                     }
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = if (compactPhone) 12.dp else 18.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ProfileMetric(
-                                    label = "Seguindo",
-                                    onClick = { socialList = false },
-                                    value = formatMetric(profile?.followingCount ?: 0),
-                                )
-                                ProfileMetric(
-                                    label = "Seguidores",
-                                    onClick = { socialList = true },
-                                    value = formatMetric(profile?.followersCount ?: 0),
-                                )
-                                ProfileMetric(
-                                    label = "Curtidas",
-                                    value = formatMetric(totalLikes),
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(if (compactPhone) 11.dp else 13.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
                             Text(
-                                shownName,
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = if (compactPhone) {
-                                    MaterialTheme.typography.titleMedium
-                                } else {
-                                    MaterialTheme.typography.titleLarge
-                                },
-                                fontWeight = FontWeight.Black,
+                                "@$handle",
+                                color = Color(0xFFAFAFAF),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(top = 2.dp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
 
-                            if (profile?.isVerified == true) {
-                                Icon(
-                                    Icons.Default.Verified,
-                                    "Perfil verificado",
-                                    tint = Color(0xFF1687FF),
+                            if (!profile?.bio.isNullOrBlank() || isOwn) {
+                                Text(
+                                    profile?.bio?.takeIf { it.isNotBlank() }
+                                        ?: "Adicione uma bio para contar quem você é.",
+                                    textAlign = TextAlign.Start,
+                                    color = if (profile?.bio.isNullOrBlank()) {
+                                        Color(0xFF858585)
+                                    } else {
+                                        Color.White
+                                    },
                                     modifier = Modifier
-                                        .padding(start = 5.dp)
-                                        .size(if (compactPhone) 17.dp else 18.dp),
+                                        .fillMaxWidth()
+                                        .padding(top = 9.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
-                            if (isOwn && tierLabel != null) {
+                            if (isOwn) {
                                 Row(
                                     modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color(0xFF2A1A08))
-                                        .border(
-                                            1.dp,
-                                            ProfileGold.copy(alpha = 0.42f),
-                                            RoundedCornerShape(50),
-                                        )
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        .fillMaxWidth()
+                                        .padding(top = 13.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (tier >= 3) {
-                                        Icon(
-                                            Icons.Default.WorkspacePremium,
-                                            "VIP",
-                                            tint = ProfileGold,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                    Text(
-                                        tierLabel,
-                                        color = if (tier >= 3) ProfileGold else Color.White,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                }
-                            }
-                        }
-
-                        Text(
-                            "@$handle",
-                            color = Color(0xFFAFAFAF),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 2.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        if (!profile?.bio.isNullOrBlank() || isOwn) {
-                            Text(
-                                profile?.bio?.takeIf { it.isNotBlank() }
-                                    ?: "Adicione uma bio para contar quem você é.",
-                                textAlign = TextAlign.Start,
-                                color = if (profile?.bio.isNullOrBlank()) {
-                                    Color(0xFF858585)
-                                } else {
-                                    Color.White
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 9.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (isOwn) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 13.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedButton(
-                                    onClick = { editing = !editing },
-                                    modifier = Modifier
-                                        .weight(1.08f)
-                                        .height(if (compactPhone) 44.dp else 46.dp),
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color.White,
-                                        containerColor = Color(0xFF161616),
-                                    ),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        null,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Text(
-                                        if (editing) "Fechar edição" else "Editar perfil",
-                                        modifier = Modifier.padding(start = 7.dp),
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = ::shareProfile,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(if (compactPhone) 44.dp else 46.dp),
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color.White,
-                                        containerColor = Color(0xFF161616),
-                                    ),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Share,
-                                        null,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Text(
-                                        "Compartilhar",
-                                        modifier = Modifier.padding(start = 7.dp),
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { menuExpanded = true },
-                                    modifier = Modifier.size(if (compactPhone) 44.dp else 46.dp),
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = Color.White,
-                                        containerColor = Color(0xFF161616),
-                                    ),
-                                    contentPadding = PaddingValues(0.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.PersonAdd,
-                                        "Mais ações",
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        } else if (state.user != null && publicUserId != null) {
-                            Button(
-                                onClick = { viewModel.toggleFollow(publicUserId) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 13.dp)
-                                    .height(44.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
-                            ) {
-                                Text(
-                                    if (state.isFollowingPublicProfile) {
-                                        "Deixar de seguir"
-                                    } else {
-                                        "Seguir"
-                                    },
-                                    fontWeight = FontWeight.Black,
-                                )
-                            }
-                        }
-
-                        if (isOwn && editing) {
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color(0xFF111111),
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 13.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(
-                                        if (compactPhone) 13.dp else 16.dp,
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                                ) {
-                                    Text(
-                                        "Editar perfil",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                    Text(
-                                        "Toque na câmera da foto para alterar sua imagem.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFAFAFAF),
-                                    )
-                                    TextButton(onClick = { showFrames = true }) {
-                                        Icon(Icons.Default.WorkspacePremium, null, Modifier.size(18.dp))
-                                        Text("Escolher moldura", Modifier.padding(start = 6.dp))
-                                    }
-                                    OutlinedTextField(
-                                        value = displayName,
-                                        onValueChange = { displayName = it.take(50) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("Nome de exibição") },
-                                        singleLine = true,
-                                    )
-                                    OutlinedTextField(
-                                        value = bio,
-                                        onValueChange = { bio = it.take(160) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("Bio") },
-                                        supportingText = { Text("${bio.length}/160") },
-                                        maxLines = 4,
-                                    )
-                                    Button(
-                                        onClick = {
-                                            viewModel.updateProfile(
-                                                displayName.trim(),
-                                                bio.trim(),
-                                            )
-                                            editing = false
-                                        },
-                                        enabled = displayName.trim().length >= 2 &&
-                                            !state.isUploading,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = ProfileOrange,
+                                    OutlinedButton(
+                                        onClick = { editing = !editing },
+                                        modifier = Modifier
+                                            .weight(1.08f)
+                                            .height(if (compactPhone) 44.dp else 46.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = Color.White,
+                                            containerColor = Color(0xFF161616),
                                         ),
                                     ) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            null,
+                                            modifier = Modifier.size(17.dp),
+                                        )
                                         Text(
-                                            if (state.isUploading) {
-                                                "Enviando foto…"
-                                            } else {
-                                                "Salvar alterações"
-                                            },
+                                            if (editing) "Fechar edição" else "Editar perfil",
+                                            modifier = Modifier.padding(start = 7.dp),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelLarge,
                                         )
                                     }
-                                    state.accountMessage?.let {
-                                        Text(it, color = ProfileOrange)
+
+                                    OutlinedButton(
+                                        onClick = ::shareProfile,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(if (compactPhone) 44.dp else 46.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = Color.White,
+                                            containerColor = Color(0xFF161616),
+                                        ),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Share,
+                                            null,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                        Text(
+                                            "Compartilhar",
+                                            modifier = Modifier.padding(start = 7.dp),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { menuExpanded = true },
+                                        modifier = Modifier.size(if (compactPhone) 44.dp else 46.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = Color.White,
+                                            containerColor = Color(0xFF161616),
+                                        ),
+                                        contentPadding = PaddingValues(0.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PersonAdd,
+                                            "Mais ações",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            } else if (state.user != null && publicUserId != null) {
+                                Button(
+                                    onClick = { viewModel.toggleFollow(publicUserId) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 13.dp)
+                                        .height(44.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                ) {
+                                    Text(
+                                        if (state.isFollowingPublicProfile) {
+                                            "Deixar de seguir"
+                                        } else {
+                                            "Seguir"
+                                        },
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                }
+                            }
+
+                            if (isOwn && editing) {
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = Color(0xFF111111),
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 13.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(
+                                            if (compactPhone) 13.dp else 16.dp,
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                                    ) {
+                                        Text(
+                                            "Editar perfil",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Black,
+                                        )
+                                        Text(
+                                            "Toque na câmera da foto para alterar sua imagem.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFAFAFAF),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(onClick = ::chooseCover, enabled = !state.isProfileCoverSaving) {
+                                                Text(if (state.isProfileCoverSaving) "Salvando capa…" else "Imagem ou GIF de capa")
+                                            }
+                                            if (!profile?.coverUrl.isNullOrBlank()) {
+                                                TextButton(onClick = { confirmRemoveCover = true }, enabled = !state.isProfileCoverSaving) {
+                                                    Text("Remover")
+                                                }
+                                            }
+                                        }
+                                        TextButton(onClick = { showFrames = true }) {
+                                            Icon(Icons.Default.WorkspacePremium, null, Modifier.size(18.dp))
+                                            Text("Escolher moldura", Modifier.padding(start = 6.dp))
+                                        }
+                                        OutlinedTextField(
+                                            value = displayName,
+                                            onValueChange = { displayName = it.take(50) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("Nome de exibição") },
+                                            singleLine = true,
+                                        )
+                                        OutlinedTextField(
+                                            value = bio,
+                                            onValueChange = { bio = it.take(160) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("Bio") },
+                                            supportingText = { Text("${bio.length}/160") },
+                                            maxLines = 4,
+                                        )
+                                        Button(
+                                            onClick = {
+                                                viewModel.updateProfile(
+                                                    displayName.trim(),
+                                                    bio.trim(),
+                                                )
+                                                editing = false
+                                            },
+                                            enabled = displayName.trim().length >= 2 &&
+                                                !state.isUploading,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = ProfileOrange,
+                                            ),
+                                        ) {
+                                            Text(
+                                                if (state.isUploading) {
+                                                    "Enviando foto…"
+                                                } else {
+                                                    "Salvar alterações"
+                                                },
+                                            )
+                                        }
+                                        state.accountMessage?.let {
+                                            Text(it, color = ProfileOrange)
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 14.dp)
-                                .height(1.dp)
-                                .background(Color(0xFF1F1F1F)),
-                        )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp)
+                                    .height(1.dp)
+                                    .background(Color(0xFF1F1F1F)),
+                            )
+                        }
                     }
                 }
 
@@ -768,6 +844,58 @@ fun ProfileScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCoverHeader(
+    coverUrl: String?,
+    isOwn: Boolean,
+    saving: Boolean,
+    modifier: Modifier,
+    onChoose: () -> Unit,
+) {
+    var imageFailed by remember(coverUrl) { mutableStateOf(false) }
+    Box(modifier.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {
+        if (!coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = coverUrl,
+                contentDescription = "Capa do perfil",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = { imageFailed = true },
+                onSuccess = { imageFailed = false },
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(Color.Black.copy(alpha = 0.12f), Color.Transparent, Color.Black),
+        )))
+        if (isOwn) {
+            if (coverUrl.isNullOrBlank() || imageFailed) {
+                Text(
+                    if (imageFailed) "Não foi possível carregar a capa." else "Seu perfil, do seu jeito",
+                    modifier = Modifier.align(Alignment.CenterStart).padding(16.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            OutlinedButton(
+                onClick = onChoose,
+                enabled = !saving,
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.5f), contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Default.PhotoCamera, null, Modifier.size(16.dp))
+                Text(
+                    if (saving) "Salvando…" else if (coverUrl.isNullOrBlank()) "Adicionar capa" else "Trocar capa",
+                    modifier = Modifier.padding(start = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }

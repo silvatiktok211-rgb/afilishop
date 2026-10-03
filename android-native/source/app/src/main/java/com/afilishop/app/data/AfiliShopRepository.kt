@@ -1,5 +1,10 @@
 package com.afilishop.app.data
 
+import android.graphics.BitmapFactory
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.auth.OAuthDeepLink
@@ -251,6 +256,12 @@ private class UploadProgressInputStream(
         }
     }
 }
+
+@Serializable
+private data class ProfileCoverRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("object_path") val objectPath: String,
+)
 
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -1484,7 +1495,79 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull()
+        val profile = getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() ?: return null
+        // The optional cover must not break existing profiles while its additive migration is pending.
+        val coverPath = try {
+            loadProfileCoverPath(userId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return profile.copy(coverUrl = coverPath?.let(::profileCoverUrl))
+    }
+
+    private fun profileCoverUrl(path: String) = "$supabaseUrl/storage/v1/object/public/profile-covers/$path"
+
+    private suspend fun loadProfileCoverPath(userId: String): String? =
+        getPublicTable<ProfileCoverRow>("profile_covers", mapOf(
+            "select" to "user_id,object_path", "user_id" to "eq.$userId", "limit" to "1",
+        )).firstOrNull()?.objectPath?.takeIf {
+            it.matches(Regex("${Regex.escape(userId)}/[0-9a-f-]{36}\\.(jpg|png|gif|webp)"))
+        }
+
+    suspend fun uploadProfileCover(userId: String, uri: Uri): String = withContext(Dispatchers.IO) {
+        require(configured && synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+        // Read/validate on IO, including providers that omit or misreport their size and MIME type.
+        val media = appContext.contentResolver.openInputStream(uri)?.use(::readProfileCoverMedia)
+            ?: error("Não foi possível abrir a imagem escolhida.")
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(media.bytes, 0, media.bytes.size, bounds)
+        require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+            "Escolha uma imagem válida com até 4096 pixels de largura e altura."
+        }
+        val oldPath = loadProfileCoverPath(userId)
+        val path = "$userId/${UUID.randomUUID()}.${media.extension}"
+        val staged = File.createTempFile("profile-cover-", ".${media.extension}", appContext.cacheDir)
+        var saved = false
+        try {
+            staged.writeBytes(media.bytes)
+            require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+            val uploadedUrl = uploadObject("profile-covers", path, Uri.fromFile(staged), media.contentType)
+                ?: error("Não foi possível enviar a capa. Tente novamente.")
+            require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+            val response = client.post("$supabaseUrl/rest/v1/profile_covers") {
+                header("apikey", anonKey)
+                session?.accessToken?.let { bearerAuth(it) }
+                header("Content-Type", "application/json")
+                header("Prefer", "resolution=merge-duplicates,return=minimal")
+                url.parameters.append("on_conflict", "user_id")
+                setBody(ProfileCoverRow(userId, path))
+            }
+            requireBackendSuccess(response, "capa de perfil")
+            saved = true
+            if (oldPath != null && oldPath != path) {
+                runCatching { deleteStorageObject("profile-covers", oldPath) }
+            }
+            uploadedUrl
+        } finally {
+            staged.delete()
+            if (!saved) withContext(NonCancellable) {
+                runCatching { deleteStorageObject("profile-covers", path) }
+            }
+        }
+    }
+
+    suspend fun removeProfileCover(userId: String) {
+        require(configured && synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+        val oldPath = loadProfileCoverPath(userId)
+        val response = client.delete("$supabaseUrl/rest/v1/profile_covers") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            url.parameters.append("user_id", "eq.$userId")
+        }
+        requireBackendSuccess(response, "capa de perfil")
+        if (oldPath != null) runCatching { deleteStorageObject("profile-covers", oldPath) }
     }
 
     suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {

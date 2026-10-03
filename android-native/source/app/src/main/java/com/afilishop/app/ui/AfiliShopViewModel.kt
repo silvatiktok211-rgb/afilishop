@@ -76,6 +76,8 @@ data class AfiliShopUiState(
     val profileVideos: List<SocialVideo> = emptyList(),
     val profileProducts: List<Product> = emptyList(),
     val isProfileLoading: Boolean = false,
+    val isProfileCoverSaving: Boolean = false,
+    val profileCoverMessage: String? = null,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
@@ -148,6 +150,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private var mediaUploadJob: Job? = null
     private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
+    private var profileCoverRevision = 0L
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
@@ -1161,6 +1164,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         if (userId.isBlank()) return
         val current = _uiState.value
         val viewerId = current.user?.id
+        val coverRevision = profileCoverRevision
         val isSameProfile = current.publicProfileId == userId
         val cachedProfile = when {
             isSameProfile -> current.socialProfile
@@ -1195,7 +1199,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         val freshProfile = repository.loadProfile(userId)
                         if (freshProfile != null) {
                             _uiState.update {
-                                if (it.publicProfileId == userId) it.copy(socialProfile = freshProfile) else it
+                                val shownProfile = if (it.user?.id == userId && coverRevision != profileCoverRevision) {
+                                    freshProfile.copy(coverUrl = it.profile?.coverUrl)
+                                } else freshProfile
+                                if (it.publicProfileId == userId) it.copy(
+                                    socialProfile = shownProfile,
+                                    profile = if (it.user?.id == userId) shownProfile else it.profile,
+                                ) else it
                             }
                         }
                     }
@@ -1294,6 +1304,45 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     socialProfile = profile,
                     accountMessage = if (ok) "Perfil atualizado." else "Não foi possível atualizar o perfil.",
                 )
+            }
+        }
+    }
+
+    fun uploadProfileCover(uri: Uri) = changeProfileCover { userId ->
+        repository.uploadProfileCover(userId, uri)
+    }
+
+    fun removeProfileCover() = changeProfileCover { userId ->
+        repository.removeProfileCover(userId)
+        null
+    }
+
+    private fun changeProfileCover(action: suspend (String) -> String?) {
+        val current = _uiState.value
+        val userId = current.user?.id ?: return
+        if (current.isProfileCoverSaving) return
+        profileCoverRevision++
+        _uiState.update { it.copy(isProfileCoverSaving = true, profileCoverMessage = null) }
+        viewModelScope.launch {
+            try {
+                val url = action(userId)
+                _uiState.update {
+                    if (it.user?.id != userId) it else it.copy(
+                        profile = it.profile?.copy(coverUrl = url),
+                        socialProfile = if (it.publicProfileId == userId) it.socialProfile?.copy(coverUrl = url) else it.socialProfile,
+                        profileCoverMessage = if (url == null) "Capa removida." else "Capa atualizada.",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update {
+                    if (it.user?.id != userId) it else it.copy(profileCoverMessage =
+                        if (error is IllegalArgumentException) error.message
+                        else "Não foi possível salvar a capa. Tente novamente.")
+                }
+            } finally {
+                _uiState.update { if (it.user?.id == userId) it.copy(isProfileCoverSaving = false) else it }
             }
         }
     }
