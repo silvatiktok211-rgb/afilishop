@@ -156,6 +156,18 @@ data class AuthUserUpdateRequest(
     val password: String? = null
 )
 
+
+@Serializable
+data class ProfileFrameOption(
+    val id: String,
+    val name: String,
+    @SerialName("frame_url") val frameUrl: String,
+    @SerialName("required_level") val requiredLevel: Int = 1,
+) {
+    fun isUnlocked(currentLevel: Int, isAdmin: Boolean): Boolean =
+        isAdmin || currentLevel >= requiredLevel
+}
+
 @Serializable
 data class ProfileUpdatePayload(
     @SerialName("display_name") val displayName: String? = null,
