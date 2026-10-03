@@ -1,0 +1,130 @@
+name: AfiliShop 1.4.24 social APK download
+
+on:
+  push:
+    branches: [fix/android-1.4.24-social-moderation]
+    paths: ['.github/workflows/android-social-download.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-preview:
+    if: github.ref == 'refs/heads/fix/android-1.4.24-social-moderation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use the existing stable preview signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          preview_key="$RUNNER_TEMP/afilishop-preview.p12"
+          gh release download android-preview-signing-key --repo "$GITHUB_REPOSITORY" \
+            --pattern afilishop-preview.p12 --output "$preview_key"
+          test -s "$preview_key"
+          echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$preview_key" >> "$GITHUB_ENV"
+      - name: Build the installable modified preview
+        working-directory: android-native/source
+        run: |
+          chmod +x gradlew
+          ./gradlew assemblePreview --stacktrace
+      - name: Verify package, modifications and stable signature
+        run: |
+          set -euo pipefail
+          preview_apks=(android-native/source/app/build/outputs/apk/preview/*.apk)
+          test "${#preview_apks[@]}" -eq 1
+          preview_apk="${preview_apks[0]}"
+          test -s "$preview_apk"
+          mapfile -t apk_signers < <(rg --files "$ANDROID_HOME/build-tools" | rg '/apksigner$' | sort -V)
+          signer="${apk_signers[-1]}"
+          aapt="$(dirname "$signer")/aapt"
+          "$signer" verify --verbose --print-certs "$preview_apk" > "$RUNNER_TEMP/preview-signature.txt"
+          "$aapt" dump badging "$preview_apk" > "$RUNNER_TEMP/preview-package.txt"
+          keytool -exportcert -keystore "$AFILISHOP_PREVIEW_KEYSTORE_PATH" \
+            -storepass afilishop-preview -alias afilishop-preview \
+            -file "$RUNNER_TEMP/preview-certificate.der"
+          export VERIFIED_PREVIEW_APK="$preview_apk"
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import zipfile
+
+          temp = Path(os.environ['RUNNER_TEMP'])
+          package = (temp / 'preview-package.txt').read_text()
+          assert "name='com.afilishop.app.debug'" in package
+          assert "versionName='1.4.24-preview'" in package
+          signature = (temp / 'preview-signature.txt').read_text().lower()
+          fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
+          assert f'certificate sha-256 digest: {fingerprint}' in signature
+          with zipfile.ZipFile(os.environ['VERIFIED_PREVIEW_APK']) as apk:
+              assert apk.testzip() is None
+              dex = b''.join(apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
+              for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity'):
+                  assert contract.encode() in dex, contract
+              abis = {n.split('/')[1] for n in apk.namelist() if n.startswith('lib/') and n.count('/') >= 2}
+              assert abis == {'arm64-v8a', 'armeabi-v7a'}, abis
+          print('PASS: modified Android 1.4.24 preview, ARM/ARM64, intact APK and existing stable certificate')
+          PY
+          echo "VERIFIED_PREVIEW_APK=$preview_apk" >> "$GITHUB_ENV"
+      - name: Publish the APK as a private prerelease asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-social-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Social-Preview.apk"
+          publish_dir="$RUNNER_TEMP/social-download"
+          mkdir -p "$publish_dir"
+          cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
+          (cd "$publish_dir" && sha256sum "$asset" > SHA256SUMS.txt)
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          notes = '''AfiliShop Android 1.4.24 com as modificações do PR #77.
+
+          Pacote de teste com.afilishop.app.debug, assinado com a chave estável de preview existente.
+          Inclui Home ajustada, seguidores/seguindo, leitura e contadores, comentários/mensagens,
+          moderação, notificações equilibradas e molduras por XP.
+
+          As três migrations de 20261003 ainda precisam ser aplicadas no backend para ativar os novos contratos.
+          APK verificado; compilação, testes Android/lint e regressões SQL do código da aplicação passaram no CI.
+          '''
+          (Path(os.environ['RUNNER_TEMP']) / 'social-release-notes.md').write_text(
+              notes + '\nCommit: ' + os.environ['GITHUB_SHA'] + '\n', encoding='utf-8')
+          PY
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title 'AfiliShop 1.4.24 — modificações sociais e moderação' \
+              --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
+          fi
+          asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Social-Preview.apk") | .id')"
+          test -n "$asset_id"
+          curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
+            --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+          signed_url="$(sed -n 's/^location: //Ip' "$RUNNER_TEMP/social-download-headers.txt" | tr -d '\r' | tail -n 1)"
+          test -n "$signed_url"
+          echo "APK_RELEASE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          echo "APK_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset"
+          echo "SIGNED_APK_URL=$signed_url"
+          printf '[Baixar APK](https://github.com/%s/releases/download/%s/%s)\n' \
+            "$GITHUB_REPOSITORY" "$tag" "$asset" >> "$GITHUB_STEP_SUMMARY"
