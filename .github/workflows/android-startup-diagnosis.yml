@@ -16,6 +16,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Configure existing backend and emulator ABI
         shell: bash
         run: |
@@ -52,6 +54,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          disk-size: 2048M
+          emulator-boot-timeout: 180
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -partition-size 2048
           script: |
             adb install android-native/source/app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
@@ -59,3 +64,4 @@ jobs:
             sleep 25
             adb logcat -b crash -d
             adb shell pidof com.afilishop.app.debug
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'
