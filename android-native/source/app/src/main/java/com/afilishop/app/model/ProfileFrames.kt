@@ -47,7 +47,7 @@ object ProfileFrames {
 
     /** Unknown IDs and out-of-range levels are not rendered as earned frames. */
     fun visibleFrame(selection: ProfileFrameSelection?): ProfileFrame? = selection?.let {
-        find(it.selectedFrameId)?.takeIf { frame -> canSelect(frame.id, it.level) }
+        find(it.selectedFrameId)?.takeIf { frame -> it.benefitsActive && canSelect(frame.id, it.level) }
     }
 }
 
@@ -56,4 +56,7 @@ data class ProfileFrameSelection(
     @SerialName("user_id") val userId: String,
     val level: Int = 1,
     @SerialName("selected_frame_id") val selectedFrameId: String? = null,
+    val xp: Long = 0,
+    @SerialName("next_level_xp") val nextLevelXp: Long? = null,
+    @SerialName("benefits_active") val benefitsActive: Boolean = true,
 )

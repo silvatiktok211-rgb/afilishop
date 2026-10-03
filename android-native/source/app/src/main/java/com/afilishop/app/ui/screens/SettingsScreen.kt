@@ -99,8 +99,6 @@ fun SettingsScreen(
     onAdmin: () -> Unit = {},
     onTerms: () -> Unit = {},
     onSignedOut: () -> Unit,
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -120,7 +118,6 @@ fun SettingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var showAppearanceDialog by remember { mutableStateOf(false) }
     var deleteConfirmText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
 
@@ -185,44 +182,6 @@ fun SettingsScreen(
                     }) { Text("Sair") }
                 },
                 dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancelar") } },
-            )
-        }
-
-        if (showAppearanceDialog) {
-            AlertDialog(
-                onDismissRequest = { showAppearanceDialog = false },
-                title = { Text("Aparência") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            val label = when (mode) {
-                                ThemeMode.SYSTEM -> "Usar tema do aparelho"
-                                ThemeMode.LIGHT -> "Claro"
-                                ThemeMode.DARK -> "Escuro"
-                            }
-                            ListItem(
-                                headlineContent = { Text(label) },
-                                trailingContent = {
-                                    RadioButton(
-                                        selected = themeMode == mode,
-                                        onClick = null,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onThemeModeChange(mode)
-                                        showAppearanceDialog = false
-                                    },
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showAppearanceDialog = false }) {
-                        Text("Fechar")
-                    }
-                },
             )
         }
 
@@ -406,12 +365,6 @@ fun SettingsScreen(
                                     },
                                 )
                             },
-                        )
-                        SettingsNavigationRow(
-                            Icons.Default.Palette,
-                            "Aparência",
-                            "A Home e os produtos permanecem claros; as áreas imersivas permanecem escuras.",
-                            onClick = { showAppearanceDialog = true },
                         )
                     }
                 }

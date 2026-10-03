@@ -1,29 +1,39 @@
 package com.afilishop.app.notifications
 
-import android.net.Uri
+import com.afilishop.app.BuildConfig
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.text.Normalizer
 import java.util.Locale
 
-/** Converte links do site/push em destinos existentes no app nativo. */
+/** Only application links map to existing native destinations. */
 fun notificationDestination(rawLink: String?): String? {
-    if (rawLink.isNullOrBlank()) return null
-    val uri = runCatching {
-        Uri.parse(if (rawLink.contains("://")) rawLink else "https://afilishop.local/${rawLink.trimStart('/')}")
-    }.getOrNull() ?: return null
-
-    val segments = uri.pathSegments.filter { it.isNotBlank() }
+    if (rawLink.isNullOrBlank() || rawLink.length > 1000) return null
+    val uri = runCatching { URI(rawLink.trim()) }.getOrNull() ?: return null
+    if (uri.isAbsolute || uri.rawAuthority != null) {
+        val apiHost = runCatching { URI(BuildConfig.API_BASE_URL).host }.getOrNull()
+        if (uri.scheme != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443) ||
+            uri.host?.lowercase(Locale.ROOT) !in setOf(apiHost, "afilishop.lovable.app", "afilishop.com", "www.afilishop.com")) return null
+    }
+    val segments = uri.path.orEmpty().split('/').filter { it.isNotBlank() }
     val first = segments.firstOrNull()?.normalized().orEmpty()
-    val second = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
-
+    val second = segments.getOrNull(1)
+    val idPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    fun target(prefix: String, id: String?, fallback: String): String? =
+        if (id == null) fallback else id.takeIf(idPattern::matches)?.let { "$prefix/$it" }
+    val query = runCatching {
+        uri.rawQuery.orEmpty().split('&').mapNotNull { part ->
+            val pair = part.split('=', limit = 2)
+            if (pair.size == 2) pair[0] to URLDecoder.decode(pair[1], StandardCharsets.UTF_8.name()) else null
+        }.toMap()
+    }.getOrDefault(emptyMap())
     return when (first) {
-        "produto", "produtos", "product" -> second?.let { "product/$it" } ?: "explore"
-        "perfil", "profile" -> second?.let { "profile/$it" } ?: "profile"
-        "video", "videos" -> {
-            val videoId = uri.getQueryParameter("v")?.takeIf { it.isNotBlank() } ?: second
-            videoId?.let { "videos/$it" } ?: "videos"
-        }
-        "loja", "store" -> second?.let { "store/$it" } ?: "explore"
-        "mensagem", "mensagens", "conversation" -> second?.let { "conversation/$it" } ?: "community"
+        "produto", "produtos", "product" -> target("product", second, "explore")
+        "perfil", "profile" -> target("profile", second, "profile")
+        "video", "videos" -> target("videos", query["v"] ?: second, "videos")
+        "loja", "store" -> if (second == null) "explore" else second.takeIf { Regex("[a-zA-Z0-9_-]+").matches(it) }?.let { "store/$it" }
+        "mensagem", "mensagens", "conversation" -> target("conversation", second, "community")
         "comunidade", "community" -> "community"
         "notificacoes", "notifications" -> "notifications"
         "buscar", "busca", "search", "explorar", "explore" -> "explore"
@@ -33,13 +43,13 @@ fun notificationDestination(rawLink: String?): String? {
         "conta", "account" -> when (second?.normalized()) {
             "configuracoes", "settings" -> "settings"
             "perfil", "profile" -> "profile"
-            else -> "account"
+            null -> "account"
+            else -> null
         }
-        "home", "" -> "home"
+        "home", "" -> if (segments.size <= 1) "home" else null
         else -> null
     }
 }
 
-private fun String.normalized(): String = Normalizer
-    .normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD)
+private fun String.normalized(): String = Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD)
     .replace("\\p{M}+".toRegex(), "")

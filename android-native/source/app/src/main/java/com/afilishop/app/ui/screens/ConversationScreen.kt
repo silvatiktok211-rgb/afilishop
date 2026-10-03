@@ -394,6 +394,8 @@ fun ConversationScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // Presence must never block the chat's first frame.
             launch { repository.touchLastSeen() }
+            repository.markOpened(activeViewerId, conversationId)
+            launch { repository.markRead(conversationId) }
 
             val conversationRequest = async { repository.loadConversation(conversationId) }
             val messagesRequest = async { repository.loadMessages(conversationId) }
@@ -443,7 +445,7 @@ fun ConversationScreen(
                             messages
                         }
 
-                        messages = (withoutMatchingOptimistic + incoming)
+                        messages = (withoutMatchingOptimistic.filterNot { it.id == incoming.id } + incoming)
                             .distinctBy { it.id }
                             .sortedBy { it.createdAt.orEmpty() }
 
@@ -790,6 +792,7 @@ fun ConversationScreen(
                                     sender = if (own) null else other,
                                     showAvatar = showAvatar,
                                     repository = repository,
+                                    onUpdate = { updated -> messages = messages.map { if (it.id == updated.id) updated else it } },
                                     onProduct = onProduct,
                                 )
                             }
@@ -1241,6 +1244,7 @@ private fun MessageBubble(
     showAvatar: Boolean,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
+    onUpdate: (CommunityMessage) -> Unit,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1292,6 +1296,8 @@ private fun MessageBubble(
                             lineHeight = 22.sp,
                         )
                     }
+
+                    MessageInteractions(message, own, repository, onUpdate)
 
                     Row(
                         modifier = Modifier

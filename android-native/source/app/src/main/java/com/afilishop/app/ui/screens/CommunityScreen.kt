@@ -290,7 +290,11 @@ fun CommunityScreen(
                             currentUserId = userId,
                             requestMode = selectedTab == CommunityTab.REQUESTS,
                             accepting = acceptingId == conversation.id,
-                            onOpen = { onConversation(conversation.id) },
+                            onOpen = {
+                                conversations = conversations.map { if (it.id == conversation.id) it.copy(unread = 0) else it }
+                                repository.markOpened(userId, conversation.id)
+                                onConversation(conversation.id)
+                            },
                             onAccept = {
                                 acceptingId = conversation.id
                                 scope.launch {

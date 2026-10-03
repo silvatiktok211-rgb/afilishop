@@ -648,9 +648,22 @@ private fun VideoFeedItem(
     }
     LaunchedEffect(video.id, isActive, isAppForeground, paused) {
         if (isActive && isAppForeground && !paused) {
-            delay(2_500)
+            var playedMs = 0L
+            var previous = player.currentPosition
+            while (playedMs < 2_500L) {
+                delay(250)
+                val position = player.currentPosition
+                if (player.isPlaying) {
+                    val delta = if (position >= previous) position - previous else position
+                    playedMs += delta.coerceIn(0L, 500L)
+                }
+                previous = position
+            }
             currentOnQualifiedView()
         }
+    }
+    LaunchedEffect(video.id, isActive, isAppForeground, state.user?.id) {
+        if (isActive && isAppForeground) viewModel.watchVideoCounts(video.id)
     }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
     LaunchedEffect(heartBurstNonce) {
@@ -1302,6 +1315,7 @@ private fun VideoCommentsSheet(
     var menuComment by remember { mutableStateOf<VideoComment?>(null) }
     var reportComment by remember { mutableStateOf<VideoComment?>(null) }
     var replyingTo by remember(videoId) { mutableStateOf<VideoComment?>(null) }
+    var editingComment by remember(videoId) { mutableStateOf<VideoComment?>(null) }
     val focusRequester = remember(videoId) { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1387,6 +1401,12 @@ private fun VideoCommentsSheet(
                                     }
                                 }
                                 Text(item.content, style = MaterialTheme.typography.bodyMedium)
+                                if (item.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall)
+                                TextButton(onClick = { if (state.user == null) onLogin() else viewModel.toggleVideoCommentLike(item.id) },
+                                    enabled = item.id !in state.pendingCommentIds) {
+                                    Icon(if (item.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Curtir comentário", Modifier.size(16.dp))
+                                    Text(" ${item.likesCount}")
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         relativeTime(item.createdAt),
@@ -1421,6 +1441,13 @@ private fun VideoCommentsSheet(
                                         onDismissRequest = { menuComment = null },
                                     ) {
                                         if (state.user?.id == item.userId) {
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Editar") }, onClick = {
+                                                menuComment = null
+                                                replyingTo = null
+                                                editingComment = item
+                                                comment = item.content
+                                                focusRequester.requestFocus()
+                                            })
                                             androidx.compose.material3.DropdownMenuItem(
                                                 text = { Text("Excluir") },
                                                 leadingIcon = { Icon(Icons.Default.Delete, null) },
@@ -1465,6 +1492,12 @@ private fun VideoCommentsSheet(
                 ) { Text("Entrar para comentar") }
             } else {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    editingComment?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Editando comentário", modifier = Modifier.weight(1f))
+                            TextButton(onClick = { editingComment = null; comment = "" }) { Text("Cancelar") }
+                        }
+                    }
                     replyingTo?.let { target ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -1503,7 +1536,10 @@ private fun VideoCommentsSheet(
                             onClick = {
                                 val text = comment.trim()
                                 if (text.isNotEmpty()) {
-                                    viewModel.addVideoComment(videoId, text, replyingTo?.id) {
+                                    val editing = editingComment
+                                    if (editing != null) {
+                                        viewModel.editVideoComment(videoId, editing.id, text) { editingComment = null; comment = "" }
+                                    } else viewModel.addVideoComment(videoId, text, replyingTo?.id) {
                                         onCommentSent()
                                         if (comment.trim() == text) {
                                             comment = ""

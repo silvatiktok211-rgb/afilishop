@@ -1,0 +1,61 @@
+-- Isolated PostgreSQL fixture. Never run against the connected application database.
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+$$;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated;
+CREATE TYPE public.app_role AS ENUM ('user','editor','admin');
+CREATE TYPE public.notification_type AS ENUM ('admin','promo','video_comment');
+CREATE TABLE public.profiles(id uuid PRIMARY KEY, display_name text, avatar_url text, bio text,
+  verification_type text, is_banned boolean DEFAULT false, status text DEFAULT 'active',
+  last_seen_at timestamptz, created_at timestamptz DEFAULT now());
+CREATE VIEW public.profiles_public AS SELECT * FROM public.profiles WHERE NOT is_banned AND status = 'active';
+CREATE TABLE public.user_roles(user_id uuid, role public.app_role);
+CREATE FUNCTION public.has_role(_id uuid, _role public.app_role) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _id AND role = _role);
+$$;
+CREATE TABLE public.products(id uuid PRIMARY KEY, title text, category_id uuid, created_by uuid, created_at timestamptz DEFAULT now());
+CREATE TABLE public.ml_products(id uuid PRIMARY KEY, title text, user_id uuid, availability boolean DEFAULT true);
+CREATE TABLE public.social_videos(id uuid PRIMARY KEY, user_id uuid, description text, is_active boolean DEFAULT true,
+  likes_count integer DEFAULT 0, comments_count integer DEFAULT 0, saves_count integer DEFAULT 0,
+  shares_count integer DEFAULT 0, views_count integer DEFAULT 0, updated_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now());
+CREATE TABLE public.conversations(id uuid PRIMARY KEY, user_a uuid, user_b uuid, status text DEFAULT 'accepted', unread_a integer DEFAULT 0, unread_b integer DEFAULT 0);
+CREATE TABLE public.messages(id uuid PRIMARY KEY, conversation_id uuid REFERENCES public.conversations(id), sender_id uuid,
+  content text, read_at timestamptz, delivered_at timestamptz, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT now());
+CREATE TABLE public.video_comments(id uuid PRIMARY KEY, video_id uuid REFERENCES public.social_videos(id), user_id uuid, content text, created_at timestamptz DEFAULT now());
+CREATE TABLE public.product_comments(id uuid PRIMARY KEY, product_id uuid, user_id uuid, content text, created_at timestamptz DEFAULT now());
+CREATE TABLE public.video_likes(video_id uuid, user_id uuid);
+CREATE TABLE public.video_saves(video_id uuid, user_id uuid);
+CREATE TABLE public.video_view_events(video_id uuid, user_id uuid);
+CREATE TABLE public.user_follows(follower_id uuid, following_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(follower_id, following_id));
+CREATE TABLE public.favorites(user_id uuid, product_id uuid);
+CREATE TABLE public.user_reports(id uuid, reported_user_id uuid, reason text, status text, created_at timestamptz);
+CREATE TABLE public.point_transactions(id uuid, user_id uuid, delta integer, reason text, created_at timestamptz);
+CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, title text,
+  body text, type public.notification_type, link text, product_id uuid, read_at timestamptz,
+  created_at timestamptz DEFAULT now(), is_system_protected boolean DEFAULT false);
+CREATE TABLE public.notification_user_states(notification_id uuid, user_id uuid, read_at timestamptz, dismissed_at timestamptz);
+CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY, allow_promo boolean DEFAULT true, allow_price_alerts boolean DEFAULT true);
+CREATE TABLE public.product_views(user_id uuid, product_id uuid, viewed_at timestamptz DEFAULT now());
+CREATE TABLE public.stores(slug text, is_active boolean DEFAULT true);
+CREATE FUNCTION public.is_blocked_between(_a uuid, _b uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false; $$;
+CREATE FUNCTION public.enforce_message_receipt_only_updates() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+CREATE TRIGGER trg_enforce_message_receipt_only_updates BEFORE UPDATE ON public.messages
+FOR EACH ROW EXECUTE FUNCTION public.enforce_message_receipt_only_updates();
+DO $$ DECLARE t text; BEGIN
+  FOREACH t IN ARRAY ARRAY['messages','conversations','user_follows','video_likes','video_saves',
+    'video_comments','product_comments','products','ml_products','social_videos','favorites'] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('CREATE POLICY fixture_permissive ON public.%I FOR ALL USING (true) WITH CHECK (true)', t);
+  END LOOP;
+END $$;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
+REVOKE ALL ON public.user_roles FROM authenticated, anon;
+CREATE FUNCTION public.assert_true(value boolean, message text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF value IS DISTINCT FROM true THEN RAISE EXCEPTION 'ASSERTION FAILED: %', message; END IF; END;
+$$;

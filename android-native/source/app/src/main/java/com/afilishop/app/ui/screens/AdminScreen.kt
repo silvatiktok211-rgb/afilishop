@@ -282,6 +282,9 @@ fun AdminScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
         ) {
+            state.adminBannerMessage?.let { message ->
+                item { Text(message, modifier = Modifier.padding(12.dp), color = Color.White) }
+            }
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
@@ -885,7 +888,7 @@ fun AdminScreen(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            items(state.videos.take(20), key = { it.id }) { video ->
+            items(admin?.moderationVideos.orEmpty(), key = { it.id }) { video ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
@@ -897,7 +900,7 @@ fun AdminScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         AsyncImage(
-                            model = video.thumbnailUrl ?: video.coverUrl,
+                            model = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: video.coverUrl?.takeIf { it.isNotBlank() } ?: video.videoUrl,
                             contentDescription = video.caption,
                             modifier = Modifier
                                 .width(78.dp)
@@ -923,9 +926,10 @@ fun AdminScreen(
                             )
                             OutlinedButton(
                                 onClick = { viewModel.adminDeactivateVideo(video.id) },
+                                enabled = video.isActive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Desativar publicação", color = Color(0xFFFF7777))
+                                Text(if (video.isActive) "Desativar publicação" else "Publicação desativada", color = Color(0xFFFF7777))
                             }
                         }
                     }
@@ -999,6 +1003,7 @@ fun AdminScreen(
                                     )
                                 }
                             }
+                            AdminUserActions(user, viewModel)
                         }
                     }
                 }

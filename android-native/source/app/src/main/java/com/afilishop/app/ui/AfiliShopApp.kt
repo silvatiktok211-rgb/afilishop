@@ -84,8 +84,6 @@ fun AfiliShopApp(
     viewModel: AfiliShopViewModel,
     initialIntent: Intent? = null,
     onIntentConsumed: () -> Unit = {},
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    onThemeModeChange: (ThemeMode) -> Unit = {},
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -272,10 +270,10 @@ fun AfiliShopApp(
                     currentRoute != "upload" &&
                     currentRoute != "community" &&
                     currentRoute != "account" &&
-                    (state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
+                    (currentRoute == "home" || state.user != null || (presentation.whatsappEnabled && whatsAppUrl != null))
                 ) {
                     AfiliFloatingActions(
-                        showMenu = state.user != null,
+                        showMenu = currentRoute == "home" || state.user != null,
                         showAdmin = state.isAdmin,
                         onAdmin = { navController.navigate("admin") },
                         onPostVideo = {
@@ -287,7 +285,7 @@ fun AfiliShopApp(
                         onCommunity = { navController.navigate("community") },
                         onSupport = { navController.navigate("settings") },
                         onWhatsApp = whatsAppUrl
-                            ?.takeIf { presentation.whatsappEnabled }
+                            ?.takeIf { presentation.whatsappEnabled && currentRoute != "home" }
                             ?.let { url ->
                                 {
                                     runCatching {
@@ -358,11 +356,6 @@ fun AfiliShopApp(
                         onCommunity = {
                             if (state.user == null) pendingPrivateRoute = "community"
                             navController.navigate(if (state.user == null) "login" else "community")
-                        },
-                        onToggleTheme = {
-                            onThemeModeChange(
-                                if (themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK,
-                            )
                         },
                     )
                 }
@@ -470,6 +463,7 @@ fun AfiliShopApp(
                         }
                     } else {
                         ProfileScreen(
+                            onProfile = { id -> navController.navigate("profile/$id") },
                             viewModel = viewModel,
                             padding = padding,
                             onBack = { navController.navigate("home") { launchSingleTop = true } },
@@ -569,8 +563,6 @@ fun AfiliShopApp(
                                     launchSingleTop = true
                                 }
                             },
-                            themeMode = themeMode,
-                            onThemeModeChange = onThemeModeChange,
                         )
                     }
                 }
@@ -660,6 +652,7 @@ fun AfiliShopApp(
                     arguments = listOf(navArgument("userId") { type = NavType.StringType }),
                 ) { entry ->
                     ProfileScreen(
+                            onProfile = { id -> navController.navigate("profile/$id") },
                         viewModel = viewModel,
                         padding = padding,
                         onBack = { navController.popBackStack() },

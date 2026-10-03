@@ -229,6 +229,9 @@ data class VideoComment(
     @SerialName("video_id") val videoId: String,
     @SerialName("user_id") val userId: String,
     val content: String,
+    @SerialName("likes_count") val likesCount: Int = 0,
+    @SerialName("edited_at") val editedAt: String? = null,
+    val liked: Boolean = false,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val profile: Profile? = null,
@@ -348,6 +351,9 @@ data class AdminStats(
 @Serializable
 data class AdminUser(
     val id: String,
+    @SerialName("is_banned") val isBanned: Boolean = false,
+    @SerialName("posting_paused") val postingPaused: Boolean = false,
+    val status: String? = null,
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("created_at") val createdAt: String? = null
@@ -417,6 +423,7 @@ data class AdminResponse(
     val monetization: List<AdminMonetizationSetting> = emptyList(),
     val commercialAccounts: List<CommercialAccountApplication> = emptyList(),
     val commercialDocuments: List<CommercialAccountDocument> = emptyList(),
+    val moderationVideos: List<SocialVideo> = emptyList(),
 )
 
 @Serializable

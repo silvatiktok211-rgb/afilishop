@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -96,6 +97,8 @@ data class AfiliShopUiState(
     val planFeatures: List<PlanFeature> = emptyList(),
     val productComments: List<ProductComment> = emptyList(),
     val videoComments: List<VideoComment> = emptyList(),
+    val commentsForVideoId: String? = null,
+    val pendingCommentIds: Set<String> = emptySet(),
     val isCommentsLoading: Boolean = false,
     val isCommentSending: Boolean = false,
     val error: String? = null,
@@ -508,6 +511,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
      * Mantém o conteúdo atual se a rede cair e impede sincronizações sobrepostas.
      */
     fun syncWithSite() {
+        viewModelScope.launch { repository.recordAppActivity() }
         viewModelScope.launch {
             if (!siteSyncMutex.tryLock()) return@launch
 
@@ -979,12 +983,86 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    suspend fun watchVideoCounts(videoId: String) = coroutineScope {
+        launch {
+            repository.observeVideoCounts(videoId)
+                .retryWhen { _, _ -> delay(5_000); true }
+                .collect { counts ->
+                    val snapshot = videoInteractions.counts(videoId, _uiState.value.user?.id)
+                    _uiState.update { state ->
+                        if (videoInteractions.canApply(snapshot, state.user?.id)) state.withVideoCounts(counts) else state
+                    }
+                }
+        }
+        while (true) { delay(30_000); refreshVideoCounts(videoId) }
+    }
+
+    suspend fun socialUsers(id: String, followers: Boolean, query: String, offset: Int) =
+        repository.socialUsers(id, followers, query, offset)
+
+    suspend fun setSocialFollowing(id: String, following: Boolean): Boolean {
+        val viewer = _uiState.value.user?.id ?: error("Entre para seguir este perfil.")
+        val result = repository.setFollow(viewer, id, following)
+        if (_uiState.value.user?.id == viewer) {
+            _uiState.update { it.copy(profile = it.profile?.let { profile ->
+                if (profile.id == viewer) profile.copy(followingCount = ((profile.followingCount ?: 0) + if (following) 1 else -1).coerceAtLeast(0)) else profile
+            }) }
+        }
+        return result
+    }
+
+    fun editVideoComment(videoId: String, id: String, content: String, onDone: () -> Unit) {
+        val user = _uiState.value.user?.id ?: return
+        if (_uiState.value.isCommentSending || content.isBlank()) return
+        _uiState.update { it.copy(isCommentSending = true) }
+        viewModelScope.launch {
+            try {
+                if (repository.editVideoComment(id, content) && _uiState.value.user?.id == user) {
+                    _uiState.update { it.copy(videoComments = it.videoComments.map { row ->
+                        if (row.id == id) row.copy(content = content.trim(), editedAt = Instant.now().toString()) else row
+                    }) }
+                    onDone()
+                }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) { _uiState.update { it.copy(videoActionMessage = backendFailureMessage(error, "comentário")) }
+            } finally { if (_uiState.value.user?.id == user) _uiState.update { it.copy(isCommentSending = false) } }
+        }
+    }
+
+    fun toggleVideoCommentLike(id: String) {
+        val user = _uiState.value.user?.id ?: return
+        val original = _uiState.value.videoComments.firstOrNull { it.id == id } ?: return
+        if (id in _uiState.value.pendingCommentIds) return
+        _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds + id, videoComments = it.videoComments.map { row ->
+            if (row.id == id) row.copy(liked = !row.liked, likesCount = (row.likesCount + if (row.liked) -1 else 1).coerceAtLeast(0)) else row
+        }) }
+        viewModelScope.launch {
+            try {
+                val result = repository.setVideoCommentLike(id, !original.liked)
+                if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoComments = it.videoComments.map { row ->
+                    if (row.id == id) row.copy(liked = result.liked, likesCount = result.likesCount) else row
+                }) }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) {
+                if (_uiState.value.user?.id == user) _uiState.update { it.copy(videoComments = it.videoComments.map { row ->
+                    if (row.id == id) row.copy(liked = original.liked, likesCount = original.likesCount) else row
+                }, videoActionMessage = backendFailureMessage(error, "curtida")) }
+            } finally { if (_uiState.value.user?.id == user) _uiState.update { it.copy(pendingCommentIds = it.pendingCommentIds - id) } }
+        }
+    }
+
     fun loadVideoComments(videoId: String) {
+        val viewerId = _uiState.value.user?.id
+        _uiState.update { it.copy(commentsForVideoId = videoId, videoComments = if (it.commentsForVideoId == videoId) it.videoComments else emptyList()) }
         viewModelScope.launch {
             _uiState.update { it.copy(isCommentsLoading = true) }
             try {
                 val comments = repository.listVideoComments(videoId)
-                _uiState.update { it.copy(videoComments = comments) }
+                _uiState.update { state ->
+                    if (state.commentsForVideoId == videoId && state.user?.id == viewerId) state.copy(videoComments = comments.map { row ->
+                        if (row.id in state.pendingCommentIds) state.videoComments.firstOrNull { it.id == row.id } ?: row else row
+                    }) else state
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1347,8 +1425,22 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun adminDeactivateVideo(videoId: String) {
-        viewModelScope.launch { repository.adminAction(AdminActionRequest("deactivate_video", id = videoId)).onSuccess { loadAdminData() } }
+        viewModelScope.launch {
+            repository.adminAction(AdminActionRequest("deactivate_video", id = videoId))
+                .onSuccess {
+                    _uiState.update { it.copy(videos = it.videos.filterNot { row -> row.id == videoId },
+                        profileVideos = it.profileVideos.filterNot { row -> row.id == videoId },
+                        savedVideos = it.savedVideos.filterNot { row -> row.id == videoId }, adminBannerMessage = "Vídeo desativado.") }
+                    loadAdminData()
+                }
+                .onFailure { error -> _uiState.update { it.copy(adminBannerMessage = error.message ?: "Não foi possível desativar o vídeo.") } }
+        }
     }
+
+    suspend fun moderateUser(id: String, action: String, reason: String): Boolean =
+        repository.adminModerateUser(id, action, reason).also { if (it) loadAdminData() }
+
+    suspend fun adminUserHistory(id: String) = repository.adminUserHistory(id)
 
     fun uploadAdminBannerMedia(uri: Uri, contentType: String) {
         val current = _uiState.value
@@ -1710,16 +1802,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun markNotificationRead(id: String) {
         val userId = _uiState.value.user?.id ?: return
         val notification = _uiState.value.notifications.firstOrNull { it.id == id } ?: return
+        if (notification.isRead) return
+        val now = Instant.now().toString()
+        _uiState.update { it.copy(notifications = it.notifications.map { item ->
+            if (item.id == id) item.copy(readAt = now) else item
+        }) }
         viewModelScope.launch {
-            if (repository.markNotificationRead(userId, notification)) {
-                val now = Instant.now().toString()
-                _uiState.update { state ->
-                    state.copy(
-                        notifications = state.notifications.map {
-                            if (it.id == id) it.copy(readAt = now) else it
-                        },
-                    )
-                }
+            val ok = runCatching { repository.markNotificationRead(userId, notification) }.getOrDefault(false)
+            if (!ok && _uiState.value.user?.id == userId) {
+                _uiState.update { it.copy(notifications = it.notifications.map { item ->
+                    if (item.id == id && item.readAt == now) notification else item
+                }, error = "Não foi possível confirmar a leitura. Tente novamente.") }
             }
         }
     }

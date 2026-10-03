@@ -1,0 +1,127 @@
+\set ON_ERROR_STOP on
+INSERT INTO public.profiles(id,display_name) VALUES
+ ('00000000-0000-0000-0000-000000000001','Alice'),
+ ('00000000-0000-0000-0000-000000000002','Bruno'),
+ ('00000000-0000-0000-0000-000000000003','Administrador'),
+ ('00000000-0000-0000-0000-000000000004','Conta moderada');
+INSERT INTO public.user_roles VALUES ('00000000-0000-0000-0000-000000000003','admin');
+INSERT INTO public.social_videos(id,user_id,description) VALUES ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Vídeo');
+INSERT INTO public.video_comments(id,video_id,user_id,content) VALUES
+ ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Original');
+INSERT INTO public.conversations(id,user_a,user_b,unread_b) VALUES
+ ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1);
+INSERT INTO public.messages(id,conversation_id,sender_id,content) VALUES
+ ('40000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Olá');
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+SELECT public.set_social_follow('00000000-0000-0000-0000-000000000001',true);
+SELECT public.set_social_follow('00000000-0000-0000-0000-000000000001',true);
+SELECT public.assert_true((SELECT count(*) = 1 FROM public.social_users_get('00000000-0000-0000-0000-000000000002',false)),'social list and idempotent follow');
+SELECT public.mark_conversation_read('30000000-0000-0000-0000-000000000001');
+SELECT public.assert_true((SELECT unread_b = 0 FROM public.conversations),'inbox count cleared');
+SELECT public.assert_true((SELECT read_at IS NOT NULL FROM public.messages),'receipt persisted');
+SELECT * FROM public.set_social_like('video','20000000-0000-0000-0000-000000000001',true);
+SELECT * FROM public.set_social_like('video','20000000-0000-0000-0000-000000000001',true);
+SELECT public.assert_true((SELECT likes_count = 1 FROM public.video_comments),'idempotent like');
+SELECT * FROM public.set_social_like('video','20000000-0000-0000-0000-000000000001',false);
+SELECT public.assert_true((SELECT likes_count = 0 FROM public.video_comments),'unlike cannot go negative');
+SELECT * FROM public.set_social_like('message','40000000-0000-0000-0000-000000000001',true);
+SELECT public.assert_true((SELECT liked AND likes_count = 1 FROM public.social_likes_get('message',ARRAY['40000000-0000-0000-0000-000000000001'::uuid])),'message reaction');
+DO $$ BEGIN
+  BEGIN PERFORM public.edit_social_text('video','20000000-0000-0000-0000-000000000001','Forged');
+    RAISE EXCEPTION 'Non-owner edit accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM public.edit_social_text('message','40000000-0000-0000-0000-000000000001','Forged');
+    RAISE EXCEPTION 'Non-owner message edit accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM public.admin_moderate_user('00000000-0000-0000-0000-000000000001','ban','');
+    RAISE EXCEPTION 'Non-admin moderation accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+SELECT public.edit_social_text('video','20000000-0000-0000-0000-000000000001','Corrigido');
+SELECT public.edit_social_text('message','40000000-0000-0000-0000-000000000001','Corrigido');
+SELECT public.assert_true((SELECT content = 'Corrigido' AND edited_at IS NOT NULL FROM public.messages),'owner can edit message');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+DO $$ BEGIN
+  BEGIN PERFORM * FROM public.social_likes_get('message',ARRAY['40000000-0000-0000-0000-000000000001'::uuid]);
+    -- The read endpoint must return zero private messages to outsiders.
+    IF FOUND THEN RAISE EXCEPTION 'Private reaction leaked'; END IF;
+  END;
+  BEGIN PERFORM * FROM public.set_social_like('message','40000000-0000-0000-0000-000000000001',true);
+    RAISE EXCEPTION 'Outsider message reaction accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','pause','Teste');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+DO $$ BEGIN
+  BEGIN INSERT INTO public.social_videos(id,user_id) VALUES (gen_random_uuid(),auth.uid());
+    RAISE EXCEPTION 'Paused account published'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+UPDATE public.profiles SET posting_paused = false WHERE id = auth.uid();
+SELECT public.assert_true((SELECT posting_paused FROM public.profiles WHERE id = auth.uid()),'cannot unpause yourself');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','ban','Teste');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+SELECT public.assert_true(NOT public.account_is_active(auth.uid()),'ban enforced');
+DO $$ BEGIN
+  BEGIN PERFORM public.app_activity(); RAISE EXCEPTION 'Banned account awarded XP'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','unban','Teste');
+SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','resume','Teste');
+SELECT public.admin_deactivate_video('10000000-0000-0000-0000-000000000001');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+UPDATE public.social_videos SET is_active = true, moderation_disabled = false;
+SELECT public.assert_true((SELECT NOT is_active AND moderation_disabled FROM public.social_videos),'owner cannot reactivate moderated video');
+SELECT public.app_activity(); SELECT public.app_activity();
+RESET ROLE;
+SELECT public.assert_true((SELECT count(*) = 1 FROM profile_frames_private.xp_events WHERE kind = 'login' AND user_id = '00000000-0000-0000-0000-000000000001'),'login XP deduplicated');
+UPDATE profile_frames_private.progress SET xp = 100, last_activity_at = now() - interval '4 days' WHERE user_id = '00000000-0000-0000-0000-000000000001';
+INSERT INTO profile_frames_private.selections VALUES ('00000000-0000-0000-0000-000000000001','fire',now());
+SELECT public.assert_true((SELECT level = 2 AND NOT benefits_active AND selected_frame_id IS NULL FROM public.profile_frames_get(ARRAY['00000000-0000-0000-0000-000000000001'::uuid])),'four days pauses cosmetics without losing level');
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+SELECT public.app_activity();
+SELECT public.assert_true((SELECT level = 2 AND benefits_active AND selected_frame_id = 'fire' FROM public.profile_frames_get(ARRAY[auth.uid()])),'return restores selection and XP');
+DO $$ BEGIN
+  BEGIN PERFORM * FROM public.profile_frame_select('wolf'); RAISE EXCEPTION 'Locked frame accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+SELECT public.assert_true((SELECT level = 4 FROM public.profile_frame_select('wolf')),'admin has all frames');
+RESET ROLE;
+-- Recommendation data: a viewed category and four relevant recent products.
+INSERT INTO public.products(id,title,category_id,created_by,created_at) VALUES
+ ('50000000-0000-0000-0000-000000000001','Interesse','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()-interval '10 days'),
+ ('50000000-0000-0000-0000-000000000002','Novidade 1','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
+ ('50000000-0000-0000-0000-000000000003','Novidade 2','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
+ ('50000000-0000-0000-0000-000000000004','Novidade 3','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
+ ('50000000-0000-0000-0000-000000000005','Novidade 4','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now());
+INSERT INTO public.product_views VALUES ('00000000-0000-0000-0000-000000000002','50000000-0000-0000-0000-000000000001',now());
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+SELECT public.assert_true(public.refresh_smart_notifications(),'relevant recommendation generated');
+SELECT public.assert_true(NOT public.refresh_smart_notifications(),'daily frequency limit');
+SELECT public.assert_true((SELECT count(*) = 1 FROM public.active_notifications_get()),'valid live recommendation visible');
+UPDATE public.notifications SET read_at = now();
+RESET ROLE;
+UPDATE notifications_private.recommendations SET created_at = now()-interval '25 hours';
+SET ROLE authenticated;
+SELECT public.assert_true(public.refresh_smart_notifications(),'second day recommendation');
+UPDATE public.notifications SET read_at = now();
+RESET ROLE;
+UPDATE notifications_private.recommendations SET created_at = now()-interval '25 hours';
+SET ROLE authenticated;
+SELECT public.assert_true(public.refresh_smart_notifications(),'third recommendation');
+UPDATE public.notifications SET read_at = now();
+RESET ROLE;
+UPDATE notifications_private.recommendations SET created_at = now()-interval '25 hours';
+SET ROLE authenticated;
+SELECT public.assert_true(NOT public.refresh_smart_notifications(),'weekly cap of three');
+INSERT INTO public.notification_preferences VALUES (auth.uid(),false,true);
+SELECT public.assert_true((SELECT count(*) = 0 FROM public.active_notifications_get()),'promotion opt-out respected');
+RESET ROLE;
+INSERT INTO public.notifications(user_id,title,type,link) VALUES
+ ('00000000-0000-0000-0000-000000000002','Broken','admin','/missing'),
+ ('00000000-0000-0000-0000-000000000002','External','admin','https://evil.example/profile/00000000-0000-0000-0000-000000000001'),
+ ('00000000-0000-0000-0000-000000000002','Disabled video','admin','/videos?v=10000000-0000-0000-0000-000000000001');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+SELECT public.assert_true((SELECT count(*) = 0 FROM public.active_notifications_get()),'broken, external and inactive targets hidden');
+SELECT 'PASS: native social regression' AS result;
