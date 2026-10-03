@@ -132,6 +132,7 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.AfiliVideoPlayerView
+import com.afilishop.app.ui.components.ProfileFrameAvatar
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
@@ -959,6 +960,7 @@ private fun VideoFeedItem(
 
                     VideoInteractionRail(
                         avatarUrl = video.profile?.avatarUrl,
+                        userId = video.userId,
                         canOpenProfile = !video.userId.isNullOrBlank(),
                         liked = liked,
                         saved = saved,
@@ -1075,22 +1077,12 @@ private fun VideoCommentsSheet(
                                 ),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!item.profile?.avatarUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = item.profile?.avatarUrl,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                } else Icon(Icons.Default.Person, null, modifier = Modifier.size(22.dp))
-                            }
+                            ProfileFrameAvatar(
+                                userId = item.userId,
+                                avatarUrl = item.profile?.avatarUrl,
+                                displayName = item.profile?.displayName,
+                                modifier = Modifier.size(38.dp),
+                            )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
                                     item.profile?.displayName ?: "Usuário AfiliShop",
