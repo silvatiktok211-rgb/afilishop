@@ -23,13 +23,15 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val title = message.data["title"] ?: message.notification?.title ?: "AfiliShop"
-        val body = message.data["body"] ?: message.notification?.body ?: "Você tem uma novidade."
-        val link = message.data["url"] ?: message.data["link"]
-        val type = message.data["type"] ?: "admin"
-        val tag = message.data["tag"] ?: message.messageId ?: System.currentTimeMillis().toString()
+        val data = message.data
+        val title = data["title"] ?: message.notification?.title ?: "AfiliShop"
+        val body = data["body"] ?: message.notification?.body ?: "Você tem uma novidade."
+        val link = data["url"] ?: data["link"]
+        val type = data["type"] ?: "admin"
+        val tag = data["tag"] ?: message.messageId ?: System.currentTimeMillis().toString()
+        val route = notificationDestination(link)
         if (isMutedConversation(type, link)) return
-        showNotification(title, body, link, type, tag)
+        showNotification(title, body, link, route, type, tag)
         sendBroadcast(Intent(ACTION_NOTIFICATION_RECEIVED).setPackage(packageName))
     }
 
@@ -47,7 +49,14 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             .getBoolean("chat-muted-$conversationId", false)
     }
 
-    private fun showNotification(title: String, body: String, link: String?, type: String, tag: String) {
+    private fun showNotification(
+        title: String,
+        body: String,
+        link: String?,
+        route: String?,
+        type: String,
+        tag: String,
+    ) {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val sound = Settings.System.DEFAULT_NOTIFICATION_URI
@@ -69,6 +78,7 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             data = Uri.parse("afilishop://notification/${Uri.encode(tag)}")
             putExtra(EXTRA_NOTIFICATION_LINK, link)
+            putExtra(EXTRA_NOTIFICATION_ROUTE, route)
             putExtra(EXTRA_NOTIFICATION_TYPE, type)
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -104,6 +114,7 @@ class AfiliShopMessagingService : FirebaseMessagingService() {
     companion object {
         const val ACTION_NOTIFICATION_RECEIVED = "com.afilishop.app.NOTIFICATION_RECEIVED"
         const val EXTRA_NOTIFICATION_LINK = "notification_link"
+        const val EXTRA_NOTIFICATION_ROUTE = "notification_route"
         const val EXTRA_NOTIFICATION_TYPE = "notification_type"
         const val CHANNEL_ID = "afilishop_updates"
         private const val NOTIFICATION_GROUP = "afilishop_notifications"
