@@ -98,11 +98,6 @@ import java.security.SecureRandom
 import java.time.Instant
 
 @Serializable
-private data class ProfileFrameUpdateRequest(
-    @SerialName("frame_url") val frameUrl: String?,
-)
-
-@Serializable
 internal data class BundledContentSnapshot(
     val generatedAt: String? = null,
     val products: List<Product> = emptyList(),
@@ -325,7 +320,7 @@ class AfiliShopRepository(context: Context) {
                     } else {
                         runCatching {
                             getAllTable<Profile>("profiles_public", mapOf(
-                                "select" to "id,display_name,avatar_url,bio,level,active_frame_url,followers_count,following_count",
+                                "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
                                 "id" to "in.(${creatorIds.joinToString(",")})",
                             ), pageSize = 1_000)
                         }.getOrElse { emptyList() }
@@ -508,7 +503,7 @@ class AfiliShopRepository(context: Context) {
         if (userIds.isEmpty()) return videos
         val profiles = runCatching {
             getTable<Profile>("profiles_public", mapOf(
-                "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,level,active_frame_url,followers_count,following_count",
+                "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
                 "id" to "in.(${userIds.joinToString(",")})",
             ))
         }.getOrElse { emptyList() }
@@ -630,7 +625,7 @@ class AfiliShopRepository(context: Context) {
             val profiles = getTable<Profile>(
                 "profiles_public",
                 mapOf(
-                    "select" to "id,display_name,avatar_url,bio,level,active_frame_url,followers_count,following_count",
+                    "select" to "id,display_name,avatar_url,bio,followers_count,following_count",
                     "id" to "in.(${userIds.joinToString(",")})",
                 ),
             ).associateBy(Profile::id)
@@ -660,7 +655,7 @@ class AfiliShopRepository(context: Context) {
             val profiles = getTable<Profile>(
                 "profiles_public",
                 mapOf(
-                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,level,active_frame_url,followers_count,following_count",
+                    "select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
                     "id" to "in.(${userIds.joinToString(",")})",
                 ),
             ).associateBy(Profile::id)
@@ -857,21 +852,9 @@ class AfiliShopRepository(context: Context) {
         return patchTable("profiles", profile, mapOf("id" to "eq.$userId"))
     }
 
-    suspend fun updateProfileFrame(frameUrl: String?): Boolean {
-        if (!configured) return false
-        val token = session?.accessToken ?: return false
-        val response = client.post("$supabaseUrl/rest/v1/rpc/set_profile_frame") {
-            header("apikey", anonKey)
-            bearerAuth(token)
-            header("Content-Type", "application/json")
-            setBody(ProfileFrameUpdateRequest(frameUrl?.trim()?.takeIf { it.isNotBlank() }))
-        }
-        return response.status.value in 200..299
-    }
-
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,level,active_frame_url,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
+        return runCatching { getTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() }.getOrNull()
     }
 
     suspend fun loadAdminData(): Result<AdminResponse> = runCatching {
