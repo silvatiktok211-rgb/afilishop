@@ -11,6 +11,7 @@ class NotificationRoutesTest {
         assertEquals("profile/$id", notificationDestination("https://afilishop.lovable.app/perfil/$id"))
         assertEquals("product/$id", notificationDestination("/produto/$id"))
         assertEquals("settings", notificationDestination("/conta/configuracoes"))
+        assertEquals("commercial-account", notificationDestination("/commercial-account"))
     }
     @Test fun externalAndMalformedLinksAreRejected() {
         for (link in listOf("https://evil.example/perfil/$id", "https://afilishop.lovable.app.evil.example/perfil/$id",

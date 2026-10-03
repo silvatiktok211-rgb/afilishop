@@ -40,6 +40,7 @@ fun notificationDestination(rawLink: String?): String? {
         "postar", "publicar", "upload" -> "upload"
         "ao-vivo", "live", "lives" -> "lives"
         "vip", "planos", "dashboard-vip" -> "vip"
+        "commercial-account", "conta-comercial" -> "commercial-account"
         "conta", "account" -> when (second?.normalized()) {
             "configuracoes", "settings" -> "settings"
             "perfil", "profile" -> "profile"

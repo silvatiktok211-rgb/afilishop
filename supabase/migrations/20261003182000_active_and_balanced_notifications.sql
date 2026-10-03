@@ -30,7 +30,7 @@ BEGIN
   RETURN route IN ('/','/home','/videos','/perfil','/profile','/comunidade','/community','/mensagens',
     '/notificacoes','/notifications','/explorar','/explore','/buscar','/search','/postar','/upload',
     '/live','/lives','/ao-vivo','/vip','/planos','/dashboard-vip','/conta','/account',
-    '/conta/configuracoes','/account/settings','/conta/perfil','/account/profile');
+    '/conta/configuracoes','/account/settings','/conta/perfil','/account/profile','/commercial-account','/conta-comercial');
 EXCEPTION WHEN invalid_text_representation THEN RETURN false;
 END;
 $$;

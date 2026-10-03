@@ -45,7 +45,7 @@ fun AdminUserActions(user: AdminUser, viewModel: AfiliShopViewModel) {
     }
     action?.let { chosen ->
         AlertDialog(onDismissRequest = { if (!pending) action = null },
-            title = { Text(actions.first { it.first == chosen }.second) },
+            title = { Text(actions.firstOrNull { it.first == chosen }?.second ?: "Moderar conta") },
             text = { Column {
                 Text(user.displayName ?: user.id)
                 OutlinedTextField(value = reason, onValueChange = { reason = it.take(500) }, label = { Text("Motivo") })
