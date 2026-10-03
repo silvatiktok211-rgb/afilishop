@@ -100,7 +100,7 @@ class ProfileFrameRepository(context: Context) {
         }
         if (response.status.value == 404) {
             unavailable = true
-            error("As molduras ainda não estão disponíveis. Tente novamente mais tarde.")
+            error("Não foi possível carregar as molduras. Tente novamente.")
         }
         check(response.status.value in 200..299) { "Não foi possível carregar as molduras. Tente novamente." }
         val rows = response.body<List<ProfileFrameSelection>>().filter { it.userId in ids }
@@ -130,7 +130,7 @@ class ProfileFrameRepository(context: Context) {
             when (response.status.value) {
                 401 -> "Entre novamente para salvar sua moldura."
                 403 -> "Esta moldura não está liberada para o seu nível. Atualize a lista."
-                404 -> "As molduras ainda não estão disponíveis. Tente novamente mais tarde."
+                404 -> "Não foi possível salvar a moldura. Atualize a lista e tente novamente."
                 else -> "Não foi possível salvar. Sua moldura anterior foi mantida."
             }
         }
