@@ -45,6 +45,11 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE owner_id uuid; row_data jsonb := to_jsonb(NEW);
 BEGIN
   owner_id := coalesce((row_data->>'user_id')::uuid, (row_data->>'created_by')::uuid);
+  -- Trusted publishing services must respect pauses on the content owner's account.
+  IF TG_OP = 'INSERT' AND owner_id IS NOT NULL AND NOT coalesce(public.has_role(auth.uid(), 'admin'::public.app_role), false)
+    AND (NOT public.account_is_active(owner_id) OR EXISTS (
+      SELECT 1 FROM public.profiles WHERE id = owner_id AND posting_paused
+    )) THEN RAISE EXCEPTION 'Posting paused' USING ERRCODE = '42501'; END IF;
   IF auth.uid() IS NOT NULL AND NOT public.has_role(auth.uid(), 'admin'::public.app_role) THEN
     IF TG_OP = 'INSERT' OR (to_jsonb(NEW) - ARRAY['likes_count','comments_count','saves_count','shares_count','views_count','updated_at','last_updated'])
         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['likes_count','comments_count','saves_count','shares_count','views_count','updated_at','last_updated']) THEN
@@ -216,7 +221,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE me uuid := auth.uid(); value text := trim(_content);
 BEGIN
   IF NOT public.account_is_active(me) THEN RAISE EXCEPTION 'Active account required' USING ERRCODE = '42501'; END IF;
-  IF value IS NULL OR length(value) < 1 OR length(value) > CASE WHEN _kind = 'message' THEN 4000 ELSE 500 END THEN
+  IF value IS NULL OR length(value) < 1 OR length(value) > (CASE WHEN _kind = 'message' THEN 4000 ELSE 500 END) THEN
     RAISE EXCEPTION 'Invalid text' USING ERRCODE = '22023'; END IF;
   CASE _kind
     WHEN 'video' THEN UPDATE public.video_comments SET content = value, edited_at = now()

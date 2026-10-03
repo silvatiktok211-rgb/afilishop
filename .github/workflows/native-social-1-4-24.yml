@@ -7,6 +7,30 @@ on:
 permissions:
   contents: read
 jobs:
+  android-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify frame catalog and assets
+        run: python3 android-native/scripts/verify-profile-frame-contract.py
+      - name: Compile, test and lint the native application
+        working-directory: android-native/source
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-verification-${{ github.run_id }}
+          path: android-native/source/app/build/reports/
+          retention-days: 3
   postgres-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 10

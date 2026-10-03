@@ -57,6 +57,13 @@ DO $$ BEGIN
 END $$;
 UPDATE public.profiles SET posting_paused = false WHERE id = auth.uid();
 SELECT public.assert_true((SELECT posting_paused FROM public.profiles WHERE id = auth.uid()),'cannot unpause yourself');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','',false);
+DO $$ BEGIN
+  BEGIN INSERT INTO public.social_videos(id,user_id) VALUES (gen_random_uuid(),'00000000-0000-0000-0000-000000000004');
+    RAISE EXCEPTION 'Background service published for paused account'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 SELECT public.admin_moderate_user('00000000-0000-0000-0000-000000000004','ban','Teste');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
