@@ -1530,12 +1530,15 @@ class AfiliShopRepository(context: Context) {
         val path = "$userId/${UUID.randomUUID()}.${media.extension}"
         val staged = File.createTempFile("profile-cover-", ".${media.extension}", appContext.cacheDir)
         var saved = false
+        var saveOutcomeUnknown = false
         try {
             staged.writeBytes(media.bytes)
             require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
             val uploadedUrl = uploadObject("profile-covers", path, Uri.fromFile(staged), media.contentType)
                 ?: error("Não foi possível enviar a capa. Tente novamente.")
             require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+            // A lost response may follow a committed write: retain the object in that case.
+            saveOutcomeUnknown = true
             val response = client.post("$supabaseUrl/rest/v1/profile_covers") {
                 header("apikey", anonKey)
                 session?.accessToken?.let { bearerAuth(it) }
@@ -1544,6 +1547,7 @@ class AfiliShopRepository(context: Context) {
                 url.parameters.append("on_conflict", "user_id")
                 setBody(ProfileCoverRow(userId, path))
             }
+            if (response.status.value !in 200..299) saveOutcomeUnknown = false
             requireBackendSuccess(response, "capa de perfil")
             saved = true
             if (oldPath != null && oldPath != path) {
@@ -1552,7 +1556,7 @@ class AfiliShopRepository(context: Context) {
             uploadedUrl
         } finally {
             staged.delete()
-            if (!saved) withContext(NonCancellable) {
+            if (!saved && !saveOutcomeUnknown) withContext(NonCancellable) {
                 runCatching { deleteStorageObject("profile-covers", path) }
             }
         }
