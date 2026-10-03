@@ -2,6 +2,8 @@ package com.afilishop.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -193,6 +195,7 @@ fun CommunityScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -379,7 +382,9 @@ private fun ConversationRow(
                     fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = if (conversation.pinned) 5.dp else 0.dp),
+                    modifier = Modifier
+                        .padding(start = if (conversation.pinned) 5.dp else 0.dp)
+                        .weight(1f),
                 )
                 if (profile?.isVerified == true) {
                     Icon(
@@ -389,12 +394,12 @@ private fun ConversationRow(
                         modifier = Modifier.padding(start = 5.dp).size(17.dp),
                     )
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     communityTimeAgo(conversation.lastMessageAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (unread) ChatOrange else ChatMuted,
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
 
