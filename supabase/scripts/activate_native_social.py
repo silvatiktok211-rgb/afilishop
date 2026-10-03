@@ -108,6 +108,12 @@ def query(token, statement, read_only=True):
         # The atomic, tracked transaction can be safely checked on the next run.
         raise RuntimeError("Supabase API connection failed; verify migration history before retrying") from error
     parsed = json.loads(payload) if payload else []
+    if not read_only:
+        if isinstance(parsed, dict) and parsed.get("error"):
+            raise RuntimeError("Supabase reported a SQL error while applying the reviewed transaction")
+        # Write queries can return null or multiple command results. The
+        # read-only migration history check below confirms the actual outcome.
+        return []
     if isinstance(parsed, list):
         return parsed
     if isinstance(parsed, dict) and isinstance(parsed.get("result"), list):
