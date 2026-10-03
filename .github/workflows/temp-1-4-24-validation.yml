@@ -1,0 +1,38 @@
+name: Validate Android 1.4.24 fixes
+
+on:
+  push:
+    branches:
+      - fix/android-complete-deeplinks-chat-mailbox
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/temp-1-4-24-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-native/source
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile and test Android 1.4.24
+        env:
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_ANON_KEY: compile-only-placeholder
+          API_BASE_URL: https://afilishop.lovable.app
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --stacktrace
