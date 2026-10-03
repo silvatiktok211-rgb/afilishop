@@ -1,5 +1,7 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.ui.components.ProfileFrameAvatar
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -334,24 +336,12 @@ private fun ConversationRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(modifier = Modifier.size(54.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(ChatSurfaceSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!profile?.avatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = profile?.avatarUrl,
-                        contentDescription = profile?.displayName,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(Icons.Default.ChatBubbleOutline, null, tint = ChatOrange)
-                }
-            }
+            ProfileFrameAvatar(
+                userId = profile?.id,
+                avatarUrl = profile?.avatarUrl,
+                displayName = profile?.displayName,
+                modifier = Modifier.fillMaxSize(),
+            )
             if (online) {
                 Box(
                     modifier = Modifier
