@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit) {
+fun ProfileFramePicker(
+    userId: String,
+    avatarUrl: String?,
+    isAdmin: Boolean,
+    onDismiss: () -> Unit,
+) {
     val repository = LocalProfileFrames.current
     val scope = rememberCoroutineScope()
     var current by remember(userId) { mutableStateOf<ProfileFrameSelection?>(null) }
@@ -70,7 +76,7 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
         try {
             val loaded = repository?.refresh(userId) ?: error("As molduras ainda não estão disponíveis.")
             current = loaded
-            selected = ProfileFrames.visibleFrame(loaded)?.id
+            selected = ProfileFrames.visibleFrame(loaded, isAdmin)?.id
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -81,7 +87,7 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
 
     var styleFilter by remember { mutableStateOf<FrameStyle?>(null) }
     val level = current?.level ?: 0
-    val allowed = current != null && ProfileFrames.canSelect(selected, level)
+    val allowed = current != null && ProfileFrames.canSelect(selected, level, isAdmin)
     Dialog(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
@@ -105,9 +111,13 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
                 )
                 Text("Veja a prévia e escolha uma moldura liberada.", style = MaterialTheme.typography.bodySmall, color = Color(0xFFBEBEC8))
                 if (loading) CircularProgressIndicator(Modifier.padding(8.dp).size(24.dp))
-                errorMessage?.let { message ->
-                    Text(message, color = Color(0xFFFFB5B5), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-                    TextButton(onClick = { refreshKey++ }, enabled = !loading && !saving) { Text("Tentar novamente") }
+                errorMessage?.let {
+                    TextButton(
+                        onClick = { refreshKey++ },
+                        enabled = !loading && !saving,
+                    ) {
+                        Text("Tentar novamente")
+                    }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(null, FrameStyle.MASCULINE, FrameStyle.FEMININE).forEach { style ->
@@ -137,10 +147,14 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
                             Text("Nível $group · ${ProfileFrames.levelName(group)}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
                         }
                         items(ProfileFrames.all.filter { it.minimumLevel == group && (styleFilter == null || it.style == styleFilter) }, key = { it.id }) { frame ->
-                            val unlocked = current != null && ProfileFrames.canSelect(frame.id, level)
+                            val unlocked = current != null &&
+                                ProfileFrames.canSelect(frame.id, level, isAdmin)
                             Card(
                                 onClick = { selected = frame.id },
-                                enabled = !saving,
+                                enabled = !saving && unlocked,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = if (unlocked) 1f else 0.55f
+                                },
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B23)),
                                 border = BorderStroke(if (selected == frame.id) 2.dp else 1.dp, if (selected == frame.id) Color(frame.color) else Color(0xFF30303A)),
                             ) {
