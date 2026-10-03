@@ -17,6 +17,7 @@ fun MessageInteractions(message: CommunityMessage, own: Boolean, repository: Com
     var text by remember(message.id, message.content) { mutableStateOf(message.content.orEmpty()) }
     var pending by remember(message.id) { mutableStateOf(false) }
     var error by remember(message.id) { mutableStateOf<String?>(null) }
+    val latestMessage by rememberUpdatedState(message)
     val serverId = !message.id.startsWith("local-")
     Row {
         TextButton(enabled = !pending && serverId, onClick = {
@@ -27,9 +28,11 @@ fun MessageInteractions(message: CommunityMessage, own: Boolean, repository: Com
             scope.launch {
                 try {
                     val result = repository.setMessageLike(message.id, target)
-                    onUpdate(message.copy(liked = result.liked, likesCount = result.likesCount))
+                    onUpdate(latestMessage.copy(liked = result.liked, likesCount = result.likesCount))
                 } catch (cancelled: CancellationException) { throw cancelled
-                } catch (_: Exception) { onUpdate(message); error = "Não foi possível salvar a curtida."
+                } catch (_: Exception) {
+                    onUpdate(latestMessage.copy(liked = message.liked, likesCount = message.likesCount))
+                    error = "Não foi possível salvar a curtida."
                 } finally { pending = false }
             }
         }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("${if (message.liked) "♥" else "♡"} ${message.likesCount}") }
@@ -49,7 +52,7 @@ fun MessageInteractions(message: CommunityMessage, own: Boolean, repository: Com
             scope.launch {
                 try {
                     check(repository.editMessage(message.id, text))
-                    onUpdate(message.copy(content = text.trim(), editedAt = java.time.Instant.now().toString()))
+                    onUpdate(latestMessage.copy(content = text.trim(), editedAt = java.time.Instant.now().toString()))
                     editing = false
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { error = "Não foi possível salvar a alteração."
