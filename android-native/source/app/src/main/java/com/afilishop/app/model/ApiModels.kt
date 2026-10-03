@@ -52,8 +52,6 @@ data class Profile(
     val bio: String? = null,
     @SerialName("verification_type") val verificationType: String? = null,
     @SerialName("is_admin") val isAdmin: Boolean = false,
-    val level: Int = 1,
-    @SerialName("active_frame_url") val activeFrameUrl: String? = null,
     @SerialName("followers_count") val followersCount: Int? = 0,
     @SerialName("following_count") val followingCount: Int? = 0,
 ) {
