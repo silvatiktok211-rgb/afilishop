@@ -3,9 +3,19 @@ package com.afilishop.app.data
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.BuildConfig
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.decodeRecordOrNull
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
@@ -30,6 +40,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Serializable
 data class CommunityProfile(
@@ -250,6 +267,44 @@ class CommunityRepository(context: Context) {
             }
             if (response.status.value !in 200..299) emptyList() else response.body<List<CommunityMessage>>()
         }.getOrElse { emptyList() }
+    }
+
+    fun observeMessages(conversationId: String): Flow<CommunityMessage> = channelFlow {
+        if (!configured || conversationId.isBlank()) return@channelFlow
+
+        val realtimeClient = createSupabaseClient(
+            supabaseUrl = supabaseUrl,
+            supabaseKey = anonKey,
+        ) {
+            httpEngine = OkHttp.create()
+            accessToken = { sessionStore.read()?.accessToken }
+            defaultSerializer = KotlinXSerializer(wireJson)
+            install(Realtime)
+        }
+        val channel = realtimeClient.channel("messages-$conversationId")
+        val changes = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "messages"
+            filter("conversation_id", FilterOperator.EQ, conversationId)
+        }
+        val changeCollector = launch(start = CoroutineStart.UNDISPATCHED) {
+            changes.collect { change ->
+                change.decodeRecordOrNull<CommunityMessage>()?.let { message ->
+                    send(message)
+                }
+            }
+        }
+
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            awaitCancellation()
+        } finally {
+            changeCollector.cancel()
+            withContext(NonCancellable) {
+                runCatching { channel.unsubscribe() }
+                runCatching { realtimeClient.realtime.removeChannel(channel) }
+                runCatching { realtimeClient.close() }
+            }
+        }
     }
 
     suspend fun deleteMessage(messageId: String): Boolean {
