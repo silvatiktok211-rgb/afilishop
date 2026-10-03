@@ -18,6 +18,10 @@ fun notificationDestination(rawLink: String?): String? {
     return when (first) {
         "produto", "produtos", "product" -> second?.let { "product/$it" } ?: "explore"
         "perfil", "profile" -> second?.let { "profile/$it" } ?: "profile"
+        "video", "videos" -> {
+            val videoId = uri.getQueryParameter("v")?.takeIf { it.isNotBlank() } ?: second
+            videoId?.let { "videos/$it" } ?: "videos"
+        }
         "loja", "store" -> second?.let { "store/$it" } ?: "explore"
         "mensagem", "mensagens", "conversation" -> second?.let { "conversation/$it" } ?: "community"
         "comunidade", "community" -> "community"
