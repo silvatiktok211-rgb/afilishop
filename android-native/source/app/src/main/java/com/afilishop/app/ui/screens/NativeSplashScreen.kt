@@ -1,9 +1,14 @@
 package com.afilishop.app.ui.screens
 
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import android.util.Log
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,13 +25,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +48,14 @@ fun NativeSplashScreen(
     progress: Int,
     modifier: Modifier = Modifier,
 ) {
+    val resources = LocalContext.current.resources
+    // A damaged decorative bitmap must never prevent the application from opening.
+    val splashArt = remember(resources) {
+        decodeSplashBitmap(resources, R.drawable.afilishop_splash_art)
+    }
+    val fallbackIcon = remember(resources, splashArt) {
+        if (splashArt == null) decodeSplashBitmap(resources, R.drawable.afilishop_app_icon) else null
+    }
     val target = progress.coerceIn(0, 100) / 100f
     val animatedProgress by animateFloatAsState(
         targetValue = target,
@@ -63,13 +79,36 @@ fun NativeSplashScreen(
             else -> 52.dp
         }
 
-        Image(
-            painter = painterResource(R.drawable.afilishop_splash_art),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.Center,
-        )
+        if (splashArt != null) {
+            Image(
+                bitmap = splashArt,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
+            )
+        } else {
+            Column(
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (fallbackIcon != null) {
+                    Image(
+                        bitmap = fallbackIcon,
+                        contentDescription = null,
+                        modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(0.72f).aspectRatio(1f),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+                Text(
+                    text = "AfiliShop",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -156,6 +195,14 @@ fun NativeSplashScreen(
         }
     }
 }
+
+private fun decodeSplashBitmap(resources: Resources, resourceId: Int): ImageBitmap? =
+    try {
+        BitmapFactory.decodeResource(resources, resourceId)?.asImageBitmap()
+    } catch (error: Exception) {
+        Log.w("AfiliShopSplash", "Unable to decode splash artwork; using brand fallback.", error)
+        null
+    }
 
 private fun startupLabel(progress: Int): String = when {
     progress < 30 -> "INICIANDO AFILISHOP"
