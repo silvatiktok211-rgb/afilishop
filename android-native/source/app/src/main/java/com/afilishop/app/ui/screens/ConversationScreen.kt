@@ -13,8 +13,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,6 +169,8 @@ fun ConversationScreen(
     var blocked by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var messagePendingDelete by remember { mutableStateOf<CommunityMessage?>(null) }
+    var deletingMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showReportDialog by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf("") }
     var muted by remember(conversationId) {
@@ -335,6 +339,7 @@ fun ConversationScreen(
         while (true) {
             conversation = repository.loadConversation(conversationId)
             messages = repository.loadMessages(conversationId)
+                .filterNot { it.id in deletingMessageIds }
             repository.markRead(conversationId)
             loading = false
             delay(3_000)
@@ -647,6 +652,9 @@ fun ConversationScreen(
                                     showAvatar = showAvatar,
                                     repository = repository,
                                     onProduct = onProduct,
+                                    onDeleteRequest = {
+                                        if (own) messagePendingDelete = message
+                                    },
                                 )
                             }
                         }
@@ -865,6 +873,46 @@ fun ConversationScreen(
                         scope.launch { snackbarHostState.showSnackbar("Conversa limpa para você.") }
                     },
                 ) { Text("Limpar") }
+            },
+        )
+    }
+
+    messagePendingDelete?.let { pendingMessage ->
+        AlertDialog(
+            onDismissRequest = { messagePendingDelete = null },
+            containerColor = ConversationMenu,
+            title = {
+                Text(
+                    "Deseja excluir esta mensagem?",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { messagePendingDelete = null }) {
+                    Text("Cancelar", color = Color.White)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val user = currentUserId
+                        messagePendingDelete = null
+                        if (user == null || pendingMessage.senderId != user) return@Button
+
+                        deletingMessageIds = deletingMessageIds + pendingMessage.id
+                        messages = messages.filterNot { it.id == pendingMessage.id }
+
+                        scope.launch {
+                            val deleted = repository.deleteMessage(pendingMessage.id)
+                            deletingMessageIds = deletingMessageIds - pendingMessage.id
+                            if (!deleted) {
+                                messages = repository.loadMessages(conversationId)
+                                snackbarHostState.showSnackbar("Não foi possível excluir a mensagem.")
+                            }
+                        }
+                    },
+                ) { Text("Excluir") }
             },
         )
     }
@@ -1105,6 +1153,7 @@ private fun ChatAvatar(profile: CommunityProfile?, online: Boolean, size: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: CommunityMessage,
@@ -1113,6 +1162,7 @@ private fun MessageBubble(
     showAvatar: Boolean,
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
+    onDeleteRequest: () -> Unit,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1133,7 +1183,13 @@ private fun MessageBubble(
             }
 
             Card(
-                modifier = Modifier.widthIn(max = 315.dp),
+                modifier = Modifier
+                    .widthIn(max = 315.dp)
+                    .combinedClickable(
+                        enabled = own,
+                        onClick = {},
+                        onLongClick = onDeleteRequest,
+                    ),
                 shape = RoundedCornerShape(
                     topStart = 18.dp,
                     topEnd = 18.dp,
