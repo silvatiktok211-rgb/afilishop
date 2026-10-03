@@ -2119,6 +2119,51 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
+    suspend fun clearNotifications(
+        userId: String,
+        notifications: List<NotificationItem>,
+    ): Boolean {
+        if (!configured || userId.isBlank()) return false
+
+        val removable = notifications.filterNot { it.isSystemProtected }
+        if (removable.isEmpty()) return true
+
+        val personalIds = removable
+            .filterNot { it.isBroadcast }
+            .map { it.id }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val broadcast = removable
+            .filter { it.isBroadcast && it.id.isNotBlank() }
+            .distinctBy { it.id }
+
+        val personalOk = personalIds.isEmpty() || deleteTable(
+            "notifications",
+            mapOf(
+                "user_id" to "eq.$userId",
+                "id" to "in.(${personalIds.joinToString(",")})",
+                "is_system_protected" to "eq.false",
+            ),
+        )
+
+        val now = Instant.now().toString()
+        val broadcastOk = broadcast.isEmpty() || upsertTable(
+            "notification_user_states",
+            broadcast.map { item ->
+                NotificationUserStatePayload(
+                    notificationId = item.id,
+                    userId = userId,
+                    readAt = item.readAt ?: now,
+                    dismissedAt = now,
+                )
+            },
+            onConflict = "notification_id,user_id",
+        )
+
+        return personalOk && broadcastOk
+    }
+
     suspend fun deletePushToken(userId: String, token: String): Boolean {
         if (!configured || userId.isBlank() || token.isBlank()) return false
         return deleteTable(
