@@ -1,0 +1,58 @@
+name: Activate AfiliShop 1.4.24 Supabase contracts
+
+on:
+  push:
+    branches: [fix/android-1.4.24-social-moderation]
+    paths: ['supabase/scripts/activate_native_social.py', '.github/workflows/activate-native-social.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: activate-afilishop-native-social
+  cancel-in-progress: false
+
+jobs:
+  validate-atomic-deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: native_social_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only
+      PGDATABASE: native_social_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify atomic deployment and regression tests in an isolated database
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_fixture.sql
+          python3 supabase/scripts/activate_native_social.py --emit-sql > "$RUNNER_TEMP/native-social-atomic.sql"
+          psql -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/native-social-atomic.sql"
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_regression.sql
+          python3 supabase/tests/native_social_concurrency.py
+          psql -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/native-social-atomic.sql"
+          psql -v ON_ERROR_STOP=1 -c "SELECT public.assert_true((SELECT likes_count = 2 FROM public.video_comments WHERE id = '20000000-0000-0000-0000-000000000002'),'reapplication preserves confirmed reactions')"
+  activate-connected-project:
+    if: github.ref == 'refs/heads/fix/android-1.4.24-social-moderation'
+    needs: validate-atomic-deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Activate the reviewed contracts in the existing Supabase project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: python3 supabase/scripts/activate_native_social.py

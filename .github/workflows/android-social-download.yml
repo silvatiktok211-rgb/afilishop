@@ -47,7 +47,10 @@ jobs:
           test "${#preview_apks[@]}" -eq 1
           preview_apk="${preview_apks[0]}"
           test -s "$preview_apk"
-          mapfile -t apk_signers < <(rg --files "$ANDROID_HOME/build-tools" | rg '/apksigner$' | sort -V)
+          shopt -s nullglob
+          apk_signers=("$ANDROID_HOME"/build-tools/*/apksigner)
+          test "${#apk_signers[@]}" -gt 0
+          mapfile -t apk_signers < <(printf '%s\n' "${apk_signers[@]}" | sort -V)
           signer="${apk_signers[-1]}"
           aapt="$(dirname "$signer")/aapt"
           "$signer" verify --verbose --print-certs "$preview_apk" > "$RUNNER_TEMP/preview-signature.txt"
