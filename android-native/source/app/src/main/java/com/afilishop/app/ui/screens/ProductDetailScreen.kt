@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -232,6 +232,7 @@ fun ProductDetailScreen(
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             product.discountPercentage?.takeIf { it > 0 }?.let { discount ->
                                 Text(
@@ -474,7 +475,10 @@ fun ProductDetailScreen(
 private fun ProductGallery(product: Product, gallery: List<String>) {
     if (gallery.isEmpty()) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(330.dp).background(Color.White),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(Color.White),
             contentAlignment = Alignment.Center,
         ) {
             Text("Imagem indisponível", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -486,7 +490,9 @@ private fun ProductGallery(product: Product, gallery: List<String>) {
     Box(modifier = Modifier.fillMaxWidth().background(Color.White)) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(340.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
         ) { page ->
             AsyncImage(
                 model = gallery[page],
