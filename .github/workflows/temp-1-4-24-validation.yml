@@ -28,11 +28,38 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Configure existing AfiliShop backend
+        run: |
+          set -euo pipefail
+
+          read_env_value() {
+            local value
+            value="$(sed -n "s/^$1=//p" ../../.env | head -n 1 | tr -d '\r')"
+            value="${value#\"}"
+            value="${value%\"}"
+            value="${value#\'}"
+            value="${value%\'}"
+            printf '%s' "$value"
+          }
+
+          supabase_url="$(read_env_value SUPABASE_URL)"
+          [ -n "$supabase_url" ] || supabase_url="$(read_env_value VITE_SUPABASE_URL)"
+
+          supabase_key="$(read_env_value SUPABASE_ANON_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_PUBLISHABLE_KEY)"
+          [ -n "$supabase_key" ] || supabase_key="$(read_env_value VITE_SUPABASE_ANON_KEY)"
+
+          test "$supabase_url" = "https://mdfmqslxlpwjczleyfjn.supabase.co"
+          test -n "$supabase_key"
+
+          {
+            echo "SUPABASE_URL=$supabase_url"
+            echo "SUPABASE_ANON_KEY=$supabase_key"
+            echo "API_BASE_URL=https://afilishop.lovable.app"
+          } >> "$GITHUB_ENV"
+
       - name: Compile and test Android 1.4.24
-        env:
-          SUPABASE_URL: https://example.supabase.co
-          SUPABASE_ANON_KEY: compile-only-placeholder
-          API_BASE_URL: https://afilishop.lovable.app
         run: |
           chmod +x ./gradlew
           ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --stacktrace
