@@ -1894,16 +1894,73 @@ export type Database = {
           },
         ]
       }
-      profile_covers: {
+      profile_cover_audio_visits: {
+        Row: {
+          first_visit_at: string
+          profile_id: string
+          viewer_id: string
+        }
+        Insert: {
+          first_visit_at?: string
+          profile_id: string
+          viewer_id: string
+        }
+        Update: {
+          first_visit_at?: string
+          profile_id?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_cover_audio_visits_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_cover_audio_visits_viewer_id_fkey"
+            columns: ["viewer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_cover_object_cleanup: {
         Row: {
           object_path: string
+          queued_at: string
           user_id: string
         }
         Insert: {
           object_path: string
+          queued_at?: string
           user_id: string
         }
         Update: {
+          object_path?: string
+          queued_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      profile_covers: {
+        Row: {
+          audio_enabled: boolean
+          duration_ms: number | null
+          object_path: string
+          user_id: string
+        }
+        Insert: {
+          audio_enabled?: boolean
+          duration_ms?: number | null
+          object_path: string
+          user_id: string
+        }
+        Update: {
+          audio_enabled?: boolean
+          duration_ms?: number | null
           object_path?: string
           user_id?: string
         }
@@ -3413,6 +3470,10 @@ export type Database = {
         Returns: string
       }
       can_view_chat_story: { Args: { _owner: string }; Returns: boolean }
+      claim_profile_cover_audio: {
+        Args: { _profile_id: string }
+        Returns: boolean
+      }
       consume_feature: {
         Args: { _feature_key: string; _ref_id?: string }
         Returns: {
@@ -3539,6 +3600,11 @@ export type Database = {
         Args: { _link: string; _viewer: string }
         Returns: boolean
       }
+      profile_cover_audio_allowed: {
+        Args: { _user_id: string }
+        Returns: boolean
+      }
+      profile_cover_video_config: { Args: { _user_id: string }; Returns: Json }
       profile_frame_select: {
         Args: { _frame_id: string }
         Returns: {
