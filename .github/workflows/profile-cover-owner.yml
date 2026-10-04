@@ -1,0 +1,30 @@
+name: Resolve administrator profile cover owner
+on:
+  push:
+    branches: [feat/android-profile-image-gif-cover]
+    paths: ['.github/workflows/profile-cover-owner.yml']
+permissions:
+  contents: read
+jobs:
+  public-owner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read only the requested public administrator profile
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          from pathlib import Path
+          settings={}
+          for line in Path(".env").read_text().splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  k,v=line.split("=",1); settings[k.strip()]=v.strip().strip('"').strip("'")
+          base=settings["VITE_SUPABASE_URL"].rstrip("/")
+          assert base=="https://mdfmqslxlpwjczleyfjn.supabase.co"
+          key=next(settings[k] for k in ("VITE_SUPABASE_PUBLISHABLE_KEY","VITE_SUPABASE_ANON_KEY","SUPABASE_ANON_KEY") if settings.get(k))
+          req=urllib.request.Request(base+"/rest/v1/profiles_public?select=id,display_name,is_admin&display_name=ilike.Castiel",headers={"apikey":key})
+          with urllib.request.urlopen(req,timeout=20) as r: rows=json.load(r)
+          print("PUBLIC_COVER_OWNER_CANDIDATES",json.dumps(rows))
+          assert len(rows)==1 and rows[0].get("is_admin") is True, "Requested administrator profile must be unique and verified"
+          print("PROFILE_COVER_AUDIO_OWNER",rows[0]["id"])
+          PY
