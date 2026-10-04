@@ -128,7 +128,7 @@ jobs:
           notes = '''AfiliShop Android 1.4.24-preview, versionCode 36, com capas MP4 curtas.
 
           Capas JPG, PNG, WebP e GIF existentes continuam disponíveis.
-          Vídeos de até 6 segundos e 8 MB são exportados em H.264, 960x540, 24 fps, com bitrate reduzido.
+          Vídeos de até 6 segundos e 8 MB são exportados em H.264, 960x540, com bitrate reduzido.
           O app remove a faixa de áudio dos arquivos dos outros perfis antes de enviá-los.
           Som automático exclusivo do perfil Castiel confirmado por UUID e permissão administrativa do banco.
           Som somente na primeira visita: histórico por conta no banco; visitantes sem login no aparelho.

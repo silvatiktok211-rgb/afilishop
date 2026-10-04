@@ -1,0 +1,29 @@
+name: Correct profile cover release metadata
+on:
+  push:
+    branches: [feat/android-profile-image-gif-cover]
+    paths: ['.github/workflows/profile-cover-release-metadata.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Correct the published cover encoder description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: android-video-covers-v1.4.24-6e7545b29514
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body > "$RUNNER_TEMP/cover-release-body.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          temp = Path(os.environ['RUNNER_TEMP'])
+          body = json.loads((temp / 'cover-release-body.json').read_text())['body']
+          # EditedMediaItem.setFrameRate does not override an encoded video's intrinsic rate.
+          body = body.replace('H.264, 960x540, 24 fps, com bitrate reduzido.', 'H.264, 960x540, com bitrate reduzido.')
+          (temp / 'cover-release-notes.txt').write_text(body)
+          PY
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/cover-release-notes.txt"
