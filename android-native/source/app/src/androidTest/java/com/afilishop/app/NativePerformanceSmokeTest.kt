@@ -81,8 +81,8 @@ class NativePerformanceSmokeTest {
         rule.waitUntil(15_000) { !vm.uiState.value.isSearching && vm.uiState.value.query == term }
         assertTrue(vm.uiState.value.home.products.isNotEmpty())
         assertTrue(vm.uiState.value.home.products.all { it.title.contains(term, ignoreCase = true) })
-        rule.runOnUiThread { vm.refresh() }
-        rule.waitUntil(30_000) { vm.uiState.value.query.isEmpty() && vm.uiState.value.home.products.size == initial.home.products.size }
+        rule.runOnUiThread { vm.refresh(manualRefresh = true) }
+        rule.waitUntil(30_000) { vm.uiState.value.query.isEmpty() && !vm.uiState.value.isSyncing && vm.uiState.value.home.products.size == initial.home.products.size }
 
         val synchronizedAt = vm.uiState.value.lastSyncedAt
         rule.onNodeWithContentDescription("Vídeos").performClick()
