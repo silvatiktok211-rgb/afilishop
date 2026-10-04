@@ -23,7 +23,7 @@ INSERT INTO public.profile_covers(user_id,object_path,duration_ms,audio_enabled)
 UPDATE public.profile_covers SET duration_ms=8000 WHERE user_id=auth.uid();
 SELECT public.assert_true((SELECT duration_ms=8000 FROM public.profile_covers WHERE user_id=auth.uid()),'Eight-second covers are accepted');
 SELECT public.assert_true((public.profile_cover_video_config(auth.uid())->>'max_duration_ms')::integer=8000,'Authenticated upload contract uses eight seconds');
-DO $ BEGIN
+DO $$ BEGIN
   BEGIN
     UPDATE public.profile_covers SET audio_enabled=true WHERE user_id=auth.uid();
     RAISE EXCEPTION 'Ordinary visitor enabled cover audio';
