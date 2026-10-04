@@ -9,8 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -151,20 +149,35 @@ class SocialUsersSheetUiTest {
 
     @Test
     fun enlargedTextKeepsButtonsBelowNamesAndSelfFollowHidden() {
+        val originalScale = rule.activity.resources.configuration.fontScale
         val user = SocialUser("other", "Nome longo para conferir a fonte ampliada", bio = "Uma biografia longa de teste")
-        rule.setContent {
-            AfiliShopTheme(themeMode = ThemeMode.DARK) {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+        try {
+            // ModalBottomSheet owns an Android window: exercise its real resource configuration,
+            // rather than a density override that only reaches the parent composition.
+            setSystemFontScale(1.8f)
+            rule.waitUntil(15000) { rule.activity.resources.configuration.fontScale >= 1.7f }
+            rule.setContent {
+                AfiliShopTheme(themeMode = ThemeMode.DARK) {
                     SocialUsersPanel(true, "", listOf(user, SocialUser("viewer", "Seu próprio perfil")),
                         "viewer", false, false, null, emptySet(),
                         onDismiss = {}, onTab = {}, onQuery = {}, onRetry = {}, onProfile = {}, onFollow = {})
                 }
             }
+            val profile = rule.onNodeWithTag("social-profile-other").fetchSemanticsNode().boundsInRoot
+            val button = rule.onNodeWithTag("social-follow-other").fetchSemanticsNode().boundsInRoot
+            assertTrue("Large text stacks the button without covering the name: profile=$profile button=$button",
+                button.top >= profile.bottom)
+            rule.onNodeWithTag("social-follow-viewer").assertDoesNotExist()
+        } finally {
+            setSystemFontScale(originalScale)
+            rule.waitUntil(15000) { kotlin.math.abs(rule.activity.resources.configuration.fontScale - originalScale) < 0.01f }
         }
-        val profile = rule.onNodeWithTag("social-profile-other").fetchSemanticsNode().boundsInRoot
-        val button = rule.onNodeWithTag("social-follow-other").fetchSemanticsNode().boundsInRoot
-        assertTrue("Large text stacks the button without covering the name", button.top >= profile.bottom)
-        rule.onNodeWithTag("social-follow-viewer").assertDoesNotExist()
+    }
+
+    private fun setSystemFontScale(scale: Float) {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("settings put system font_scale $scale")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
     }
 
     @Test
