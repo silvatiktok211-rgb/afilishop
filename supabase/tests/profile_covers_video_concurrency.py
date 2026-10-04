@@ -27,5 +27,4 @@ try:
     assert sql(f"SELECT count(*) FROM public.profile_cover_audio_visits WHERE viewer_id='{viewer}'") == "1"
     print("PASS: eight concurrent visits granted audio exactly once")
 finally:
-    sql(f"DELETE FROM public.user_roles WHERE user_id='{owner}'; DELETE FROM public.profiles WHERE id IN ('{owner}','{viewer}');")
-
+    sql(f"DELETE FROM public.user_roles WHERE user_id='{owner}'; DELETE FROM public.profiles WHERE id IN ('{owner}','{viewer}'); DELETE FROM public.profile_cover_object_cleanup WHERE user_id IN ('{owner}','{viewer}');")

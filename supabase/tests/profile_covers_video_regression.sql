@@ -40,9 +40,20 @@ DO $$ BEGIN
 END $$;
 UPDATE public.profile_covers SET object_path=auth.uid()::text||'/90000000-0000-0000-0000-000000000013.gif';
 SELECT public.assert_true((SELECT duration_ms IS NULL AND NOT audio_enabled FROM public.profile_covers WHERE user_id=auth.uid()),'GIF replacement clears video metadata');
+SELECT public.assert_true((SELECT count(*)=1 FROM public.profile_covers WHERE user_id=auth.uid()),'Replacing a cover keeps one current row');
+SELECT public.assert_true((SELECT count(*)=1 FROM public.profile_cover_object_cleanup WHERE user_id=auth.uid() AND object_path LIKE '%.mp4'),'Replaced MP4 is queued for physical Storage API deletion');
+SELECT public.assert_true(NOT EXISTS(SELECT 1 FROM public.profile_cover_object_cleanup q JOIN public.profile_covers c ON c.object_path=q.object_path),'Current cover is never queued for deletion');
+DO $$ BEGIN
+  BEGIN
+    UPDATE public.profile_covers SET object_path=auth.uid()::text||'/90000000-0000-0000-0000-000000000012.mp4',duration_ms=5735 WHERE user_id=auth.uid();
+    RAISE EXCEPTION 'Obsolete media was restored while deletion was pending';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
 
 SELECT set_config('request.jwt.claim.sub','90000000-0000-0000-0000-000000000002',true);
 SELECT public.assert_true(NOT public.profile_cover_audio_allowed(auth.uid()),'Other administrators cannot have audible covers');
+SELECT public.assert_true((SELECT count(*)=0 FROM public.profile_cover_object_cleanup),'Other users cannot read deletion jobs');
+DELETE FROM public.profile_cover_object_cleanup;
 DO $$ BEGIN
   BEGIN
     INSERT INTO public.profile_covers(user_id,object_path,duration_ms,audio_enabled)
@@ -63,6 +74,6 @@ SELECT public.assert_true((SELECT count(*)=2 FROM public.profile_covers),'Public
 SELECT public.assert_true(NOT has_function_privilege('anon','public.claim_profile_cover_audio(uuid)','EXECUTE'),'Anonymous callers cannot write account visit history');
 RESET ROLE;
 SELECT public.assert_true((SELECT count(*)=2 FROM public.profile_cover_audio_visits),'Only two authenticated first visits were recorded');
+SELECT public.assert_true((SELECT count(*)=1 FROM public.profile_cover_object_cleanup),'Foreign deletion did not remove an owners cleanup job');
 SELECT public.assert_true((SELECT allowed_mime_types @> ARRAY['video/mp4'] AND file_size_limit=8388608 FROM storage.buckets WHERE id='profile-covers'),'MP4 uses the existing 8 MB cover bucket');
 ROLLBACK;
-

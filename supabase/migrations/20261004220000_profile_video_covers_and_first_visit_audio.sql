@@ -26,9 +26,27 @@ $$;
 REVOKE ALL ON FUNCTION public.profile_cover_audio_allowed(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.profile_cover_audio_allowed(uuid) TO anon, authenticated;
 
+-- This is a deletion outbox, not cover history. Only obsolete objects are queued.
+CREATE TABLE IF NOT EXISTS public.profile_cover_object_cleanup (
+  object_path text PRIMARY KEY,
+  user_id uuid NOT NULL,
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT profile_cover_cleanup_owned_path CHECK(split_part(object_path,'/',1) = user_id::text)
+);
+ALTER TABLE public.profile_cover_object_cleanup ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.profile_cover_object_cleanup FROM PUBLIC, anon, authenticated;
+GRANT SELECT, DELETE ON public.profile_cover_object_cleanup TO authenticated;
+GRANT ALL ON public.profile_cover_object_cleanup TO service_role;
+DROP POLICY IF EXISTS profile_cover_cleanup_owner ON public.profile_cover_object_cleanup;
+CREATE POLICY profile_cover_cleanup_owner ON public.profile_cover_object_cleanup
+FOR ALL TO authenticated USING(user_id = auth.uid()) WITH CHECK(user_id = auth.uid());
+
 CREATE OR REPLACE FUNCTION public.enforce_profile_cover_video()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  IF EXISTS(SELECT 1 FROM public.profile_cover_object_cleanup WHERE object_path = NEW.object_path) THEN
+    RAISE EXCEPTION 'An obsolete cover object cannot be made current again' USING ERRCODE = '23514';
+  END IF;
   IF NEW.object_path NOT LIKE '%.mp4' THEN
     NEW.duration_ms := NULL;
     NEW.audio_enabled := false;
@@ -43,6 +61,22 @@ REVOKE ALL ON FUNCTION public.enforce_profile_cover_video() FROM PUBLIC, anon, a
 DROP TRIGGER IF EXISTS profile_cover_video_guard ON public.profile_covers;
 CREATE TRIGGER profile_cover_video_guard BEFORE INSERT OR UPDATE ON public.profile_covers
 FOR EACH ROW EXECUTE FUNCTION public.enforce_profile_cover_video();
+
+CREATE OR REPLACE FUNCTION public.queue_replaced_profile_cover()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF TG_OP = 'DELETE' OR OLD.object_path IS DISTINCT FROM NEW.object_path THEN
+    INSERT INTO public.profile_cover_object_cleanup(object_path,user_id)
+      VALUES(OLD.object_path,OLD.user_id) ON CONFLICT(object_path) DO NOTHING;
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.queue_replaced_profile_cover() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS profile_cover_replacement_cleanup ON public.profile_covers;
+CREATE TRIGGER profile_cover_replacement_cleanup AFTER UPDATE OR DELETE ON public.profile_covers
+FOR EACH ROW EXECUTE FUNCTION public.queue_replaced_profile_cover();
 
 UPDATE storage.buckets SET
   file_size_limit = 8388608,
@@ -92,4 +126,3 @@ REVOKE ALL ON FUNCTION public.claim_profile_cover_audio(uuid) FROM PUBLIC, anon,
 GRANT EXECUTE ON FUNCTION public.claim_profile_cover_audio(uuid) TO authenticated;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
-

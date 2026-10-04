@@ -1108,6 +1108,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadSocialProfile(userId: String) {
+        if (_uiState.value.user?.id == userId) viewModelScope.launch(Dispatchers.IO) {
+            repository.flushProfileCoverCleanup(userId)
+        }
         if (userId.isBlank()) return
         val current = _uiState.value
         val viewerId = current.user?.id

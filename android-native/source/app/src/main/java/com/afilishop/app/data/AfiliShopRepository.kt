@@ -271,6 +271,9 @@ private data class ProfileCoverVideoConfig(
     @SerialName("audio_enabled") val audioEnabled: Boolean = false,
 )
 
+@Serializable
+private data class ProfileCoverCleanupRow(@SerialName("object_path") val objectPath: String)
+
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
@@ -1555,13 +1558,52 @@ class AfiliShopRepository(context: Context) {
 
     private suspend fun loadProfileCoverPath(userId: String): String? = loadProfileCoverRow(userId)?.objectPath
 
+    /** The database queues the exact replaced object atomically, including replacements on another device. */
+    suspend fun flushProfileCoverCleanup(userId: String, legacyOldPath: String? = null) {
+        if (session?.user?.id != userId) return
+        try {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                val pending = getTable<ProfileCoverCleanupRow>("profile_cover_object_cleanup", mapOf(
+                    "select" to "object_path", "user_id" to "eq.$userId", "limit" to "3", "order" to "queued_at.asc",
+                ))
+                if (pending.isEmpty()) return@withTimeout
+                val current = loadProfileCoverPath(userId)
+                for (item in pending) {
+                    if (session?.user?.id != userId) return@withTimeout
+                    if (!validProfileCoverPath(userId, item.objectPath) || item.objectPath == current) continue
+                    if (deleteStorageObject("profile-covers", item.objectPath)) {
+                        val acknowledged = client.delete("$supabaseUrl/rest/v1/profile_cover_object_cleanup") {
+                            header("apikey", anonKey)
+                            session?.accessToken?.let { bearerAuth(it) }
+                            url.parameters.append("user_id", "eq.$userId")
+                            url.parameters.append("object_path", "eq.${item.objectPath}")
+                        }
+                        requireBackendSuccess(acknowledged, "limpeza da capa antiga")
+                    }
+                }
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            // Retain the database job for the next own-profile visit.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Images/GIFs still work before the new additive migration is applied.
+            if (legacyOldPath != null && session?.user?.id == userId && validProfileCoverPath(userId, legacyOldPath)) {
+                try {
+                    if (legacyOldPath != loadProfileCoverPath(userId)) deleteStorageObject("profile-covers", legacyOldPath)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { }
+            }
+        }
+    }
+
     suspend fun claimProfileCoverAudio(ownerId: String): Boolean {
         if (ownerId != PROFILE_COVER_AUDIO_OWNER) return false
         val viewerId = session?.user?.id
         if (viewerId == ownerId) return false
         if (viewerId == null) return ProfileCoverAudioVisits(appContext).claimAnonymous(ownerId)
         return try {
-            withTimeout(4_000L) {
+            kotlinx.coroutines.withTimeout(4_000L) {
                 socialRpc<Boolean>("claim_profile_cover_audio", JsonObject(mapOf("_profile_id" to JsonPrimitive(ownerId))))
             }
         } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
@@ -1625,9 +1667,7 @@ class AfiliShopRepository(context: Context) {
             if (response.status.value !in 200..299) saveOutcomeUnknown = false
             requireBackendSuccess(response, "capa de perfil")
             saved = true
-            if (oldPath != null && oldPath != path) {
-                runCatching { deleteStorageObject("profile-covers", oldPath) }
-            }
+            flushProfileCoverCleanup(userId, oldPath)
             ProfileCoverState(uploadedUrl, prepared?.hasAudio == true)
         } finally {
             staged.delete()
@@ -1647,7 +1687,7 @@ class AfiliShopRepository(context: Context) {
             url.parameters.append("user_id", "eq.$userId")
         }
         requireBackendSuccess(response, "capa de perfil")
-        if (oldPath != null) runCatching { deleteStorageObject("profile-covers", oldPath) }
+        flushProfileCoverCleanup(userId, oldPath)
     }
 
     suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
@@ -2533,6 +2573,11 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
         if (!configured || bucket.isBlank() || path.isBlank()) return false
+
+        if (bucket == "profile-covers") {
+            val activeSession = session ?: return false
+            return deleteProfileCoverObject(client, supabaseUrl, anonKey, activeSession.accessToken, activeSession.user.id, path)
+        }
 
         val extension = path.substringAfterLast('.', "").lowercase()
         val isR2Video = bucket == "videos" &&

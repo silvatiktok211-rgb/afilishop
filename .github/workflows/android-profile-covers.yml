@@ -132,6 +132,7 @@ jobs:
           O app remove a faixa de áudio dos arquivos dos outros perfis antes de enviá-los.
           Som automático exclusivo do perfil Castiel confirmado por UUID e permissão administrativa do banco.
           Som somente na primeira visita: histórico por conta no banco; visitantes sem login no aparelho.
+          Trocar a capa substitui a única referência do perfil e remove o arquivo anterior do Storage; falhas de limpeza ficam pendentes para nova tentativa.
           O vídeo continua em loop silencioso depois da primeira passagem; pausa fora da tela e em segundo plano.
           Mantém as otimizações, perfil, fonte TikTok Sans, conversa e seguidores anteriores.
           Mesma assinatura de preview e backend compartilhado da Lovable.
@@ -297,4 +298,3 @@ jobs:
             adb uninstall com.afilishop.app.debug
             adb install --no-streaming "$RUNNER_TEMP/apk-install/current.apk"
             echo VIDEO_COVER_PREVIEW_INSTALL_AND_UPDATE_PASS
-
