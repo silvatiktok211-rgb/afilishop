@@ -126,6 +126,7 @@ jobs:
           Seguidores/Seguindo agora usam painel grafite, busca arredondada, destaque laranja e botões uniformes.
           Fotos, molduras, verificação real, relacionamentos, busca e paginação existentes são preservados.
           Capturas do componente nativo e testes de interface Android são produzidos pelo job capture-sheet.
+          As capturas usam perfis públicos reais e relacionamentos simulados somente nos testes.
           Este ajuste de layout não exige uma nova migration.
           A configuração de capas no banco compartilhado foi concluída pela Lovable, conforme informado pelo usuário.
           APK verificado e compilado. Testes Android e lint executados pelo workflow de regressão.
@@ -172,7 +173,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Prepare a read-only public-user snapshot for native capture
+      - name: Prepare public profiles and test-only relationship states for native capture
         run: python3 android-native/scripts/prepare-social-ui-capture.py
       - name: Compile Android UI tests for the emulator
         working-directory: android-native/source

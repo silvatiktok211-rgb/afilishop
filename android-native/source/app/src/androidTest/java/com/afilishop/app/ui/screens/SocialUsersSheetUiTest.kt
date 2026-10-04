@@ -35,18 +35,20 @@ import org.junit.Test
 @Serializable
 private data class PublicSocialSnapshot(
     val ownerId: String, val followers: List<SocialUser>, val following: List<SocialUser>,
+    val relationshipStatesAreTestFixtures: Boolean,
 )
 
 class SocialUsersSheetUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun captureActualPanelWithPublicProfilesAndCheckTabsSearchAndNavigation() {
+    fun capturePanelWithPublicProfilesAndTestRelationships() {
         val testContext = InstrumentationRegistry.getInstrumentation().context
         val snapshot = Json { ignoreUnknownKeys = true }.decodeFromString<PublicSocialSnapshot>(
             testContext.assets.open("public_social_snapshot.json").bufferedReader().use { it.readText() },
         )
         assertTrue("The screenshot uses users read from the existing public backend", snapshot.followers.isNotEmpty())
+        assertTrue("Capture relationships are explicitly test-only", snapshot.relationshipStatesAreTestFixtures)
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking {
             (snapshot.followers + snapshot.following).distinctBy { it.id }.take(18).map { user ->

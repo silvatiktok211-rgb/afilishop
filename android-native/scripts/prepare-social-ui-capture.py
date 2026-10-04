@@ -1,8 +1,7 @@
-"""Read public social/profile APIs for native UI capture; never writes backend data."""
+"""Read public profiles for Android capture; relationships are UI-test fixtures only."""
 import json
 from pathlib import Path
 import urllib.request
-import urllib.parse
 
 settings = {}
 for line in Path(".env").read_text().splitlines():
@@ -23,44 +22,31 @@ def request(path, body=None):
         assert response.status == 200
         return json.load(response)
 
-def page(owner, followers, query="", offset=0):
-    return request("rpc/social_users_get", {
-        "_user_id": owner, "_followers": followers, "_query": query, "_offset": offset,
-    })
-
-profiles = request("profiles_public?select=id,display_name&limit=30&order=display_name.asc.nullslast")
-best = None
-for profile in profiles:
-    users = page(profile["id"], True)
-    if users and (best is None or len(users) > len(best[1])):
-        best = (profile, users)
-    if len(users) >= 8:
-        break
-assert best is not None, "No public follower list available for a real-data screenshot"
-owner, followers = best
-following = []
-for offset in range(0, 300, 30):
-    batch = page(owner["id"], False, offset=offset)
-    following.extend(batch)
-    if len(batch) < 30:
-        break
-else:
-    raise AssertionError("The public following list exceeded the capture limit")
-followed = {user["id"] for user in following}
-follower_ids = {user["id"] for user in followers}
-for user in followers + following:
-    # Render the owner's publicly visible graph, rather than an invented relationship.
-    user["following"] = user["id"] in followed
-    user["mutual"] = user["id"] in followed and user["id"] in follower_ids
-named = next(user for user in followers if user.get("display_name"))
-query = named["display_name"][:5]
-filtered = page(owner["id"], True, query=query)
-assert filtered and all(query.lower() in user.get("display_name", "").lower() for user in filtered)
-if len(followers) == 30:
-    page(owner["id"], True, offset=30)
+profiles = request("profiles_public?select=id,display_name,avatar_url,bio,verification_type&limit=30&order=display_name.asc.nullslast")
+named = [row for row in profiles if row.get("display_name")]
+assert len(named) >= 3, "No public profiles available for the Android capture"
+owner = named[-1]
+users = sorted(named[:-1], key=lambda row: not bool(row.get("avatar_url")))[:14]
+# These values exist only in androidTest assets. They never enter the production APK
+# and do not claim to describe private relationships in the public database.
+for index, user in enumerate(users):
+    user["following"] = index % 2 == 0
+    user["mutual"] = user["following"] and index % 3 == 0
+following = [row for row in users if row["following"]]
+# Probe the unchanged RPC using only the permitted anonymous role. An empty result
+# is expected when public access does not include the relationship graph.
+for followers in (True, False):
+    for query, offset in (("", 0), (users[0]["display_name"][:5], 0), ("", 30)):
+        result = request("rpc/social_users_get", {
+            "_user_id": owner["id"], "_followers": followers, "_query": query, "_offset": offset,
+        })
+        assert isinstance(result, list)
 target = Path("android-native/source/app/src/androidTest/assets/public_social_snapshot.json")
 target.parent.mkdir(parents=True, exist_ok=True)
-target.write_text(json.dumps({"ownerId": owner["id"], "followers": followers, "following": following},
-    ensure_ascii=False), encoding="utf-8")
-print("PASS: public existing-backend users, both tabs, search and pagination; no writes")
-print("CAPTURE_PUBLIC_USERS", len(followers), len(following))
+target.write_text(json.dumps({
+    "ownerId": owner["id"], "followers": users, "following": following,
+    "relationshipStatesAreTestFixtures": True,
+    "source": "Existing public profiles; relationships are UI-test fixtures, no database writes",
+}, ensure_ascii=False), encoding="utf-8")
+print("PASS: existing public profiles and read-only RPC probes; no writes or permission changes")
+print("CAPTURE_PUBLIC_PROFILES", len(users), "RELATIONSHIPS_ARE_TEST_FIXTURES")
