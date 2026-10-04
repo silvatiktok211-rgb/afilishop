@@ -279,6 +279,59 @@ class AfiliShopRepository(context: Context) {
         response.body<AuthSession>().also { session = it; sessionStore.write(it) }
     }
 
+    /** Uma resposta compartilhada evita que Home e Vídeos repitam consultas na abertura. */
+    suspend fun loadHomeAndVideos(): Pair<HomePayload, List<SocialVideo>> {
+        val appUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        if (appUrl.isNotBlank()) {
+            val snapshot = runCatching {
+                val response = client.get("$appUrl/api/mobile/bootstrap") {
+                    timeout { requestTimeoutMillis = 12_000 }
+                }
+                if (response.status.value !in 200..299) error("Conteúdo indisponível.")
+                response.body<BundledContentSnapshot>()
+            }.getOrNull()
+
+            if (snapshot != null && (
+                    snapshot.products.isNotEmpty() ||
+                        snapshot.premiumProducts.isNotEmpty() ||
+                        snapshot.categories.isNotEmpty() ||
+                        snapshot.videos.isNotEmpty()
+                )
+            ) {
+                val profilesById = snapshot.profiles.associateBy(Profile::id)
+                val products = snapshot.products.sortedWith(
+                    compareByDescending<Product> { it.priorityTier ?: 0 }
+                        .thenByDescending { it.createdAt.orEmpty() },
+                )
+                val productsById = products.associateBy(Product::id)
+                val premium = snapshot.premiumProducts.map { row ->
+                    row.toProduct().copy(sellerProfile = row.userId?.let(profilesById::get))
+                }
+                val videos = snapshot.videos.map { video ->
+                    video.copy(
+                        profile = video.userId?.let(profilesById::get),
+                        product = video.productId?.let(productsById::get),
+                    )
+                }
+                return HomePayload(
+                    products = products,
+                    categories = snapshot.categories,
+                    banners = snapshot.banners,
+                    premiumProducts = premium.ifEmpty {
+                        products.filter { (it.priorityTier ?: 0) > 0 }.take(16)
+                    },
+                    presentation = parsePresentation(snapshot.siteSettings, snapshot.contentSettings),
+                ) to videos
+            }
+        }
+
+        return coroutineScope {
+            val home = async { loadHome() }
+            val videos = async { loadVideos() }
+            home.await() to videos.await()
+        }
+    }
+
     suspend fun loadHome(): HomePayload {
         if (!configured) return bundledHome()
         return coroutineScope {

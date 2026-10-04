@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.RefreshPolicy
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -118,8 +119,14 @@ data class AfiliShopUiState(
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
+    private val homeRefreshMutex = Mutex()
     private var mediaUploadJob: Job? = null
     private var socialProfileLoadJob: Job? = null
+    private var searchJob: Job? = null
+    private var accountLoadJob: Job? = null
+    private var refreshJob: Job? = null
+    private val homeRefreshPolicy = RefreshPolicy(HOME_REFRESH_TTL_MS, SystemClock::elapsedRealtime)
+    private val accountRefreshPolicy = RefreshPolicy(ACCOUNT_REFRESH_TTL_MS, SystemClock::elapsedRealtime)
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
@@ -159,6 +166,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         refresh(
             showLoading = !hasStartupContent,
             startupRefresh = !hasStartupContent,
+            force = false,
         )
 
         // Com cache, a abertura continua rápida. Na primeira abertura sem cache,
@@ -276,8 +284,24 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refresh(
         showLoading: Boolean = true,
         startupRefresh: Boolean = false,
+        force: Boolean = true,
     ) {
-        viewModelScope.launch {
+        val current = _uiState.value
+        val hasContent = current.home.products.isNotEmpty() ||
+            current.home.premiumProducts.isNotEmpty() ||
+            current.home.categories.isNotEmpty() ||
+            current.home.banners.isNotEmpty() ||
+            current.videos.isNotEmpty()
+        if (!homeRefreshPolicy.shouldRefresh(hasContent, force)) {
+            if (startupRefresh) {
+                startupContentComplete = true
+                finishStartupIfReady()
+            }
+            return
+        }
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            if (!homeRefreshMutex.tryLock()) return@launch
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, error = null) }
             } else {
@@ -285,16 +309,19 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             }
 
             try {
-                val (home, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHome() }
-                    val videosRequest = async { repository.loadVideos() }
-                    homeRequest.await() to videosRequest.await()
-                }
-                _uiState.update {
-                    it.copy(
+                val (home, videos) = repository.loadHomeAndVideos()
+                val receivedContent = home.products.isNotEmpty() ||
+                    home.premiumProducts.isNotEmpty() ||
+                    home.categories.isNotEmpty() ||
+                    home.banners.isNotEmpty() ||
+                    videos.isNotEmpty()
+                if (receivedContent) homeRefreshPolicy.markSuccess()
+                _uiState.update { state ->
+                    state.copy(
                         isLoading = false,
-                        home = home,
-                        videos = videos,
+                        home = if (receivedContent || state.home == HomePayload()) home else state.home,
+                        videos = if (videos.isNotEmpty() || state.videos.isEmpty()) videos else state.videos,
+                        error = if (receivedContent) null else "Não foi possível atualizar agora. Mostrando o conteúdo disponível.",
                     )
                 }
             } finally {
@@ -306,6 +333,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 if (_uiState.value.isLoading) {
                     _uiState.update { it.copy(isLoading = false) }
                 }
+                homeRefreshMutex.unlock()
             }
         }
     }
@@ -325,11 +353,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     _uiState.update { it.copy(user = synchronizedSession.user) }
                 }
 
-                val (home, videos) = coroutineScope {
-                    val homeRequest = async { repository.loadHome() }
-                    val videosRequest = async { repository.loadVideos() }
-                    homeRequest.await() to videosRequest.await()
-                }
+                val (home, videos) = repository.loadHomeAndVideos()
 
                 _uiState.update { current ->
                     val hasHomeData =
@@ -354,6 +378,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         lastSyncedAt = Instant.now().toString(),
                     )
                 }
+                homeRefreshPolicy.markSuccess()
 
                 if (_uiState.value.user != null) loadAccountData()
             } finally {
@@ -376,10 +401,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun search(query: String) {
         _uiState.update { it.copy(query = query) }
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(250)
             _uiState.update { it.copy(isSearching = true) }
-            val results = repository.searchProducts(query)
-            _uiState.update { it.copy(isSearching = false, home = it.home.copy(products = results)) }
+            try {
+                val results = repository.searchProducts(query)
+                _uiState.update { it.copy(home = it.home.copy(products = results)) }
+            } finally {
+                _uiState.update { it.copy(isSearching = false) }
+            }
         }
     }
 
@@ -1147,11 +1178,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
-    fun loadAccountData() {
+    fun loadAccountData(force: Boolean = false) {
         val userId = _uiState.value.user?.id ?: return
+        val hasAccountData = _uiState.value.profile != null ||
+            _uiState.value.notifications.isNotEmpty() ||
+            _uiState.value.subscription != null
+        if (!accountRefreshPolicy.shouldRefresh(hasAccountData, force)) return
+        if (accountLoadJob?.isActive == true) return
         val snapshot = videoInteractions.snapshot(userId)
         _uiState.update { it.copy(isSavedVideosLoading = true) }
-        viewModelScope.launch {
+        accountLoadJob = viewModelScope.launch {
             val account = coroutineScope {
                 val notifications = async { repository.loadNotifications(userId) }
                 val notificationPreferences = async {
@@ -1219,6 +1255,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     )
                 }
             }
+            accountRefreshPolicy.markSuccess()
         }
     }
 
@@ -1227,6 +1264,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             _uiState.update { it.copy(notifications = repository.loadNotifications(userId)) }
         }
+    }
+
+    private companion object {
+        const val HOME_REFRESH_TTL_MS = 60_000L
+        const val ACCOUNT_REFRESH_TTL_MS = 45_000L
     }
 
     fun updateNotificationPreferences(allowPromo: Boolean, allowPriceAlerts: Boolean) {
