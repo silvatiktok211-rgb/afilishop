@@ -217,6 +217,19 @@ fun ProfileScreen(
             }
         }
     }
+    fun unfollowProfile() {
+        val target = publicUserId ?: return
+        if (state.user == null || isOwn) return
+        conversationScope.launch {
+            try {
+                viewModel.setSocialFollowing(target, false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                coverSnackbar.showSnackbar("Não foi possível deixar de seguir.")
+            }
+        }
+    }
     val hasCoverHeader = isOwn || !profile?.coverUrl.isNullOrBlank()
     val coverHeight = when {
         !hasCoverHeader -> 64.dp
@@ -373,7 +386,7 @@ fun ProfileScreen(
                                     onChooseCover = ::chooseCover,
                                     coverSaving = state.isProfileCoverSaving,
                                     onUnfollow = if (!isOwn && state.user != null && state.isFollowingPublicProfile && publicUserId != null) {
-                                        { viewModel.toggleFollow(publicUserId) }
+                                        { unfollowProfile() }
                                     } else null,
                                     onCommercialAccount = onCommercialAccount,
                                     onWallet = onWallet,
