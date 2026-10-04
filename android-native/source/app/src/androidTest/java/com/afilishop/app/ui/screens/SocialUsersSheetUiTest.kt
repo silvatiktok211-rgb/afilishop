@@ -20,7 +20,6 @@ import com.afilishop.app.model.SocialUser
 import com.afilishop.app.ui.components.ProfileFrameProvider
 import com.afilishop.app.ui.theme.AfiliShopTheme
 import com.afilishop.app.ui.theme.ThemeMode
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -201,6 +200,22 @@ class SocialUsersSheetUiTest {
     private fun capture(name: String) {
         val bitmap = rule.onNodeWithTag("social-users-sheet").captureToImage().asAndroidBitmap()
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        File(appContext.filesDir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Gradle removes the test app after instrumentation. Keep native pixels in shared
+        // emulator storage so adb pull can retrieve them after that cleanup.
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_PICTURES + "/AfiliShopCapture/")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = appContext.contentResolver
+        val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        checkNotNull(resolver.openOutputStream(uri)).use {
+            assertTrue("Native PNG compression must succeed", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        values.clear()
+        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
     }
 }

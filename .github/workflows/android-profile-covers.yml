@@ -208,8 +208,8 @@ jobs:
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
             ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
-            adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguidores.png > "$RUNNER_TEMP/AfiliShop-Seguidores.png"
-            adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguindo.png > "$RUNNER_TEMP/AfiliShop-Seguindo.png"
+            adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
+            adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
       - name: Publish the native captures without Actions artifact storage
         env:
           GH_TOKEN: ${{ github.token }}
