@@ -1,4 +1,4 @@
-name: AfiliShop followers, conversation and profile preview
+name: AfiliShop performance 1.4.24 preview
 
 on:
   push:
@@ -41,7 +41,16 @@ jobs:
         working-directory: android-native/source
         run: |
           chmod +x gradlew
-          ./gradlew assemblePreview --build-cache --stacktrace
+          ./gradlew testPreviewUnitTest lintPreview assemblePreview --build-cache --stacktrace
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          suites = [ET.parse(p).getroot() for p in Path('app/build/test-results/testPreviewUnitTest').glob('TEST-*.xml')]
+          assert suites, 'No Android unit test reports'
+          totals = {k: sum(int(s.get(k, '0')) for s in suites) for k in ('tests', 'failures', 'errors', 'skipped')}
+          assert totals['failures'] == totals['errors'] == 0, totals
+          print('ANDROID_PREVIEW_UNIT_TESTS', totals)
+          PY
       - name: Verify package, modifications and stable signature
         run: |
           set -euo pipefail
@@ -103,8 +112,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-followers-layout-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Seguidores-Preview.apk"
+          tag="android-performance-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Desempenho-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
@@ -112,26 +121,20 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24 com o painel de seguidores atualizado, a nova conversa e o perfil com TikTok Sans.
+          notes = '''AfiliShop Android 1.4.24-preview com as otimizações recentes da Lovable adaptadas à branch nativa atual.
 
-          Pacote de teste com.afilishop.app.debug, assinado com a chave estável de preview existente.
-          Inclui todos os recursos da versão social anterior, mais prévia, troca e remoção de capa.
-          GIFs são preservados e exibidos com animação.
-
-          Seta de voltar e menu sobre a capa, sem o @ repetido no topo.
-          Nome, indicadores e textos mais compactos, com a fonte TikTok Sans incluída no APK.
-          Conversa com tema claro/escuro, balões cinza compactos, datas sem caixas e horários discretos.
-          Cabeçalho preserva nome, selo, status online/último acesso, perfil e todas as opções.
-          Galeria e câmera ficam no botão +; emojis, áudio, envio, curtidas e edição continuam acessíveis.
-          Toque ou mantenha a mensagem pressionada para curtir ou editar; curtidas com zero ficam ocultas.
-          Campo de texto cresce até cinco linhas e acompanha o teclado sem duplicar insets.
-          Seguidores/Seguindo agora usam painel grafite, busca arredondada, destaque laranja e botões uniformes.
-          Fotos, molduras, verificação real, relacionamentos, busca e paginação existentes são preservados.
-          Capturas do componente nativo e testes de interface Android são produzidos pelo job capture-sheet.
-          As capturas usam perfis públicos reais e relacionamentos simulados somente nos testes.
-          Este ajuste de layout não exige uma nova migration.
-          A configuração de capas no banco compartilhado foi concluída pela Lovable, conforme informado pelo usuário.
-          APK verificado e compilado. Testes Android e lint executados pelo workflow de regressão.
+          Home e vídeos compartilham a operação de atualização contra o mesmo Supabase; Home é entregue antes de esperar pelo feed.
+          Conteúdo já disponível permanece na tela durante atualização em segundo plano e falhas de rede.
+          Intervalos de atualização: Home 60 segundos e conta 45 segundos, com atualização forçada nas ações existentes.
+          Pesquisas antigas são canceladas e protegidas por revisão; limpar a busca restaura o catálogo.
+          Home em cache libera a abertura sem depender da rede; não há uma segunda consulta forçada logo após abrir.
+          Layout, imagens, cores, fontes, login, sessão, banco e URLs de backend existentes foram preservados.
+          Mantém perfil com capas/GIF, conversa e seguidores compactos.
+          Pacote de teste com.afilishop.app.debug, com a mesma chave estável de preview anterior.
+          Testes unitários da variante preview e lint precisam passar antes da publicação.
+          Testes nativos adicionais verificam Home, busca, troca de abas, perfil público, acesso ao login e cache sem rede.
+          Login autenticado e notificações privadas exigem uma sessão real e não são simulados como validação ponta a ponta.
+          Nenhuma nova migration é necessária.
           '''
           (Path(os.environ['RUNNER_TEMP']) / 'social-release-notes.md').write_text(
               notes + '\nCommit: ' + os.environ['GITHUB_SHA'] + '\n', encoding='utf-8')
@@ -142,11 +145,11 @@ jobs:
           else
             gh release create "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — seguidores, conversa e perfil' \
+              --title 'AfiliShop 1.4.24 — otimizações de desempenho' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Seguidores-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Desempenho-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -207,7 +210,7 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
       - name: Publish the native captures without Actions artifact storage
@@ -232,7 +235,7 @@ jobs:
               ]))
               print("NATIVE_CAPTURE_BLOB", name, result["sha"])
           PY
-          tag="android-followers-layout-v1.4.24-${GITHUB_SHA:0:12}"
+          tag="android-performance-v1.4.24-${GITHUB_SHA:0:12}"
           for attempt in {1..12}; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
             sleep 5

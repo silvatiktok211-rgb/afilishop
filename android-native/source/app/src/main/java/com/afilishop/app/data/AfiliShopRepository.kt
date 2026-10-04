@@ -670,6 +670,29 @@ class AfiliShopRepository(context: Context) {
         return raw.take(180).ifBlank { error::class.java.simpleName.ifBlank { "erro de rede" } }
     }
 
+    /**
+     * Home and videos share a refresh operation against the existing Supabase.
+     * Deliver Home first; a slow feed must not delay the first usable screen.
+     */
+    suspend fun loadHomeAndVideos(
+        forceRefresh: Boolean = false,
+        onHomeLoaded: suspend (HomeLoadResult) -> Unit = {},
+    ): Pair<HomeLoadResult, PublicRefreshResult<List<SocialVideo>>> = loadPublicScreens(
+        loadHome = { kotlinx.coroutines.withTimeout(20_000L) { loadHomeResult(forceRefresh) } },
+        loadVideos = {
+            try {
+                kotlinx.coroutines.withTimeout(20_000L) { loadVideosResult(forceRefresh) }
+            } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
+                PublicRefreshResult(loadCachedPublicVideos(), true, false, true, cancelled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PublicRefreshResult(loadCachedPublicVideos(), true, false, true, error)
+            }
+        },
+        onHomeLoaded = onHomeLoaded,
+    )
+
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
             val local = loadCachedPublicHome(bundledHome())
@@ -836,6 +859,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "priority_tier.desc,created_at.desc",
             ))
         }.getOrElse {
+            if (it is CancellationException) throw it
             if (cached.hasStoredValue) cached.value.filter { it.categoryId == categoryId } else emptyList()
         }.ifEmpty {
             bundledContent.products.filter { it.categoryId == categoryId }
@@ -867,6 +891,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
             ), pageSize = 100)
         }.getOrElse {
+            if (it is CancellationException) throw it
             if (cached.hasStoredValue) {
                 cached.value.filter { it.title.contains(normalizedQuery, ignoreCase = true) }
             } else {
@@ -2932,3 +2957,4 @@ class AfiliShopRepository(context: Context) {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
+
