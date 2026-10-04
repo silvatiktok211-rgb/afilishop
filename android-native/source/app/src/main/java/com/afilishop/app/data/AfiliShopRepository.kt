@@ -1542,7 +1542,7 @@ class AfiliShopRepository(context: Context) {
         }
         return profile.copy(
             coverUrl = cover?.objectPath?.let(::profileCoverUrl),
-            coverAudioEnabled = profileCoverAudioAllowed(userId, cover?.audioEnabled == true),
+            coverAudioEnabled = profileCoverAudioAllowed(userId, profile.isAdmin && cover?.audioEnabled == true),
         )
     }
 
