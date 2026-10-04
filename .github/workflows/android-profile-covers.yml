@@ -1,4 +1,4 @@
-name: AfiliShop profile image and GIF cover preview
+name: AfiliShop redesigned profile preview
 
 on:
   push:
@@ -77,6 +77,9 @@ jobs:
               dex = b''.join(apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
               for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity', 'profile_covers', 'profile-covers'):
                   assert contract.encode() in dex, contract
+              for weight in ('regular', 'medium', 'semibold', 'bold'):
+                  assert f'res/font/tiktok_sans_{weight}.ttf' in apk.namelist()
+              assert 'assets/licenses/tiktok_sans_ofl.txt' in apk.namelist()
               abis = {n.split('/')[1] for n in apk.namelist() if n.startswith('lib/') and n.count('/') >= 2}
               assert abis == {'arm64-v8a', 'armeabi-v7a'}, abis
           print('PASS: modified Android 1.4.24 preview, ARM/ARM64, intact APK and existing stable certificate')
@@ -87,8 +90,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-profile-covers-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Capas-Preview.apk"
+          tag="android-profile-layout-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Perfil-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
@@ -96,14 +99,16 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24 com capa de perfil por imagem ou GIF.
+          notes = '''AfiliShop Android 1.4.24 com o novo layout de perfil e TikTok Sans.
 
           Pacote de teste com.afilishop.app.debug, assinado com a chave estável de preview existente.
           Inclui todos os recursos da versão social anterior, mais prévia, troca e remoção de capa.
           GIFs são preservados e exibidos com animação.
 
-          A nova migration 20261003223000_profile_image_and_gif_covers.sql precisa ser aplicada pela Lovable
-          no mesmo backend existente para salvar as capas. As três migrations anteriores já foram aplicadas.
+          Seta de voltar e menu sobre a capa, sem o @ repetido no topo.
+          Nome, indicadores e textos mais compactos, com a fonte TikTok Sans incluída no APK.
+          Este ajuste de layout não exige uma nova migration.
+          A configuração de capas no banco compartilhado foi concluída pela Lovable, conforme informado pelo usuário.
           APK verificado; compilação, testes Android e lint executados neste build.
           '''
           (Path(os.environ['RUNNER_TEMP']) / 'social-release-notes.md').write_text(
@@ -115,11 +120,11 @@ jobs:
           else
             gh release create "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — capas de perfil com imagem e GIF' \
+              --title 'AfiliShop 1.4.24 — novo perfil com TikTok Sans' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Capas-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Perfil-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -132,3 +137,4 @@ jobs:
           echo "SIGNED_APK_URL=$signed_url"
           printf '[Baixar APK](https://github.com/%s/releases/download/%s/%s)\n' \
             "$GITHUB_REPOSITORY" "$tag" "$asset" >> "$GITHUB_STEP_SUMMARY"
+

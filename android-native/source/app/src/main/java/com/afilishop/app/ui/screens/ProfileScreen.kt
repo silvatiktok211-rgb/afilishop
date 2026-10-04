@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,8 +66,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -97,6 +96,7 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.util.sharePlainText
+import com.afilishop.app.ui.theme.profileTypography
 import java.text.Normalizer
 import java.text.NumberFormat
 import java.util.Locale
@@ -141,7 +141,9 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val configuration = LocalConfiguration.current
+    val screenWidthDp = configuration.screenWidthDp
+    val stackMetrics = screenWidthDp < 340 || configuration.fontScale > 1.3f
     val compactPhone = screenWidthDp <= 360
     val wideScreen = screenWidthDp >= 600
     val avatarSize = when {
@@ -169,7 +171,7 @@ fun ProfileScreen(
         mutableStateOf(profile?.bio.orEmpty())
     }
     var selectedTab by rememberSaveable(profileUserId) { mutableStateOf(ProfileTab.VIDEOS) }
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable(profileUserId) { mutableStateOf(false) }
     var showFrames by rememberSaveable(profileUserId) { mutableStateOf(false) }
     var socialList by rememberSaveable(profileUserId) { mutableStateOf<Boolean?>(null) }
     socialList?.let { followers ->
@@ -181,7 +183,12 @@ fun ProfileScreen(
     var confirmRemoveCover by rememberSaveable(profileUserId) { mutableStateOf(false) }
     val coverSnackbar = remember { SnackbarHostState() }
     val hasCoverHeader = isOwn || !profile?.coverUrl.isNullOrBlank()
-    val coverHeight = if (wideScreen) 200.dp else if (compactPhone) 148.dp else 168.dp
+    val coverHeight = when {
+        !hasCoverHeader -> 64.dp
+        wideScreen -> 200.dp
+        compactPhone -> 156.dp
+        else -> 176.dp
+    }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         pendingCover = uri?.toString()
     }
@@ -250,7 +257,10 @@ fun ProfileScreen(
         )
     }
 
-    MaterialTheme(colorScheme = ProfileDarkColors) {
+    MaterialTheme(
+        colorScheme = ProfileDarkColors,
+        typography = remember(compactPhone, wideScreen) { profileTypography(compactPhone, wideScreen) },
+    ) {
         pendingCover?.let { selected ->
             AlertDialog(
                 onDismissRequest = { pendingCover = null },
@@ -294,96 +304,7 @@ fun ProfileScreen(
             modifier = Modifier.padding(padding),
             containerColor = Color.Black,
             snackbarHost = { SnackbarHost(coverSnackbar) },
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            if (isOwn) "Perfil" else "@$handle",
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        if (showBack) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Default.ArrowBack, "Voltar")
-                            }
-                        }
-                    },
-                    actions = {
-                        if (isOwn) {
-                            onSettings?.let { settingsAction ->
-                                IconButton(onClick = settingsAction) {
-                                    Icon(Icons.Default.Settings, "Configurações")
-                                }
-                            }
-                            Box {
-                                IconButton(onClick = { menuExpanded = true }) {
-                                    Icon(Icons.Default.MoreVert, "Menu do perfil")
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                ) {
-                                    onCommercialAccount?.let { action ->
-                                        DropdownMenuItem(
-                                            text = { Text("Conta comercial") },
-                                            leadingIcon = { Icon(Icons.Default.Storefront, null) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                action()
-                                            },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Moldura de perfil") },
-                                        leadingIcon = { Icon(Icons.Default.WorkspacePremium, null) },
-                                        onClick = { menuExpanded = false; showFrames = true },
-                                    )
-                                    onWallet?.let { action ->
-                                        DropdownMenuItem(
-                                            text = { Text("Carteira") },
-                                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                action()
-                                            },
-                                        )
-                                    }
-                                    onAnalytics?.let { action ->
-                                        DropdownMenuItem(
-                                            text = { Text("Estatísticas") },
-                                            leadingIcon = { Icon(Icons.Default.Analytics, null) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                action()
-                                            },
-                                        )
-                                    }
-                                    onSettings?.let { action ->
-                                        DropdownMenuItem(
-                                            text = { Text("Configurações") },
-                                            leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                            onClick = {
-                                                menuExpanded = false
-                                                action()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Black,
-                        titleContentColor = Color.White,
-                        navigationIconContentColor = Color.White,
-                        actionIconContentColor = Color.White,
-                    ),
-                )
-            },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { inner ->
             LazyVerticalGrid(
                 columns = GridCells.Fixed(6),
@@ -394,22 +315,38 @@ fun ProfileScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth()) {
-                        if (hasCoverHeader) {
-                            ProfileCoverHeader(
-                                coverUrl = profile?.coverUrl,
-                                isOwn = isOwn,
-                                saving = state.isProfileCoverSaving,
-                                modifier = Modifier.fillMaxWidth().height(coverHeight),
-                                onChoose = ::chooseCover,
-                            )
-                        }
+                        ProfileCoverHeader(
+                            coverUrl = profile?.coverUrl,
+                            isOwn = isOwn,
+                            saving = state.isProfileCoverSaving,
+                            modifier = Modifier.fillMaxWidth().height(coverHeight),
+                            onChoose = ::chooseCover,
+                            actions = {
+                                ProfileHeaderActions(
+                                    showBack = showBack,
+                                    isOwn = isOwn,
+                                    onBack = onBack,
+                                    menuExpanded = menuExpanded,
+                                    onMenuExpanded = { menuExpanded = it },
+                                    onShare = ::shareProfile,
+                                    onEdit = { editing = true },
+                                    onFrames = { showFrames = true },
+                                    onChooseCover = ::chooseCover,
+                                    coverSaving = state.isProfileCoverSaving,
+                                    onCommercialAccount = onCommercialAccount,
+                                    onWallet = onWallet,
+                                    onAnalytics = onAnalytics,
+                                    onSettings = onSettings,
+                                )
+                            },
+                        )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
                                     start = profileHorizontalPadding,
                                     end = profileHorizontalPadding,
-                                    top = if (hasCoverHeader) coverHeight - 28.dp else if (compactPhone) 10.dp else 14.dp,
+                                    top = if (hasCoverHeader) coverHeight - 28.dp else coverHeight + 8.dp,
                                     bottom = 8.dp,
                                 ),
                             horizontalAlignment = Alignment.Start,
@@ -450,28 +387,26 @@ fun ProfileScreen(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = if (compactPhone) 12.dp else 18.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ProfileMetric(
-                                        label = "Seguindo",
-                                        onClick = { socialList = false },
-                                        value = formatMetric(profile?.followingCount ?: 0),
-                                    )
-                                    ProfileMetric(
-                                        label = "Seguidores",
-                                        onClick = { socialList = true },
-                                        value = formatMetric(profile?.followersCount ?: 0),
-                                    )
-                                    ProfileMetric(
-                                        label = "Curtidas",
-                                        value = formatMetric(totalLikes),
+                                if (!stackMetrics) {
+                                    ProfileMetrics(
+                                        following = profile?.followingCount ?: 0,
+                                        followers = profile?.followersCount ?: 0,
+                                        likes = totalLikes,
+                                        onFollowing = { socialList = false },
+                                        onFollowers = { socialList = true },
+                                        modifier = Modifier.weight(1f).padding(start = 10.dp),
                                     )
                                 }
+                            }
+                            if (stackMetrics) {
+                                ProfileMetrics(
+                                    following = profile?.followingCount ?: 0,
+                                    followers = profile?.followersCount ?: 0,
+                                    likes = totalLikes,
+                                    onFollowing = { socialList = false },
+                                    onFollowers = { socialList = true },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                )
                             }
 
                             Spacer(Modifier.height(if (compactPhone) 11.dp else 13.dp))
@@ -483,12 +418,8 @@ fun ProfileScreen(
                                 Text(
                                     shownName,
                                     modifier = Modifier.weight(1f, fill = false),
-                                    style = if (compactPhone) {
-                                        MaterialTheme.typography.titleMedium
-                                    } else {
-                                        MaterialTheme.typography.titleLarge
-                                    },
-                                    fontWeight = FontWeight.Black,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -657,7 +588,8 @@ fun ProfileScreen(
                                         } else {
                                             "Seguir"
                                         },
-                                        fontWeight = FontWeight.Black,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
@@ -856,6 +788,7 @@ private fun ProfileCoverHeader(
     saving: Boolean,
     modifier: Modifier,
     onChoose: () -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     var imageFailed by remember(coverUrl) { mutableStateOf(false) }
     Box(modifier.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {
@@ -872,6 +805,7 @@ private fun ProfileCoverHeader(
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             listOf(Color.Black.copy(alpha = 0.12f), Color.Transparent, Color.Black),
         )))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) { actions() }
         if (isOwn) {
             if (coverUrl.isNullOrBlank() || imageFailed) {
                 Text(
@@ -884,7 +818,7 @@ private fun ProfileCoverHeader(
             OutlinedButton(
                 onClick = onChoose,
                 enabled = !saving,
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 38.dp),
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.5f), contentColor = Color.White),
@@ -897,6 +831,111 @@ private fun ProfileCoverHeader(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ProfileHeaderActions(
+    showBack: Boolean,
+    isOwn: Boolean,
+    onBack: () -> Unit,
+    menuExpanded: Boolean,
+    onMenuExpanded: (Boolean) -> Unit,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onFrames: () -> Unit,
+    onChooseCover: () -> Unit,
+    coverSaving: Boolean,
+    onCommercialAccount: (() -> Unit)?,
+    onWallet: (() -> Unit)?,
+    onAnalytics: (() -> Unit)?,
+    onSettings: (() -> Unit)?,
+) {
+    fun closeAnd(action: () -> Unit) {
+        onMenuExpanded(false)
+        action()
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            ProfileCoverAction(Icons.Default.ArrowBack, "Voltar", onBack)
+        }
+        Spacer(Modifier.weight(1f))
+        Box {
+            ProfileCoverAction(Icons.Default.MoreVert, "Menu do perfil") { onMenuExpanded(true) }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpanded(false) }) {
+                DropdownMenuItem(
+                    text = { Text("Compartilhar perfil") },
+                    leadingIcon = { Icon(Icons.Default.Share, null) },
+                    onClick = { closeAnd(onShare) },
+                )
+                if (isOwn) {
+                    DropdownMenuItem(
+                        text = { Text("Editar perfil") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { closeAnd(onEdit) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Imagem ou GIF de capa") },
+                        leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                        enabled = !coverSaving,
+                        onClick = { closeAnd(onChooseCover) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Moldura de perfil") },
+                        leadingIcon = { Icon(Icons.Default.WorkspacePremium, null) },
+                        onClick = { closeAnd(onFrames) },
+                    )
+                    onCommercialAccount?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text("Conta comercial") },
+                            leadingIcon = { Icon(Icons.Default.Storefront, null) },
+                            onClick = { closeAnd(action) },
+                        )
+                    }
+                    onWallet?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text("Carteira") },
+                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null) },
+                            onClick = { closeAnd(action) },
+                        )
+                    }
+                    onAnalytics?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text("Estatísticas") },
+                            leadingIcon = { Icon(Icons.Default.Analytics, null) },
+                            onClick = { closeAnd(action) },
+                        )
+                    }
+                    onSettings?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text("Configurações") },
+                            leadingIcon = { Icon(Icons.Default.Settings, null) },
+                            onClick = { closeAnd(action) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCoverAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    // A 48 dp touch target around the smaller visible circle.
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, description, tint = Color.White, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -925,7 +964,7 @@ private fun ProfileTabButton(
             Text(
                 label,
                 modifier = Modifier.padding(start = 7.dp),
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) Color.White else Color(0xFF8D8D8D),
             )
@@ -1044,19 +1083,43 @@ private fun EmptyProfileSection(text: String, actionLabel: String?, onAction: ()
 }
 
 @Composable
-private fun ProfileMetric(label: String, value: String, onClick: (() -> Unit)? = null) {
-    Column(modifier = if (onClick != null) Modifier.clickable(onClick = onClick).padding(8.dp) else Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun ProfileMetrics(
+    following: Int,
+    followers: Int,
+    likes: Int,
+    onFollowing: () -> Unit,
+    onFollowers: () -> Unit,
+    modifier: Modifier,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        ProfileMetric("Seguindo", formatMetric(following), Modifier.weight(1f), onFollowing)
+        ProfileMetric("Seguidores", formatMetric(followers), Modifier.weight(1f), onFollowers)
+        ProfileMetric("Curtidas", formatMetric(likes), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ProfileMetric(label: String, value: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    Column(
+        modifier = (if (onClick != null) modifier.clickable(onClick = onClick) else modifier)
+            .padding(horizontal = 2.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             value,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 1.dp),
+            modifier = Modifier.padding(top = 2.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
