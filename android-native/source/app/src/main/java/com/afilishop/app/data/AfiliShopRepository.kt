@@ -2576,7 +2576,8 @@ class AfiliShopRepository(context: Context) {
 
         if (bucket == "profile-covers") {
             val activeSession = session ?: return false
-            return deleteProfileCoverObject(client, supabaseUrl, anonKey, activeSession.accessToken, activeSession.user.id, path)
+            val ownerId = activeSession.user?.id ?: return false
+            return deleteProfileCoverObject(client, supabaseUrl, anonKey, activeSession.accessToken, ownerId, path)
         }
 
         val extension = path.substringAfterLast('.', "").lowercase()
