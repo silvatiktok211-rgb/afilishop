@@ -113,7 +113,8 @@ class SocialUsersSheetUiTest {
             automation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         }
         rule.onNodeWithTag("social-users-search").assertIsDisplayed()
-        rule.onNodeWithTag("social-users-search").performTextClearance().performTextInput("pesquisa sem resultados 9847")
+        rule.onNodeWithTag("social-users-search").performTextClearance()
+        rule.onNodeWithTag("social-users-search").performTextInput("pesquisa sem resultados 9847")
         rule.onNodeWithText("Nenhum usuário encontrado.").assertIsDisplayed()
     }
 

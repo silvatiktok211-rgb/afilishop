@@ -25,6 +25,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Use the existing stable preview signing key
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,7 +41,7 @@ jobs:
         working-directory: android-native/source
         run: |
           chmod +x gradlew
-          ./gradlew assemblePreview --stacktrace
+          ./gradlew assemblePreview --build-cache --stacktrace
       - name: Verify package, modifications and stable signature
         run: |
           set -euo pipefail
@@ -173,13 +175,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Prepare public profiles and test-only relationship states for native capture
         run: python3 android-native/scripts/prepare-social-ui-capture.py
       - name: Compile Android UI tests for the emulator
         working-directory: android-native/source
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 --stacktrace
+          ./gradlew assembleDebug assembleDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 --build-cache --stacktrace
       - name: Enable emulator hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
@@ -199,7 +203,7 @@ jobs:
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
             cd android-native/source
-            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest --stacktrace
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest --build-cache --stacktrace
             adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguidores.png > "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguindo.png > "$RUNNER_TEMP/AfiliShop-Seguindo.png"
       - name: Publish the native captures without Actions artifact storage
