@@ -122,6 +122,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private val homeRefreshMutex = Mutex()
     private var mediaUploadJob: Job? = null
     private var socialProfileLoadJob: Job? = null
+    private var searchJob: Job? = null
     private var accountLoadJob: Job? = null
     private var refreshJob: Job? = null
     private val homeRefreshPolicy = RefreshPolicy(HOME_REFRESH_TTL_MS, SystemClock::elapsedRealtime)
@@ -165,6 +166,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         refresh(
             showLoading = !hasStartupContent,
             startupRefresh = !hasStartupContent,
+            force = false,
         )
 
         // Com cache, a abertura continua rápida. Na primeira abertura sem cache,
@@ -282,7 +284,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refresh(
         showLoading: Boolean = true,
         startupRefresh: Boolean = false,
-        force: Boolean = false,
+        force: Boolean = true,
     ) {
         val current = _uiState.value
         val hasContent = current.home.products.isNotEmpty() ||
@@ -399,10 +401,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun search(query: String) {
         _uiState.update { it.copy(query = query) }
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(250)
             _uiState.update { it.copy(isSearching = true) }
-            val results = repository.searchProducts(query)
-            _uiState.update { it.copy(isSearching = false, home = it.home.copy(products = results)) }
+            try {
+                val results = repository.searchProducts(query)
+                _uiState.update { it.copy(home = it.home.copy(products = results)) }
+            } finally {
+                _uiState.update { it.copy(isSearching = false) }
+            }
         }
     }
 
