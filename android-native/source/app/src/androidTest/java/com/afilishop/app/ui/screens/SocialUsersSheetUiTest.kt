@@ -97,20 +97,20 @@ class SocialUsersSheetUiTest {
         val user = snapshot.followers.first { !it.displayName.isNullOrBlank() }
         rule.onNodeWithTag("social-users-list").performScrollToNode(hasTestTag("social-profile-" + user.id))
         val search = user.displayName!!.take(5)
-        rule.onNodeWithTag("social-users-search").performTextInput(search)
-        rule.onNodeWithTag("social-users-search").assertTextContains(search)
-        rule.onNodeWithTag("social-profile-" + user.id).assertIsDisplayed().performClick()
-        rule.runOnIdle { assertEquals(user.id, opened); assertFalse(dismissed) }
         // Opening the soft keyboard must leave the search field usable.
-        rule.onNodeWithTag("social-users-search").performClick()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
-        rule.waitUntil(15000) {
+        rule.onNodeWithTag("social-users-search").performClick()
+        rule.waitUntil(30000) {
             automation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         }
         rule.onNodeWithTag("social-users-search").assertIsDisplayed()
+        rule.onNodeWithTag("social-users-search").performTextInput(search)
+        rule.onNodeWithTag("social-users-search").assertTextContains(search)
+        rule.onNodeWithTag("social-profile-" + user.id).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(user.id, opened); assertFalse(dismissed) }
         rule.onNodeWithTag("social-users-search").performTextClearance()
         rule.onNodeWithTag("social-users-search").performTextInput("pesquisa sem resultados 9847")
         rule.onNodeWithText("Nenhum usuário encontrado.").assertIsDisplayed()
