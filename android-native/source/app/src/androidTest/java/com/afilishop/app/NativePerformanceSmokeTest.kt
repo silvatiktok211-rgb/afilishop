@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.lifecycle.ViewModelProvider
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.afilishop.app.data.AfiliShopRepository
@@ -12,13 +12,38 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Rule
+import org.junit.Before
+import org.junit.After
+import com.afilishop.app.ui.AfiliShopApp
+import com.afilishop.app.ui.theme.AfiliShopTheme
+import com.afilishop.app.ui.theme.ThemeMode
 import org.junit.Test
 
 /** Read-only checks against the same public backend; never creates a session or changes user data. */
 class NativePerformanceSmokeTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun model(): AfiliShopViewModel = ViewModelProvider(rule.activity)[AfiliShopViewModel::class.java]
+    private lateinit var repository: AfiliShopRepository
+    private lateinit var screenModel: AfiliShopViewModel
+
+    @Before fun startRealNativeRenderer() {
+        rule.runOnUiThread {
+            repository = AfiliShopRepository(rule.activity)
+            screenModel = AfiliShopViewModel(repository)
+        }
+        rule.setContent {
+            AfiliShopTheme(themeMode = ThemeMode.LIGHT) {
+                AfiliShopApp(viewModel = screenModel)
+            }
+        }
+    }
+
+    @After fun releaseTestOnlyLifecycle() {
+        if (::screenModel.isInitialized) rule.runOnUiThread { screenModel.viewModelScope.cancel() }
+        if (::repository.isInitialized) repository.close()
+    }
+
+    private fun model(): AfiliShopViewModel = screenModel
 
     private fun shell(command: String) {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(
@@ -26,13 +51,22 @@ class NativePerformanceSmokeTest {
         ).use { it.readBytes() }
     }
 
+    private fun waitForHome(vm: AfiliShopViewModel, includeVideos: Boolean = false) {
+        try {
+            rule.waitUntil(60_000) {
+                vm.startupReady.value && vm.uiState.value.home.products.isNotEmpty() &&
+                    (!includeVideos || vm.uiState.value.videos.isNotEmpty())
+            }
+        } catch (error: Throwable) {
+            println("PERFORMANCE_SMOKE: startupReady=${vm.startupReady.value}, startupError=${vm.startupError.value}, error=${vm.uiState.value.error}, products=${vm.uiState.value.home.products.size}, videos=${vm.uiState.value.videos.size}")
+            throw error
+        }
+    }
+
     @Test fun realHomeSearchVideosProfileAndLoginNavigation() {
         lateinit var vm: AfiliShopViewModel
         rule.runOnUiThread { vm = model() }
-        rule.waitUntil(60_000) {
-            vm.startupReady.value && vm.uiState.value.home.products.isNotEmpty() &&
-                vm.uiState.value.videos.isNotEmpty()
-        }
+        waitForHome(vm, includeVideos = true)
         val initial = vm.uiState.value
         assertTrue(initial.home.categories.isNotEmpty())
         assertTrue(initial.home.banners.isNotEmpty())
@@ -70,7 +104,7 @@ class NativePerformanceSmokeTest {
     @Test fun offlineRefreshAndNewViewModelRetainDiskContent() {
         lateinit var vm: AfiliShopViewModel
         rule.runOnUiThread { vm = model() }
-        rule.waitUntil(60_000) { vm.startupReady.value && vm.uiState.value.home.products.isNotEmpty() }
+        waitForHome(vm)
         val ids = vm.uiState.value.home.products.map { it.id }
         val connection = rule.activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         var offlineModel: AfiliShopViewModel? = null

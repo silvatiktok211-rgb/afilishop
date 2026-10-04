@@ -211,6 +211,8 @@ jobs:
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
             ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
+            python3 -c 'import pathlib,xml.etree.ElementTree as E; files=list(pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")); [(print("ANDROID_UI_REPORT", str(p), E.parse(p).getroot().attrib), [(print("ANDROID_UI_FAILURE", c.get("name"), f.text) if f is not None else None) for c in E.parse(p).getroot().iter("testcase") for f in [c.find("failure")]]) for p in files]'
+            adb logcat -d -s System.out:I | grep PERFORMANCE_SMOKE || true
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
       - name: Publish the native captures without Actions artifact storage
