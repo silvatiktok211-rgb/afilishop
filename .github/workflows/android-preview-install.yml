@@ -1,11 +1,11 @@
-name: Diagnose published preview installation
+name: Verify published preview installation on Android 14
 on:
   push:
     branches: [feat/android-profile-image-gif-cover]
     paths: ['.github/workflows/android-preview-install.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   install-published:
     runs-on: ubuntu-latest
@@ -55,7 +55,7 @@ jobs:
       - name: Install and update the exact release APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -70,3 +70,14 @@ jobs:
             adb uninstall com.afilishop.app.debug
             adb install --no-streaming "$RUNNER_TEMP/apk-install/current.apk"
             echo PUBLISHED_PREVIEW_FRESH_INSTALL_AND_UPDATE_PASS
+      - name: Publish a fresh download only after Android 14 installation passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verified_dir="$RUNNER_TEMP/apk-install"
+          asset="AfiliShop-v1.4.24-Instalacao-Verificada.apk"
+          cp "$verified_dir/current.apk" "$verified_dir/$asset"
+          (cd "$verified_dir" && sha256sum "$asset" > SHA256SUMS-Instalacao.txt)
+          gh release upload android-performance-v1.4.24-5463252b9c55 "$verified_dir/$asset" "$verified_dir/SHA256SUMS-Instalacao.txt" --repo "$GITHUB_REPOSITORY" --clobber
+          printf '[Baixar APK conferido](https://github.com/%s/releases/download/android-performance-v1.4.24-5463252b9c55/%s)\n' "$GITHUB_REPOSITORY" "$asset" >> "$GITHUB_STEP_SUMMARY"
