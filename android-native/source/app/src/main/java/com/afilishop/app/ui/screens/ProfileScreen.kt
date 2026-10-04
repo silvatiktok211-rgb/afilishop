@@ -279,7 +279,7 @@ fun ProfileScreen(
                         } else {
                             AsyncImage(model = Uri.parse(selected), contentDescription = "Prévia da nova capa", modifier = previewModifier, contentScale = ContentScale.Crop)
                         }
-                        Text("Recorte central. JPG, PNG, WebP, GIF ou vídeo de até 6 segundos e 8 MB. Vídeos são comprimidos; o áudio fica disponível somente no perfil Castiel.", style = MaterialTheme.typography.bodySmall)
+                        Text("Recorte central. JPG, PNG, WebP, GIF ou vídeo de até 8 segundos e 8 MB. Vídeos são comprimidos; o áudio fica disponível somente no perfil Castiel.", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {

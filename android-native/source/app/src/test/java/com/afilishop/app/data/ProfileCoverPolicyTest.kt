@@ -11,10 +11,13 @@ class ProfileCoverPolicyTest {
         assertFalse(profileCoverAudioAllowed("90000000-0000-0000-0000-000000000002", true))
         assertFalse(profileCoverAudioAllowed(null, true))
     }
-    @Test fun originalSampleDurationIsAcceptedButLongVideosAreRejected() {
+    @Test fun videosUpToEightSecondsAreAcceptedButLongVideosAreRejected() {
         requireProfileCoverVideoDuration(5735)
         requireProfileCoverVideoDuration(6000)
-        assertThrows(IllegalArgumentException::class.java) { requireProfileCoverVideoDuration(6001) }
+        requireProfileCoverVideoDuration(6001)
+        requireProfileCoverVideoDuration(7999)
+        requireProfileCoverVideoDuration(8000)
+        assertThrows(IllegalArgumentException::class.java) { requireProfileCoverVideoDuration(8001) }
         assertThrows(IllegalArgumentException::class.java) { requireProfileCoverVideoDuration(0) }
     }
     @Test fun videoReferencesCannotEscapeTheOwnersStorageFolder() {

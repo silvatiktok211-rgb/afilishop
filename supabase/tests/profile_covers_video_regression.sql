@@ -20,13 +20,16 @@ SELECT public.assert_true(public.claim_profile_cover_audio('48883d13-bb16-4682-a
 SELECT public.assert_true(NOT public.claim_profile_cover_audio('48883d13-bb16-4682-a38c-59f3fb75642e'),'Second visit stays silent');
 INSERT INTO public.profile_covers(user_id,object_path,duration_ms,audio_enabled) VALUES
  (auth.uid(),auth.uid()::text||'/90000000-0000-0000-0000-000000000012.mp4',5735,false);
-DO $$ BEGIN
+UPDATE public.profile_covers SET duration_ms=8000 WHERE user_id=auth.uid();
+SELECT public.assert_true((SELECT duration_ms=8000 FROM public.profile_covers WHERE user_id=auth.uid()),'Eight-second covers are accepted');
+SELECT public.assert_true((public.profile_cover_video_config(auth.uid())->>'max_duration_ms')::integer=8000,'Authenticated upload contract uses eight seconds');
+DO $ BEGIN
   BEGIN
     UPDATE public.profile_covers SET audio_enabled=true WHERE user_id=auth.uid();
     RAISE EXCEPTION 'Ordinary visitor enabled cover audio';
   EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN
-    UPDATE public.profile_covers SET duration_ms=6001 WHERE user_id=auth.uid();
+    UPDATE public.profile_covers SET duration_ms=8001 WHERE user_id=auth.uid();
     RAISE EXCEPTION 'Oversized duration was accepted';
   EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN
@@ -71,6 +74,7 @@ SELECT public.assert_true(NOT public.profile_cover_audio_allowed('48883d13-bb16-
 SET LOCAL ROLE anon;
 SELECT set_config('request.jwt.claim.sub','',true);
 SELECT public.assert_true((SELECT count(*)=2 FROM public.profile_covers),'Public covers remain visible');
+SELECT public.assert_true((public.profile_cover_video_config('48883d13-bb16-4682-a38c-59f3fb75642e')->>'max_duration_ms')::integer=8000,'Public cover contract uses eight seconds');
 SELECT public.assert_true(NOT has_function_privilege('anon','public.claim_profile_cover_audio(uuid)','EXECUTE'),'Anonymous callers cannot write account visit history');
 RESET ROLE;
 SELECT public.assert_true((SELECT count(*)=2 FROM public.profile_cover_audio_visits),'Only two authenticated first visits were recorded');

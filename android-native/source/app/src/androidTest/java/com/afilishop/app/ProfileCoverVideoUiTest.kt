@@ -127,6 +127,20 @@ class ProfileCoverVideoUiTest {
             println("PROFILE_COVER_VIDEO: owner audio retained, ordinary audio track absent, compressed outputs PASS")
         } finally { audible?.file?.delete(); silent?.file?.delete(); input.delete() }
     }
+    @Test fun eightSecondVideoIsExportedWithoutTruncatingToSixSeconds() = runBlocking {
+        val input = sample("profile_cover_eight_seconds.mp4")
+        var exported: PreparedProfileCoverVideo? = null
+        try {
+            assertEquals(8_000L, inspectProfileCoverVideo(input).durationMs)
+            exported = prepareProfileCoverVideo(context, input, false)
+            assertTrue("Eight-second input must keep its full duration", exported.durationMs in 7_900L..8_000L)
+            val info = inspectProfileCoverVideo(exported.file)
+            assertTrue(info.durationMs in 7_900L..8_100L)
+            assertFalse(info.hasAudio)
+            assertTrue(exported.file.length() in 1..PROFILE_COVER_MAX_BYTES.toLong())
+            println("PROFILE_COVER_VIDEO: eight-second export keeps full duration, removes audio and respects 8 MB PASS")
+        } finally { exported?.file?.delete(); input.delete() }
+    }
     @Test fun firstVisitAudioStopsAfterOneLoopAndDoesNotRestartWhenCoverReturns() {
         val input = sample()
         val visible = mutableStateOf(true)

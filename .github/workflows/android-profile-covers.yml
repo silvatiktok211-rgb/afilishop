@@ -1,9 +1,9 @@
-name: AfiliShop profile cover clipping preview
+name: AfiliShop eight-second profile covers preview
 
 on:
   push:
     branches: [feat/android-profile-image-gif-cover]
-    paths: ['android-native/source/**', 'supabase/migrations/20261003223000*', 'supabase/migrations/20261004220000*', 'supabase/tests/profile_covers*', '.github/workflows/android-profile-covers.yml']
+    paths: ['android-native/source/**', 'supabase/migrations/20261003223000*', 'supabase/migrations/20261004*', 'supabase/tests/profile_covers*', '.github/workflows/android-profile-covers.yml']
   workflow_dispatch:
 
 permissions:
@@ -80,7 +80,7 @@ jobs:
           package = (temp / 'preview-package.txt').read_text()
           assert "name='com.afilishop.app.debug'" in package
           assert "versionName='1.4.24-preview'" in package
-          assert "versionCode='37'" in package
+          assert "versionCode='38'" in package
           assert "testOnly='true'" not in package
           signature = (temp / 'preview-signature.txt').read_text().lower()
           fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
@@ -114,23 +114,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-cover-fade-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk"
+          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
           sql_asset="20261004220000_profile_video_covers_and_first_visit_audio.sql"
           cp "supabase/migrations/$sql_asset" "$publish_dir/$sql_asset"
-          (cd "$publish_dir" && sha256sum "$asset" "$sql_asset" > SHA256SUMS.txt)
+          duration_sql="20261004233000_profile_video_covers_eight_seconds.sql"
+          cp "supabase/migrations/$duration_sql" "$publish_dir/$duration_sql"
+          (cd "$publish_dir" && sha256sum "$asset" "$sql_asset" "$duration_sql" > SHA256SUMS.txt)
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24-preview, versionCode 37, com recorte e sombra de capa corrigidos.
+          notes = '''AfiliShop Android 1.4.24-preview, versionCode 38, com capas de vídeo de até 8 segundos.
 
           Corrige o vídeo que ultrapassava a capa e aparecia atrás dos contadores de seguidores.
           A capa usa TextureView, com recorte de limites e sombra integrada ao restante do perfil.
           Capas JPG, PNG, WebP e GIF existentes continuam disponíveis.
-          Vídeos de até 6 segundos e 8 MB são exportados em H.264, 960x540, com bitrate reduzido.
+          Vídeos de até 8 segundos e 8 MB são exportados em H.264, 960x540, com bitrate reduzido.
           O app remove a faixa de áudio dos arquivos dos outros perfis antes de enviá-los.
           Som automático exclusivo do perfil Castiel confirmado por UUID e permissão administrativa do banco.
           Som somente na primeira visita: histórico por conta no banco; visitantes sem login no aparelho.
@@ -138,23 +140,23 @@ jobs:
           O vídeo continua em loop silencioso depois da primeira passagem; pausa fora da tela e em segundo plano.
           Mantém as otimizações, perfil, fonte TikTok Sans, conversa e seguidores anteriores.
           Mesma assinatura de preview e backend compartilhado da Lovable.
-          A correção de recorte não exige nova migration. O SQL de vídeos é o mesmo do APK anterior; se já aplicado, não precisa reaplicar.
+          Para liberar 8 segundos, aplicar somente 20261004233000_profile_video_covers_eight_seconds.sql após a migration de vídeos já existente. Não reaplicar migrations anteriores.
           Nenhuma migration foi aplicada em produção por este workflow.
           '''
           (Path(os.environ['RUNNER_TEMP']) / 'social-release-notes.md').write_text(
               notes + '\nCommit: ' + os.environ['GITHUB_SHA'] + '\n', encoding='utf-8')
           PY
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/SHA256SUMS.txt" \
+            gh release upload "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/$duration_sql" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/SHA256SUMS.txt" \
+            gh release create "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/$duration_sql" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — recorte e sombra da capa corrigidos' \
+              --title 'AfiliShop 1.4.24 — capas de vídeo de até 8 segundos' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -197,6 +199,7 @@ jobs:
           mkdir -p android-native/source/app/src/androidTest/assets
           ffmpeg -v error -f lavfi -i "testsrc2=size=1280x720:rate=30" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 2 -c:v libx264 -preset ultrafast -b:v 6M -c:a aac -b:a 128k -pix_fmt yuv420p -y android-native/source/app/src/androidTest/assets/profile_cover_sample.mp4
           ffmpeg -v error -f lavfi -i "color=c=red:size=1280x720:rate=24" -t 1 -an -c:v libx264 -pix_fmt yuv420p -y android-native/source/app/src/androidTest/assets/profile_cover_red.mp4
+          ffmpeg -v error -f lavfi -i "testsrc2=size=960x540:rate=30" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 8 -c:v libx264 -preset ultrafast -b:v 2M -c:a aac -b:a 128k -pix_fmt yuv420p -y android-native/source/app/src/androidTest/assets/profile_cover_eight_seconds.mp4
       - name: Compile Android UI tests for the emulator
         working-directory: android-native/source
         run: |
@@ -249,7 +252,7 @@ jobs:
               ]))
               print("NATIVE_CAPTURE_BLOB", name, result["sha"])
           PY
-          tag="android-cover-fade-v1.4.24-${GITHUB_SHA:0:12}"
+          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
           for attempt in {1..12}; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
             sleep 5
@@ -274,11 +277,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/apk-install"
-          tag="android-cover-fade-v1.4.24-${GITHUB_SHA:0:12}"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --dir "$RUNNER_TEMP/apk-install"
+          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --pattern 20261004233000_profile_video_covers_eight_seconds.sql --dir "$RUNNER_TEMP/apk-install"
           (cd "$RUNNER_TEMP/apk-install" && sha256sum -c SHA256SUMS.txt)
-          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
-          gh release download android-video-covers-v1.4.24-6e7545b29514 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Banner-Video-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
+          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
+          gh release download android-cover-fade-v1.4.24-ec4148339ee8 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
