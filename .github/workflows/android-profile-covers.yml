@@ -1,4 +1,4 @@
-name: AfiliShop redesigned profile preview
+name: AfiliShop conversation and profile preview
 
 on:
   push:
@@ -75,7 +75,7 @@ jobs:
           with zipfile.ZipFile(os.environ['VERIFIED_PREVIEW_APK']) as apk:
               assert apk.testzip() is None
               dex = b''.join(apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
-              for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity', 'profile_covers', 'profile-covers'):
+              for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity', 'profile_covers', 'profile-covers', 'sendMessage', 'sendAttachment', 'observeMessages', 'markRead', 'setMessageLike', 'editMessage', 'Enviar mensagem...'):
                   assert contract.encode() in dex, contract
               # AAPT optimizes resource paths; check the original font bytes instead.
               expected_fonts = {
@@ -101,8 +101,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-profile-layout-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Perfil-Preview.apk"
+          tag="android-conversation-layout-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Conversa-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
@@ -110,7 +110,7 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24 com o novo layout de perfil e TikTok Sans.
+          notes = '''AfiliShop Android 1.4.24 com a nova conversa e o perfil com TikTok Sans.
 
           Pacote de teste com.afilishop.app.debug, assinado com a chave estável de preview existente.
           Inclui todos os recursos da versão social anterior, mais prévia, troca e remoção de capa.
@@ -118,6 +118,11 @@ jobs:
 
           Seta de voltar e menu sobre a capa, sem o @ repetido no topo.
           Nome, indicadores e textos mais compactos, com a fonte TikTok Sans incluída no APK.
+          Conversa com tema claro/escuro, balões cinza compactos, datas sem caixas e horários discretos.
+          Cabeçalho preserva nome, selo, status online/último acesso, perfil e todas as opções.
+          Galeria e câmera ficam no botão +; emojis, áudio, envio, curtidas e edição continuam acessíveis.
+          Toque ou mantenha a mensagem pressionada para curtir ou editar; curtidas com zero ficam ocultas.
+          Campo de texto cresce até cinco linhas e acompanha o teclado sem duplicar insets.
           Este ajuste de layout não exige uma nova migration.
           A configuração de capas no banco compartilhado foi concluída pela Lovable, conforme informado pelo usuário.
           APK verificado e compilado. Testes Android e lint executados pelo workflow de regressão.
@@ -131,11 +136,11 @@ jobs:
           else
             gh release create "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — novo perfil com TikTok Sans' \
+              --title 'AfiliShop 1.4.24 — nova conversa e perfil' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Perfil-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Conversa-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -148,4 +153,3 @@ jobs:
           echo "SIGNED_APK_URL=$signed_url"
           printf '[Baixar APK](https://github.com/%s/releases/download/%s/%s)\n' \
             "$GITHUB_REPOSITORY" "$tag" "$asset" >> "$GITHUB_STEP_SUMMARY"
-
