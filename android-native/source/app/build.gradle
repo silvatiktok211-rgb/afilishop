@@ -64,7 +64,7 @@ android {
         minSdk 26
         targetSdk 36
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        versionCode 35
+        versionCode 36
         versionName "1.4.24"
 
         // Keep the native APK attached to the same public backend as the web app.

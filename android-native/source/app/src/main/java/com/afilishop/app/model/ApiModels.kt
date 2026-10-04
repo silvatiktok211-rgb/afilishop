@@ -55,6 +55,7 @@ data class Profile(
     @SerialName("followers_count") val followersCount: Int? = 0,
     @SerialName("following_count") val followingCount: Int? = 0,
     @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("cover_audio_enabled") val coverAudioEnabled: Boolean = false,
 ) {
     val isVerified: Boolean
         get() = verificationType?.lowercase() in setOf("verified", "partner", "vip")

@@ -1,9 +1,9 @@
-name: AfiliShop performance 1.4.24 preview
+name: AfiliShop video profile covers preview
 
 on:
   push:
     branches: [feat/android-profile-image-gif-cover]
-    paths: ['android-native/source/**', 'supabase/migrations/20261003223000*', 'supabase/tests/profile_covers*', '.github/workflows/android-profile-covers.yml']
+    paths: ['android-native/source/**', 'supabase/migrations/20261003223000*', 'supabase/migrations/20261004220000*', 'supabase/tests/profile_covers*', '.github/workflows/android-profile-covers.yml']
   workflow_dispatch:
 
 permissions:
@@ -80,13 +80,15 @@ jobs:
           package = (temp / 'preview-package.txt').read_text()
           assert "name='com.afilishop.app.debug'" in package
           assert "versionName='1.4.24-preview'" in package
+          assert "versionCode='36'" in package
+          assert "testOnly='true'" not in package
           signature = (temp / 'preview-signature.txt').read_text().lower()
           fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
           assert f'certificate sha-256 digest: {fingerprint}' in signature
           with zipfile.ZipFile(os.environ['VERIFIED_PREVIEW_APK']) as apk:
               assert apk.testzip() is None
               dex = b''.join(apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
-              for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity', 'profile_covers', 'profile-covers', 'sendMessage', 'sendAttachment', 'observeMessages', 'markRead', 'setMessageLike', 'editMessage', 'Enviar mensagem...', 'SocialUsersPanel', 'social_users_get', 'set_social_follow', 'Buscar usu\u00e1rio'):
+              for contract in ('active_notifications_get', 'social_users_get', 'edit_social_text', 'app_activity', 'profile_covers', 'profile-covers', 'sendMessage', 'sendAttachment', 'observeMessages', 'markRead', 'setMessageLike', 'editMessage', 'Enviar mensagem...', 'SocialUsersPanel', 'social_users_get', 'set_social_follow', 'Buscar usu\u00e1rio', 'claim_profile_cover_audio', 'profile_cover_video_config', 'prepareProfileCoverVideo'):
                   assert contract.encode() in dex, contract
               # AAPT optimizes resource paths; check the original font bytes instead.
               expected_fonts = {
@@ -112,44 +114,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-performance-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Desempenho-Preview.apk"
+          tag="android-video-covers-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Banner-Video-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
-          (cd "$publish_dir" && sha256sum "$asset" > SHA256SUMS.txt)
+          sql_asset="20261004220000_profile_video_covers_and_first_visit_audio.sql"
+          cp "supabase/migrations/$sql_asset" "$publish_dir/$sql_asset"
+          (cd "$publish_dir" && sha256sum "$asset" "$sql_asset" > SHA256SUMS.txt)
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24-preview com as otimizações recentes da Lovable adaptadas à branch nativa atual.
+          notes = '''AfiliShop Android 1.4.24-preview, versionCode 36, com capas MP4 curtas.
 
-          Home e vídeos compartilham a operação de atualização contra o mesmo Supabase; Home é entregue antes de esperar pelo feed.
-          Conteúdo já disponível permanece na tela durante atualização em segundo plano e falhas de rede.
-          Intervalos de atualização: Home 60 segundos e conta 45 segundos, com atualização forçada nas ações existentes.
-          Pesquisas antigas são canceladas e protegidas por revisão; limpar a busca restaura o catálogo.
-          Home em cache libera a abertura sem depender da rede; não há uma segunda consulta forçada logo após abrir.
-          Layout, imagens, cores, fontes, login, sessão, banco e URLs de backend existentes foram preservados.
-          Mantém perfil com capas/GIF, conversa e seguidores compactos.
-          Pacote de teste com.afilishop.app.debug, com a mesma chave estável de preview anterior.
-          Testes unitários da variante preview e lint precisam passar antes da publicação.
-          Testes nativos adicionais verificam Home, busca, troca de abas, perfil público, acesso ao login e cache sem rede.
-          Login autenticado e notificações privadas exigem uma sessão real e não são simulados como validação ponta a ponta.
-          Nenhuma nova migration é necessária.
+          Capas JPG, PNG, WebP e GIF existentes continuam disponíveis.
+          Vídeos de até 6 segundos e 8 MB são exportados em H.264, 960x540, 24 fps, com bitrate reduzido.
+          O app remove a faixa de áudio dos arquivos dos outros perfis antes de enviá-los.
+          Som automático exclusivo do perfil Castiel confirmado por UUID e permissão administrativa do banco.
+          Som somente na primeira visita: histórico por conta no banco; visitantes sem login no aparelho.
+          O vídeo continua em loop silencioso depois da primeira passagem; pausa fora da tela e em segundo plano.
+          Mantém as otimizações, perfil, fonte TikTok Sans, conversa e seguidores anteriores.
+          Mesma assinatura de preview e backend compartilhado da Lovable.
+          A migration SQL anexada deve ser aplicada pela Lovable no banco compartilhado antes de usar capas em vídeo.
+          Nenhuma migration foi aplicada em produção por este workflow.
           '''
           (Path(os.environ['RUNNER_TEMP']) / 'social-release-notes.md').write_text(
               notes + '\nCommit: ' + os.environ['GITHUB_SHA'] + '\n', encoding='utf-8')
           PY
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
+            gh release upload "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" "$publish_dir/$asset" "$publish_dir/SHA256SUMS.txt" \
+            gh release create "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — otimizações de desempenho' \
+              --title 'AfiliShop 1.4.24 — capas em vídeo e primeira visita com áudio' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Desempenho-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Banner-Video-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -186,6 +188,11 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
+      - name: Generate a synthetic video with audio only for instrumentation tests
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          mkdir -p android-native/source/app/src/androidTest/assets
+          ffmpeg -v error -f lavfi -i "testsrc2=size=1280x720:rate=30" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 2 -c:v libx264 -preset ultrafast -b:v 6M -c:a aac -b:a 128k -pix_fmt yuv420p -y android-native/source/app/src/androidTest/assets/profile_cover_sample.mp4
       - name: Compile Android UI tests for the emulator
         working-directory: android-native/source
         run: |
@@ -210,9 +217,9 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest,com.afilishop.app.ProfileCoverVideoUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
             python3 -c 'import pathlib,xml.etree.ElementTree as E; files=list(pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")); [(print("ANDROID_UI_REPORT", str(p), E.parse(p).getroot().attrib), [(print("ANDROID_UI_FAILURE", c.get("name"), f.text) if f is not None else None) for c in E.parse(p).getroot().iter("testcase") for f in [c.find("failure")]]) for p in files]'
-            adb logcat -d -s System.out:I | grep PERFORMANCE_SMOKE || true
+            adb logcat -d -s System.out:I | grep -E 'PERFORMANCE_SMOKE|PROFILE_COVER_VIDEO' || true
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
       - name: Publish the native captures without Actions artifact storage
@@ -237,7 +244,7 @@ jobs:
               ]))
               print("NATIVE_CAPTURE_BLOB", name, result["sha"])
           PY
-          tag="android-performance-v1.4.24-${GITHUB_SHA:0:12}"
+          tag="android-video-covers-v1.4.24-${GITHUB_SHA:0:12}"
           for attempt in {1..12}; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
             sleep 5
@@ -246,3 +253,48 @@ jobs:
       - name: Require all Android UI tests to pass
         if: always()
         run: test ! -f "$RUNNER_TEMP/social-ui-test-failed"
+
+  install-preview:
+    needs: publish-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download and verify the exact release for installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk-install"
+          tag="android-video-covers-v1.4.24-${GITHUB_SHA:0:12}"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Banner-Video-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --dir "$RUNNER_TEMP/apk-install"
+          (cd "$RUNNER_TEMP/apk-install" && sha256sum -c SHA256SUMS.txt)
+          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Banner-Video-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
+          gh release download android-performance-v1.4.24-5463252b9c55 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Desempenho-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and update the exact release APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-snapshot-save
+          script: |
+            adb shell getprop ro.product.cpu.abilist
+            adb install --no-streaming "$RUNNER_TEMP/apk-install/previous.apk"
+            adb shell dumpsys package com.afilishop.app.debug | grep -E 'versionCode=|versionName=|flags=|primaryCpuAbi='
+            adb install --no-streaming -r "$RUNNER_TEMP/apk-install/current.apk"
+            adb shell dumpsys package com.afilishop.app.debug | grep -E 'versionCode=|versionName=|flags=|primaryCpuAbi='
+            adb uninstall com.afilishop.app.debug
+            adb install --no-streaming "$RUNNER_TEMP/apk-install/current.apk"
+            echo VIDEO_COVER_PREVIEW_INSTALL_AND_UPDATE_PASS
+

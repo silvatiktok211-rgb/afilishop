@@ -15,7 +15,7 @@ internal fun readProfileCoverMedia(input: InputStream): ProfileCoverMedia {
         val count = input.read(buffer)
         if (count < 0) break
         if (count == 0) continue
-        require(output.size() + count <= PROFILE_COVER_MAX_BYTES) { "Escolha uma imagem ou GIF de até 8 MB." }
+        require(output.size() + count <= PROFILE_COVER_MAX_BYTES) { "Escolha uma imagem, GIF ou vídeo de até 8 MB." }
         output.write(buffer, 0, count)
     }
     val bytes = output.toByteArray()
@@ -27,7 +27,8 @@ internal fun readProfileCoverMedia(input: InputStream): ProfileCoverMedia {
         bytes.size >= 10 && (String(bytes, 0, 6, Charsets.US_ASCII) in setOf("GIF87a", "GIF89a")) -> "image/gif" to "gif"
         bytes.size >= 16 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp" to "webp"
-        else -> throw IllegalArgumentException("Escolha uma imagem JPG, PNG, WebP ou um GIF.")
+        bytes.size >= 12 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp" -> "video/mp4" to "mp4"
+        else -> throw IllegalArgumentException("Escolha uma imagem JPG, PNG, WebP, GIF ou vídeo MP4.")
     }
     return ProfileCoverMedia(bytes, format.first, format.second)
 }

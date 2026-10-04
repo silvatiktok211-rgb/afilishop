@@ -1147,7 +1147,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         if (freshProfile != null) {
                             _uiState.update {
                                 val shownProfile = if (it.user?.id == userId && coverRevision != profileCoverRevision) {
-                                    freshProfile.copy(coverUrl = it.profile?.coverUrl)
+                                    freshProfile.copy(coverUrl = it.profile?.coverUrl, coverAudioEnabled = it.profile?.coverAudioEnabled == true)
                                 } else freshProfile
                                 if (it.publicProfileId == userId) it.copy(
                                     socialProfile = shownProfile,
@@ -1264,7 +1264,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         null
     }
 
-    private fun changeProfileCover(action: suspend (String) -> String?) {
+    suspend fun claimProfileCoverAudio(ownerId: String): Boolean = repository.claimProfileCoverAudio(ownerId)
+
+    private fun changeProfileCover(action: suspend (String) -> com.afilishop.app.data.ProfileCoverState?) {
         val current = _uiState.value
         val userId = current.user?.id ?: return
         if (current.isProfileCoverSaving) return
@@ -1272,12 +1274,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(isProfileCoverSaving = true, profileCoverMessage = null) }
         viewModelScope.launch {
             try {
-                val url = action(userId)
+                val cover = action(userId)
                 _uiState.update {
                     if (it.user?.id != userId) it else it.copy(
-                        profile = it.profile?.copy(coverUrl = url),
-                        socialProfile = if (it.publicProfileId == userId) it.socialProfile?.copy(coverUrl = url) else it.socialProfile,
-                        profileCoverMessage = if (url == null) "Capa removida." else "Capa atualizada.",
+                        profile = it.profile?.copy(coverUrl = cover?.url, coverAudioEnabled = cover?.audioEnabled == true),
+                        socialProfile = if (it.publicProfileId == userId) it.socialProfile?.copy(coverUrl = cover?.url, coverAudioEnabled = cover?.audioEnabled == true) else it.socialProfile,
+                        profileCoverMessage = if (cover == null) "Capa removida." else "Capa atualizada.",
                     )
                 }
             } catch (cancelled: CancellationException) {

@@ -261,6 +261,14 @@ private class UploadProgressInputStream(
 private data class ProfileCoverRow(
     @SerialName("user_id") val userId: String,
     @SerialName("object_path") val objectPath: String,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("audio_enabled") val audioEnabled: Boolean = false,
+)
+
+@Serializable
+private data class ProfileCoverVideoConfig(
+    @SerialName("max_duration_ms") val maxDurationMs: Long,
+    @SerialName("audio_enabled") val audioEnabled: Boolean = false,
 )
 
 class AfiliShopRepository(context: Context) {
@@ -1522,44 +1530,81 @@ class AfiliShopRepository(context: Context) {
         if (!configured || userId.isBlank()) return null
         val profile = getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() ?: return null
         // The optional cover must not break existing profiles while its additive migration is pending.
-        val coverPath = try {
-            loadProfileCoverPath(userId)
+        val cover = try {
+            loadProfileCoverRow(userId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
-        return profile.copy(coverUrl = coverPath?.let(::profileCoverUrl))
+        return profile.copy(
+            coverUrl = cover?.objectPath?.let(::profileCoverUrl),
+            coverAudioEnabled = profileCoverAudioAllowed(userId, cover?.audioEnabled == true),
+        )
     }
 
     private fun profileCoverUrl(path: String) = "$supabaseUrl/storage/v1/object/public/profile-covers/$path"
 
-    private suspend fun loadProfileCoverPath(userId: String): String? =
+    private suspend fun loadProfileCoverRow(userId: String): ProfileCoverRow? =
         getPublicTable<ProfileCoverRow>("profile_covers", mapOf(
-            "select" to "user_id,object_path", "user_id" to "eq.$userId", "limit" to "1",
-        )).firstOrNull()?.objectPath?.takeIf {
-            it.matches(Regex("${Regex.escape(userId)}/[0-9a-f-]{36}\\.(jpg|png|gif|webp)"))
+            "select" to "*", "user_id" to "eq.$userId", "limit" to "1",
+        )).firstOrNull()?.takeIf {
+            validProfileCoverPath(userId, it.objectPath) &&
+                (!isProfileCoverVideo(it.objectPath) || it.durationMs?.let { ms -> ms in 1..PROFILE_COVER_MAX_VIDEO_MS } == true)
         }
 
-    suspend fun uploadProfileCover(userId: String, uri: Uri): String = withContext(Dispatchers.IO) {
+    private suspend fun loadProfileCoverPath(userId: String): String? = loadProfileCoverRow(userId)?.objectPath
+
+    suspend fun claimProfileCoverAudio(ownerId: String): Boolean {
+        if (ownerId != PROFILE_COVER_AUDIO_OWNER) return false
+        val viewerId = session?.user?.id
+        if (viewerId == ownerId) return false
+        if (viewerId == null) return ProfileCoverAudioVisits(appContext).claimAnonymous(ownerId)
+        return try {
+            withTimeout(4_000L) {
+                socialRpc<Boolean>("claim_profile_cover_audio", JsonObject(mapOf("_profile_id" to JsonPrimitive(ownerId))))
+            }
+        } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun uploadProfileCover(userId: String, uri: Uri): ProfileCoverState = withContext(Dispatchers.IO) {
         require(configured && synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
         // Read/validate on IO, including providers that omit or misreport their size and MIME type.
         val media = appContext.contentResolver.openInputStream(uri)?.use(::readProfileCoverMedia)
-            ?: error("Não foi possível abrir a imagem escolhida.")
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(media.bytes, 0, media.bytes.size, bounds)
-        require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
-            "Escolha uma imagem válida com até 4096 pixels de largura e altura."
+            ?: error("Não foi possível abrir a capa escolhida.")
+        val video = media.contentType == "video/mp4"
+        val videoConfig = if (video) {
+            try {
+                socialRpc<ProfileCoverVideoConfig>("profile_cover_video_config", JsonObject(mapOf("_user_id" to JsonPrimitive(userId))))
+                    .also { require(it.maxDurationMs == PROFILE_COVER_MAX_VIDEO_MS) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { throw IllegalArgumentException("Capas em vídeo precisam da nova migration no banco da Lovable.") }
+        } else null
+        val keepAudio = profileCoverAudioAllowed(userId, videoConfig?.audioEnabled == true)
+        if (!video) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(media.bytes, 0, media.bytes.size, bounds)
+            require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+                "Escolha uma imagem válida com até 4096 pixels de largura e altura."
+            }
         }
         val oldPath = loadProfileCoverPath(userId)
         val path = "$userId/${UUID.randomUUID()}.${media.extension}"
         val staged = File.createTempFile("profile-cover-", ".${media.extension}", appContext.cacheDir)
         var saved = false
         var saveOutcomeUnknown = false
+        var prepared: PreparedProfileCoverVideo? = null
         try {
             staged.writeBytes(media.bytes)
+            if (video) prepared = prepareProfileCoverVideo(appContext, staged, keepAudio)
             require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
-            val uploadedUrl = uploadObject("profile-covers", path, Uri.fromFile(staged), media.contentType)
+            val uploadedUrl = uploadObject("profile-covers", path, Uri.fromFile(prepared?.file ?: staged), media.contentType)
                 ?: error("Não foi possível enviar a capa. Tente novamente.")
             require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
             // A lost response may follow a committed write: retain the object in that case.
@@ -1570,7 +1615,12 @@ class AfiliShopRepository(context: Context) {
                 header("Content-Type", "application/json")
                 header("Prefer", "resolution=merge-duplicates,return=minimal")
                 url.parameters.append("on_conflict", "user_id")
-                setBody(ProfileCoverRow(userId, path))
+                if (video) setBody(JsonObject(mapOf(
+                    "user_id" to JsonPrimitive(userId),
+                    "object_path" to JsonPrimitive(path),
+                    "duration_ms" to JsonPrimitive(requireNotNull(prepared).durationMs),
+                    "audio_enabled" to JsonPrimitive(prepared?.hasAudio == true),
+                ))) else setBody(ProfileCoverRow(userId, path))
             }
             if (response.status.value !in 200..299) saveOutcomeUnknown = false
             requireBackendSuccess(response, "capa de perfil")
@@ -1578,9 +1628,10 @@ class AfiliShopRepository(context: Context) {
             if (oldPath != null && oldPath != path) {
                 runCatching { deleteStorageObject("profile-covers", oldPath) }
             }
-            uploadedUrl
+            ProfileCoverState(uploadedUrl, prepared?.hasAudio == true)
         } finally {
             staged.delete()
+            prepared?.file?.delete()
             if (!saved && !saveOutcomeUnknown) withContext(NonCancellable) {
                 runCatching { deleteStorageObject("profile-covers", path) }
             }
@@ -2957,4 +3008,3 @@ class AfiliShopRepository(context: Context) {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
-

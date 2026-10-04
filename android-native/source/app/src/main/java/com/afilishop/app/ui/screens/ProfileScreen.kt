@@ -80,6 +80,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -95,6 +97,8 @@ import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProfileFrameAvatar
+import com.afilishop.app.ui.components.ProfileCoverVideo
+import com.afilishop.app.data.isProfileCoverVideo
 import com.afilishop.app.util.sharePlainText
 import com.afilishop.app.ui.theme.profileTypography
 import java.text.Normalizer
@@ -193,7 +197,7 @@ fun ProfileScreen(
         pendingCover = uri?.toString()
     }
     fun chooseCover() {
-        coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
     LaunchedEffect(state.profileCoverMessage, isOwn) {
         if (isOwn) state.profileCoverMessage?.let { coverSnackbar.showSnackbar(it) }
@@ -267,13 +271,14 @@ fun ProfileScreen(
                 title = { Text("Prévia da capa") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AsyncImage(
-                            model = Uri.parse(selected),
-                            contentDescription = "Prévia da nova capa",
-                            modifier = Modifier.fillMaxWidth().aspectRatio(screenWidthDp.toFloat() / coverHeight.value).clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                        Text("A capa será recortada pelo centro. JPG, PNG, WebP ou GIF de até 8 MB.", style = MaterialTheme.typography.bodySmall)
+                        val selectedIsVideo = remember(selected) { context.contentResolver.getType(Uri.parse(selected))?.startsWith("video/") == true }
+                        val previewModifier = Modifier.fillMaxWidth().aspectRatio(screenWidthDp.toFloat() / coverHeight.value).clip(RoundedCornerShape(12.dp))
+                        if (selectedIsVideo) {
+                            ProfileCoverVideo(selected, profileUserId, state.user?.id, false, true, { false }, previewModifier)
+                        } else {
+                            AsyncImage(model = Uri.parse(selected), contentDescription = "Prévia da nova capa", modifier = previewModifier, contentScale = ContentScale.Crop)
+                        }
+                        Text("Recorte central. JPG, PNG, WebP, GIF ou vídeo de até 6 segundos e 8 MB. Vídeos são comprimidos; o áudio fica disponível somente no perfil Castiel.", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
@@ -316,7 +321,12 @@ fun ProfileScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth()) {
                         ProfileCoverHeader(
-                            coverUrl = profile?.coverUrl,
+                            coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
+                            ownerId = profileUserId,
+                            viewerId = state.user?.id,
+                            audioEnabled = profile?.takeIf { it.id == profileUserId }?.coverAudioEnabled == true,
+                            active = pendingCover == null && socialList == null && !editing && !menuExpanded,
+                            claimFirstAudio = { profileUserId?.let { viewModel.claimProfileCoverAudio(it) } ?: false },
                             isOwn = isOwn,
                             saving = state.isProfileCoverSaving,
                             modifier = Modifier.fillMaxWidth().height(coverHeight),
@@ -784,6 +794,11 @@ fun ProfileScreen(
 @Composable
 private fun ProfileCoverHeader(
     coverUrl: String?,
+    ownerId: String?,
+    viewerId: String?,
+    audioEnabled: Boolean,
+    active: Boolean,
+    claimFirstAudio: suspend () -> Boolean,
     isOwn: Boolean,
     saving: Boolean,
     modifier: Modifier,
@@ -791,9 +806,16 @@ private fun ProfileCoverHeader(
     actions: @Composable () -> Unit,
 ) {
     var imageFailed by remember(coverUrl) { mutableStateOf(false) }
-    Box(modifier.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {
+    var inViewport by remember(coverUrl) { mutableStateOf(false) }
+    Box(modifier.onGloballyPositioned {
+        val bounds = it.boundsInWindow()
+        inViewport = bounds.width > 1f && bounds.height > 1f
+    }.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {
         if (!coverUrl.isNullOrBlank()) {
-            AsyncImage(
+            if (isProfileCoverVideo(coverUrl)) {
+                ProfileCoverVideo(coverUrl, ownerId, viewerId, audioEnabled, active && inViewport, claimFirstAudio,
+                    Modifier.fillMaxSize(), onError = { imageFailed = it })
+            } else AsyncImage(
                 model = coverUrl,
                 contentDescription = "Capa do perfil",
                 modifier = Modifier.fillMaxSize(),
@@ -879,7 +901,7 @@ private fun ProfileHeaderActions(
                         onClick = { closeAnd(onEdit) },
                     )
                     DropdownMenuItem(
-                        text = { Text("Imagem ou GIF de capa") },
+                        text = { Text("Imagem, GIF ou vídeo de capa") },
                         leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
                         enabled = !coverSaving,
                         onClick = { closeAnd(onChooseCover) },
