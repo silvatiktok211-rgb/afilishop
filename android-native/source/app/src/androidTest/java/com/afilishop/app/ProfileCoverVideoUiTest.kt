@@ -3,6 +3,8 @@ package com.afilishop.app
 import android.content.Context
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import androidx.compose.ui.test.onNodeWithText
 import android.net.Uri
 import android.provider.MediaStore
 import android.view.TextureView
@@ -54,8 +56,8 @@ class ProfileCoverVideoUiTest {
             compose.setContent {
                 Column(Modifier.fillMaxSize().background(Color.Black)) {
                     ProfileCoverHeader(Uri.fromFile(input).toString(), PROFILE_COVER_AUDIO_OWNER,
-                        null, false, true, { false }, false, false,
-                        Modifier.fillMaxWidth().height(160.dp), {}, {})
+                        null, false, true, { false }, true,
+                        Modifier.fillMaxWidth().height(160.dp), {})
                     Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
                         Text("5 Seguindo     9 Seguidores     70.5k Curtidas", color = Color.White)
                     }
@@ -70,6 +72,7 @@ class ProfileCoverVideoUiTest {
                 native.getLocationOnScreen(location)
                 left = location[0]; top = location[1]; width = native.width; height = native.height
             }
+            compose.onNodeWithText("Trocar capa").assertDoesNotExist()
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             // Check the real window pixels so a blank/unrendered video cannot make the test pass.
             compose.waitUntil(30_000) {
@@ -131,7 +134,13 @@ class ProfileCoverVideoUiTest {
         val input = sample("profile_cover_eight_seconds.mp4")
         var exported: PreparedProfileCoverVideo? = null
         try {
-            assertEquals(8_000L, inspectProfileCoverVideo(input).durationMs)
+            val metadata = MediaMetadataRetriever()
+            val containerDuration = try {
+                metadata.setDataSource(input.absolutePath)
+                metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            } finally { metadata.release() }
+            assertTrue("Fixture includes the AAC container padding", containerDuration >= 8_000L)
+            assertEquals("Use video-track duration instead of AAC padding", 8_000L, inspectProfileCoverVideo(input).durationMs)
             exported = prepareProfileCoverVideo(context, input, false)
             assertTrue("Eight-second input must keep its full duration", exported.durationMs in 7_900L..8_000L)
             val info = inspectProfileCoverVideo(exported.file)

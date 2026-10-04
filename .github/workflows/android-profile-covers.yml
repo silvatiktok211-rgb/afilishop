@@ -80,7 +80,7 @@ jobs:
           package = (temp / 'preview-package.txt').read_text()
           assert "name='com.afilishop.app.debug'" in package
           assert "versionName='1.4.24-preview'" in package
-          assert "versionCode='38'" in package
+          assert "versionCode='39'" in package
           assert "testOnly='true'" not in package
           signature = (temp / 'preview-signature.txt').read_text().lower()
           fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
@@ -127,7 +127,7 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24-preview, versionCode 38, com capas de vídeo de até 8 segundos.
+          notes = '''AfiliShop Android 1.4.24-preview, versionCode 39, com capas de vídeo de até 8 segundos.
 
           Corrige o vídeo que ultrapassava a capa e aparecia atrás dos contadores de seguidores.
           A capa usa TextureView, com recorte de limites e sombra integrada ao restante do perfil.
@@ -139,6 +139,9 @@ jobs:
           Trocar a capa substitui a única referência do perfil e remove o arquivo anterior do Storage; falhas de limpeza ficam pendentes para nova tentativa.
           O vídeo continua em loop silencioso depois da primeira passagem; pausa fora da tela e em segundo plano.
           Mantém as otimizações, perfil, fonte TikTok Sans, conversa e seguidores anteriores.
+          A duração é lida da faixa de vídeo para não rejeitar 8 segundos por preenchimento AAC.
+          Trocar capa permanece no menu do perfil; o botão sobre o banner foi removido.
+          Perfis visitados têm Enviar mensagem pelo fluxo de conversa existente. Quem já segue vê somente esse botão; Deixar de seguir fica nos três pontos.
           Mesma assinatura de preview e backend compartilhado da Lovable.
           Para liberar 8 segundos, aplicar somente 20261004233000_profile_video_covers_eight_seconds.sql após a migration de vídeos já existente. Não reaplicar migrations anteriores.
           Nenhuma migration foi aplicada em produção por este workflow.

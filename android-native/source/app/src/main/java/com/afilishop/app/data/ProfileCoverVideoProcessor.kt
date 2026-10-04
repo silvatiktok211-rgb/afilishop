@@ -40,7 +40,13 @@ internal fun inspectProfileCoverVideo(file: File): ProfileCoverVideoInfo {
         val tracks = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
         val video = tracks.firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
         require(video != null) { "Escolha um arquivo de vídeo válido." }
-        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        // AAC encoder padding can make the container longer than its actual video track.
+        val videoDurationUs = if (video.containsKey(MediaFormat.KEY_DURATION)) video.getLong(MediaFormat.KEY_DURATION) else 0L
+        val duration = if (videoDurationUs > 0L) {
+            videoDurationUs / 1000L + if (videoDurationUs % 1000L == 0L) 0L else 1L
+        } else {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        }
         val width = video.getInteger(MediaFormat.KEY_WIDTH)
         val height = video.getInteger(MediaFormat.KEY_HEIGHT)
         require(width in 1..4096 && height in 1..4096) { "Escolha um vídeo com até 4096 pixels." }

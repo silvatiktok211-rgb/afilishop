@@ -73,6 +73,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.afilishop.app.data.CommunityRepository
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,6 +139,7 @@ fun ProfileScreen(
     onVideo: (userId: String, videoId: String) -> Unit,
     onProduct: (String) -> Unit,
     onProfile: (String) -> Unit = {},
+    onConversation: (String) -> Unit = {},
     onWallet: (() -> Unit)? = null,
     onAnalytics: (() -> Unit)? = null,
     onCommercialAccount: (() -> Unit)? = null,
@@ -187,6 +192,31 @@ fun ProfileScreen(
     var pendingCover by rememberSaveable(profileUserId) { mutableStateOf<String?>(null) }
     var confirmRemoveCover by rememberSaveable(profileUserId) { mutableStateOf(false) }
     val coverSnackbar = remember { SnackbarHostState() }
+    val conversationRepository = remember(context) { CommunityRepository(context) }
+    val conversationScope = rememberCoroutineScope()
+    var startingConversation by remember(profileUserId) { mutableStateOf(false) }
+    DisposableEffect(conversationRepository) { onDispose { conversationRepository.close() } }
+    fun sendProfileMessage() {
+        val target = publicUserId ?: return
+        val viewer = state.user?.id ?: return
+        if (isOwn || startingConversation) return
+        startingConversation = true
+        conversationScope.launch {
+            try {
+                conversationRepository.startConversation(target)
+                    .onSuccess { id ->
+                        val current = viewModel.uiState.value
+                        if (current.user?.id == viewer && current.publicProfileId == target) onConversation(id)
+                    }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        coverSnackbar.showSnackbar(it.message ?: "Não foi possível iniciar a conversa.")
+                    }
+            } finally {
+                startingConversation = false
+            }
+        }
+    }
     val hasCoverHeader = isOwn || !profile?.coverUrl.isNullOrBlank()
     val coverHeight = when {
         !hasCoverHeader -> 64.dp
@@ -329,9 +359,7 @@ fun ProfileScreen(
                             active = pendingCover == null && socialList == null && !editing && !menuExpanded,
                             claimFirstAudio = { profileUserId?.let { viewModel.claimProfileCoverAudio(it) } ?: false },
                             isOwn = isOwn,
-                            saving = state.isProfileCoverSaving,
                             modifier = Modifier.fillMaxWidth().height(coverHeight),
-                            onChoose = ::chooseCover,
                             actions = {
                                 ProfileHeaderActions(
                                     showBack = showBack,
@@ -344,6 +372,9 @@ fun ProfileScreen(
                                     onFrames = { showFrames = true },
                                     onChooseCover = ::chooseCover,
                                     coverSaving = state.isProfileCoverSaving,
+                                    onUnfollow = if (!isOwn && state.user != null && state.isFollowingPublicProfile && publicUserId != null) {
+                                        { viewModel.toggleFollow(publicUserId) }
+                                    } else null,
                                     onCommercialAccount = onCommercialAccount,
                                     onWallet = onWallet,
                                     onAnalytics = onAnalytics,
@@ -584,24 +615,41 @@ fun ProfileScreen(
                                     }
                                 }
                             } else if (state.user != null && publicUserId != null) {
-                                Button(
-                                    onClick = { viewModel.toggleFollow(publicUserId) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 13.dp)
-                                        .height(44.dp),
-                                    shape = RoundedCornerShape(9.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        if (state.isFollowingPublicProfile) {
-                                            "Deixar de seguir"
-                                        } else {
-                                            "Seguir"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    if (!state.isFollowingPublicProfile) {
+                                        Button(
+                                            onClick = { viewModel.toggleFollow(publicUserId) },
+                                            modifier = Modifier.weight(1f).height(44.dp),
+                                            shape = RoundedCornerShape(9.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
+                                            contentPadding = PaddingValues(horizontal = 10.dp),
+                                        ) {
+                                            Text("Seguir", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = ::sendProfileMessage,
+                                        enabled = !startingConversation,
+                                        modifier = Modifier.weight(1f).height(44.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = Color.White,
+                                            containerColor = Color(0xFF161616),
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                    ) {
+                                        Text(
+                                            if (startingConversation) "Abrindo…" else "Enviar mensagem",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
 
@@ -801,9 +849,7 @@ internal fun ProfileCoverHeader(
     active: Boolean,
     claimFirstAudio: suspend () -> Boolean,
     isOwn: Boolean,
-    saving: Boolean,
     modifier: Modifier,
-    onChoose: () -> Unit,
     actions: @Composable () -> Unit,
 ) {
     var imageFailed by remember(coverUrl) { mutableStateOf(false) }
@@ -838,22 +884,7 @@ internal fun ProfileCoverHeader(
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
-            OutlinedButton(
-                onClick = onChoose,
-                enabled = !saving,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 38.dp),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.5f), contentColor = Color.White),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Icon(Icons.Default.PhotoCamera, null, Modifier.size(16.dp))
-                Text(
-                    if (saving) "Salvando…" else if (coverUrl.isNullOrBlank()) "Adicionar capa" else "Trocar capa",
-                    modifier = Modifier.padding(start = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+
         }
     }
 }
@@ -870,6 +901,7 @@ private fun ProfileHeaderActions(
     onFrames: () -> Unit,
     onChooseCover: () -> Unit,
     coverSaving: Boolean,
+    onUnfollow: (() -> Unit)?,
     onCommercialAccount: (() -> Unit)?,
     onWallet: (() -> Unit)?,
     onAnalytics: (() -> Unit)?,
@@ -895,6 +927,12 @@ private fun ProfileHeaderActions(
                     leadingIcon = { Icon(Icons.Default.Share, null) },
                     onClick = { closeAnd(onShare) },
                 )
+                onUnfollow?.let { action ->
+                    DropdownMenuItem(
+                        text = { Text("Deixar de seguir") },
+                        onClick = { closeAnd(action) },
+                    )
+                }
                 if (isOwn) {
                     DropdownMenuItem(
                         text = { Text("Editar perfil") },
