@@ -179,6 +179,10 @@ jobs:
           cache-read-only: false
       - name: Prepare public profiles and test-only relationship states for native capture
         run: python3 android-native/scripts/prepare-social-ui-capture.py
+      - name: Free unused runner toolchains for the Android emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Compile Android UI tests for the emulator
         working-directory: android-native/source
         run: |
