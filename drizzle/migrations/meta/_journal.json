@@ -36,6 +36,13 @@
       "when": 1791069737899,
       "tag": "0004_profile_image_and_gif_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791153423740,
+      "tag": "0005_profile_video_covers_and_first_visit_audio",
+      "breakpoints": true
     }
   ]
 }
