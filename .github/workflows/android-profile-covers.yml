@@ -196,6 +196,7 @@ jobs:
       - name: Exercise the real sheet on Android and capture both tabs
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          working-directory: android-native/source
           api-level: 35
           target: google_apis
           arch: x86_64
@@ -206,7 +207,6 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            cd android-native/source
             ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest --build-cache --stacktrace
             adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguidores.png > "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb exec-out run-as com.afilishop.app.debug cat files/AfiliShop-Seguindo.png > "$RUNNER_TEMP/AfiliShop-Seguindo.png"
