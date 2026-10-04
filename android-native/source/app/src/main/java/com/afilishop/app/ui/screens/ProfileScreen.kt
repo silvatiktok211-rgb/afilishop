@@ -78,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -792,7 +793,7 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileCoverHeader(
+internal fun ProfileCoverHeader(
     coverUrl: String?,
     ownerId: String?,
     viewerId: String?,
@@ -807,7 +808,7 @@ private fun ProfileCoverHeader(
 ) {
     var imageFailed by remember(coverUrl) { mutableStateOf(false) }
     var inViewport by remember(coverUrl) { mutableStateOf(false) }
-    Box(modifier.onGloballyPositioned {
+    Box(modifier.clipToBounds().onGloballyPositioned {
         val bounds = it.boundsInWindow()
         inViewport = bounds.width > 1f && bounds.height > 1f
     }.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {

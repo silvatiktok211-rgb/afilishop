@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.components
 
+import android.view.LayoutInflater
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.afilishop.app.R
 import com.afilishop.app.data.profileCoverAudioAllowed
 
 /** A cover loops visually; its first-visit audio stops after one pass, on scrolling, or on backgrounding. */
@@ -124,11 +127,13 @@ internal fun ProfileCoverVideo(
             }
         }
     }
-    Box(modifier) {
+    Box(modifier.clipToBounds()) {
         AndroidView(
-            factory = { AfiliVideoPlayerView(it).apply {
+            factory = { (LayoutInflater.from(it).inflate(R.layout.afilishop_profile_cover_player, null, false) as AfiliVideoPlayerView).apply {
                 this.player = player
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                clipChildren = true
+                clipToPadding = true
             } },
             update = { it.player = player },
             modifier = Modifier.fillMaxSize(),
@@ -145,4 +150,3 @@ internal fun ProfileCoverVideo(
         }
     }
 }
-
