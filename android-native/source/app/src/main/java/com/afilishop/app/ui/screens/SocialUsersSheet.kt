@@ -223,24 +223,30 @@ private fun SocialUserRow(
     user: SocialUser, showFollow: Boolean, pending: Boolean, onProfile: () -> Unit, onFollow: () -> Unit,
 ) {
     val largeText = LocalDensity.current.fontScale > 1.4f
-    val buttonWidth = (88f * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).dp
+    val buttonWidth = (80f * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).dp
     val followButton: @Composable () -> Unit = {
-        Button(
-            onClick = onFollow, enabled = !pending,
-            modifier = Modifier.width(buttonWidth).heightIn(min = 48.dp).testTag("social-follow-" + user.id),
-            shape = RoundedCornerShape(9.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-            border = if (user.following) BorderStroke(0.8.dp, SocialSheetBorder) else null,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (user.following) SocialSheetBackground else SocialSheetOrange,
-                contentColor = if (user.following) Color(0xFFD0D2D7) else Color.White,
-                disabledContainerColor = if (user.following) SocialSheetBackground else SocialSheetOrange,
-                disabledContentColor = if (user.following) Color(0xFFD0D2D7) else Color.White,
-            ),
+        // Keep a 48dp touch target while the visible button stays compact.
+        Box(
+            Modifier.width(buttonWidth).heightIn(min = 48.dp)
+                .clickable(enabled = !pending, role = Role.Button, onClick = onFollow)
+                .testTag("social-follow-" + user.id),
+            contentAlignment = Alignment.Center,
         ) {
-            if (pending) CircularProgressIndicator(Modifier.size(16.dp),
-                color = if (user.following) SocialSheetMuted else Color.White, strokeWidth = 2.dp)
-            else Text(if (user.following) "Seguindo" else "Seguir", fontSize = 13.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1)
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = if (user.following) SocialSheetBackground else SocialSheetOrange,
+                contentColor = if (user.following) Color(0xFFD0D2D7) else Color.White,
+                border = if (user.following) BorderStroke(0.8.dp, SocialSheetBorder) else null,
+            ) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    if (pending) CircularProgressIndicator(Modifier.size(16.dp),
+                        color = if (user.following) SocialSheetMuted else Color.White, strokeWidth = 2.dp)
+                    else Text(if (user.following) "Seguindo" else "Seguir", fontSize = 13.sp,
+                        lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+            }
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
