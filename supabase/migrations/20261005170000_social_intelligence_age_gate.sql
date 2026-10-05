@@ -977,20 +977,18 @@ as $
 declare actor uuid := auth.uid();
 begin
   if auth.role() = 'service_role' then
-    return case when tg_op='DELETE' then old else new end;
+    if tg_op='DELETE' then return old; else return new; end if;
   end if;
 
-  if actor is not null
-     and to_regprocedure('public.has_role(uuid,public.app_role)') is not null
-     and public.has_role(actor,'admin'::public.app_role) then
-    return case when tg_op='DELETE' then old else new end;
+  if actor is not null and public.has_role(actor,'admin'::public.app_role) then
+    if tg_op='DELETE' then return old; else return new; end if;
   end if;
 
   if actor is null or not public.social_features_allowed(actor) then
     raise exception 'age_verification_required' using errcode='42501';
   end if;
 
-  return case when tg_op='DELETE' then old else new end;
+  if tg_op='DELETE' then return old; else return new; end if;
 end;
 $;
 revoke all on function public.enforce_verified_adult_write() from public, anon, authenticated;
