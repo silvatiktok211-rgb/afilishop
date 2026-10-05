@@ -817,7 +817,7 @@ fun AfiliShopApp(
                 declaredBirthDate = state.declaredBirthDate,
                 message = state.ageGateMessage.orEmpty(),
                 isChecking = state.isAgeChecking,
-                onSaveBirthDate = viewModel::setDeclaredBirthDate,
+                onSaveBirthDate = { birthDate -> viewModel.setDeclaredBirthDate(birthDate) },
                 onVerifyWithPlay = {
                     val provider = ageVerificationProvider
                     if (provider == null) {
@@ -826,7 +826,7 @@ fun AfiliShopApp(
                         )
                     } else {
                         provider.request(
-                            onResult = viewModel::submitPlayAgeSignal,
+                            onResult = { signal -> viewModel.submitPlayAgeSignal(signal) },
                             onError = viewModel::reportAgeVerificationError,
                         )
                     }
