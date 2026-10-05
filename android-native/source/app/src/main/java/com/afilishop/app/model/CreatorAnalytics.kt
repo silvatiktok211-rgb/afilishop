@@ -40,3 +40,11 @@ data class CreatorTopProductAnalytics(
     val clicks: Long = 0,
     @SerialName("ctr_pct") val ctrPct: Double = 0.0,
 )
+
+
+@Serializable
+data class CreatorAudienceAnalytics(
+    @SerialName("profile_visits") val profileVisits: Long = 0,
+    @SerialName("unique_profile_visitors") val uniqueProfileVisitors: Long = 0,
+    @SerialName("followers_gained") val followersGained: Long = 0,
+)
