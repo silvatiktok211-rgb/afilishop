@@ -177,6 +177,37 @@ select public.assert_true(
       and impression_id='30000000-0000-0000-0000-000000000001'),
   'engagement retry must stay idempotent'
 );
+
+-- Audience analytics are built from durable, deduplicated profile visits and follows.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.record_profile_visit('10000000-0000-0000-0000-000000000003','profile'),
+  'verified viewer should record creator profile visit'
+);
+select public.record_profile_visit('10000000-0000-0000-0000-000000000003','profile');
+insert into public.user_follows(follower_id,following_id)
+values(
+  '10000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000003'
+)
+on conflict do nothing;
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  exists(
+    select 1 from public.get_creator_audience_analytics(now() - interval '30 days')
+     where profile_visits=1
+       and unique_profile_visitors=1
+       and followers_gained=1
+  ),
+  'creator audience analytics should use real profile visits and follows'
+);
+reset role;
 select public.assert_true(
   exists(
     select 1 from public.user_interest_affinity
