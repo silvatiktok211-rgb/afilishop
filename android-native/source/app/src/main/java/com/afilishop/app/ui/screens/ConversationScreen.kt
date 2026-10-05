@@ -1,5 +1,6 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.notifications.TrackVisibleConversation
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import android.Manifest
 import android.content.Context
@@ -194,6 +195,7 @@ private fun ConversationContent(
     val context = LocalContext.current
     val appState by viewModel.uiState.collectAsStateWithLifecycle()
     val viewerId = appState.user?.id
+    TrackVisibleConversation(conversationId, viewerId)
     val repository = remember { CommunityRepository(context) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()

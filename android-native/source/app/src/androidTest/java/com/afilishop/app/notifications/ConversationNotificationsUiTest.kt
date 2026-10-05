@@ -61,6 +61,25 @@ class ConversationNotificationsUiTest {
         println("CHAT_NOTIFICATIONS: one card per conversation, ordered history, clean sender and dismissal reset PASS")
     }
 
+    @Test fun visibleConversationIsQuietButOtherConversationsAndBackgroundStillNotify() {
+        val lease = Any()
+        try {
+            VisibleConversation.show(lease, first.substringAfter('/'))
+            publisher.showNotification("Pessoa", "já estou lendo", "/mensagens/${first.substringAfter('/')}", first, "message", "visible")
+            Thread.sleep(200)
+            assertTrue(manager.activeNotifications.isEmpty())
+            publisher.showNotification("Outra", "outra conversa", "/mensagens/${second.substringAfter('/')}", second, "message", "other")
+            awaitMessages(second, 1)
+            VisibleConversation.hide(lease)
+            publisher.showNotification("Pessoa", "após sair", "/mensagens/${first.substringAfter('/')}", first, "message", "background")
+            awaitMessages(first, 1)
+            assertEquals(2, manager.activeNotifications.size)
+            println("CHAT_NOTIFICATIONS: visible conversation quiet; other chats/background still notify PASS")
+        } finally {
+            VisibleConversation.hide(lease)
+        }
+    }
+
     @Test fun nonChatNotificationsStayIndependentAndHistoryIsBounded() {
         repeat(23) { index ->
             publisher.showNotification("Pessoa", "texto $index", "/mensagens/${first.substringAfter('/')}", first, "message", "event-$index")

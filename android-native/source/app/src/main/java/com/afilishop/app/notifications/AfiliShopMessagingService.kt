@@ -94,6 +94,7 @@ internal class NativeNotificationPublisher(private val context: Context) {
             manager.createNotificationChannel(channel)
         }
         val conversationKey = conversationNotificationKey(type, route)
+        if (conversationKey != null && VisibleConversation.isVisible(route)) return
         val notificationTag = conversationKey ?: tag
         val requestCode = notificationTag.hashCode()
         val previous = manager.activeNotifications.firstOrNull { it.tag == notificationTag }
