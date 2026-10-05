@@ -16,10 +16,11 @@ begin
   ] loop
     if to_regclass('public.'||table_name) is null then continue; end if;
     execute format('alter table public.%I enable row level security', table_name);
-    policy_name := 'age18_'||table_name||'_select';
+    policy_name := 'age18_'||table_name||'_all';
+    execute format('drop policy if exists %I on public.%I', 'age18_'||table_name||'_select', table_name);
     execute format('drop policy if exists %I on public.%I', policy_name, table_name);
     execute format(
-      'create policy %I on public.%I as restrictive for select to authenticated using (public.social_features_allowed(auth.uid()))',
+      'create policy %I on public.%I as restrictive for all to authenticated using (public.social_features_allowed(auth.uid())) with check (public.social_features_allowed(auth.uid()))',
       policy_name, table_name
     );
   end loop;
