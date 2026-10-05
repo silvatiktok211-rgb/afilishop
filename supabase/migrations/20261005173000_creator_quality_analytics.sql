@@ -32,6 +32,7 @@ as $$
   from public.social_videos v
   left join public.video_engagement_sessions s on s.video_id = v.id
   where v.user_id = auth.uid()
+    and public.social_features_allowed(auth.uid())
   group by v.id
   order by v.created_at desc;
 $$;
