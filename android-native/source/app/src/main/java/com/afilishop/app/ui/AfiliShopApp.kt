@@ -597,15 +597,26 @@ fun AfiliShopApp(
                     )
                 }
                 composable("favorites") {
-                    FavoritesScreen(
-                        viewModel = viewModel,
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                        onProduct = { navController.navigate("product/$it") },
-                        onVideo = { userId, videoId ->
-                            navController.navigate("creator-videos/$userId/$videoId")
-                        },
-                    )
+                    if (state.user == null) {
+                        LaunchedEffect("favorites-login-required") {
+                            pendingPrivateRoute = "favorites"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("favorites-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("acessar seus favoritos")
+                        }
+                    } else {
+                        FavoritesScreen(
+                            viewModel = viewModel,
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                            onProduct = { navController.navigate("product/$it") },
+                            onVideo = { userId, videoId ->
+                                navController.navigate("creator-videos/$userId/$videoId")
+                            },
+                        )
+                    }
                 }
                 composable("points") {
                     if (state.user != null && !state.ageAccessStatus.socialFeaturesAllowed) {
