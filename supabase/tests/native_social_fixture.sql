@@ -43,7 +43,21 @@ CREATE TABLE public.social_videos(
   updated_at timestamptz DEFAULT now(),
   created_at timestamptz DEFAULT now()
 );
-CREATE TABLE public.conversations(id uuid PRIMARY KEY, user_a uuid, user_b uuid, status text DEFAULT 'accepted', unread_a integer DEFAULT 0, unread_b integer DEFAULT 0);
+CREATE TABLE public.conversations(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_a uuid,
+  user_b uuid,
+  status text DEFAULT 'accepted',
+  requested_by uuid,
+  unread_a integer DEFAULT 0,
+  unread_b integer DEFAULT 0,
+  pinned_by_a boolean DEFAULT false,
+  pinned_by_b boolean DEFAULT false,
+  last_message_preview text,
+  last_message_at timestamptz,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
 CREATE TABLE public.messages(id uuid PRIMARY KEY, conversation_id uuid REFERENCES public.conversations(id), sender_id uuid,
   content text, read_at timestamptz, delivered_at timestamptz, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT now());
 CREATE TABLE public.video_comments(id uuid PRIMARY KEY, video_id uuid REFERENCES public.social_videos(id), user_id uuid, content text, created_at timestamptz DEFAULT now());
