@@ -239,6 +239,10 @@ insert into public.recommendation_config(key,value) values
   ('rank_freshness_weight',0.70),
   ('rank_following_weight',0.35),
   ('rank_exploration_weight',0.30),
+  ('rank_recent_exposure_penalty',0.45),
+  ('rank_recent_exposure_hours',24),
+  ('rank_video_cooldown_minutes',45),
+  ('rank_repeat_exposure_cap',3),
   ('creator_exposure_pool_max_views',5000)
 on conflict (key) do nothing;
 
@@ -709,6 +713,18 @@ creator_exposure as (
    where v.is_active=true and v.user_id is not null
    group by v.user_id
 ),
+recent_exposure as (
+  select e.video_id,
+         count(*)::double precision as exposure_count,
+         max(e.created_at) as last_seen_at
+    from public.video_view_events e, me
+   where me.id is not null
+     and e.user_id = me.id
+     and e.created_at > now() - make_interval(
+       hours => greatest(public.recommendation_value('rank_recent_exposure_hours',24),1)::integer
+     )
+   group by e.video_id
+),
 candidate_ids as (
   (select v.id
      from public.social_videos v
@@ -783,6 +799,10 @@ scored as (
     + (
         (('x' || substr(md5(v.id::text || coalesce(me.id::text,'guest')),1,8))::bit(32)::bigint % 1000)::double precision / 1000.0
       ) * public.recommendation_value('rank_exploration_weight',0.30)
+    - least(
+        coalesce(rx.exposure_count,0),
+        greatest(public.recommendation_value('rank_repeat_exposure_cap',3),1)
+      ) * public.recommendation_value('rank_recent_exposure_penalty',0.45)
     as relevance
   from candidate_ids c
   join public.social_videos v on v.id=c.id
@@ -792,7 +812,15 @@ scored as (
   left join followed f on f.creator_id=v.user_id
   left join public.user_video_feedback feedback
     on feedback.user_id=me.id and feedback.video_id=v.id and feedback.not_interested=true
-  where v.is_active=true and feedback.video_id is null
+  left join recent_exposure rx on rx.video_id=v.id
+  where v.is_active=true
+    and feedback.video_id is null
+    and (
+      rx.last_seen_at is null
+      or rx.last_seen_at < now() - make_interval(
+        mins => greatest(public.recommendation_value('rank_video_cooldown_minutes',45),0)::integer
+      )
+    )
 )
 select id,relevance
 from scored,limits
