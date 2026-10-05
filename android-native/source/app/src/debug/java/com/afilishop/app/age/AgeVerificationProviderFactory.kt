@@ -3,8 +3,9 @@ package com.afilishop.app.age
 import android.app.Activity
 
 /**
- * Debug builds deliberately use a fake so local development does not depend on
- * Play Store account state. This file is not part of release/preview APKs.
+ * Debug APKs still exercise the real production age-verification path.
+ * FakeAgeVerificationProvider remains available to debug/unit tests, but is not
+ * wired into the running app and can never grant backend access by itself.
  */
 fun createAgeVerificationProvider(activity: Activity): AgeVerificationProvider =
-    FakeAgeVerificationProvider(adult = true)
+    GooglePlayAgeVerificationProvider(activity)
