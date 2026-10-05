@@ -201,6 +201,9 @@ fun CommunityScreen(
                     deleteError = null
                 }
             },
+            containerColor = ChatSurfaceSoft,
+            titleContentColor = Color.White,
+            textContentColor = ChatMuted,
             title = { Text("Excluir conversa?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,7 +241,7 @@ fun CommunityScreen(
                         }
                     },
                 ) {
-                    Text(if (deletingId == target.id) "Excluindo…" else "Excluir")
+                    Text(if (deletingId == target.id) "Excluindo…" else "Excluir", color = ChatOrange)
                 }
             },
             dismissButton = {
@@ -249,7 +252,7 @@ fun CommunityScreen(
                         deleteError = null
                     },
                 ) {
-                    Text("Cancelar")
+                    Text("Cancelar", color = Color.White)
                 }
             },
         )
