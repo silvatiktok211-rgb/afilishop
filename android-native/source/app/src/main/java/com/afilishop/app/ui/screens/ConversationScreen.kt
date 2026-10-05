@@ -381,7 +381,12 @@ private fun ConversationContent(
     val sendText: () -> Unit = {
         val text = content.trim()
         val senderId = currentUserId
-        val canSendNow = conversation?.status == "accepted" && !blocked
+        val outgoingRequest = conversation?.status == "pending" && conversation?.requestedBy == senderId
+        val requestMessageAlreadySent = outgoingRequest && messages.any { it.senderId == senderId }
+        val canSendNow = !blocked && (
+            conversation?.status == "accepted" ||
+                (outgoingRequest && !requestMessageAlreadySent)
+            )
         if (text.isNotBlank() && senderId != null && canSendNow && !uploading) {
             val localId = "local-${System.nanoTime()}"
             val optimisticMessage = CommunityMessage(
@@ -518,8 +523,14 @@ private fun ConversationContent(
     val other = conversation?.otherProfile
     val online = isChatOnline(other?.lastSeenAt)
     val incomingPending = conversation?.status == "pending" && conversation?.requestedBy != userId
+    val outgoingPending = conversation?.status == "pending" && conversation?.requestedBy == userId
+    val requestMessageAlreadySent = outgoingPending && messages.any { it.senderId == userId }
+    val waitingForRequestAcceptance = outgoingPending && requestMessageAlreadySent
     val pinned = conversation?.pinned == true
-    val canSend = conversation?.status == "accepted" && !blocked
+    val canSend = !blocked && (
+        conversation?.status == "accepted" ||
+            (outgoingPending && !requestMessageAlreadySent)
+        )
     val clearedMessages = if (clearedAt <= 0L) {
         messages
     } else {
@@ -773,7 +784,11 @@ private fun ConversationContent(
 
             ChatComposer(
                 content = content, onContentChange = { content = it },
-                canSend = canSend, blocked = blocked, uploading = uploading, recording = recording,
+                canSend = canSend,
+                blocked = blocked,
+                waitingForRequestAcceptance = waitingForRequestAcceptance,
+                uploading = uploading,
+                recording = recording,
                 onSend = { sendText() },
                 onAudioAction = {
                     when {
@@ -1370,6 +1385,7 @@ internal fun ChatComposer(
     onContentChange: (String) -> Unit,
     canSend: Boolean,
     blocked: Boolean,
+    waitingForRequestAcceptance: Boolean = false,
     uploading: Boolean,
     recording: Boolean,
     onSend: () -> Unit,
@@ -1442,6 +1458,7 @@ internal fun ChatComposer(
                         Text(
                             when {
                                 blocked -> "Usuário bloqueado"
+                                waitingForRequestAcceptance -> "Aguardando a pessoa aceitar"
                                 canSend -> "Enviar mensagem..."
                                 else -> "Aceite a conversa para responder"
                             },
