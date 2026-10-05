@@ -37,6 +37,6 @@ workflows:
           set -euo pipefail
           ./gradlew assemblePreview --stacktrace
     artifacts:
-      - app/build/outputs/apk/debug/*.apk
-      - app/build/outputs/apk/preview/*.apk
-      - app/build/reports/**
+      - android-native/source/app/build/outputs/apk/debug/*.apk
+      - android-native/source/app/build/outputs/apk/preview/*.apk
+      - android-native/source/app/build/reports/**
