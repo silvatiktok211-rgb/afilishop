@@ -190,7 +190,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     private var homeRefreshJob: Job? = null
     private var homeBannerRefreshJob: Job? = null
     private var homeBannersLoadedSeparately = false
-    private val homeBannerRefreshPolicy = RefreshPolicy(30_000L, SystemClock::elapsedRealtime)
+    private val homeBannerRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private var homeRefreshGeneration = 0
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
