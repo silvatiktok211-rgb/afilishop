@@ -223,6 +223,7 @@ insert into public.recommendation_config(key,value) values
   ('product_open_signal',0.35),
   ('profile_open_signal',0.25),
   ('search_signal',0.50),
+  ('creation_signal',0.35),
   ('not_interested_signal',-1.00),
   ('rank_affinity_weight',2.40),
   ('rank_completion_weight',1.30),
@@ -514,6 +515,43 @@ end;
 $$;
 revoke all on function public.record_search_interest(text) from public, anon;
 grant execute on function public.record_search_interest(text) to authenticated, service_role;
+
+-- Creating content is also behavioral evidence. It uses the same generic
+-- entity model and never gives a fixed value to a specific topic.
+create or replace function public.trg_creator_content_interest()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  entity record;
+  strength double precision := public.recommendation_value('creation_signal',0.35);
+begin
+  if new.user_id is null then return new; end if;
+  perform public.refresh_video_content_entities(new.id);
+  for entity in
+    select entity_type, entity_key
+      from public.video_content_entities
+     where video_id=new.id
+       and entity_type <> 'creator'
+  loop
+    perform public.apply_entity_interest_signal(
+      new.user_id,
+      entity.entity_type,
+      entity.entity_key,
+      strength
+    );
+  end loop;
+  return new;
+end;
+$;
+revoke all on function public.trg_creator_content_interest() from public, anon, authenticated;
+
+drop trigger if exists trg_creator_content_interest on public.social_videos;
+create trigger trg_creator_content_interest
+after insert on public.social_videos
+for each row execute function public.trg_creator_content_interest();
 
 -- Automatically learn explicit interactions. Signals are about actions, never
 -- about a topic having a fixed value.
