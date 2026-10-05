@@ -737,6 +737,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun recordVideoRecommendationSignal(videoId: String, eventType: String) {
+        if (_uiState.value.user == null || videoId.isBlank()) return
+        if (eventType !in setOf("product_open", "profile_open")) return
+        viewModelScope.launch {
+            repository.recordVideoRecommendationAction(videoId, eventType)
+        }
+    }
+
     fun addProductComment(productId: String, content: String) {
         if (!ensureSocialFeatures("comentar")) return
         val userId = _uiState.value.user?.id ?: return
