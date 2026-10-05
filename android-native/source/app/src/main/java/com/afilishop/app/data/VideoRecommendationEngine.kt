@@ -6,72 +6,102 @@ import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 
 /**
- * Ordena somente o feed "Para você" usando sinais leves mantidos por conta.
+ * Fast on-device ranking/fallback for "Para você".
  *
- * A ideia aqui é evitar um feed repetitivo: interesse explícito pesa mais,
- * vídeos já vistos perdem força, conteúdo recente ganha um pequeno impulso e
- * o resultado final tenta não colocar o mesmo criador em sequência quando há
- * alternativa disponível.
+ * Important: there are no topic-specific points here. "cars", "beauty", a
+ * creator, hashtag or product never receives a fixed value. Evidence is learned
+ * from this viewer's real interactions with observable entities. Backend
+ * affinity uses the same principle and remains the durable source.
  */
 class VideoRecommendationEngine(
     context: Context,
     viewerId: String?,
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(
-        "afilishop_video_interests",
+        "afilishop_video_interests_v2",
         Context.MODE_PRIVATE,
     )
     private val viewerKey = viewerId?.takeIf { it.isNotBlank() } ?: "guest"
 
     fun recordWatch(video: SocialVideo) {
-        addSignals(video, multiplier = 1f)
-        val editor = preferences.edit()
-        val watched = watchedCount(video.id)
-        editor.putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
-        editor.putLong(videoSeenAtKey(video.id), System.currentTimeMillis())
-        video.userId?.takeIf { it.isNotBlank() }?.let {
-            editor.putString(lastCreatorKey(), it)
-        }
-        editor.apply()
+        // Compatibility for old call sites: a meaningful watch is evidence,
+        // but actual player quality should use recordWatchQuality().
+        addEvidence(video, SignalConfig.MEANINGFUL_WATCH)
+        markSeen(video)
+    }
+
+    fun recordWatchQuality(
+        video: SocialVideo,
+        completionRate: Float,
+        completed: Boolean,
+        replayCount: Int,
+        quickSkip: Boolean,
+    ) {
+        val completion = completionRate.coerceIn(0f, 1f)
+        val evidence =
+            completion * SignalConfig.WATCH_COMPLETION +
+            (if (completed) SignalConfig.COMPLETED else 0f) +
+            replayCount.coerceIn(0, 2) * SignalConfig.REPLAY -
+            (if (quickSkip) SignalConfig.QUICK_SKIP else 0f)
+
+        if (evidence != 0f) addEvidence(video, evidence)
+        markSeen(video)
     }
 
     fun recordLike(video: SocialVideo) {
-        addSignals(video, multiplier = 2.5f)
+        addEvidence(video, SignalConfig.LIKE)
         preferences.edit().putBoolean(videoLikedKey(video.id), true).apply()
     }
 
-    /**
-     * Métodos preparados para os próximos sinais do player. Eles já usam a
-     * mesma escala de interesse do feed e podem ser chamados sem alterar o
-     * algoritmo novamente quando salvar/compartilhar/comentar forem ligados.
-     */
-    fun recordSave(video: SocialVideo) = addSignals(video, multiplier = 3.0f)
-    fun recordShare(video: SocialVideo) = addSignals(video, multiplier = 3.4f)
-    fun recordComment(video: SocialVideo) = addSignals(video, multiplier = 2.8f)
-    fun recordProductOpen(video: SocialVideo) = addSignals(video, multiplier = 2.2f)
+    fun recordUnlike(video: SocialVideo) {
+        addEvidence(video, SignalConfig.UNLIKE)
+        preferences.edit().putBoolean(videoLikedKey(video.id), false).apply()
+    }
+
+    fun recordSave(video: SocialVideo) = addEvidence(video, SignalConfig.SAVE)
+    fun recordUnsave(video: SocialVideo) = addEvidence(video, SignalConfig.UNSAVE)
+    fun recordShare(video: SocialVideo) = addEvidence(video, SignalConfig.SHARE)
+    fun recordComment(video: SocialVideo) = addEvidence(video, SignalConfig.COMMENT)
+    fun recordProductOpen(video: SocialVideo) = addEvidence(video, SignalConfig.PRODUCT_OPEN)
+    fun recordProfileOpen(video: SocialVideo) = addEvidence(video, SignalConfig.PROFILE_OPEN)
 
     fun recordReplay(video: SocialVideo) {
         val now = System.currentTimeMillis()
-        val lastReplaySignal = preferences.getLong(videoReplaySignalAtKey(video.id), 0L)
-        if (lastReplaySignal > 0L && now - lastReplaySignal < REPLAY_SIGNAL_COOLDOWN_MS) return
-        addSignals(video, multiplier = 2.0f)
+        val last = preferences.getLong(videoReplaySignalAtKey(video.id), 0L)
+        if (last > 0L && now - last < REPLAY_SIGNAL_COOLDOWN_MS) return
+        addEvidence(video, SignalConfig.REPLAY)
         preferences.edit().putLong(videoReplaySignalAtKey(video.id), now).apply()
     }
 
     fun recordSkip(video: SocialVideo) {
-        addSignals(video, multiplier = -0.45f)
+        addEvidence(video, -SignalConfig.QUICK_SKIP)
+        markSeen(video)
+    }
+
+    fun recordNotInterested(video: SocialVideo) {
+        addEvidence(video, SignalConfig.NOT_INTERESTED)
         preferences.edit()
+            .putBoolean(videoNotInterestedKey(video.id), true)
             .putLong(videoSeenAtKey(video.id), System.currentTimeMillis())
             .apply()
+    }
+
+    fun recordSearch(query: String) {
+        extractWords(query, max = 8).forEach { word ->
+            addEntityEvidence("keyword:$word", SignalConfig.SEARCH)
+        }
     }
 
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
 
+        // Sponsored placement is a commercial contract and keeps its slot. The
+        // organic videos around it are the only ones personalized here.
         val sponsoredByPosition = videos.mapIndexedNotNull { index, video ->
             video.takeIf { !it.promotionCampaignId.isNullOrBlank() }?.let { index to it }
         }.toMap()
@@ -81,192 +111,241 @@ class VideoRecommendationEngine(
             videos.filter { it.promotionCampaignId.isNullOrBlank() },
         ).iterator()
         return List(videos.size) { index ->
-            sponsoredByPosition[index] ?: rankedOrganic.next()
+            sponsoredByPosition[index] ?: if (rankedOrganic.hasNext()) rankedOrganic.next() else videos[index]
         }
     }
 
     private fun rankOrganic(videos: List<SocialVideo>): List<SocialVideo> {
         if (videos.size < 2) return videos
-
         val lastCreator = preferences.getString(lastCreatorKey(), null)
+
         val scored = videos.mapIndexed { index, video ->
-            val interest = topics(video)
-                .sumOf { signalScore(it).toDouble() }
-                .toFloat()
-            val engagement = engagementQuality(video)
-            val freshness = freshnessBonus(video.createdAt)
-            val seenPenalty = seenPenalty(video.id)
-            val likedBonus = if (preferences.getBoolean(videoLikedKey(video.id), false)) 2.2f else 0f
-            val creatorRepeatPenalty = if (!lastCreator.isNullOrBlank() && video.userId == lastCreator) 2.0f else 0f
-            val featuredBonus = if (video.isFeatured == true) 0.45f else 0f
+            val affinity = affinityFor(video)
+            val quality = engagementQuality(video)
+            val freshness = freshness(video.createdAt)
+            val seenPenalty = repetitionPenalty(video.id)
+            val discovery = if (watchedCount(video.id) == 0) SignalConfig.UNSEEN_DISCOVERY else 0f
+            val directPreference = if (preferences.getBoolean(videoLikedKey(video.id), false)) {
+                SignalConfig.ALREADY_LIKED
+            } else 0f
+            val notInterested = if (preferences.getBoolean(videoNotInterestedKey(video.id), false)) {
+                SignalConfig.NOT_INTERESTED_RANK_PENALTY
+            } else 0f
+            val creatorRepeat = if (!lastCreator.isNullOrBlank() && video.userId == lastCreator) {
+                SignalConfig.CREATOR_REPEAT_PENALTY
+            } else 0f
+            val stableExploration = stableExploration(video.id)
 
             RankedVideo(
                 originalIndex = index,
                 video = video,
-                score = interest + engagement + freshness + likedBonus + featuredBonus - seenPenalty - creatorRepeatPenalty,
+                score = affinity * SignalConfig.AFFINITY_RANK +
+                    quality +
+                    freshness +
+                    discovery +
+                    directPreference +
+                    stableExploration -
+                    seenPenalty -
+                    creatorRepeat -
+                    notInterested,
             )
-        }
+        }.sortedWith(
+            compareByDescending<RankedVideo> { it.score }
+                .thenBy { it.originalIndex },
+        )
 
-        val ordered = scored
-            .sortedWith(
-                compareByDescending<RankedVideo> { it.score }
-                    .thenBy { it.originalIndex },
-            )
-
-        return diversifyCreators(ordered).map(RankedVideo::video)
+        return diversify(scored).map(RankedVideo::video)
     }
 
-    private fun diversifyCreators(input: List<RankedVideo>): List<RankedVideo> {
-        if (input.size < 3) return input
+    private fun affinityFor(video: SocialVideo): Float {
+        val evidence = entities(video)
+            .map(::entityEvidence)
+            .filter { it != 0f }
+            .sortedByDescending { abs(it) }
+            .take(MAX_MATCHED_ENTITIES)
+        if (evidence.isEmpty()) return 0f
 
-        val remaining = input.toMutableList()
-        val result = ArrayList<RankedVideo>(input.size)
-        var previousCreator: String? = null
-        var previousTheme: String? = null
-
-        while (remaining.isNotEmpty()) {
-            val diverseIndex = remaining.indexOfFirst { candidate ->
-                val creator = candidate.video.userId
-                val theme = primaryTheme(candidate.video)
-                (creator.isNullOrBlank() || creator != previousCreator) &&
-                    (theme == null || theme != previousTheme)
-            }
-            val creatorDiverseIndex = remaining.indexOfFirst { candidate ->
-                val creator = candidate.video.userId
-                creator.isNullOrBlank() || creator != previousCreator
-            }
-            val index = when {
-                diverseIndex >= 0 -> diverseIndex
-                creatorDiverseIndex >= 0 -> creatorDiverseIndex
-                else -> 0
-            }
-            val chosen = remaining.removeAt(index)
-            result += chosen
-            previousCreator = chosen.video.userId?.takeIf { it.isNotBlank() }
-            previousTheme = primaryTheme(chosen.video)
-        }
-        return result
+        // Average avoids rewarding a video merely because it has more metadata.
+        return evidence.average().toFloat().coerceIn(-1f, 1f)
     }
 
-    private fun primaryTheme(video: SocialVideo): String? =
-        topics(video).firstOrNull { it.startsWith("theme:") }
-
-    private fun addSignals(video: SocialVideo, multiplier: Float) {
-        val editor = preferences.edit()
-        topics(video).forEach { topic ->
-            val weight = when {
-                topic.startsWith("category:") -> 6f
-                topic.startsWith("theme:") -> 4f
-                else -> 1f
-            } * multiplier
-            val current = signalScore(topic)
-            val next = (current * 0.985f + weight).coerceIn(-45f, 120f)
-            editor.putFloat(preferenceKey(topic), next)
-            editor.putLong(signalUpdatedAtKey(topic), System.currentTimeMillis())
-        }
-        editor.apply()
+    private fun addEvidence(video: SocialVideo, strength: Float) {
+        if (strength == 0f) return
+        entities(video).forEach { entity -> addEntityEvidence(entity, strength) }
     }
+
+    private fun addEntityEvidence(entity: String, strength: Float) {
+        val now = System.currentTimeMillis()
+        val oldPositive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
+        val oldNegative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
+        val nextPositive = (oldPositive + strength.coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+        val nextNegative = (oldNegative + (-strength).coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+        preferences.edit()
+            .putFloat(positiveKey(entity), nextPositive)
+            .putFloat(negativeKey(entity), nextNegative)
+            .putLong(updatedKey(entity), now)
+            .apply()
+    }
+
+    private fun entityEvidence(entity: String): Float {
+        val now = System.currentTimeMillis()
+        val positive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
+        val negative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
+        val total = positive + negative
+        if (total <= 0f) return 0f
+        return ((positive - negative) / (1f + total)).coerceIn(-1f, 1f)
+    }
+
+    private fun decayedStoredValue(valueKey: String, timeKey: String, now: Long): Float {
+        val raw = preferences.getFloat(valueKey, 0f)
+        if (raw == 0f) return 0f
+        val updated = preferences.getLong(timeKey, 0L)
+        if (updated <= 0L) return raw
+        val ageDays = (now - updated).coerceAtLeast(0L) / 86_400_000.0
+        val decay = 0.5.pow(ageDays / SignalConfig.AFFINITY_HALF_LIFE_DAYS).toFloat()
+        return raw * decay
+    }
+
+    private fun entities(video: SocialVideo): Set<String> = linkedSetOf<String>().apply {
+        video.categoryId?.takeIf { it.isNotBlank() }?.let { add("category:$it") }
+        video.product?.categoryId?.takeIf { it.isNotBlank() }?.let { add("category:$it") }
+        video.userId?.takeIf { it.isNotBlank() }?.let { add("creator:$it") }
+        video.productId?.takeIf { it.isNotBlank() }?.let { add("product:$it") }
+        video.soundId?.takeIf { it.isNotBlank() }?.let { add("sound:$it") }
+
+        val text = listOfNotNull(
+            video.caption,
+            video.productTitle,
+            video.product?.title,
+            video.soundTitle,
+        ).joinToString(" ")
+
+        HASHTAG.findAll(text)
+            .map { normalize(it.groupValues[1]) }
+            .filter { it.length >= 2 }
+            .take(MAX_HASHTAGS)
+            .forEach { add("hashtag:$it") }
+
+        extractWords(text, MAX_KEYWORDS).forEach { add("keyword:$it") }
+    }
+
+    private fun extractWords(value: String, max: Int): List<String> = normalize(value)
+        .split(Regex("[^a-z0-9_]+"))
+        .asSequence()
+        .filter { it.length >= 3 && it !in STOP_WORDS }
+        .distinct()
+        .take(max)
+        .toList()
 
     private fun engagementQuality(video: SocialVideo): Float {
         val views = video.viewsCount.coerceAtLeast(0)
+        if (views <= 0) return 0f
+
         val likes = (video.likesCount ?: 0).coerceAtLeast(0)
         val comments = (video.commentsCount ?: 0).coerceAtLeast(0)
         val shares = video.sharesCount.coerceAtLeast(0)
         val saves = (video.savesCount ?: 0).coerceAtLeast(0)
 
-        // Popularidade entra só como desempate leve. Interação por visualização
-        // vale mais do que volume bruto para não favorecer apenas contas grandes.
-        val interactions = likes + comments * 2.0 + shares * 2.4 + saves * 2.2
-        val rate = if (views > 0) (interactions / views.toDouble()).coerceAtMost(1.5) else 0.0
-        val volume = ln(1.0 + views.toDouble()).coerceAtMost(12.0)
-        return (rate * 7.0 + volume * 0.18).toFloat()
+        val normalized =
+            likes * SignalConfig.PUBLIC_LIKE +
+            comments * SignalConfig.PUBLIC_COMMENT +
+            shares * SignalConfig.PUBLIC_SHARE +
+            saves * SignalConfig.PUBLIC_SAVE
+        val interactionRate = (normalized / views.toDouble()).coerceAtMost(1.5)
+        val tinyVolumeTieBreak = ln(1.0 + views.toDouble()).coerceAtMost(12.0) * SignalConfig.VOLUME_TIE_BREAK
+        return (interactionRate * SignalConfig.PUBLIC_ENGAGEMENT_RANK + tinyVolumeTieBreak).toFloat()
     }
 
-    private fun freshnessBonus(createdAt: String?): Float {
-        val instant = createdAt
-            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            ?: return 0f
-        val ageHours = Duration.between(instant, Instant.now())
-            .toHours()
-            .coerceAtLeast(0)
-        return when {
-            ageHours <= 6 -> 2.2f
-            ageHours <= 24 -> 1.5f
-            ageHours <= 72 -> 0.9f
-            ageHours <= 168 -> 0.35f
-            else -> 0f
-        }
+    private fun freshness(createdAt: String?): Float {
+        val instant = createdAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return 0f
+        val hours = Duration.between(instant, Instant.now()).toHours().coerceAtLeast(0).toDouble()
+        return (1.0 / (1.0 + hours / SignalConfig.FRESHNESS_SCALE_HOURS) * SignalConfig.FRESHNESS_RANK).toFloat()
     }
 
-    private fun seenPenalty(videoId: String): Float {
+    private fun markSeen(video: SocialVideo) {
+        val now = System.currentTimeMillis()
+        val watched = watchedCount(video.id)
+        preferences.edit()
+            .putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
+            .putLong(videoSeenAtKey(video.id), now)
+            .apply()
+    }
+
+    private fun repetitionPenalty(videoId: String): Float {
         val count = watchedCount(videoId)
-        if (count <= 0) return -1.2f // pequeno bônus de descoberta para vídeo ainda não visto
-
+        if (count <= 0) return 0f
         val seenAt = preferences.getLong(videoSeenAtKey(videoId), 0L)
-        val hoursSinceSeen = if (seenAt > 0L) {
-            ((System.currentTimeMillis() - seenAt).coerceAtLeast(0L) / 3_600_000L)
+        val hours = if (seenAt > 0L) {
+            (System.currentTimeMillis() - seenAt).coerceAtLeast(0L) / 3_600_000L
         } else Long.MAX_VALUE
 
         val repetition = when {
-            count >= 5 -> 8.0f
-            count >= 3 -> 5.0f
-            count == 2 -> 3.4f
-            else -> 2.0f
-        }
+            count >= 5 -> 1f
+            count >= 3 -> 0.72f
+            count == 2 -> 0.48f
+            else -> 0.28f
+        } * SignalConfig.REPETITION_PENALTY
+
         val recency = when {
-            hoursSinceSeen < 1 -> 4.0f
-            hoursSinceSeen < 6 -> 2.5f
-            hoursSinceSeen < 24 -> 1.4f
+            hours < 1 -> 1f
+            hours < 6 -> 0.65f
+            hours < 24 -> 0.35f
             else -> 0f
-        }
+        } * SignalConfig.RECENT_EXPOSURE_PENALTY
         return repetition + recency
     }
 
-    private fun topics(video: SocialVideo): Set<String> {
-        val result = linkedSetOf<String>()
-        video.categoryId?.takeIf { it.isNotBlank() }?.let { result += "category:$it" }
-        video.product?.categoryId?.takeIf { it.isNotBlank() }?.let { result += "category:$it" }
+    private fun diversify(input: List<RankedVideo>): List<RankedVideo> {
+        if (input.size < 3) return input
+        val remaining = input.toMutableList()
+        val result = ArrayList<RankedVideo>(input.size)
+        var previousCreator: String? = null
+        var previousContentKey: String? = null
 
-        val normalizedText = normalize(
-            listOfNotNull(video.caption, video.productTitle, video.product?.title).joinToString(" "),
-        )
-        THEME_KEYWORDS.forEach { (theme, keywords) ->
-            if (keywords.any { keyword -> normalizedText.contains(keyword) }) {
-                result += "theme:$theme"
+        while (remaining.isNotEmpty()) {
+            val bestDiverse = remaining.indexOfFirst { candidate ->
+                val creator = candidate.video.userId
+                val contentKey = primaryContentKey(candidate.video)
+                (creator.isNullOrBlank() || creator != previousCreator) &&
+                    (contentKey == null || contentKey != previousContentKey)
             }
+            val creatorDiverse = remaining.indexOfFirst {
+                it.video.userId.isNullOrBlank() || it.video.userId != previousCreator
+            }
+            val index = when {
+                bestDiverse >= 0 -> bestDiverse
+                creatorDiverse >= 0 -> creatorDiverse
+                else -> 0
+            }
+            val chosen = remaining.removeAt(index)
+            result += chosen
+            previousCreator = chosen.video.userId?.takeIf { it.isNotBlank() }
+            previousContentKey = primaryContentKey(chosen.video)
         }
-        normalizedText
-            .split(Regex("[^a-z0-9]+"))
-            .asSequence()
-            .filter { it.length >= 4 && it !in STOP_WORDS }
-            .distinct()
-            .take(6)
-            .forEach { result += "word:$it" }
         return result
     }
 
-    private fun watchedCount(videoId: String): Int = preferences.getInt(videoWatchKey(videoId), 0)
+    private fun primaryContentKey(video: SocialVideo): String? =
+        video.categoryId?.takeIf { it.isNotBlank() }?.let { "category:$it" }
+            ?: video.product?.categoryId?.takeIf { it.isNotBlank() }?.let { "category:$it" }
+            ?: entities(video).firstOrNull { it.startsWith("hashtag:") }
+            ?: entities(video).firstOrNull { it.startsWith("keyword:") }
 
-    private fun signalScore(topic: String): Float {
-        val raw = preferences.getFloat(preferenceKey(topic), 0f)
-        if (raw == 0f) return 0f
-
-        val updatedAt = preferences.getLong(signalUpdatedAtKey(topic), 0L)
-        if (updatedAt <= 0L) return raw
-
-        val ageMillis = (System.currentTimeMillis() - updatedAt).coerceAtLeast(0L)
-        val ageDays = ageMillis / 86_400_000.0
-        val decay = 0.5.pow(ageDays / 30.0).toFloat().coerceAtLeast(0.18f)
-        return raw * decay
+    private fun stableExploration(videoId: String): Float {
+        val bucket = (("$viewerKey:$videoId").hashCode().toLong() and 0x7fffffffL) % 1000L
+        return (bucket / 1000f) * SignalConfig.EXPLORATION_TIE_BREAK
     }
 
-    private fun preferenceKey(topic: String): String = "$viewerKey:$topic"
-    private fun signalUpdatedAtKey(topic: String): String = "$viewerKey:$topic:updated_at"
-    private fun videoWatchKey(videoId: String): String = "$viewerKey:video:$videoId:watches"
-    private fun videoSeenAtKey(videoId: String): String = "$viewerKey:video:$videoId:last_seen"
-    private fun videoLikedKey(videoId: String): String = "$viewerKey:video:$videoId:liked"
-    private fun videoReplaySignalAtKey(videoId: String): String = "$viewerKey:video:$videoId:replay_signal_at"
-    private fun lastCreatorKey(): String = "$viewerKey:last_creator"
+    private fun watchedCount(videoId: String): Int = preferences.getInt(videoWatchKey(videoId), 0)
+    private fun positiveKey(entity: String) = "$viewerKey:entity:$entity:positive"
+    private fun negativeKey(entity: String) = "$viewerKey:entity:$entity:negative"
+    private fun updatedKey(entity: String) = "$viewerKey:entity:$entity:updated"
+    private fun videoWatchKey(videoId: String) = "$viewerKey:video:$videoId:watches"
+    private fun videoSeenAtKey(videoId: String) = "$viewerKey:video:$videoId:last_seen"
+    private fun videoLikedKey(videoId: String) = "$viewerKey:video:$videoId:liked"
+    private fun videoNotInterestedKey(videoId: String) = "$viewerKey:video:$videoId:not_interested"
+    private fun videoReplaySignalAtKey(videoId: String) = "$viewerKey:video:$videoId:replay_signal_at"
+    private fun lastCreatorKey() = "$viewerKey:last_creator"
 
     private fun normalize(value: String): String = Normalizer
         .normalize(value.lowercase(Locale("pt", "BR")), Normalizer.Form.NFD)
@@ -278,23 +357,57 @@ class VideoRecommendationEngine(
         val score: Float,
     )
 
+    /**
+     * Central AfiliShop coefficients. They are action/quality calibration only;
+     * no category, keyword, hashtag, product or creator has a fixed weight.
+     */
+    internal object SignalConfig {
+        const val AFFINITY_HALF_LIFE_DAYS = 30.0
+        const val WATCH_COMPLETION = 0.70f
+        const val MEANINGFUL_WATCH = 0.40f
+        const val COMPLETED = 0.35f
+        const val REPLAY = 0.16f
+        const val QUICK_SKIP = 0.60f
+        const val LIKE = 0.70f
+        const val UNLIKE = -0.25f
+        const val SAVE = 0.80f
+        const val UNSAVE = -0.30f
+        const val SHARE = 0.90f
+        const val COMMENT = 0.55f
+        const val PRODUCT_OPEN = 0.35f
+        const val PROFILE_OPEN = 0.25f
+        const val SEARCH = 0.50f
+        const val NOT_INTERESTED = -1.00f
+
+        const val AFFINITY_RANK = 2.40f
+        const val PUBLIC_LIKE = 1.0
+        const val PUBLIC_COMMENT = 1.2
+        const val PUBLIC_SHARE = 1.4
+        const val PUBLIC_SAVE = 1.3
+        const val PUBLIC_ENGAGEMENT_RANK = 0.85
+        const val VOLUME_TIE_BREAK = 0.025
+        const val FRESHNESS_SCALE_HOURS = 48.0
+        const val FRESHNESS_RANK = 0.70
+        const val UNSEEN_DISCOVERY = 0.25f
+        const val ALREADY_LIKED = 0.16f
+        const val CREATOR_REPEAT_PENALTY = 0.55f
+        const val NOT_INTERESTED_RANK_PENALTY = 8.0f
+        const val REPETITION_PENALTY = 1.5f
+        const val RECENT_EXPOSURE_PENALTY = 1.0f
+        const val EXPLORATION_TIE_BREAK = 0.18f
+    }
+
     private companion object {
         const val REPLAY_SIGNAL_COOLDOWN_MS = 10 * 60_000L
-
+        const val MAX_EVIDENCE = 100f
+        const val MAX_MATCHED_ENTITIES = 8
+        const val MAX_HASHTAGS = 8
+        const val MAX_KEYWORDS = 16
+        val HASHTAG = Regex("#([\\p{L}\\p{N}_]{2,120})")
         val STOP_WORDS = setOf(
-            "para", "com", "uma", "esse", "essa", "este", "esta", "mais", "muito",
-            "video", "produto", "oferta", "afili", "shop", "aqui", "voce", "sobre",
-        )
-
-        val THEME_KEYWORDS = mapOf(
-            "moda" to setOf("roupa", "moda", "camisa", "camiseta", "vestido", "calca", "tenis", "look"),
-            "veiculos" to setOf("carro", "automovel", "veiculo", "moto", "motor", "pneu", "capacete"),
-            "tecnologia" to setOf("celular", "smartphone", "notebook", "computador", "fone", "gamer", "eletronico"),
-            "casa" to setOf("casa", "cozinha", "moveis", "decoracao", "quarto", "banheiro", "ferramenta"),
-            "beleza" to setOf("beleza", "maquiagem", "perfume", "cabelo", "skincare", "cosmetico"),
-            "fitness" to setOf("fitness", "academia", "treino", "esporte", "corrida", "suplemento"),
-            "pets" to setOf("pet", "cachorro", "gato", "animal", "racao"),
-            "comida" to setOf("comida", "receita", "cozinha", "lanche", "bebida"),
+            "para","com","uma","umas","uns","esse","essa","este","esta","mais","muito",
+            "video","produto","oferta","aqui","voce","sobre","que","por","dos","das",
+            "de","do","da","em","no","na","e","o","a","os","as",
         )
     }
 }
