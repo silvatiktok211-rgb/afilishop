@@ -65,6 +65,12 @@ private data class TogglePinConversationRequest(
 )
 
 @Serializable
+private data class SetConversationHiddenRequest(
+    @SerialName("_conversation_id") val conversationId: String,
+    @SerialName("_hidden") val hidden: Boolean,
+)
+
+@Serializable
 private data class ConversationUserStateRow(
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("user_id") val userId: String,
@@ -578,12 +584,7 @@ class CommunityRepository(context: Context) {
             client.post("$supabaseUrl/rest/v1/rpc/set_conversation_hidden") {
                 commonHeaders(session.accessToken)
                 header("Content-Type", "application/json")
-                setBody(
-                    mapOf(
-                        "_conversation_id" to conversationId,
-                        "_hidden" to hidden,
-                    ),
-                )
+                setBody(SetConversationHiddenRequest(conversationId, hidden))
             }
         }.getOrNull() ?: return false
 
