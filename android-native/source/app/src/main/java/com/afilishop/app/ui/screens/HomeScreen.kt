@@ -164,7 +164,7 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 viewModel.refreshHomeBanners()?.join()
-                delay(30_000L)
+                delay(60_000L)
             }
         }
     }
