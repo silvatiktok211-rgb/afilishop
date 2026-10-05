@@ -80,7 +80,7 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
                 Term(
                     Icons.Default.Gavel,
                     "5. Segurança da Comunidade",
-                    "Os recursos sociais, de criador, afiliados e financeiros do AfiliShop são destinados a pessoas com 18 anos ou mais e podem exigir confirmação de idade. Use o menu de cada vídeo ou comentário para denunciar conteúdo e bloquear contas. Mensagens ou conteúdos denunciados podem ter uma cópia protegida preservada pelo período necessário para moderação, segurança e cumprimento de obrigações, com acesso restrito a pessoas autorizadas. Denúncias abusivas também podem ser revisadas.",
+                    "Os recursos sociais, de criador, afiliados e financeiros do AfiliShop são destinados a pessoas com 18 anos ou mais e podem exigir confirmação de idade. Use o menu de cada vídeo ou comentário para denunciar conteúdo e bloquear contas. Ao excluir uma conversa da sua caixa, ela deixa de aparecer para você, mas isso não apaga automaticamente a cópia do outro participante. Mensagens ou conteúdos denunciados, ou registros necessários para segurança, prevenção de abuso e cumprimento de obrigações, podem ser preservados pelo período necessário, com acesso restrito a pessoas autorizadas. Denúncias abusivas também podem ser revisadas.",
                 )
             }
             item {
