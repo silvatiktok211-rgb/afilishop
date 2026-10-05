@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
+import { adultAccessDeniedResponse, hasVerifiedAdultAccess } from "@/lib/srv/age-assurance.server";
 
 function createUserClient(accessToken: string) {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -201,6 +202,9 @@ export const Route = createFileRoute("/api/mobile/community")({
         const auth = await authenticate(request);
         if (!auth) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+        }
+        if (!(await hasVerifiedAdultAccess(auth.supabase, auth.userId))) {
+          return adultAccessDeniedResponse({ "Cache-Control": "no-store" });
         }
 
         try {
