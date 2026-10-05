@@ -100,7 +100,7 @@ VALUES(
   '00000000-0000-0000-0000-000000000001',
   'Oi, gostaria de conversar.'
 );
-DO $
+DO $$
 BEGIN
   BEGIN
     INSERT INTO public.messages(id,conversation_id,sender_id,content)
@@ -113,9 +113,16 @@ BEGIN
     RAISE EXCEPTION 'ASSERTION FAILED: requester sent a second pending intro';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+  BEGIN
+    UPDATE public.conversations
+       SET status='accepted'
+     WHERE id='30000000-0000-0000-0000-000000000002';
+    RAISE EXCEPTION 'ASSERTION FAILED: requester self-accepted message request';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
-DO $
+DO $$
 BEGIN
   BEGIN
     INSERT INTO public.messages(id,conversation_id,sender_id,content)
@@ -128,15 +135,31 @@ BEGIN
     RAISE EXCEPTION 'ASSERTION FAILED: recipient replied before accepting';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+END $$;
 SELECT public.assert_true(
   (SELECT count(*)=1 FROM public.messages
    WHERE conversation_id='30000000-0000-0000-0000-000000000002'),
   'pending request must contain exactly one requester intro'
 );
+SELECT public.assert_true(
+  public.accept_conversation('30000000-0000-0000-0000-000000000002'),
+  'recipient should be able to accept pending request'
+);
+INSERT INTO public.messages(id,conversation_id,sender_id,content)
+VALUES(
+  '40000000-0000-0000-0000-000000000005',
+  '30000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000004',
+  'Agora posso responder.'
+);
+SELECT public.assert_true(
+  (SELECT count(*)=2 FROM public.messages
+   WHERE conversation_id='30000000-0000-0000-0000-000000000002'),
+  'accepted conversation should allow recipient reply'
+);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 
-DO $ BEGIN
+DO $$ BEGIN
   BEGIN UPDATE public.video_comments SET likes_count = 987;
     RAISE EXCEPTION 'Forged comment count accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN UPDATE public.messages SET likes_count = 987;
