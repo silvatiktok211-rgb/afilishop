@@ -945,7 +945,7 @@ begin
   foreach table_name in array array[
     'video_likes','video_saves','video_comments','video_shares',
     'video_comment_likes','message_likes','product_comments',
-    'product_comment_likes','product_photo_likes','favorites',
+    'product_comment_likes','product_photo_likes','favorites','user_video_feedback',
     'user_follows','messages','conversations','social_videos',
     'commercial_accounts','commercial_account_documents',
     'live_chat_messages','live_viewers','point_transactions'
@@ -1026,7 +1026,7 @@ begin
   foreach table_name in array array[
     'video_likes','video_saves','video_comments','video_shares',
     'video_comment_likes','message_likes','product_comments',
-    'product_comment_likes','product_photo_likes','favorites',
+    'product_comment_likes','product_photo_likes','favorites','user_video_feedback',
     'user_follows','messages','conversations','social_videos',
     'commercial_accounts','commercial_account_documents',
     'live_chat_messages','live_viewers','point_transactions'
