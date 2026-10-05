@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { buildLiveToken } from "@/lib/srv/lives.functions";
+import { adultAccessDeniedResponse, hasVerifiedAdultAccess } from "@/lib/srv/age-assurance.server";
 
 const MIN_FOLLOWERS = 500;
 const ROLE_PUBLISHER = 1;
@@ -56,6 +57,16 @@ export const Route = createFileRoute("/api/mobile/lives")({
         const payload = parsed.data;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const userId = userData.user.id;
+
+        // Leaving/ending an already active session must remain possible for cleanup.
+        // Starting, joining and sending gifts are 18+ social actions.
+        if (
+          payload.action !== "leave" &&
+          payload.action !== "end" &&
+          !(await hasVerifiedAdultAccess(supabase, userId))
+        ) {
+          return adultAccessDeniedResponse();
+        }
 
         try {
           if (payload.action === "start") {
