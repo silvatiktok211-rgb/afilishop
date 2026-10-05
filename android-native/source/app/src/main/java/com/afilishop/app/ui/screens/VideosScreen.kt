@@ -364,8 +364,9 @@ fun VideosScreen(
                         }
                     }
                     if (state.user != null) {
-                        viewModel.recordProductClick(productId, sourceVideoId = video.id)
-                        if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
+                        // onProductSignal already records recommendation affinity;
+                        // this call is only the durable product-click analytics event.
+                        viewModel.recordProductClick(productId)
                     }
                     onProduct(productId)
                 },
