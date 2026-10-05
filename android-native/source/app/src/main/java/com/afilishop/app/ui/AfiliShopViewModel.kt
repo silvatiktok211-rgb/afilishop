@@ -33,6 +33,7 @@ import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
 import com.afilishop.app.model.CreatorVideoQualityAnalytics
 import com.afilishop.app.model.CreatorBusinessAnalytics
+import com.afilishop.app.model.CreatorAudienceAnalytics
 import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.LiveActionResponse
@@ -89,6 +90,8 @@ data class AfiliShopUiState(
     val isCreatorQualityAnalyticsLoading: Boolean = false,
     val creatorBusinessAnalytics: CreatorBusinessAnalytics? = null,
     val isCreatorBusinessAnalyticsLoading: Boolean = false,
+    val creatorAudienceAnalytics: CreatorAudienceAnalytics? = null,
+    val isCreatorAudienceAnalyticsLoading: Boolean = false,
     val isProfileLoading: Boolean = false,
     val isProfileCoverSaving: Boolean = false,
     val profileCoverMessage: String? = null,
@@ -698,6 +701,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun loadCreatorAudienceAnalytics(days: Int = 30) {
+        if (!ensureSocialFeatures("usar as ferramentas de criador")) return
+        if (_uiState.value.user == null || _uiState.value.isCreatorAudienceAnalyticsLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatorAudienceAnalyticsLoading = true) }
+            val analytics = repository.loadCreatorAudienceAnalytics(days)
+            _uiState.update {
+                it.copy(
+                    creatorAudienceAnalytics = analytics,
+                    isCreatorAudienceAnalyticsLoading = false,
+                )
+            }
+        }
+    }
+
     fun loadPoints() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
@@ -1261,6 +1279,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         if (userId.isBlank()) return
         val current = _uiState.value
         val viewerId = current.user?.id
+        if (viewerId != null && viewerId != userId) {
+            viewModelScope.launch { repository.recordProfileVisit(userId, "profile") }
+        }
         val coverRevision = profileCoverRevision
         val isSameProfile = current.publicProfileId == userId
         val cachedProfile = when {
@@ -2765,6 +2786,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     creatorQualityAnalytics = emptyList(),
                     creatorBusinessAnalytics = null,
                     isCreatorBusinessAnalyticsLoading = false,
+                    creatorAudienceAnalytics = null,
+                    isCreatorAudienceAnalyticsLoading = false,
                     isCreatorQualityAnalyticsLoading = false,
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
