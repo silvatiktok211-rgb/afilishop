@@ -545,7 +545,7 @@ begin
   end loop;
   return new;
 end;
-$;
+$$;
 revoke all on function public.trg_creator_content_interest() from public, anon, authenticated;
 
 drop trigger if exists trg_creator_content_interest on public.social_videos;
@@ -1055,7 +1055,7 @@ begin
 
   if tg_op='DELETE' then return old; else return new; end if;
 end;
-$;
+$$;
 revoke all on function public.enforce_verified_adult_write() from public, anon, authenticated;
 
 do $$
@@ -1238,7 +1238,7 @@ as $
     and public.social_features_allowed(auth.uid())
   group by s.video_id
   order by max(s.updated_at) desc;
-$;
+$$;
 revoke all on function public.get_creator_video_quality_analytics() from public, anon;
 grant execute on function public.get_creator_video_quality_analytics()
   to authenticated, service_role;
