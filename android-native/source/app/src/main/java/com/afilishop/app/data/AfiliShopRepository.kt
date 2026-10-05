@@ -1,6 +1,7 @@
 package com.afilishop.app.data
 
 import android.graphics.BitmapFactory
+import java.time.LocalDate
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -1101,6 +1102,11 @@ class AfiliShopRepository(context: Context) {
             "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
         }
         require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)) {
+            "Informe uma data de nascimento válida."
+        }
+        val parsedBirthDate = runCatching { LocalDate.parse(birthDate) }.getOrNull()
+        val today = LocalDate.now()
+        require(parsedBirthDate != null && !parsedBirthDate.isAfter(today) && parsedBirthDate.isAfter(today.minusYears(125))) {
             "Informe uma data de nascimento válida."
         }
 
