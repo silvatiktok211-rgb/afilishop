@@ -10,7 +10,7 @@ alter table if exists public.social_videos
 
 -- Keep this migration safe even when the optional video_sounds SQL was not
 -- applied yet. If the table is present, attach the FK without changing data.
-do $
+do $$
 begin
   if to_regclass('public.video_sounds') is not null
      and not exists (
@@ -22,7 +22,7 @@ begin
       add constraint social_videos_sound_id_fkey
       foreign key(sound_id) references public.video_sounds(id) on delete set null;
   end if;
-end $;
+end $$;
 
 create index if not exists idx_social_videos_category_created
   on public.social_videos(category_id, created_at desc)
