@@ -672,11 +672,19 @@ private fun VideoFeedItem(
         }
     }
     var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
+    var priorMeaningfulImpressions by rememberSaveable(video.id) { mutableIntStateOf(0) }
 
     fun finishImpression() {
         val activeImpression = impression ?: return
         if (activeImpression.submitted) return
         activeImpression.submitted = true
+
+        // Buffering/error-only appearances are not quality sessions. Public view
+        // and recommendation quality start only after real playback.
+        if (!activeImpression.hadRealPlayback) {
+            impression = null
+            return
+        }
 
         val durationMs = activeImpression.durationMs.takeIf { it > 0L }
             ?: player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
@@ -689,11 +697,19 @@ private fun VideoFeedItem(
             0f
         }
         val completed = activeImpression.completed || completionRate >= 0.98f
-        val quickSkip = activeImpression.hadRealPlayback &&
-            !playbackError &&
+        val quickSkip = !playbackError &&
             !completed &&
             activeImpression.watchTimeMs < 1_500L &&
             (durationMs <= 0L || completionRate < 0.15f)
+
+        val meaningfulThresholdMs = if (durationMs > 0L) {
+            (durationMs / 2L).coerceIn(1_500L, 5_000L)
+        } else {
+            3_000L
+        }
+        if (completed || activeImpression.watchTimeMs >= meaningfulThresholdMs) {
+            priorMeaningfulImpressions = (priorMeaningfulImpressions + 1).coerceAtMost(100)
+        }
 
         viewModel.recordVideoEngagement(
             videoId = video.id,
@@ -717,7 +733,12 @@ private fun VideoFeedItem(
     // Returning later creates a new UUID; automatic replay keeps the same UUID.
     LaunchedEffect(video.id, isActive) {
         if (isActive) {
-            if (impression == null) impression = VideoPlaybackImpression()
+            if (impression == null) {
+                impression = VideoPlaybackImpression(
+                    replayCount = if (priorMeaningfulImpressions > 0) 1 else 0,
+                    returnReplayPending = priorMeaningfulImpressions > 0,
+                )
+            }
         } else {
             finishImpression()
         }
@@ -733,6 +754,10 @@ private fun VideoFeedItem(
                 activeImpression.viewRecorded = true
                 activeImpression.hadRealPlayback = true
                 viewModel.recordVideoView(video.id, activeImpression.id, video)
+                if (activeImpression.returnReplayPending && !activeImpression.replaySignaled) {
+                    activeImpression.replaySignaled = true
+                    currentOnReplaySignal()
+                }
             }
         }
     }
@@ -1714,6 +1739,8 @@ private class VideoPlaybackImpression(
     var watchTimeMs: Long = 0L,
     var durationMs: Long = 0L,
     var replayCount: Int = 0,
+    var returnReplayPending: Boolean = false,
+    var replaySignaled: Boolean = false,
     var completed: Boolean = false,
     var submitted: Boolean = false,
 )
