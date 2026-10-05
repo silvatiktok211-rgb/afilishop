@@ -791,7 +791,35 @@ class CommunityRepository(context: Context) {
     suspend fun setConversationPinned(conversationId: String, pinned: Boolean): Boolean {
         if (!configured || conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
-        return runCatching {
+        val userId = session.user?.id ?: return false
+
+        val conversation = cachedConversation(userId, conversationId) ?: loadConversation(conversationId)
+        val pinColumn = when {
+            conversation?.userA == userId -> "pinned_by_a"
+            conversation?.userB == userId -> "pinned_by_b"
+            else -> null
+        }
+
+        val directSaved = if (pinColumn != null) {
+            runCatching {
+                val response = client.patch("$supabaseUrl/rest/v1/conversations") {
+                    commonHeaders(session.accessToken)
+                    header("Content-Type", "application/json")
+                    header("Prefer", "return=minimal")
+                    url.parameters.append("id", "eq.$conversationId")
+                    setBody(
+                        kotlinx.serialization.json.JsonObject(
+                            mapOf(pinColumn to kotlinx.serialization.json.JsonPrimitive(pinned)),
+                        ),
+                    )
+                }
+                response.status.value in 200..299
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val saved = directSaved || runCatching {
             val response = client.post("$supabaseUrl/rest/v1/rpc/toggle_pin_conversation") {
                 commonHeaders(session.accessToken)
                 header("Content-Type", "application/json")
@@ -799,6 +827,12 @@ class CommunityRepository(context: Context) {
             }
             response.status.value in 200..299
         }.getOrDefault(false)
+
+        if (saved) {
+            val key = cacheKey(userId, conversationId)
+            conversationCache.computeIfPresent(key) { _, row -> row.copy(pinned = pinned) }
+        }
+        return saved
     }
 
     suspend fun reportUser(conversationId: String, reportedUserId: String, reason: String): Boolean {
