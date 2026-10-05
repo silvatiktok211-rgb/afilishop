@@ -48,7 +48,7 @@ workflows:
           set -euo pipefail
           ./gradlew --no-daemon testPreviewUnitTest lintPreview assemblePreview \
             compileDebugAndroidTestKotlin --build-cache --stacktrace
-        test_report: android-native/source/app/build/test-results/testPreviewUnitTest/*.xml
+        test_report: $CM_BUILD_DIR/android-native/source/app/build/test-results/testPreviewUnitTest/*.xml
       - name: Validar e exportar APK instalavel
         script: |
           set -euo pipefail
@@ -82,15 +82,19 @@ workflows:
           (export / "SHA256SUMS.txt").write_text(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name + "\n")
           (export / "package.txt").write_text(package)
           (export / "signature.txt").write_text(signature)
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(report).getroot() for report in Path("app/build/test-results/testPreviewUnitTest").glob("TEST-*.xml")]
+          totals = {name: sum(int(suite.attrib.get(name, 0)) for suite in suites) for name in ("tests", "failures", "errors", "skipped")}
+          assert totals["tests"] > 0 and totals["failures"] == 0 and totals["errors"] == 0, totals
+          (export / "tests-summary.txt").write_text(str(totals) + "\n")
+          print("AFILISHOP_UNIT_TESTS_VERIFIED", totals)
           print("AFILISHOP_PREVIEW_APK_VERIFIED", destination.name)
           PY
     artifacts:
-      - codemagic-artifacts/*.apk
-      - codemagic-artifacts/SHA256SUMS.txt
-      - codemagic-artifacts/package.txt
-      - codemagic-artifacts/signature.txt
-      - android-native/source/app/build/reports/lint-results-preview.html
-      - android-native/source/app/build/reports/tests/testPreviewUnitTest/**/*
+      - $CM_BUILD_DIR/codemagic-artifacts/*.apk
+      - $CM_BUILD_DIR/codemagic-artifacts/*.txt
+      - $CM_BUILD_DIR/android-native/source/app/build/reports/lint-results-preview.html
+      - $CM_BUILD_DIR/android-native/source/app/build/reports/tests/testPreviewUnitTest/**/*
 
   afilishop-native-preview:
     name: AfiliShop Android - APK de teste seguro
