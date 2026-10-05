@@ -111,16 +111,16 @@ internal class NativeNotificationPublisher(private val context: Context) {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val style = if (conversationKey != null) {
+        val style: NotificationCompat.Style = if (conversationKey != null) {
             val sender = Person.Builder().setName(requestTitle).setKey(conversationKey).build()
-            NotificationCompat.MessagingStyle(Person.Builder().setName("Você").build()).apply {
-                setGroupConversation(false)
-                val history = previous?.notification?.let {
-                    NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it)?.messages
-                }.orEmpty()
-                history.takeLast(19).forEach { addMessage(it) }
-                addMessage(body, System.currentTimeMillis(), sender)
-            }
+            val messagingStyle = NotificationCompat.MessagingStyle(Person.Builder().setName("Você").build())
+            messagingStyle.setGroupConversation(false)
+            val history = previous?.notification?.let {
+                NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it)?.messages
+            }.orEmpty()
+            history.takeLast(19).forEach { messagingStyle.addMessage(it) }
+            messagingStyle.addMessage(body, System.currentTimeMillis(), sender)
+            messagingStyle
         } else NotificationCompat.BigTextStyle().bigText(body)
         val notification = NotificationCompat.Builder(context, AfiliShopMessagingService.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
