@@ -22,6 +22,8 @@ class ConversationNotificationsUiTest {
                 .executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS").close()
         }
         manager.cancelAll()
+        val until = System.currentTimeMillis() + 5000
+        while (manager.activeNotifications.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(30)
     }
     @After fun cleanup() { manager.cancelAll() }
 
@@ -51,6 +53,8 @@ class ConversationNotificationsUiTest {
         awaitMessages(second, 1)
         assertEquals(2, manager.activeNotifications.size)
         manager.cancel(n.tag, n.id)
+        val until = System.currentTimeMillis() + 5000
+        while (manager.activeNotifications.any { it.tag == n.tag } && System.currentTimeMillis() < until) Thread.sleep(30)
         publisher.showNotification("Pessoa", "depois de limpar", "/mensagens/${first.substringAfter('/')}", first, "message", "later")
         awaitMessages(first, 1)
         assertEquals(2, manager.activeNotifications.size)
