@@ -798,6 +798,9 @@ private fun VideoFeedItem(
             showProductCard = true
         }
     }
+    var nextImpressionId by rememberSaveable(video.id) {
+        mutableStateOf(UUID.randomUUID().toString())
+    }
     var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
     var priorMeaningfulImpressions by remember(video.id) { mutableIntStateOf(0) }
 
@@ -862,12 +865,17 @@ private fun VideoFeedItem(
         if (isActive) {
             if (impression == null) {
                 impression = VideoPlaybackImpression(
+                    id = nextImpressionId,
                     replayCount = if (priorMeaningfulImpressions > 0) 1 else 0,
                     returnReplayPending = priorMeaningfulImpressions > 0,
                 )
             }
         } else {
             finishImpression()
+            // A genuine swipe away ends the exposure. Activity recreation keeps
+            // nextImpressionId through rememberSaveable and therefore cannot
+            // create another public view for the same exposure.
+            nextImpressionId = UUID.randomUUID().toString()
         }
     }
 
