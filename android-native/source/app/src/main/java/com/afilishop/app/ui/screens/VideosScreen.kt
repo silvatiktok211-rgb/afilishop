@@ -204,6 +204,7 @@ fun VideosScreen(
     var requestedVideoUnavailable by remember(creatorUserId, startVideoId) { mutableStateOf(false) }
     var nextFeedOffset by remember(creatorUserId, state.user?.id) { mutableIntStateOf(40) }
     var loadingMore by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
+    var refreshingFeed by remember(creatorUserId, state.user?.id) { mutableStateOf(true) }
     var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
@@ -265,6 +266,7 @@ fun VideosScreen(
     }
 
     LaunchedEffect(creatorUserId, startVideoId, state.user?.id) {
+        refreshingFeed = true
         if (videos.isEmpty()) loading = true
         val initialLimit = if (creatorUserId == null) 40 else 100
         var refreshedVideos = feedRepository.loadVideos(
@@ -293,6 +295,7 @@ fun VideosScreen(
             }
         }
         loading = false
+        refreshingFeed = false
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
     DisposableEffect(promotionRepository) { onDispose { promotionRepository.close() } }
@@ -355,6 +358,7 @@ fun VideosScreen(
             creatorUserId != null ||
             !appInForeground ||
             feedExhausted ||
+            refreshingFeed ||
             loadingMore ||
             videos.isEmpty() ||
             pagerState.currentPage < (videos.size - 8).coerceAtLeast(0)
