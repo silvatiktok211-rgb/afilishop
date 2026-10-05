@@ -124,7 +124,7 @@ class MessageLayoutUiTest {
             rule.onNodeWithTag("chat-message-45").assertIsDisplayed()
             assertConversationGap()
             rule.onNodeWithTag("chat-input").performTextInput("Texto de teste\nsegunda linha\nterceira linha")
-            rule.onNodeWithTag("chat-input").assertTextContains("segunda linha")
+            rule.onNodeWithTag("chat-input").assertTextContains("segunda linha", substring = true)
             rule.waitForIdle()
             assertKeyboardGap()
             assertConversationGap()
