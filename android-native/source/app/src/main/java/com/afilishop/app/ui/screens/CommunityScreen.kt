@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.PushPin
@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -200,13 +201,22 @@ fun CommunityScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = { showNewMessage = true }) {
-                        Icon(
-                            Icons.Default.AddComment,
-                            contentDescription = "Nova mensagem",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
+                    Surface(
+                        onClick = { showNewMessage = true },
+                        shape = RoundedCornerShape(13.dp),
+                        color = ChatSurfaceSoft,
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Nova mensagem",
+                                tint = ChatOrange,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = ChatBlack),
