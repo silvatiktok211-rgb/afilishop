@@ -31,6 +31,7 @@ import com.afilishop.app.model.AdminResponse
 import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.CreatorVideoQualityAnalytics
 import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.LiveActionResponse
@@ -83,6 +84,8 @@ data class AfiliShopUiState(
     val socialProfile: Profile? = null,
     val profileVideos: List<SocialVideo> = emptyList(),
     val profileProducts: List<Product> = emptyList(),
+    val creatorQualityAnalytics: List<CreatorVideoQualityAnalytics> = emptyList(),
+    val isCreatorQualityAnalyticsLoading: Boolean = false,
     val isProfileLoading: Boolean = false,
     val isProfileCoverSaving: Boolean = false,
     val profileCoverMessage: String? = null,
@@ -657,6 +660,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             repository.toggleFavorite(userId, productId).onSuccess { added ->
                 _uiState.update { state -> state.copy(favoriteIds = if (added) state.favoriteIds + productId else state.favoriteIds - productId) }
+            }
+        }
+    }
+
+    fun loadCreatorQualityAnalytics() {
+        if (!ensureSocialFeatures("usar as ferramentas de criador")) return
+        if (_uiState.value.user == null || _uiState.value.isCreatorQualityAnalyticsLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatorQualityAnalyticsLoading = true) }
+            val rows = repository.loadCreatorVideoQualityAnalytics()
+            _uiState.update {
+                it.copy(
+                    creatorQualityAnalytics = rows,
+                    isCreatorQualityAnalyticsLoading = false,
+                )
             }
         }
     }
@@ -2707,6 +2725,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     socialProfile = null,
                     profileVideos = emptyList(),
                     profileProducts = emptyList(),
+                    creatorQualityAnalytics = emptyList(),
+                    isCreatorQualityAnalyticsLoading = false,
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
                     favoriteIds = emptySet(),
