@@ -140,6 +140,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class HomeLoadResult(
     val home: HomePayload,
@@ -292,6 +293,7 @@ class AfiliShopRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionRefreshCoordinator = SessionRefreshCoordinator()
     private val sessionStore = SessionStore(appContext)
+    private val recordedProfileVisits = ConcurrentHashMap.newKeySet<String>()
     private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
             httpEngine = io.ktor.client.engine.okhttp.OkHttp.create { config { dns(AfiliShopDns) } }
@@ -1517,18 +1519,28 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun recordProfileVisit(profileUserId: String, source: String = "profile"): Boolean {
-        if (session?.user?.id == null || profileUserId.isBlank()) return false
-        return runCatching {
+        val viewerId = session?.user?.id ?: return false
+        if (profileUserId.isBlank() || profileUserId == viewerId) return false
+        val safeSource = source.trim().ifBlank { "profile" }.take(40)
+        val visitKey = "$viewerId:$profileUserId:$safeSource"
+        if (!recordedProfileVisits.add(visitKey)) return true
+
+        val saved = runCatching {
             socialRpc<Boolean>(
                 "record_profile_visit",
                 JsonObject(
                     mapOf(
                         "_profile_user_id" to JsonPrimitive(profileUserId),
-                        "_source" to JsonPrimitive(source.take(40)),
+                        "_source" to JsonPrimitive(safeSource),
                     ),
                 ),
             )
         }.getOrDefault(false)
+
+        // Network/backend failure is retryable; successful calls stay collapsed
+        // for the lifetime of this repository.
+        if (!saved) recordedProfileVisits.remove(visitKey)
+        return saved
     }
 
     suspend fun loadCreatorAudienceAnalytics(days: Int = 30): CreatorAudienceAnalytics? {
