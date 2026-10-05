@@ -1408,7 +1408,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun recordVideoView(
         videoId: String,
-        impressionId: String,
+        impressionId: String = UUID.randomUUID().toString(),
         source: String = "feed",
     ): Boolean {
         if (!configured || videoId.isBlank() || impressionId.isBlank()) return false
