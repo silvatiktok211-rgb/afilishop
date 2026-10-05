@@ -180,6 +180,26 @@ select public.assert_true(
 );
 reset role;
 
+-- A fresh public view creates a short configurable cooldown for the same item.
+insert into public.video_view_events(video_id,user_id,impression_id,created_at)
+values(
+  '20000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000002',
+  now()
+);
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  not exists(
+    select 1 from public.get_personalized_video_feed(20,0)
+     where video_id='20000000-0000-0000-0000-000000000001'
+  ),
+  'recently viewed video should respect feed cooldown'
+);
+reset role;
+
 -- Creator quality analytics can only expose the current creator's own videos.
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
