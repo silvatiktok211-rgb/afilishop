@@ -886,16 +886,16 @@ begin
     verified_at,last_checked_at,updated_at
   ) values(
     _user_id,next_status,'google_play:'||coalesce(_age_range_source,'unknown'),
-    _age_lower,_age_upper,_install_id_hash,
+    null,null,null,
     case when next_status='verified_18_plus' then now() else null end,
     now(),now()
   )
   on conflict(user_id) do update set
     status=excluded.status,
     verification_provider=excluded.verification_provider,
-    age_lower=excluded.age_lower,
-    age_upper=excluded.age_upper,
-    install_id_hash=excluded.install_id_hash,
+    age_lower=null,
+    age_upper=null,
+    install_id_hash=null,
     verified_at=excluded.verified_at,
     last_checked_at=excluded.last_checked_at,
     updated_at=now();
@@ -934,7 +934,9 @@ declare
 begin
   foreach table_name in array array[
     'video_likes','video_saves','video_comments','video_shares',
-    'user_follows','messages','conversations','social_videos'
+    'user_follows','messages','conversations','social_videos',
+    'commercial_accounts','commercial_account_documents',
+    'live_chat_messages','live_viewers'
   ] loop
     if to_regclass('public.'||table_name) is null then continue; end if;
 
@@ -962,6 +964,49 @@ begin
     end loop;
   end loop;
 end $$;
+
+-- Security-definer RPCs can bypass table RLS, so sensitive conversation and
+-- commercial writes also get a trigger-level 18+ guard. Service-role jobs and
+-- administrators remain able to moderate/clean up records.
+create or replace function public.enforce_verified_adult_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+declare actor uuid := auth.uid();
+begin
+  if auth.role() = 'service_role' then
+    return case when tg_op='DELETE' then old else new end;
+  end if;
+
+  if actor is not null
+     and to_regprocedure('public.has_role(uuid,public.app_role)') is not null
+     and public.has_role(actor,'admin'::public.app_role) then
+    return case when tg_op='DELETE' then old else new end;
+  end if;
+
+  if actor is null or not public.social_features_allowed(actor) then
+    raise exception 'age_verification_required' using errcode='42501';
+  end if;
+
+  return case when tg_op='DELETE' then old else new end;
+end;
+$;
+revoke all on function public.enforce_verified_adult_write() from public, anon, authenticated;
+
+do $
+declare table_name text;
+begin
+  foreach table_name in array array['messages','conversations','commercial_accounts'] loop
+    if to_regclass('public.'||table_name) is null then continue; end if;
+    execute format('drop trigger if exists trg_age18_write on public.%I',table_name);
+    execute format(
+      'create trigger trg_age18_write before insert or update or delete on public.%I for each row execute function public.enforce_verified_adult_write()',
+      table_name
+    );
+  end loop;
+end $;
 
 notify pgrst,'reload schema';
 commit;
