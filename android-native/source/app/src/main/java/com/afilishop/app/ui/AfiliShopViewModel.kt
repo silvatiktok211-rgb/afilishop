@@ -1635,7 +1635,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 .onSuccess { response -> _uiState.update { it.copy(adminData = response) } }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(adminBannerMessage = error.message ?: "Não foi possível carregar os banners.")
+                        it.copy(adminBannerMessage = backendFailureMessage(error, "painel administrativo"))
                     }
                 }
         }
@@ -1650,7 +1650,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         savedVideos = it.savedVideos.filterNot { row -> row.id == videoId }, adminBannerMessage = "Vídeo desativado.") }
                     loadAdminData()
                 }
-                .onFailure { error -> _uiState.update { it.copy(adminBannerMessage = error.message ?: "Não foi possível desativar o vídeo.") } }
+                .onFailure { error -> _uiState.update { it.copy(adminBannerMessage = backendFailureMessage(error, "moderação do vídeo")) } }
         }
     }
 
@@ -1744,7 +1744,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isAdminBannerSaving = false,
-                        adminBannerMessage = error.message ?: "Não foi possível publicar o banner.",
+                        adminBannerMessage = backendFailureMessage(error, "banner"),
                     )
                 }
             }
@@ -1764,7 +1764,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 refresh()
             }.onFailure { error ->
                 _uiState.update {
-                    it.copy(adminBannerMessage = error.message ?: "Não foi possível alterar o banner.")
+                    it.copy(adminBannerMessage = backendFailureMessage(error, "banner"))
                 }
             }
         }
@@ -1781,7 +1781,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(adminBannerMessage = error.message ?: "Não foi possível remover o banner.")
+                        it.copy(adminBannerMessage = backendFailureMessage(error, "banner"))
                     }
                 }
         }
@@ -1823,7 +1823,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isAdminPricingSaving = false,
-                        adminPricingMessage = error.message ?: "Não foi possível atualizar o plano.",
+                        adminPricingMessage = backendFailureMessage(error, "plano"),
                     )
                 }
             }
@@ -1856,7 +1856,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isAdminPricingSaving = false,
-                        adminPricingMessage = error.message ?: "Não foi possível atualizar o valor.",
+                        adminPricingMessage = backendFailureMessage(error, "preço"),
                     )
                 }
             }
