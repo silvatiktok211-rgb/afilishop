@@ -291,7 +291,7 @@ private fun ConversationContent(
                 ).onSuccess { sentMessage ->
                     messages = mergeChatMessageFast(messages, sentMessage)
                 }.onFailure {
-                    snackbarHostState.showSnackbar(it.message ?: "Não foi possível enviar o arquivo.")
+                    snackbarHostState.showSnackbar("Não foi possível enviar o arquivo. Tente novamente.")
                 }
             } finally {
                 cleanup()
