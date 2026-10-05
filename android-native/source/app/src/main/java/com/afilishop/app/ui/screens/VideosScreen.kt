@@ -202,6 +202,9 @@ fun VideosScreen(
         mutableStateOf(initialVideos.isEmpty() || (startVideoId != null && initialVideos.none { it.id == startVideoId }))
     }
     var requestedVideoUnavailable by remember(creatorUserId, startVideoId) { mutableStateOf(false) }
+    var nextFeedOffset by remember(creatorUserId, state.user?.id) { mutableIntStateOf(40) }
+    var loadingMore by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
+    var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
@@ -263,10 +266,17 @@ fun VideosScreen(
 
     LaunchedEffect(creatorUserId, startVideoId, state.user?.id) {
         if (videos.isEmpty()) loading = true
+        val initialLimit = if (creatorUserId == null) 40 else 100
         var refreshedVideos = feedRepository.loadVideos(
-            limit = if (creatorUserId == null) 40 else 100,
+            limit = initialLimit,
             creatorUserId = creatorUserId,
+            offset = 0,
         )
+        if (creatorUserId == null) {
+            nextFeedOffset = initialLimit
+            feedExhausted = refreshedVideos.size < initialLimit
+            loadingMore = false
+        }
         if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
             val target = feedRepository.loadVideoById(startVideoId, creatorUserId)
                 ?: videos.firstOrNull { it.id == startVideoId }
@@ -327,6 +337,59 @@ fun VideosScreen(
         val campaignId = videos.getOrNull(pagerState.currentPage)?.promotionCampaignId
         if (!campaignId.isNullOrBlank()) {
             promotionRepository.recordEvent(campaignId, "impression")
+        }
+    }
+
+    // Load the next candidate page before the viewer reaches the end. Existing
+    // pages never get re-ranked, so the video currently on screen cannot jump.
+    LaunchedEffect(
+        pagerState.currentPage,
+        videos.size,
+        creatorUserId,
+        feedExhausted,
+        state.user?.id,
+        appInForeground,
+    ) {
+        if (
+            creatorUserId != null ||
+            !appInForeground ||
+            feedExhausted ||
+            loadingMore ||
+            videos.isEmpty() ||
+            pagerState.currentPage < (videos.size - 8).coerceAtLeast(0)
+        ) return@LaunchedEffect
+
+        loadingMore = true
+        try {
+            val existingIds = videos.mapTo(HashSet(videos.size)) { it.id }
+            val pageSize = 40
+            var attempts = 0
+            var appended = emptyList<SocialVideo>()
+
+            // Candidate order can shift as recent-exposure cooldowns are applied.
+            // Skip at most one duplicate page rather than issuing an unbounded loop.
+            while (attempts < 2 && appended.isEmpty() && !feedExhausted) {
+                val page = feedRepository.loadVideos(
+                    limit = pageSize,
+                    offset = nextFeedOffset,
+                )
+                nextFeedOffset += pageSize
+                if (page.size < pageSize) feedExhausted = true
+
+                val unseen = page.filter { it.id !in existingIds }
+                if (unseen.isNotEmpty()) {
+                    appended = withContext(Dispatchers.Default) {
+                        recommendationEngine.rank(unseen)
+                    }
+                }
+                attempts++
+            }
+
+            if (appended.isNotEmpty()) {
+                videos = videos + appended
+            }
+        } finally {
+            loadingMore = false
         }
     }
 
