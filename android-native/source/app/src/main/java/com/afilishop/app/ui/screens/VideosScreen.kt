@@ -429,7 +429,11 @@ fun VideosScreen(
                     }
                     if (state.user != null && state.user?.id != video.userId) {
                         viewModel.recordVideoRecommendationSignal(video.id, "profile_open")
-                        if (creatorUserId == null) recommendationEngine.recordProfileOpen(video)
+                        if (creatorUserId == null) {
+                            pagerScope.launch(Dispatchers.Default) {
+                                recommendationEngine.recordProfileOpen(video)
+                            }
+                        }
                     }
                     video.userId?.let(onProfile)
                 },
@@ -466,7 +470,11 @@ fun VideosScreen(
                     videos = videos.filterNot { it.id == video.id }
                 },
                 onNotInterested = {
-                    recommendationEngine.recordNotInterested(video)
+                    if (creatorUserId == null) {
+                        pagerScope.launch(Dispatchers.Default) {
+                            recommendationEngine.recordNotInterested(video)
+                        }
+                    }
                     viewModel.markVideoNotInterested(video.id)
                     videos = videos.filterNot { it.id == video.id }
                 },
@@ -495,40 +503,74 @@ fun VideosScreen(
                 },
                 onWatchQuality = { completionRate, completed, replayCount, quickSkip ->
                     if (creatorUserId == null) {
-                        recommendationEngine.recordWatchQuality(
-                            video = video,
-                            completionRate = completionRate,
-                            completed = completed,
-                            replayCount = replayCount,
-                            quickSkip = quickSkip,
-                        )
-                        val keepThrough = (page + 1).coerceAtMost(videos.size)
-                        videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
+                        pagerScope.launch {
+                            withContext(Dispatchers.Default) {
+                                recommendationEngine.recordWatchQuality(
+                                    video = video,
+                                    completionRate = completionRate,
+                                    completed = completed,
+                                    replayCount = replayCount,
+                                    quickSkip = quickSkip,
+                                )
+                            }
+
+                            // Re-rank only the unseen tail and never move the page
+                            // currently being watched. If pagination changes the
+                            // list while ranking, discard this stale reorder.
+                            val currentList = videos
+                            val keepThrough = (page + 1).coerceAtMost(currentList.size)
+                            val prefix = currentList.take(keepThrough)
+                            val tail = currentList.drop(keepThrough)
+                            if (tail.size > 1) {
+                                val rankedTail = withContext(Dispatchers.Default) {
+                                    recommendationEngine.rank(tail)
+                                }
+                                if (videos === currentList || videos == currentList) {
+                                    videos = prefix + rankedTail
+                                }
+                            }
+                        }
                     }
                 },
                 onLikeSignal = { confirmedLiked ->
                     if (creatorUserId == null) {
-                        if (confirmedLiked) recommendationEngine.recordLike(video)
-                        else recommendationEngine.recordUnlike(video)
+                        pagerScope.launch(Dispatchers.Default) {
+                            if (confirmedLiked) recommendationEngine.recordLike(video)
+                            else recommendationEngine.recordUnlike(video)
+                        }
                     }
                 },
                 onSaveSignal = { confirmedSaved ->
                     if (creatorUserId == null) {
-                        if (confirmedSaved) recommendationEngine.recordSave(video)
-                        else recommendationEngine.recordUnsave(video)
+                        pagerScope.launch(Dispatchers.Default) {
+                            if (confirmedSaved) recommendationEngine.recordSave(video)
+                            else recommendationEngine.recordUnsave(video)
+                        }
                     }
                 },
                 onShareSignal = {
-                    if (creatorUserId == null) recommendationEngine.recordShare(video)
+                    if (creatorUserId == null) {
+                        pagerScope.launch(Dispatchers.Default) {
+                            recommendationEngine.recordShare(video)
+                        }
+                    }
                 },
                 onProductSignal = {
                     if (state.user != null && state.user?.id != video.userId) {
                         viewModel.recordVideoRecommendationSignal(video.id, "product_open")
                     }
-                    if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
+                    if (creatorUserId == null) {
+                        pagerScope.launch(Dispatchers.Default) {
+                            recommendationEngine.recordProductOpen(video)
+                        }
+                    }
                 },
                 onReplaySignal = {
-                    if (creatorUserId == null) recommendationEngine.recordReplay(video)
+                    if (creatorUserId == null) {
+                        pagerScope.launch(Dispatchers.Default) {
+                            recommendationEngine.recordReplay(video)
+                        }
+                    }
                 },
             )
         }
@@ -603,7 +645,11 @@ fun VideosScreen(
             onLogin = onLogin,
             onCommentSent = {
                 if (creatorUserId == null) {
-                    videos.firstOrNull { it.id == videoId }?.let(recommendationEngine::recordComment)
+                    videos.firstOrNull { it.id == videoId }?.let { commentedVideo ->
+                        pagerScope.launch(Dispatchers.Default) {
+                            recommendationEngine.recordComment(commentedVideo)
+                        }
+                    }
                 }
             },
         )
