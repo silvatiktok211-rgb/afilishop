@@ -8,9 +8,12 @@ CREATE TABLE auth.users(
   raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
   created_at timestamptz DEFAULT now()
 );
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
   SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
-$$;
+$;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $
+  SELECT nullif(current_setting('request.jwt.claim.role', true), '');
+$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated;
 CREATE TYPE public.app_role AS ENUM ('user','editor','admin');
 CREATE TYPE public.notification_type AS ENUM ('admin','promo','video_comment');
@@ -45,8 +48,8 @@ CREATE TABLE public.messages(id uuid PRIMARY KEY, conversation_id uuid REFERENCE
   content text, read_at timestamptz, delivered_at timestamptz, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT now());
 CREATE TABLE public.video_comments(id uuid PRIMARY KEY, video_id uuid REFERENCES public.social_videos(id), user_id uuid, content text, created_at timestamptz DEFAULT now());
 CREATE TABLE public.product_comments(id uuid PRIMARY KEY, product_id uuid, user_id uuid, content text, created_at timestamptz DEFAULT now());
-CREATE TABLE public.video_likes(video_id uuid, user_id uuid);
-CREATE TABLE public.video_saves(video_id uuid, user_id uuid);
+CREATE TABLE public.video_likes(video_id uuid, user_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(video_id,user_id));
+CREATE TABLE public.video_saves(video_id uuid, user_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(video_id,user_id));
 CREATE TABLE public.video_view_events(
   video_id uuid,
   user_id uuid,
