@@ -6,6 +6,9 @@ on:
     paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/migrations/20261004*.sql', 'supabase/migrations/20261005*.sql', 'supabase/tests/native_social*', 'supabase/tests/social_intelligence_age_regression.sql', '.github/workflows/native-social-1-4-24.yml', 'supabase/tests/profile_covers*']
 permissions:
   contents: read
+concurrency:
+  group: native-social-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   android-compile:
     runs-on: ubuntu-latest
