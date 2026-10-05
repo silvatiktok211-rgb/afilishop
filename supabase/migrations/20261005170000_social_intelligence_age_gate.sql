@@ -737,7 +737,7 @@ grant execute on function public.get_personalized_video_feed(integer,integer) to
 
 -- ---------------- 18+ age assurance ----------------
 create table if not exists public.account_age_assurance (
-  user_id uuid primary key,
+  user_id uuid primary key references auth.users(id) on delete cascade,
   declared_birth_date date,
   status text not null default 'age_unverified'
     check(status in ('age_unverified','verification_required','restricted_under_18','verified_18_plus')),
@@ -867,7 +867,9 @@ begin
     from public.account_age_assurance
    where user_id=_user_id;
 
-  if dob is not null and dob > current_date - interval '18 years' then
+  if dob is null then
+    next_status := 'age_unverified';
+  elsif dob > current_date - interval '18 years' then
     next_status := 'restricted_under_18';
   elsif lower(coalesce(_play_status,''))='verification_required' then
     next_status := 'verification_required';
