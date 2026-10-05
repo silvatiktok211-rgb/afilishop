@@ -193,7 +193,7 @@ fun NewMessageScreen(
                                 scope.launch {
                                     repository.startConversation(profile.id)
                                         .onSuccess(onConversation)
-                                        .onFailure { error = it.message ?: "Não foi possível iniciar a conversa." }
+                                        .onFailure { error = "Não foi possível iniciar a conversa agora. Tente novamente." }
                                     startingId = null
                                 }
                             },
