@@ -40,10 +40,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
+import com.afilishop.app.age.GooglePlayAgeVerificationProvider
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
 import com.afilishop.app.ui.components.AfiliBottomBar
+import com.afilishop.app.ui.components.AgeAssuranceDialog
 import com.afilishop.app.ui.components.AfiliFloatingActions
 import com.afilishop.app.ui.components.NativePushRegistrar
 import com.afilishop.app.ui.components.SiteSyncEffect
@@ -87,6 +89,10 @@ fun AfiliShopApp(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val activity = context as? Activity
+    val ageVerificationProvider = remember(activity) {
+        activity?.let(::GooglePlayAgeVerificationProvider)
+    }
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -147,7 +153,6 @@ fun AfiliShopApp(
     SiteSyncEffect(viewModel)
 
     DisposableEffect(currentRoute, view, startupReady) {
-        val activity = context as? Activity
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         if (window != null && controller != null && currentRoute.isNotBlank()) {
@@ -800,6 +805,34 @@ fun AfiliShopApp(
                     ProductDetailScreen(viewModel, id, padding, onBack = { navController.popBackStack() })
                 }
             }
+        }
+
+        if (
+            state.user != null &&
+            !state.ageAccessStatus.socialFeaturesAllowed &&
+            !state.ageGateMessage.isNullOrBlank()
+        ) {
+            AgeAssuranceDialog(
+                status = state.ageAccessStatus,
+                declaredBirthDate = state.declaredBirthDate,
+                message = state.ageGateMessage.orEmpty(),
+                isChecking = state.isAgeChecking,
+                onSaveBirthDate = viewModel::setDeclaredBirthDate,
+                onVerifyWithPlay = {
+                    val provider = ageVerificationProvider
+                    if (provider == null) {
+                        viewModel.reportAgeVerificationError(
+                            "Não foi possível abrir a verificação de idade neste dispositivo.",
+                        )
+                    } else {
+                        provider.request(
+                            onResult = viewModel::submitPlayAgeSignal,
+                            onError = viewModel::reportAgeVerificationError,
+                        )
+                    }
+                },
+                onDismiss = viewModel::clearAgeGateMessage,
+            )
         }
     }
     }
