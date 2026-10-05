@@ -661,6 +661,7 @@ fun AfiliShopApp(
                             navController.navigate("creator-videos/$userId/$videoId")
                         },
                         onProduct = { navController.navigate("product/$it") },
+                        onConversation = { id -> navController.navigate("conversation/$id") { launchSingleTop = true } },
                         publicUserId = entry.arguments?.getString("userId"),
                     )
                 }

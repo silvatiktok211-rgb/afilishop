@@ -3,6 +3,10 @@ package com.afilishop.app.ui.screens
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +83,7 @@ private val ChatSurface = Color(0xFF111317)
 private val ChatSurfaceSoft = Color(0xFF171A20)
 private val ChatMuted = Color(0xFFA7ABB3)
 
-private enum class CommunityTab { ALL, UNREAD, REQUESTS }
+internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,11 +183,12 @@ fun CommunityScreen(
             conversation.lastMessagePreview.orEmpty().lowercase().contains(needle)
     }
 
-    Scaffold(
-        modifier = Modifier.padding(padding),
+    MessagingScaffold(
+        padding = padding,
         containerColor = ChatBlack,
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         "Mensagens",
@@ -209,7 +215,8 @@ fun CommunityScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ChatBlack)
-                .padding(inner),
+                .padding(inner)
+                .consumeWindowInsets(inner),
         ) {
             OutlinedTextField(
                 value = query,
@@ -232,31 +239,12 @@ fun CommunityScreen(
                 ),
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ChatFilterChip(
-                    text = "Todas",
-                    count = accepted.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
-                    selected = selectedTab == CommunityTab.ALL,
-                    onClick = { selectedTab = CommunityTab.ALL },
-                )
-                ChatFilterChip(
-                    text = "Não lidas",
-                    count = unreadConversations.size,
-                    selected = selectedTab == CommunityTab.UNREAD,
-                    onClick = { selectedTab = CommunityTab.UNREAD },
-                )
-                ChatFilterChip(
-                    text = "Solicitações",
-                    count = requests.size,
-                    selected = selectedTab == CommunityTab.REQUESTS,
-                    onClick = { selectedTab = CommunityTab.REQUESTS },
-                )
-            }
+            CommunityFilters(
+                selectedTab = selectedTab,
+                acceptedUnreadCount = accepted.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
+                unreadCount = unreadConversations.size, requestsCount = requests.size,
+                onTab = { selectedTab = it },
+            )
 
             Spacer(Modifier.height(4.dp))
 
@@ -355,7 +343,7 @@ private fun ChatFilterChip(
 }
 
 @Composable
-private fun ConversationRow(
+internal fun ConversationRow(
     conversation: CommunityConversation,
     currentUserId: String?,
     requestMode: Boolean,
@@ -371,6 +359,7 @@ private fun ConversationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("conversation-row-" + conversation.id)
             .clickable(enabled = !requestMode) { onOpen() }
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -413,7 +402,8 @@ private fun ConversationRow(
                     fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = if (conversation.pinned) 5.dp else 0.dp),
+                    modifier = Modifier.weight(1f).padding(start = if (conversation.pinned) 5.dp else 0.dp)
+                        .testTag("conversation-name-" + conversation.id),
                 )
                 if (profile?.isVerified == true) {
                     Icon(
@@ -423,9 +413,10 @@ private fun ConversationRow(
                         modifier = Modifier.padding(start = 5.dp).size(17.dp),
                     )
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     communityTimeAgo(conversation.lastMessageAt),
+                    modifier = Modifier.padding(start = 8.dp).testTag("conversation-time-" + conversation.id),
+                    maxLines = 1,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (unread) ChatOrange else ChatMuted,
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
@@ -529,4 +520,38 @@ private fun communityTimeAgo(value: String?): String {
             else -> DateTimeFormatter.ofPattern("dd/MM").withZone(ZoneId.systemDefault()).format(instant)
         }
     }.getOrDefault("")
+}
+
+
+@Composable
+internal fun CommunityFilters(
+    selectedTab: CommunityTab, acceptedUnreadCount: Int, unreadCount: Int, requestsCount: Int,
+    onTab: (CommunityTab) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ChatFilterChip(
+            text = "Todas",
+            count = acceptedUnreadCount,
+            selected = selectedTab == CommunityTab.ALL,
+            onClick = { onTab(CommunityTab.ALL) },
+        )
+        ChatFilterChip(
+            text = "Não lidas",
+            count = unreadCount,
+            selected = selectedTab == CommunityTab.UNREAD,
+            onClick = { onTab(CommunityTab.UNREAD) },
+        )
+        ChatFilterChip(
+            text = "Solicitações",
+            count = requestsCount,
+            selected = selectedTab == CommunityTab.REQUESTS,
+            onClick = { onTab(CommunityTab.REQUESTS) },
+        )
+    }
 }

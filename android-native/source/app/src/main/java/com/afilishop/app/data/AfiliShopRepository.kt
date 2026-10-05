@@ -1,5 +1,10 @@
 package com.afilishop.app.data
 
+import android.graphics.BitmapFactory
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.net.Uri
 import com.afilishop.app.auth.OAuthDeepLink
@@ -251,6 +256,23 @@ private class UploadProgressInputStream(
         }
     }
 }
+
+@Serializable
+private data class ProfileCoverRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("object_path") val objectPath: String,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("audio_enabled") val audioEnabled: Boolean = false,
+)
+
+@Serializable
+private data class ProfileCoverVideoConfig(
+    @SerialName("max_duration_ms") val maxDurationMs: Long,
+    @SerialName("audio_enabled") val audioEnabled: Boolean = false,
+)
+
+@Serializable
+private data class ProfileCoverCleanupRow(@SerialName("object_path") val objectPath: String)
 
 class AfiliShopRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -659,6 +681,29 @@ class AfiliShopRepository(context: Context) {
         return raw.take(180).ifBlank { error::class.java.simpleName.ifBlank { "erro de rede" } }
     }
 
+    /**
+     * Home and videos share a refresh operation against the existing Supabase.
+     * Deliver Home first; a slow feed must not delay the first usable screen.
+     */
+    suspend fun loadHomeAndVideos(
+        forceRefresh: Boolean = false,
+        onHomeLoaded: suspend (HomeLoadResult) -> Unit = {},
+    ): Pair<HomeLoadResult, PublicRefreshResult<List<SocialVideo>>> = loadPublicScreens(
+        loadHome = { kotlinx.coroutines.withTimeout(20_000L) { loadHomeResult(forceRefresh) } },
+        loadVideos = {
+            try {
+                kotlinx.coroutines.withTimeout(20_000L) { loadVideosResult(forceRefresh) }
+            } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
+                PublicRefreshResult(loadCachedPublicVideos(), true, false, true, cancelled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PublicRefreshResult(loadCachedPublicVideos(), true, false, true, error)
+            }
+        },
+        onHomeLoaded = onHomeLoaded,
+    )
+
     suspend fun loadHomeResult(forceRefresh: Boolean = false): HomeLoadResult {
         if (!configured) {
             val local = loadCachedPublicHome(bundledHome())
@@ -825,6 +870,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "priority_tier.desc,created_at.desc",
             ))
         }.getOrElse {
+            if (it is CancellationException) throw it
             if (cached.hasStoredValue) cached.value.filter { it.categoryId == categoryId } else emptyList()
         }.ifEmpty {
             bundledContent.products.filter { it.categoryId == categoryId }
@@ -856,6 +902,7 @@ class AfiliShopRepository(context: Context) {
                 "order" to "created_at.desc",
             ), pageSize = 100)
         }.getOrElse {
+            if (it is CancellationException) throw it
             if (cached.hasStoredValue) {
                 cached.value.filter { it.title.contains(normalizedQuery, ignoreCase = true) }
             } else {
@@ -1484,7 +1531,163 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadProfile(userId: String): Profile? {
         if (!configured || userId.isBlank()) return null
-        return getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull()
+        val profile = getPublicTable<Profile>("profiles_public", mapOf("select" to "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count", "id" to "eq.$userId", "limit" to "1")).firstOrNull() ?: return null
+        // The optional cover must not break existing profiles while its additive migration is pending.
+        val cover = try {
+            loadProfileCoverRow(userId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return profile.copy(
+            coverUrl = cover?.objectPath?.let(::profileCoverUrl),
+            coverAudioEnabled = profileCoverAudioAllowed(userId, profile.isAdmin && cover?.audioEnabled == true),
+        )
+    }
+
+    private fun profileCoverUrl(path: String) = "$supabaseUrl/storage/v1/object/public/profile-covers/$path"
+
+    private suspend fun loadProfileCoverRow(userId: String): ProfileCoverRow? =
+        getPublicTable<ProfileCoverRow>("profile_covers", mapOf(
+            "select" to "*", "user_id" to "eq.$userId", "limit" to "1",
+        )).firstOrNull()?.takeIf {
+            validProfileCoverPath(userId, it.objectPath) &&
+                (!isProfileCoverVideo(it.objectPath) || it.durationMs?.let { ms -> ms in 1..PROFILE_COVER_MAX_VIDEO_MS } == true)
+        }
+
+    private suspend fun loadProfileCoverPath(userId: String): String? = loadProfileCoverRow(userId)?.objectPath
+
+    /** The database queues the exact replaced object atomically, including replacements on another device. */
+    suspend fun flushProfileCoverCleanup(userId: String, legacyOldPath: String? = null) {
+        if (session?.user?.id != userId) return
+        try {
+            kotlinx.coroutines.withTimeout(5_000L) {
+                val pending = getTable<ProfileCoverCleanupRow>("profile_cover_object_cleanup", mapOf(
+                    "select" to "object_path", "user_id" to "eq.$userId", "limit" to "3", "order" to "queued_at.asc",
+                ))
+                if (pending.isEmpty()) return@withTimeout
+                val current = loadProfileCoverPath(userId)
+                for (item in pending) {
+                    if (session?.user?.id != userId) return@withTimeout
+                    if (!validProfileCoverPath(userId, item.objectPath) || item.objectPath == current) continue
+                    if (deleteStorageObject("profile-covers", item.objectPath)) {
+                        val acknowledged = client.delete("$supabaseUrl/rest/v1/profile_cover_object_cleanup") {
+                            header("apikey", anonKey)
+                            session?.accessToken?.let { bearerAuth(it) }
+                            url.parameters.append("user_id", "eq.$userId")
+                            url.parameters.append("object_path", "eq.${item.objectPath}")
+                        }
+                        requireBackendSuccess(acknowledged, "limpeza da capa antiga")
+                    }
+                }
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            // Retain the database job for the next own-profile visit.
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Images/GIFs still work before the new additive migration is applied.
+            if (legacyOldPath != null && session?.user?.id == userId && validProfileCoverPath(userId, legacyOldPath)) {
+                try {
+                    if (legacyOldPath != loadProfileCoverPath(userId)) deleteStorageObject("profile-covers", legacyOldPath)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { }
+            }
+        }
+    }
+
+    suspend fun claimProfileCoverAudio(ownerId: String): Boolean {
+        if (ownerId != PROFILE_COVER_AUDIO_OWNER) return false
+        val viewerId = session?.user?.id
+        if (viewerId == ownerId) return false
+        if (viewerId == null) return ProfileCoverAudioVisits(appContext).claimAnonymous(ownerId)
+        return try {
+            kotlinx.coroutines.withTimeout(4_000L) {
+                socialRpc<Boolean>("claim_profile_cover_audio", JsonObject(mapOf("_profile_id" to JsonPrimitive(ownerId))))
+            }
+        } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
+            false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun uploadProfileCover(userId: String, uri: Uri): ProfileCoverState = withContext(Dispatchers.IO) {
+        require(configured && synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+        // Read/validate on IO, including providers that omit or misreport their size and MIME type.
+        val media = appContext.contentResolver.openInputStream(uri)?.use(::readProfileCoverMedia)
+            ?: error("Não foi possível abrir a capa escolhida.")
+        val video = media.contentType == "video/mp4"
+        val videoConfig = if (video) {
+            try {
+                socialRpc<ProfileCoverVideoConfig>("profile_cover_video_config", JsonObject(mapOf("_user_id" to JsonPrimitive(userId))))
+                    .also { require(it.maxDurationMs == PROFILE_COVER_MAX_VIDEO_MS) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { throw IllegalArgumentException("Capas em vídeo precisam da nova migration no banco da Lovable.") }
+        } else null
+        val keepAudio = profileCoverAudioAllowed(userId, videoConfig?.audioEnabled == true)
+        if (!video) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(media.bytes, 0, media.bytes.size, bounds)
+            require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+                "Escolha uma imagem válida com até 4096 pixels de largura e altura."
+            }
+        }
+        val oldPath = loadProfileCoverPath(userId)
+        val path = "$userId/${UUID.randomUUID()}.${media.extension}"
+        val staged = File.createTempFile("profile-cover-", ".${media.extension}", appContext.cacheDir)
+        var saved = false
+        var saveOutcomeUnknown = false
+        var prepared: PreparedProfileCoverVideo? = null
+        try {
+            staged.writeBytes(media.bytes)
+            if (video) prepared = prepareProfileCoverVideo(appContext, staged, keepAudio)
+            require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+            val uploadedUrl = uploadObject("profile-covers", path, Uri.fromFile(prepared?.file ?: staged), media.contentType)
+                ?: error("Não foi possível enviar a capa. Tente novamente.")
+            require(synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+            // A lost response may follow a committed write: retain the object in that case.
+            saveOutcomeUnknown = true
+            val response = client.post("$supabaseUrl/rest/v1/profile_covers") {
+                header("apikey", anonKey)
+                session?.accessToken?.let { bearerAuth(it) }
+                header("Content-Type", "application/json")
+                header("Prefer", "resolution=merge-duplicates,return=minimal")
+                url.parameters.append("on_conflict", "user_id")
+                if (video) setBody(JsonObject(mapOf(
+                    "user_id" to JsonPrimitive(userId),
+                    "object_path" to JsonPrimitive(path),
+                    "duration_ms" to JsonPrimitive(requireNotNull(prepared).durationMs),
+                    "audio_enabled" to JsonPrimitive(prepared?.hasAudio == true),
+                ))) else setBody(ProfileCoverRow(userId, path))
+            }
+            if (response.status.value !in 200..299) saveOutcomeUnknown = false
+            requireBackendSuccess(response, "capa de perfil")
+            saved = true
+            flushProfileCoverCleanup(userId, oldPath)
+            ProfileCoverState(uploadedUrl, prepared?.hasAudio == true)
+        } finally {
+            staged.delete()
+            prepared?.file?.delete()
+            if (!saved && !saveOutcomeUnknown) withContext(NonCancellable) {
+                runCatching { deleteStorageObject("profile-covers", path) }
+            }
+        }
+    }
+
+    suspend fun removeProfileCover(userId: String) {
+        require(configured && synchronizeSession()?.user?.id == userId) { "Entre novamente para alterar sua capa." }
+        val oldPath = loadProfileCoverPath(userId)
+        val response = client.delete("$supabaseUrl/rest/v1/profile_covers") {
+            header("apikey", anonKey)
+            session?.accessToken?.let { bearerAuth(it) }
+            url.parameters.append("user_id", "eq.$userId")
+        }
+        requireBackendSuccess(response, "capa de perfil")
+        flushProfileCoverCleanup(userId, oldPath)
     }
 
     suspend fun loadCommercialAccount(userId: String): CommercialAccountApplication? {
@@ -2370,6 +2573,12 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun deleteStorageObject(bucket: String, path: String): Boolean {
         if (!configured || bucket.isBlank() || path.isBlank()) return false
+
+        if (bucket == "profile-covers") {
+            val activeSession = session ?: return false
+            val ownerId = activeSession.user?.id ?: return false
+            return deleteProfileCoverObject(client, supabaseUrl, anonKey, activeSession.accessToken, ownerId, path)
+        }
 
         val extension = path.substringAfterLast('.', "").lowercase()
         val isR2Video = bucket == "videos" &&

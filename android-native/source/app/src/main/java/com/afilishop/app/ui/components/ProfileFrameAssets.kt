@@ -32,3 +32,6 @@ internal val profileFrameAssets = mapOf(
     "sun" to ProfileFrameAsset(R.drawable.profile_frame_sun, 0.4998f, 0.5275f, 0.6623f),
     "royal_purple" to ProfileFrameAsset(R.drawable.profile_frame_royal_purple, 0.5001f, 0.5242f, 0.6363f),
 )
+
+/** Space for the largest ornament while keeping the feed photo diameter unchanged. */
+internal val minimumProfileFramePhotoFraction = profileFrameAssets.values.minOf { it.photoFraction }

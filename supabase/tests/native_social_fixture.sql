@@ -59,3 +59,16 @@ REVOKE ALL ON public.user_roles FROM authenticated, anon;
 CREATE FUNCTION public.assert_true(value boolean, message text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF value IS DISTINCT FROM true THEN RAISE EXCEPTION 'ASSERTION FAILED: %', message; END IF; END;
 $$;
+
+-- Minimal Storage fixture for profile cover authorization tests.
+CREATE SCHEMA storage;
+CREATE TABLE storage.buckets(id text PRIMARY KEY, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text REFERENCES storage.buckets(id), name text, UNIQUE(bucket_id,name));
+CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT string_to_array(regexp_replace(name, '/[^/]*$', ''), '/');
+$$;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+-- Simulate a legacy permissive rule so the new restrictive owner gates are tested.
+CREATE POLICY fixture_storage_permissive ON storage.objects FOR ALL USING (true) WITH CHECK (true);
+GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON storage.objects TO anon, authenticated;

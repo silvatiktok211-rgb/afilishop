@@ -1,0 +1,41 @@
+name: AfiliShop cover SQL download
+on:
+  push:
+    branches: [feat/android-profile-image-gif-cover]
+    paths: [.github/workflows/profile-cover-sql-download.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish-sql-download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package original migration
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import shutil
+          import zipfile
+          from pathlib import Path
+          name = '20261003223000_profile_image_and_gif_covers.sql'
+          source = Path('supabase/migrations') / name
+          data = source.read_bytes()
+          assert hashlib.sha256(data).hexdigest() == 'a3348bc323bb83a849424ab4d726523473828e1478bad13ed03ad4f2c66d4962'
+          destination = Path('cover-sql-download')
+          destination.mkdir()
+          shutil.copyfile(source, destination / name)
+          with zipfile.ZipFile(destination / 'AfiliShop_Capas_Perfil_SQL.zip', 'w', zipfile.ZIP_DEFLATED) as package:
+              package.writestr(name, data)
+          with zipfile.ZipFile(destination / 'AfiliShop_Capas_Perfil_SQL.zip') as package:
+              assert package.namelist() == [name]
+              assert package.read(name) == data
+          print('PASS: original migration packaged without changes')
+          PY
+      - name: Attach SQL and ZIP to existing preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload android-profile-covers-v1.4.24-32b66b408edc cover-sql-download/20261003223000_profile_image_and_gif_covers.sql cover-sql-download/AfiliShop_Capas_Perfil_SQL.zip --clobber
+          gh release view android-profile-covers-v1.4.24-32b66b408edc --json assets --jq '.assets[] | select(.name == "AfiliShop_Capas_Perfil_SQL.zip" or .name == "20261003223000_profile_image_and_gif_covers.sql") | .url'

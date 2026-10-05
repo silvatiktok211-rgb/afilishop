@@ -1,6 +1,7 @@
 package com.afilishop.app.ui.screens
 
 import com.afilishop.app.ui.components.ProfileFrameAvatar
+import com.afilishop.app.ui.components.minimumProfileFramePhotoFraction
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -271,12 +272,18 @@ private fun CreatorAvatarButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    ProfileFrameAvatar(
-        userId = userId,
-        avatarUrl = avatarUrl,
-        modifier = Modifier.size(size).clickable(enabled = enabled, onClick = onClick),
-        description = "Abrir perfil",
-    )
+    Box(
+        modifier = Modifier.size(size / minimumProfileFramePhotoFraction)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ProfileFrameAvatar(
+            userId = userId,
+            avatarUrl = avatarUrl,
+            photoDiameter = size,
+            description = "Abrir perfil",
+        )
+    }
 }
 
 @Composable

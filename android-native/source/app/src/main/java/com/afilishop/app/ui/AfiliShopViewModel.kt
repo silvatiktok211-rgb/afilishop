@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.RefreshPolicy
 import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.Profile
@@ -76,6 +77,8 @@ data class AfiliShopUiState(
     val profileVideos: List<SocialVideo> = emptyList(),
     val profileProducts: List<Product> = emptyList(),
     val isProfileLoading: Boolean = false,
+    val isProfileCoverSaving: Boolean = false,
+    val profileCoverMessage: String? = null,
     val publicProfileId: String? = null,
     val isFollowingPublicProfile: Boolean = false,
     val favoriteIds: Set<String> = emptySet(),
@@ -145,9 +148,15 @@ data class AfiliShopUiState(
 
 class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
     private val siteSyncMutex = Mutex()
+    private val homeRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
+    private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
+    private val productRequests = LatestRequest()
+    private var searchJob: Job? = null
+    private var productFilterActive = false
     private var mediaUploadJob: Job? = null
     private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
+    private var profileCoverRevision = 0L
     private val videoInteractions = VideoInteractionTracker()
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
@@ -164,7 +173,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     private var homeRefreshJob: Job? = null
     private var homeRefreshGeneration = 0
-    private var publicVideosJob: Job? = null
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
     private var startupRequested = false
@@ -200,83 +208,64 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _startupReady.value = false
             _startupError.value = null
             _startupProgress.value = 15
-            _uiState.update {
-                it.copy(isLoading = true, isSyncing = false, error = null)
-            }
+            _uiState.update { it.copy(isLoading = !hasUsableStartupHome(it.home), error = null) }
 
-            val cachedHome = runCatching {
-                repository.loadCachedPublicHome(_uiState.value.home)
-            }.getOrElse {
-                if (it is CancellationException) throw it
-                _uiState.value.home
-            }
-            if (hasUsableStartupHome(cachedHome)) {
-                _uiState.update { it.copy(home = cachedHome) }
-            }
-            advanceStartupProgress(35)
+            try {
+                val cachedHome = runCatching { repository.loadCachedPublicHome(_uiState.value.home) }
+                    .getOrElse { if (it is CancellationException) throw it; _uiState.value.home }
+                if (hasUsableStartupHome(cachedHome)) {
+                    _uiState.update { it.copy(home = cachedHome, isLoading = false) }
+                    onStartupHomePresented(cachedHome)
+                }
+                advanceStartupProgress(35)
+                val cachedVideos = runCatching { repository.loadCachedPublicVideos(_uiState.value.videos) }
+                    .getOrElse { if (it is CancellationException) throw it; _uiState.value.videos }
+                if (cachedVideos.isNotEmpty()) _uiState.update { it.copy(videos = cachedVideos) }
 
-            val result = try {
-                withTimeoutOrNull(20_000L) { repository.loadHomeResult(forceRefresh = true) }
+                val (_, videos) = repository.loadHomeAndVideos { result ->
+                    if (generation == homeRefreshGeneration) applyHomeRefresh(result, startup = true)
+                }
+                if (generation == homeRefreshGeneration) applyVideoRefresh(videos)
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
+                if (!_startupReady.value) failStartup(message)
+                else _uiState.update { it.copy(isLoading = false, usingOfflineData = true, error = message) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                failStartup(backendFailureMessage(error, "catálogo"))
-                return@launch
+                val message = backendFailureMessage(error, "catálogo")
+                if (!_startupReady.value) failStartup(message)
+                else _uiState.update { it.copy(isLoading = false, usingOfflineData = true, error = message) }
             }
-            if (generation != homeRefreshGeneration) return@launch
+        }
+    }
 
-            if (result == null) {
-                failStartup("O carregamento inicial excedeu 20 segundos. Verifique a conexão e tente novamente.")
-                return@launch
-            }
-            if (!hasUsableStartupHome(result.home)) {
-                failStartup(
-                    result.errorMessage ?: "O backend não retornou produtos para a primeira tela.",
-                )
-                return@launch
-            }
+    private fun applyHomeRefresh(result: com.afilishop.app.data.HomeLoadResult, startup: Boolean = false) {
+        if (!hasUsableStartupHome(result.home)) {
+            val message = result.errorMessage ?: "O backend respondeu sem produtos visíveis."
+            if (startup && !_startupReady.value) failStartup(message)
+            else _uiState.update { it.copy(isLoading = false, error = message) }
+            return
+        }
+        if (!result.usingOfflineData && result.errorMessage == null) homeRefreshPolicy.markSuccess()
+        _uiState.update { current ->
+            current.copy(
+                home = if (productFilterActive) result.home.copy(products = current.home.products) else result.home,
+                isLoading = false,
+                usingOfflineData = result.usingOfflineData,
+                error = result.errorMessage,
+                lastSyncedAt = if (!result.usingOfflineData) Instant.now().toString() else current.lastSyncedAt,
+            )
+        }
+        onStartupHomePresented(result.home)
+    }
 
-            _uiState.update {
-                it.copy(
-                    home = result.home,
-                    isLoading = false,
-                    usingOfflineData = result.usingOfflineData,
-                    error = result.errorMessage,
-                    lastSyncedAt = if (result.usingOfflineData) it.lastSyncedAt else Instant.now().toString(),
-                )
-            }
-            _startupError.value = null
-            _startupProgress.value = 100
-            _startupReady.value = true
-
-            if (publicVideosJob?.isActive != true) {
-                publicVideosJob = viewModelScope.launch {
-                    val cached = runCatching {
-                        repository.loadCachedPublicVideos(_uiState.value.videos)
-                    }.getOrElse { _uiState.value.videos }
-                    if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
-
-                    refreshPublicVideos()
-                }
-            }
-
-            viewModelScope.launch {
-                val enriched = runCatching {
-                    repository.loadHomeResult(forceRefresh = true)
-                }.getOrNull()
-                if (enriched != null && hasUsableStartupHome(enriched.home)) {
-                    _uiState.update { current ->
-                        current.copy(
-                            home = enriched.home,
-                            usingOfflineData = enriched.usingOfflineData,
-                            error = enriched.errorMessage,
-                            lastSyncedAt = if (!enriched.usingOfflineData) {
-                                Instant.now().toString()
-                            } else current.lastSyncedAt,
-                        )
-                    }
-                }
-            }
+    private fun applyVideoRefresh(result: com.afilishop.app.data.cache.PublicRefreshResult<List<SocialVideo>>) {
+        _uiState.update { current ->
+            current.copy(
+                videos = if (result.failure == null || result.value.isNotEmpty()) result.value else current.videos,
+                error = result.failure?.let { backendFailureMessage(it, "vídeos") } ?: current.error,
+            )
         }
     }
 
@@ -311,7 +300,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val session = repository.restoreExternalSession(accessToken, refreshToken)
             if (session?.user != null) {
                 _uiState.update { it.copy(user = session.user, authMessage = "Link de recuperação validado.") }
-                loadAccountData()
+                loadAccountData(force = true)
             } else _uiState.update { it.copy(authMessage = "O link de recuperação expirou.") }
         }
     }
@@ -335,7 +324,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         authMessage = "Login com Google realizado.",
                     )
                 }
-                loadAccountData()
+                loadAccountData(force = true)
                 onSuccess()
             } else {
                 _uiState.update {
@@ -388,7 +377,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                                 _uiState.update { it.copy(user = synchronizedSession.user) }
                                 startupReady.first { it }
                                 if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
-                                loadAccountData()
+                                loadAccountData(force = true)
                                 repository.warmPrivateScreenCaches()
                             }
                         }
@@ -403,7 +392,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             val synchronizedSession = synchronizeAccountSession()
             if (synchronizedSession?.user != null) {
                 _uiState.update { it.copy(user = synchronizedSession.user) }
-                loadAccountData()
+                loadAccountData(force = true)
                 viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
         }
@@ -414,57 +403,40 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         startupRefresh: Boolean = false,
         forceRefresh: Boolean = false,
         manualRefresh: Boolean = false,
+        preserveProductFilter: Boolean = false,
     ) {
+        val restoreCatalogue = !preserveProductFilter && productFilterActive
+        if (!preserveProductFilter) {
+            searchJob?.cancel()
+            productRequests.begin()
+            productFilterActive = false
+            _uiState.update { it.copy(query = "", isSearching = false) }
+        }
         if (homeRefreshJob?.isActive == true) {
-            if (!forceRefresh) return
+            if (!forceRefresh && !restoreCatalogue) return
             homeRefreshJob?.cancel()
         }
-
+        if (!restoreCatalogue && !homeRefreshPolicy.shouldRefresh(hasUsableStartupHome(_uiState.value.home), forceRefresh)) return
         val generation = ++homeRefreshGeneration
         homeRefreshJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    isLoading = showLoading && !hasUsableStartupHome(it.home),
-                    isSyncing = manualRefresh,
-                    error = null,
-                )
+                it.copy(isLoading = showLoading && !hasUsableStartupHome(it.home),
+                    isSyncing = manualRefresh, error = null)
             }
             try {
-                val cachedHome = repository.loadCachedPublicHome(_uiState.value.home)
-                if (hasUsableStartupHome(cachedHome)) {
+                val cachedHome = runCatching { repository.loadCachedPublicHome(_uiState.value.home) }
+                    .getOrElse { if (it is CancellationException) throw it; _uiState.value.home }
+                if (hasUsableStartupHome(cachedHome) && !productFilterActive) {
                     _uiState.update { it.copy(home = cachedHome, isLoading = false) }
                 }
-
-                val result = withTimeoutOrNull(20_000L) {
-                    repository.loadHomeResult(forceRefresh = forceRefresh)
+                val (_, videos) = repository.loadHomeAndVideos(forceRefresh) { result ->
+                    if (generation == homeRefreshGeneration) applyHomeRefresh(result, startupRefresh)
                 }
-
-                if (result == null) {
-                    val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
-                    _uiState.update { it.copy(error = message, usingOfflineData = true) }
-                    if (startupRefresh && !_startupReady.value) failStartup(message)
-                } else if (hasUsableStartupHome(result.home)) {
-                    _uiState.update { current ->
-                        current.copy(
-                            home = result.home,
-                            isLoading = false,
-                            usingOfflineData = result.usingOfflineData,
-                            error = result.errorMessage,
-                            lastSyncedAt = if (!result.usingOfflineData) {
-                                Instant.now().toString()
-                            } else current.lastSyncedAt,
-                        )
-                    }
-                    if (!_startupReady.value) {
-                        _startupError.value = null
-                        _startupProgress.value = 100
-                        _startupReady.value = true
-                    }
-                } else if (!hasUsableStartupHome(_uiState.value.home)) {
-                    val message = result.errorMessage ?: "O backend respondeu sem produtos visíveis."
-                    _uiState.update { it.copy(error = message, usingOfflineData = false) }
-                    if (startupRefresh && !_startupReady.value) failStartup(message)
-                }
+                if (generation == homeRefreshGeneration) applyVideoRefresh(videos)
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                val message = "O catálogo demorou mais de 20 segundos para responder. Tente novamente."
+                _uiState.update { it.copy(error = message, usingOfflineData = true) }
+                if (startupRefresh && !_startupReady.value) failStartup(message)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -476,34 +448,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     _uiState.update { it.copy(isLoading = false, isSyncing = false) }
                 }
             }
-        }
-
-        if (publicVideosJob?.isActive != true || forceRefresh) {
-            publicVideosJob?.cancel()
-            publicVideosJob = viewModelScope.launch {
-                val cached = runCatching {
-                    repository.loadCachedPublicVideos(_uiState.value.videos)
-                }.getOrElse { _uiState.value.videos }
-                if (cached.isNotEmpty()) _uiState.update { it.copy(videos = cached) }
-
-                refreshPublicVideos(forceRefresh)
-            }
-        }
-    }
-
-    private suspend fun refreshPublicVideos(forceRefresh: Boolean = false) {
-        try {
-            val result = repository.loadVideosResult(forceRefresh)
-            _uiState.update { current ->
-                current.copy(
-                    videos = if (result.failure == null || result.value.isNotEmpty()) result.value else current.videos,
-                    error = result.failure?.let { backendFailureMessage(it, "vídeos") } ?: current.error,
-                )
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            _uiState.update { it.copy(error = backendFailureMessage(error, "vídeos")) }
         }
     }
 
@@ -522,37 +466,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     _uiState.update { it.copy(user = synchronizedSession.user) }
                 }
 
-                val shouldRefreshHome = repository.shouldRefreshPublicHome()
-                val shouldRefreshVideos = repository.shouldRefreshPublicVideos()
-
-                if (shouldRefreshHome || shouldRefreshVideos) {
-                    val (home, videos) = coroutineScope {
-                        val homeRequest = if (shouldRefreshHome) async { repository.loadHomeResult() } else null
-                        val videosRequest = if (shouldRefreshVideos) async { repository.loadVideosResult() } else null
-                        homeRequest?.await() to videosRequest?.await()
-                    }
-                    _uiState.update { current ->
-                        current.copy(
-                            home = home?.let {
-                                if (it.errorMessage == null || hasUsableStartupHome(it.home)) it.home else current.home
-                            } ?: current.home,
-                            videos = videos?.let {
-                                if (it.failure == null || it.value.isNotEmpty()) it.value else current.videos
-                            } ?: current.videos,
-                            usingOfflineData = home?.usingOfflineData ?: current.usingOfflineData,
-                            error = home?.errorMessage
-                                ?: videos?.failure?.let { backendFailureMessage(it, "vídeos") }
-                                ?: current.error,
-                            lastSyncedAt = if (home?.usingOfflineData == true || videos?.offlineFallback == true) {
-                                current.lastSyncedAt
-                            } else Instant.now().toString(),
-                        )
-                    }
-                }
-
-                // Private account data keeps its existing behavior. We do not cache
-                // balances, subscriptions, messages or unread notifications here.
-                if (_uiState.value.user != null) loadAccountData()
+                refresh(showLoading = false, preserveProductFilter = true)
+                if (_uiState.value.user != null) loadAccountData(force = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -564,22 +479,57 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun filterCategory(categoryId: String) {
-        viewModelScope.launch {
-            val products = repository.loadProductsByCategory(categoryId)
-            _uiState.update { it.copy(home = it.home.copy(products = products), query = "") }
+        searchJob?.cancel()
+        val request = productRequests.begin()
+        productFilterActive = categoryId.isNotBlank()
+        _uiState.update { it.copy(query = "", isSearching = false) }
+        searchJob = viewModelScope.launch {
+            try {
+                val products = repository.loadProductsByCategory(categoryId)
+                ensureActive()
+                if (productRequests.isCurrent(request)) {
+                    _uiState.update { it.copy(home = it.home.copy(products = products)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (productRequests.isCurrent(request)) _uiState.update {
+                    it.copy(error = backendFailureMessage(error, "categoria"))
+                }
+            }
         }
     }
 
     fun clearCategoryFilter() {
-        refresh()
+        searchJob?.cancel()
+        productRequests.begin()
+        productFilterActive = false
+        _uiState.update { it.copy(query = "", isSearching = false) }
+        refresh(forceRefresh = true)
     }
 
     fun search(query: String) {
-        _uiState.update { it.copy(query = query) }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSearching = true) }
-            val results = repository.searchProducts(query)
-            _uiState.update { it.copy(isSearching = false, home = it.home.copy(products = results)) }
+        searchJob?.cancel()
+        val request = productRequests.begin()
+        productFilterActive = query.isNotBlank()
+        _uiState.update { it.copy(query = query, isSearching = query.isNotBlank()) }
+        searchJob = viewModelScope.launch {
+            try {
+                delay(250)
+                val results = repository.searchProducts(query)
+                ensureActive()
+                if (productRequests.isCurrent(request)) {
+                    _uiState.update { it.copy(home = it.home.copy(products = results)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (productRequests.isCurrent(request)) _uiState.update {
+                    it.copy(error = backendFailureMessage(error, "pesquisa"))
+                }
+            } finally {
+                if (productRequests.isCurrent(request)) _uiState.update { it.copy(isSearching = false) }
+            }
         }
     }
 
@@ -617,7 +567,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signIn(email, password).onSuccess { session ->
                 _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
-                loadAccountData()
+                loadAccountData(force = true)
                 onSuccess()
             }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
         }
@@ -635,7 +585,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             authMessage = "Conta criada e login realizado.",
                         )
                     }
-                    loadAccountData()
+                    loadAccountData(force = true)
                     onSuccess()
                 } else {
                     _uiState.update {
@@ -1158,9 +1108,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun loadSocialProfile(userId: String) {
+        if (_uiState.value.user?.id == userId) viewModelScope.launch(Dispatchers.IO) {
+            repository.flushProfileCoverCleanup(userId)
+        }
         if (userId.isBlank()) return
         val current = _uiState.value
         val viewerId = current.user?.id
+        val coverRevision = profileCoverRevision
         val isSameProfile = current.publicProfileId == userId
         val cachedProfile = when {
             isSameProfile -> current.socialProfile
@@ -1195,7 +1149,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         val freshProfile = repository.loadProfile(userId)
                         if (freshProfile != null) {
                             _uiState.update {
-                                if (it.publicProfileId == userId) it.copy(socialProfile = freshProfile) else it
+                                val shownProfile = if (it.user?.id == userId && coverRevision != profileCoverRevision) {
+                                    freshProfile.copy(coverUrl = it.profile?.coverUrl, coverAudioEnabled = it.profile?.coverAudioEnabled == true)
+                                } else freshProfile
+                                if (it.publicProfileId == userId) it.copy(
+                                    socialProfile = shownProfile,
+                                    profile = if (it.user?.id == userId) shownProfile else it.profile,
+                                ) else it
                             }
                         }
                     }
@@ -1294,6 +1254,53 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     socialProfile = profile,
                     accountMessage = if (ok) "Perfil atualizado." else "Não foi possível atualizar o perfil.",
                 )
+            }
+        }
+    }
+
+    fun consumeProfileCoverMessage(message: String) {
+        _uiState.update { state ->
+            if (state.profileCoverMessage == message) state.copy(profileCoverMessage = null) else state
+        }
+    }
+
+    fun uploadProfileCover(uri: Uri) = changeProfileCover { userId ->
+        repository.uploadProfileCover(userId, uri)
+    }
+
+    fun removeProfileCover() = changeProfileCover { userId ->
+        repository.removeProfileCover(userId)
+        null
+    }
+
+    suspend fun claimProfileCoverAudio(ownerId: String): Boolean = repository.claimProfileCoverAudio(ownerId)
+
+    private fun changeProfileCover(action: suspend (String) -> com.afilishop.app.data.ProfileCoverState?) {
+        val current = _uiState.value
+        val userId = current.user?.id ?: return
+        if (current.isProfileCoverSaving) return
+        profileCoverRevision++
+        _uiState.update { it.copy(isProfileCoverSaving = true, profileCoverMessage = null) }
+        viewModelScope.launch {
+            try {
+                val cover = action(userId)
+                _uiState.update {
+                    if (it.user?.id != userId) it else it.copy(
+                        profile = it.profile?.copy(coverUrl = cover?.url, coverAudioEnabled = cover?.audioEnabled == true),
+                        socialProfile = if (it.publicProfileId == userId) it.socialProfile?.copy(coverUrl = cover?.url, coverAudioEnabled = cover?.audioEnabled == true) else it.socialProfile,
+                        profileCoverMessage = if (cover == null) "Capa removida." else "Capa atualizada.",
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update {
+                    if (it.user?.id != userId) it else it.copy(profileCoverMessage =
+                        if (error is IllegalArgumentException) error.message
+                        else "Não foi possível salvar a capa. Tente novamente.")
+                }
+            } finally {
+                _uiState.update { if (it.user?.id == userId) it.copy(isProfileCoverSaving = false) else it }
             }
         }
     }
@@ -1672,8 +1679,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         _uiState.update { it.copy(adminBannerMessage = null) }
     }
 
-    fun loadAccountData() {
+    fun loadAccountData(force: Boolean = false) {
         val userId = _uiState.value.user?.id ?: return
+        if (accountLoadUserId != userId) accountRefreshPolicy.invalidate()
+        val hasAccountData = _uiState.value.profile?.id == userId
+        if (!accountRefreshPolicy.shouldRefresh(hasAccountData, force)) return
         if (accountLoadJob?.isActive == true && accountLoadUserId == userId) return
         accountLoadJob?.cancel()
         accountLoadUserId = userId
@@ -1775,6 +1785,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         )
                     }
                 }
+                if (_uiState.value.user?.id == userId) accountRefreshPolicy.markSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1951,7 +1962,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _uiState.update { it.copy(billingMessage = "Validando sua compra com segurança…") }
             repository.activatePlayBilling(sku, purchaseToken).onSuccess {
                 _uiState.update { it.copy(billingMessage = "Plano ativado com sucesso.") }
-                loadAccountData()
+                loadAccountData(force = true)
                 acknowledge()
             }.onFailure { error -> _uiState.update { it.copy(billingMessage = error.message ?: "Não foi possível ativar o plano.") } }
         }

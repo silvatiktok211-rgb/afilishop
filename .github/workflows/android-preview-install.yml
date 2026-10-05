@@ -1,0 +1,83 @@
+name: Verify published preview installation on Android 14
+on:
+  push:
+    branches: [feat/android-profile-image-gif-cover]
+    paths: ['.github/workflows/android-preview-install.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install-published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download the exact published APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk-install"
+          gh release download android-performance-v1.4.24-5463252b9c55 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Desempenho-Preview.apk --output "$RUNNER_TEMP/apk-install/current.apk"
+          gh release download android-followers-layout-v1.4.24-54fdaa2bd703 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Seguidores-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
+          echo 'bf4d7572e4f6260e125097d3ac908f9b9926f0a786f88e550c47e881da6dc794  current.apk' | (cd "$RUNNER_TEMP/apk-install" && sha256sum -c -)
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          for name in previous current; do
+            "$signer" verify --verbose --print-certs "$RUNNER_TEMP/apk-install/$name.apk"
+            "$(dirname "$signer")/aapt" dump badging "$RUNNER_TEMP/apk-install/$name.apk" | head -8
+            "$(dirname "$signer")/aapt" dump xmltree "$RUNNER_TEMP/apk-install/$name.apk" AndroidManifest.xml > "$RUNNER_TEMP/apk-install/$name-manifest.txt"
+            grep -E 'testOnly|extractNativeLibs|versionCode|debuggable' "$RUNNER_TEMP/apk-install/$name-manifest.txt" || true
+          done
+          python3 - <<'PY'
+          import os, zipfile, struct
+          from pathlib import Path
+          for name in ("previous", "current"):
+              path=Path(os.environ["RUNNER_TEMP"])/"apk-install"/(name+".apk")
+              with zipfile.ZipFile(path) as z, path.open("rb") as f:
+                  assert z.testzip() is None
+                  libs=[i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+                  for i in libs:
+                      f.seek(i.header_offset+26)
+                      name_len, extra_len=struct.unpack("<HH",f.read(4))
+                      offset=i.header_offset+30+name_len+extra_len
+                      print("NATIVE_LIBRARY",name,i.filename,"compression",i.compress_type,"offset_mod_4096",offset%4096,"offset_mod_16384",offset%16384)
+              print("APK_INTEGRITY",name,path.stat().st_size,"PASS")
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and update the exact release APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-snapshot-save
+          script: |
+            adb shell getprop ro.product.cpu.abilist
+            adb install --no-streaming "$RUNNER_TEMP/apk-install/previous.apk"
+            adb shell dumpsys package com.afilishop.app.debug | grep -E 'versionCode=|versionName=|flags=|primaryCpuAbi='
+            adb install --no-streaming -r "$RUNNER_TEMP/apk-install/current.apk"
+            adb shell dumpsys package com.afilishop.app.debug | grep -E 'versionCode=|versionName=|flags=|primaryCpuAbi='
+            adb uninstall com.afilishop.app.debug
+            adb install --no-streaming "$RUNNER_TEMP/apk-install/current.apk"
+            echo PUBLISHED_PREVIEW_FRESH_INSTALL_AND_UPDATE_PASS
+      - name: Publish a fresh download only after Android 14 installation passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verified_dir="$RUNNER_TEMP/apk-install"
+          asset="AfiliShop-v1.4.24-Instalacao-Verificada.apk"
+          cp "$verified_dir/current.apk" "$verified_dir/$asset"
+          (cd "$verified_dir" && sha256sum "$asset" > SHA256SUMS-Instalacao.txt)
+          gh release upload android-performance-v1.4.24-5463252b9c55 "$verified_dir/$asset" "$verified_dir/SHA256SUMS-Instalacao.txt" --repo "$GITHUB_REPOSITORY" --clobber
+          printf '[Baixar APK conferido](https://github.com/%s/releases/download/android-performance-v1.4.24-5463252b9c55/%s)\n' "$GITHUB_REPOSITORY" "$asset" >> "$GITHUB_STEP_SUMMARY"

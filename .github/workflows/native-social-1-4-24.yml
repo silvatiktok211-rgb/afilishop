@@ -1,9 +1,9 @@
 name: Native social 1.4.24 regression
 on:
   push:
-    branches: [fix/android-1.4.24-social-moderation]
+    branches: [fix/android-1.4.24-social-moderation, feat/android-profile-image-gif-cover]
   pull_request:
-    paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/tests/native_social*', '.github/workflows/native-social-1-4-24.yml']
+    paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/migrations/20261004*.sql', 'supabase/tests/native_social*', '.github/workflows/native-social-1-4-24.yml', 'supabase/tests/profile_covers*']
 permissions:
   contents: read
 jobs:
@@ -62,10 +62,21 @@ jobs:
       - name: Apply isolated fixture and new migrations
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_fixture.sql
-          for migration in supabase/migrations/20261003*.sql; do
+          for migration in supabase/migrations/20261003*.sql supabase/migrations/20261004*.sql; do
             psql -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Authorization, read receipts, likes, moderation, XP and recommendation limits
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_regression.sql
+      - name: Profile cover ownership, visitors, removal and storage isolation
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/profile_covers_regression.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261003223000_profile_image_and_gif_covers.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261004220000_profile_video_covers_and_first_visit_audio.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261004233000_profile_video_covers_eight_seconds.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/profile_covers_video_regression.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261004220000_profile_video_covers_and_first_visit_audio.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261004233000_profile_video_covers_eight_seconds.sql
+      - name: Concurrent first visits grant profile audio only once
+        run: python3 supabase/tests/profile_covers_video_concurrency.py
       - name: Concurrent reactions and recommendation requests from eight sessions
         run: python3 supabase/tests/native_social_concurrency.py
