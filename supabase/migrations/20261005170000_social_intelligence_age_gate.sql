@@ -230,6 +230,12 @@ insert into public.recommendation_config(key,value) values
   ('rank_replay_weight',0.45),
   ('rank_skip_penalty',1.20),
   ('rank_engagement_weight',0.85),
+  ('rank_like_subweight',1.00),
+  ('rank_comment_subweight',1.20),
+  ('rank_share_subweight',1.40),
+  ('rank_save_subweight',1.30),
+  ('rank_engagement_rate_cap',2.00),
+  ('rank_freshness_hours',48.00),
   ('rank_freshness_weight',0.70),
   ('rank_following_weight',0.35),
   ('rank_exploration_weight',0.30)
@@ -739,15 +745,21 @@ scored as (
         case when greatest(v.views_count,0) > 0 then
           (
             greatest(coalesce(v.likes_count,0),0)
-            + greatest(coalesce(v.comments_count,0),0) * 1.2
-            + greatest(coalesce(v.shares_count,0),0) * 1.4
-            + greatest(coalesce(v.saves_count,0),0) * 1.3
+              * public.recommendation_value('rank_like_subweight',1.00)
+            + greatest(coalesce(v.comments_count,0),0)
+              * public.recommendation_value('rank_comment_subweight',1.20)
+            + greatest(coalesce(v.shares_count,0),0)
+              * public.recommendation_value('rank_share_subweight',1.40)
+            + greatest(coalesce(v.saves_count,0),0)
+              * public.recommendation_value('rank_save_subweight',1.30)
           ) / greatest(v.views_count,1)::double precision
           else 0 end,
-        2.0
+        public.recommendation_value('rank_engagement_rate_cap',2.00)
       ) * public.recommendation_value('rank_engagement_weight',0.85)
-    + (1.0 / (1.0 + greatest(extract(epoch from (now()-v.created_at))/3600.0,0)/48.0))
-        * public.recommendation_value('rank_freshness_weight',0.70)
+    + (1.0 / (
+        1.0 + greatest(extract(epoch from (now()-v.created_at))/3600.0,0)
+          / greatest(public.recommendation_value('rank_freshness_hours',48.00),1.0)
+      )) * public.recommendation_value('rank_freshness_weight',0.70)
     + case when f.creator_id is not null
         then public.recommendation_value('rank_following_weight',0.35) else 0 end
     + (
