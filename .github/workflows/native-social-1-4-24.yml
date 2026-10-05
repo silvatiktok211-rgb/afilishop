@@ -1,9 +1,9 @@
 name: Native social 1.4.24 regression
 on:
   push:
-    branches: [fix/android-1.4.24-social-moderation, feat/android-profile-image-gif-cover]
+    branches: [fix/android-1.4.24-social-moderation, feat/android-profile-image-gif-cover, feat/android-1-4-24-social-polish]
   pull_request:
-    paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/migrations/20261004*.sql', 'supabase/tests/native_social*', '.github/workflows/native-social-1-4-24.yml', 'supabase/tests/profile_covers*']
+    paths: ['android-native/source/**', 'supabase/migrations/20261003*.sql', 'supabase/migrations/20261004*.sql', 'supabase/migrations/20261005*.sql', 'supabase/tests/native_social*', 'supabase/tests/social_intelligence_age_regression.sql', '.github/workflows/native-social-1-4-24.yml', 'supabase/tests/profile_covers*']
 permissions:
   contents: read
 jobs:
@@ -62,11 +62,13 @@ jobs:
       - name: Apply isolated fixture and new migrations
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_fixture.sql
-          for migration in supabase/migrations/20261003*.sql supabase/migrations/20261004*.sql; do
+          for migration in supabase/migrations/20261003*.sql supabase/migrations/20261004*.sql supabase/migrations/20261005*.sql; do
             psql -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Authorization, read receipts, likes, moderation, XP and recommendation limits
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/native_social_regression.sql
+      - name: Social intelligence, watch quality and age gate
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/social_intelligence_age_regression.sql
       - name: Profile cover ownership, visitors, removal and storage isolation
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/profile_covers_regression.sql
