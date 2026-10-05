@@ -23,11 +23,78 @@ CREATE TABLE public.profiles(id uuid PRIMARY KEY, display_name text, avatar_url 
 CREATE VIEW public.profiles_public AS SELECT * FROM public.profiles WHERE NOT is_banned AND status = 'active';
 CREATE TABLE public.user_roles(user_id uuid, role public.app_role);
 CREATE FUNCTION public.has_role(_id uuid, _role public.app_role) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _id AND role = _role);
-$$;
-CREATE TABLE public.products(id uuid PRIMARY KEY, title text, category_id uuid, created_by uuid, created_at timestamptz DEFAULT now());
-CREATE TABLE public.ml_products(id uuid PRIMARY KEY, title text, user_id uuid, availability boolean DEFAULT true);
+$;
+CREATE FUNCTION public.has_any_role(_user_id uuid, _roles public.app_role[]) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+  SELECT EXISTS (
+    SELECT 1 FROM public.user_roles
+     WHERE user_id=_user_id AND role = ANY(_roles)
+  );
+$;
+
+CREATE TABLE public.categories(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug text UNIQUE,
+  name text,
+  icon text
+);
+CREATE TABLE public.products(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text,
+  description text,
+  price numeric,
+  currency text DEFAULT 'BRL',
+  image_url text,
+  affiliate_url text,
+  original_affiliate_url text,
+  source_url text,
+  category_id uuid REFERENCES public.categories(id),
+  created_by uuid,
+  old_price numeric,
+  discount_percentage integer,
+  images text[],
+  free_shipping boolean DEFAULT false,
+  priority_tier integer DEFAULT 0,
+  created_at timestamptz DEFAULT now()
+);
+CREATE TABLE public.user_subscriptions(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid UNIQUE NOT NULL,
+  tier integer NOT NULL DEFAULT 0,
+  slots_total integer NOT NULL DEFAULT 1,
+  slots_used integer NOT NULL DEFAULT 0,
+  extra_slots integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'active',
+  expires_at timestamptz,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+CREATE TABLE public.ml_products(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid,
+  slot_number integer,
+  ml_item_id text,
+  affiliate_link text,
+  original_affiliate_url text,
+  title text,
+  description text,
+  current_price numeric,
+  original_price numeric,
+  discount_percentage integer,
+  images jsonb DEFAULT '[]'::jsonb,
+  thumbnail text,
+  availability boolean DEFAULT true,
+  quantity integer DEFAULT 0,
+  attributes jsonb DEFAULT '[]'::jsonb,
+  reviews jsonb DEFAULT '[]'::jsonb,
+  rating_average numeric,
+  rating_count integer,
+  free_shipping boolean DEFAULT false,
+  sold_quantity integer DEFAULT 0,
+  last_updated timestamptz DEFAULT now()
+);
 CREATE TABLE public.vip_pending_publications(
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL,
@@ -41,6 +108,7 @@ CREATE TABLE public.vip_ai_search_usage(
   user_id uuid NOT NULL,
   day date NOT NULL,
   count integer NOT NULL DEFAULT 0,
+  updated_at timestamptz DEFAULT now(),
   PRIMARY KEY(user_id,day)
 );
 CREATE TABLE public.social_videos(
@@ -93,8 +161,53 @@ CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   created_at timestamptz DEFAULT now(), is_system_protected boolean DEFAULT false);
 CREATE TABLE public.notification_user_states(notification_id uuid, user_id uuid, read_at timestamptz, dismissed_at timestamptz);
 CREATE TABLE public.notification_preferences(user_id uuid PRIMARY KEY, allow_promo boolean DEFAULT true, allow_price_alerts boolean DEFAULT true);
-CREATE TABLE public.product_views(user_id uuid, product_id uuid, viewed_at timestamptz DEFAULT now());
+CREATE TABLE public.product_views(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid,
+  product_id uuid,
+  viewed_at timestamptz DEFAULT now()
+);
+CREATE TABLE public.product_clicks(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid,
+  product_id uuid,
+  store_name text,
+  source text DEFAULT 'android',
+  clicked_at timestamptz DEFAULT now()
+);
 CREATE TABLE public.stores(slug text, is_active boolean DEFAULT true);
+CREATE FUNCTION public.effective_tier(_user_id uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+  SELECT CASE
+    WHEN public.has_any_role(_user_id, ARRAY['admin'::public.app_role,'editor'::public.app_role]) THEN 3
+    ELSE COALESCE((
+      SELECT tier FROM public.user_subscriptions
+       WHERE user_id=_user_id AND status='active'
+         AND (expires_at IS NULL OR expires_at > now())
+       LIMIT 1
+    ),0)
+  END;
+$;
+CREATE FUNCTION public.vip_ai_daily_limit(_user_id uuid) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+  SELECT CASE WHEN public.effective_tier(_user_id) >= 0 THEN 20 ELSE 0 END;
+$;
+CREATE FUNCTION public.consume_vip_ai_search(_user_id uuid, _day date, _limit integer)
+RETURNS TABLE(allowed boolean, used integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+DECLARE next_count integer;
+BEGIN
+  INSERT INTO public.vip_ai_search_usage(user_id,day,count,updated_at)
+  VALUES(_user_id,_day,0,now())
+  ON CONFLICT(user_id,day) DO NOTHING;
+  UPDATE public.vip_ai_search_usage
+     SET count=count+1,updated_at=now()
+   WHERE user_id=_user_id AND day=_day AND count < greatest(_limit,0)
+   RETURNING count INTO next_count;
+  RETURN QUERY SELECT next_count IS NOT NULL, COALESCE(next_count,0);
+END;
+$;
+
 CREATE FUNCTION public.is_blocked_between(_a uuid, _b uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false; $$;
 CREATE FUNCTION public.enforce_message_receipt_only_updates() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
 CREATE TRIGGER trg_enforce_message_receipt_only_updates BEFORE UPDATE ON public.messages
