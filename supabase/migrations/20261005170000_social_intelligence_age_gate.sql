@@ -998,7 +998,12 @@ revoke all on function public.enforce_verified_adult_write() from public, anon, 
 do $
 declare table_name text;
 begin
-  foreach table_name in array array['messages','conversations','commercial_accounts'] loop
+  foreach table_name in array array[
+    'video_likes','video_saves','video_comments','video_shares',
+    'user_follows','messages','conversations','social_videos',
+    'commercial_accounts','commercial_account_documents',
+    'live_chat_messages','live_viewers'
+  ] loop
     if to_regclass('public.'||table_name) is null then continue; end if;
     execute format('drop trigger if exists trg_age18_write on public.%I',table_name);
     execute format(
