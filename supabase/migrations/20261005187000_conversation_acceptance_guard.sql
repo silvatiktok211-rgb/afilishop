@@ -42,7 +42,7 @@ before update of status on public.conversations
 for each row execute function public.enforce_conversation_status_transition();
 
 create or replace function public.accept_conversation(conv_id uuid)
-returns boolean
+returns void
 language plpgsql
 security definer
 set search_path = public
@@ -70,10 +70,10 @@ begin
   end if;
 
   if c.status = 'accepted' then
-    return true;
+    return;
   end if;
   if c.status <> 'pending' then
-    return false;
+    raise exception 'Conversation acceptance unavailable' using errcode='42501';
   end if;
 
   update public.conversations
@@ -81,9 +81,9 @@ begin
          updated_at = now()
    where id = conv_id;
 
-  return true;
+  return;
 end;
-$$;
+$;
 
 revoke all on function public.accept_conversation(uuid) from public, anon;
 grant execute on function public.accept_conversation(uuid)
