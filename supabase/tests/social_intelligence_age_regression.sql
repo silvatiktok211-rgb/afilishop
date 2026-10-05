@@ -82,6 +82,34 @@ select public.assert_true(
 );
 select public.assert_true(
   public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'not_shared',null,null,null,null
+  )='age_unverified',
+  'NOT_SHARED must never grant adult access'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'verification_required',null,null,null,null
+  )='verification_required',
+  'VERIFICATION_REQUIRED must keep adult-declared account restricted'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'shared',16,17,'test',null
+  )='restricted_under_18',
+  'shared Play signal capped below 18 must restrict'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'shared',18,null,'test',null
+  )='verified_18_plus',
+  'compatible adult can recover verified access after restrictive checks'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
     '10000000-0000-0000-0000-000000000002',
     'shared',18,null,'test',null
   )='restricted_under_18',
