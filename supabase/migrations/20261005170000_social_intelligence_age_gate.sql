@@ -944,9 +944,11 @@ declare
 begin
   foreach table_name in array array[
     'video_likes','video_saves','video_comments','video_shares',
+    'video_comment_likes','message_likes','product_comments',
+    'product_comment_likes','product_photo_likes','favorites',
     'user_follows','messages','conversations','social_videos',
     'commercial_accounts','commercial_account_documents',
-    'live_chat_messages','live_viewers'
+    'live_chat_messages','live_viewers','point_transactions'
   ] loop
     if to_regclass('public.'||table_name) is null then continue; end if;
 
@@ -994,13 +996,28 @@ begin
     if tg_op='DELETE' then return old; else return new; end if;
   end if;
 
+  -- Public playback may legitimately update only derived engagement counters.
+  -- This keeps read-only/anonymous viewing functional without allowing content
+  -- edits from an unverified account.
+  if tg_table_name='social_videos' and tg_op='UPDATE' and
+     (to_jsonb(new) - array[
+       'likes_count','comments_count','saves_count','shares_count','views_count',
+       'updated_at','last_updated'
+     ]) is not distinct from
+     (to_jsonb(old) - array[
+       'likes_count','comments_count','saves_count','shares_count','views_count',
+       'updated_at','last_updated'
+     ]) then
+    return new;
+  end if;
+
   if actor is null or not public.social_features_allowed(actor) then
     raise exception 'age_verification_required' using errcode='42501';
   end if;
 
   if tg_op='DELETE' then return old; else return new; end if;
 end;
-$$;
+$;
 revoke all on function public.enforce_verified_adult_write() from public, anon, authenticated;
 
 do $$
@@ -1008,9 +1025,11 @@ declare table_name text;
 begin
   foreach table_name in array array[
     'video_likes','video_saves','video_comments','video_shares',
+    'video_comment_likes','message_likes','product_comments',
+    'product_comment_likes','product_photo_likes','favorites',
     'user_follows','messages','conversations','social_videos',
     'commercial_accounts','commercial_account_documents',
-    'live_chat_messages','live_viewers'
+    'live_chat_messages','live_viewers','point_transactions'
   ] loop
     if to_regclass('public.'||table_name) is null then continue; end if;
     execute format('drop trigger if exists trg_age18_write on public.%I',table_name);
