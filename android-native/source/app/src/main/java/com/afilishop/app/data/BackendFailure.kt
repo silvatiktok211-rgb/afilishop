@@ -33,9 +33,9 @@ class BackendFailure(
                 else -> BackendFailureKind.RESPONSE
             }
             val detail = when (kind) {
-                BackendFailureKind.PERMISSION -> "Acesso não permitido a $resource. Verifique as permissões da conta e as regras de acesso (RLS)."
-                BackendFailureKind.AUTHENTICATION -> "A autenticação de $resource foi recusada. Entre novamente ou verifique a configuração pública do aplicativo."
-                BackendFailureKind.SCHEMA -> "A consulta de $resource é incompatível com a API."
+                BackendFailureKind.PERMISSION -> "Você não tem permissão para concluir esta ação em $resource."
+                BackendFailureKind.AUTHENTICATION -> "Sua sessão expirou. Entre novamente para continuar."
+                BackendFailureKind.SCHEMA -> "Este recurso está temporariamente indisponível. Tente novamente em instantes."
                 BackendFailureKind.UNAVAILABLE -> "O backend está temporariamente indisponível ao carregar $resource. Tente novamente."
                 else -> "Não foi possível carregar $resource."
             }
