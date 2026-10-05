@@ -273,7 +273,9 @@ fun VideosScreen(
             offset = 0,
         )
         if (creatorUserId == null) {
-            nextFeedOffset = initialLimit
+            // Sponsored cards occupy visual slots but do not consume an organic
+            // candidate offset. This recovers organic rows displaced on page one.
+            nextFeedOffset = refreshedVideos.count { it.promotionCampaignId.isNullOrBlank() }
             feedExhausted = refreshedVideos.size < initialLimit
             loadingMore = false
         }
