@@ -188,9 +188,11 @@ fun VideosScreen(
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
+    // Paint cached feed immediately. Personalization of refreshed candidates runs
+    // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
-            creatorUserId == null -> recommendationEngine.rank(state.videos)
+            creatorUserId == null -> state.videos
             state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
             else -> state.videos.filter { it.userId == creatorUserId }
         }
