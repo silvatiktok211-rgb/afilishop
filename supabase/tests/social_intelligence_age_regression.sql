@@ -190,33 +190,36 @@ select public.assert_true(
 );
 
 -- Public view identity is the playback impression, not elapsed seconds.
-insert into public.video_view_events(video_id,user_id,impression_id,created_at)
-values(
-  '20000000-0000-0000-0000-000000000002',
-  '10000000-0000-0000-0000-000000000001',
-  '30000000-0000-0000-0000-000000000003',
-  now()
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.record_video_view(
+    '20000000-0000-0000-0000-000000000002',
+    '30000000-0000-0000-0000-000000000003',
+    'feed'
+  ),
+  'real playback start should create a public view'
 );
-do $$
-begin
-  begin
-    insert into public.video_view_events(video_id,user_id,impression_id,created_at)
-    values(
-      '20000000-0000-0000-0000-000000000002',
-      '10000000-0000-0000-0000-000000000001',
-      '30000000-0000-0000-0000-000000000003',
-      now()
-    );
-    raise exception 'ASSERTION FAILED: duplicate impression created another public view';
-  exception when unique_violation then null;
-  end;
-end;
-$$;
+select public.assert_true(
+  public.record_video_view(
+    '20000000-0000-0000-0000-000000000002',
+    '30000000-0000-0000-0000-000000000003',
+    'feed'
+  ),
+  'retrying the same impression should be a successful no-op'
+);
+reset role;
 select public.assert_true(
   (select count(*)=1 from public.video_view_events
     where video_id='20000000-0000-0000-0000-000000000002'
       and impression_id='30000000-0000-0000-0000-000000000003'),
   'one public view row per real playback impression'
+);
+select public.assert_true(
+  (select views_count=1 from public.social_videos
+    where id='20000000-0000-0000-0000-000000000002'),
+  'public view counter should increment once for an idempotent impression'
 );
 select public.assert_true(
   (select count(*)=1 from public.video_engagement_sessions
