@@ -65,6 +65,13 @@ private data class TogglePinConversationRequest(
 )
 
 @Serializable
+private data class ConversationUserStateRow(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("hidden_at") val hiddenAt: String? = null,
+)
+
+@Serializable
 private data class CommunityConversationRow(
     val id: String,
     @SerialName("user_a") val userA: String,
@@ -211,6 +218,11 @@ class CommunityRepository(context: Context) {
             conversationCache[cacheKey(viewerId, conversation.id)] = conversation
         }
 
+        private fun removeConversation(viewerId: String, conversationId: String) {
+            conversationCache.remove(cacheKey(viewerId, conversationId))
+            messageCache.remove(cacheKey(viewerId, conversationId))
+        }
+
         private fun putMessages(
             viewerId: String,
             conversationId: String,
@@ -294,6 +306,36 @@ class CommunityRepository(context: Context) {
     ): CommunityMessage? {
         // Mensagens são gravadas diretamente no Supabase.
         return null
+    }
+
+    private suspend fun loadConversationStates(
+        userId: String,
+        conversationIds: List<String>,
+        accessToken: String,
+    ): Map<String, ConversationUserStateRow> {
+        if (conversationIds.isEmpty()) return emptyMap()
+        return runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/conversation_user_states") {
+                commonHeaders(accessToken)
+                url.parameters.append("select", "conversation_id,user_id,hidden_at")
+                url.parameters.append("user_id", "eq.$userId")
+                url.parameters.append("conversation_id", "in.(${conversationIds.joinToString(",")})")
+            }
+            if (response.status.value in 200..299) {
+                response.body<List<ConversationUserStateRow>>().associateBy { it.conversationId }
+            } else {
+                emptyMap()
+            }
+        }.getOrElse { emptyMap() }
+    }
+
+    private fun isHiddenForViewer(
+        row: CommunityConversationRow,
+        state: ConversationUserStateRow?,
+    ): Boolean {
+        val hiddenAt = state?.hiddenAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        val lastMessageAt = row.lastMessageAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        return lastMessageAt == null || !lastMessageAt.isAfter(hiddenAt)
     }
 
     private fun mapConversations(
@@ -425,9 +467,11 @@ class CommunityRepository(context: Context) {
         }
 
         if (rows.isNotEmpty()) {
-            val otherIds = rows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
+            val states = loadConversationStates(userId, rows.map { it.id }, session.accessToken)
+            val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id]) }
+            val otherIds = visibleRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
             val profiles = loadChatProfiles(otherIds, session.accessToken, userId).associateBy { it.id }
-            return mapConversations(rows, profiles, userId)
+            return mapConversations(visibleRows, profiles, userId)
         }
 
         val bridge = loadCommunityBridge()
@@ -465,6 +509,11 @@ class CommunityRepository(context: Context) {
 
         if (row != null) {
             if (row.userA != userId && row.userB != userId) return null
+            val state = loadConversationStates(userId, listOf(row.id), session.accessToken)[row.id]
+            if (isHiddenForViewer(row, state)) {
+                removeConversation(userId, row.id)
+                return null
+            }
             val otherId = if (row.userA == userId) row.userB else row.userA
             val profiles = loadChatProfiles(listOf(otherId), session.accessToken, userId)
                 .associateBy { it.id }
@@ -518,6 +567,32 @@ class CommunityRepository(context: Context) {
         return profiles
     }
 
+    suspend fun hideConversation(conversationId: String): Boolean =
+        setConversationHidden(conversationId, true)
+
+    private suspend fun setConversationHidden(conversationId: String, hidden: Boolean): Boolean {
+        if (conversationId.isBlank()) return false
+        val session = sessionStore.read() ?: return false
+        val userId = session.user?.id ?: return false
+        val response = runCatching {
+            client.post("$supabaseUrl/rest/v1/rpc/set_conversation_hidden") {
+                commonHeaders(session.accessToken)
+                header("Content-Type", "application/json")
+                setBody(
+                    mapOf(
+                        "_conversation_id" to conversationId,
+                        "_hidden" to hidden,
+                    ),
+                )
+            }
+        }.getOrNull() ?: return false
+
+        if (response.status.value !in 200..299) return false
+        val saved = runCatching { response.body<Boolean>() }.getOrDefault(false)
+        if (saved && hidden) removeConversation(userId, conversationId)
+        return saved
+    }
+
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
         require(targetUserId.isNotBlank()) { "Usuário inválido." }
         val session = sessionStore.read() ?: error("Faça login para iniciar uma conversa.")
@@ -535,11 +610,13 @@ class CommunityRepository(context: Context) {
             null
         }
 
-        direct ?: communityActionBridge(
+        val conversationId = direct ?: communityActionBridge(
             action = "start_conversation",
             targetUserId = targetUserId,
         )?.conversationId?.takeIf(String::isNotBlank)
             ?: error("Não foi possível iniciar a conversa.")
+        setConversationHidden(conversationId, false)
+        conversationId
     }
 
     suspend fun acceptConversation(conversationId: String): Boolean {
