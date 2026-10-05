@@ -215,8 +215,7 @@ fun VipAssistantScreen(
                 }
                 .onFailure {
                     pushAssistant(
-                        it.message
-                            ?: "Não consegui pesquisar agora. Se você tiver o link de afiliado do Mercado Livre, pode colar aqui e tentar novamente.",
+                        "Não consegui pesquisar agora. Se você tiver o link de afiliado do Mercado Livre, pode colar aqui e tentar novamente.",
                     )
                 }
             loading = false
@@ -252,12 +251,12 @@ fun VipAssistantScreen(
                                 }
                             }
                             .onFailure {
-                                pushAssistant(it.message ?: "Não consegui confirmar os detalhes desse produto.")
+                                pushAssistant("Não consegui confirmar os detalhes desse produto agora.")
                             }
                     }
                 }
                 .onFailure {
-                    pushAssistant(it.message ?: "Não consegui selecionar esse produto.")
+                    pushAssistant("Não consegui selecionar esse produto agora.")
                 }
             loading = false
         }
@@ -289,7 +288,7 @@ fun VipAssistantScreen(
                 }
                 .onFailure {
                     affiliateValidated = false
-                    pushAssistant(it.message ?: "Esse link não pôde ser validado. Confira se pertence ao produto escolhido.")
+                    pushAssistant("Esse link não pôde ser validado. Confira se pertence ao produto escolhido.")
                 }
             loading = false
         }
@@ -309,7 +308,7 @@ fun VipAssistantScreen(
                     )
                 }
                 .onFailure {
-                    pushAssistant(it.message ?: "Não consegui publicar esse produto agora.")
+                    pushAssistant("Não consegui publicar esse produto agora.")
                 }
             loading = false
         }
@@ -328,7 +327,7 @@ fun VipAssistantScreen(
                     pushAssistant("Publicação removida da sua vitrine.")
                 }
                 .onFailure {
-                    pushAssistant(it.message ?: "Não consegui remover a publicação.")
+                    pushAssistant("Não consegui remover a publicação agora.")
                 }
             loading = false
         }
