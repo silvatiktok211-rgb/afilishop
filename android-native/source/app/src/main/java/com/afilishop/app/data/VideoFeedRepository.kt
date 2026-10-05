@@ -18,6 +18,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 @Serializable
 private data class PersonalizedVideoRow(
@@ -134,7 +136,7 @@ class VideoFeedRepository(context: Context) {
             return response.body()
         }
         val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
-        attachProducts(attachProfiles(videos))
+        attachRemoteRelations(videos)
     }.getOrElse { emptyList() }
 
     private suspend fun fetchVideos(
@@ -220,6 +222,22 @@ class VideoFeedRepository(context: Context) {
         return videos.map { video ->
             if (video.product != null) video
             else video.copy(product = video.productId?.let(byId::get))
+        }
+    }
+
+    private suspend fun attachRemoteRelations(videos: List<SocialVideo>): List<SocialVideo> = coroutineScope {
+        if (videos.isEmpty()) return@coroutineScope videos
+        val profiles = async { attachProfiles(videos) }
+        val products = async { attachProducts(videos) }
+        val profileRows = profiles.await().associateBy(SocialVideo::id)
+        val productRows = products.await().associateBy(SocialVideo::id)
+        videos.map { base ->
+            val profiled = profileRows[base.id]
+            val producted = productRows[base.id]
+            base.copy(
+                profile = profiled?.profile ?: base.profile,
+                product = producted?.product ?: base.product,
+            )
         }
     }
 
