@@ -141,8 +141,10 @@ SELECT public.assert_true(
    WHERE conversation_id='30000000-0000-0000-0000-000000000002'),
   'pending request must contain exactly one requester intro'
 );
+SELECT public.accept_conversation('30000000-0000-0000-0000-000000000002');
 SELECT public.assert_true(
-  public.accept_conversation('30000000-0000-0000-0000-000000000002'),
+  (SELECT status='accepted' FROM public.conversations
+   WHERE id='30000000-0000-0000-0000-000000000002'),
   'recipient should be able to accept pending request'
 );
 INSERT INTO public.messages(id,conversation_id,sender_id,content)
