@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 
 @Serializable
 private data class PersonalizedVideoRow(
@@ -168,7 +169,7 @@ class VideoFeedRepository(context: Context) {
         // uma lista vazia.
         val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
 
-        attachProducts(attachProfiles(videos))
+        attachRemoteRelations(videos)
     }.getOrElse { emptyList() }
 
     private suspend fun blendPromotedVideos(
@@ -181,18 +182,26 @@ class VideoFeedRepository(context: Context) {
         if (!reply.ok || reply.items.isEmpty()) return organic
 
         val existing = organic.associateBy { it.id }
-        val sponsored = reply.items
-            .take(4)
-            .mapNotNull { item ->
-                val base = existing[item.videoId]
-                    ?: runCatching { fetchVideos(1, videoId = item.videoId).firstOrNull() }.getOrNull()
-                base?.copy(
-                    isFeatured = true,
-                    promotionCampaignId = item.campaignId,
-                    promotionObjective = item.objective,
-                )
-            }
-            .distinctBy { it.id }
+        val sponsored = coroutineScope {
+            reply.items
+                .take(4)
+                .map { item ->
+                    async {
+                        val base = existing[item.videoId]
+                            ?: runCatching {
+                                fetchVideos(1, videoId = item.videoId).firstOrNull()
+                            }.getOrNull()
+                        base?.copy(
+                            isFeatured = true,
+                            promotionCampaignId = item.campaignId,
+                            promotionObjective = item.objective,
+                        )
+                    }
+                }
+                .awaitAll()
+                .filterNotNull()
+                .distinctBy { it.id }
+        }
 
         if (sponsored.isEmpty()) return organic
 
