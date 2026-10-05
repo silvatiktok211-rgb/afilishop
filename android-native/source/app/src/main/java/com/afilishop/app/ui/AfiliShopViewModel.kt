@@ -1948,11 +1948,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _uiState.update { it.copy(isAgeChecking = true, ageGateMessage = null) }
             repository.setDeclaredBirthDate(birthDate)
                 .onSuccess { status ->
+                    val next = AgeAccessStatus.fromWire(status)
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
                             declaredBirthDate = birthDate,
-                            ageAccessStatus = AgeAccessStatus.fromWire(status),
+                            ageAccessStatus = next,
+                            ageGateMessage = when (next) {
+                                AgeAccessStatus.RESTRICTED_UNDER_18 ->
+                                    "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
+                                AgeAccessStatus.VERIFICATION_REQUIRED ->
+                                    "Confirme sua idade pelo Google Play para continuar."
+                                AgeAccessStatus.AGE_UNVERIFIED ->
+                                    "Data salva. Agora confirme sua idade com o Google Play."
+                                AgeAccessStatus.VERIFIED_18_PLUS -> null
+                            },
                         )
                     }
                     onResult(true)
