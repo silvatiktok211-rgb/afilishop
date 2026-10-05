@@ -280,7 +280,7 @@ fun AccountSecurityScreen(
                                     showDelete = false
                                     onDeleted()
                                 }
-                                .onFailure { message = it.message ?: "Não foi possível excluir a conta." }
+                                .onFailure { message = "Não foi possível excluir a conta agora. Tente novamente." }
                             deleting = false
                         }
                     },
