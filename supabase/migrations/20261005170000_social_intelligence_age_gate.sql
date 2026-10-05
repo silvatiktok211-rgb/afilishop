@@ -523,7 +523,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   entity record;
   strength double precision := public.recommendation_value('creation_signal',0.35);
@@ -1221,7 +1221,7 @@ language sql
 stable
 security definer
 set search_path = public
-as $
+as $$
   select
     s.video_id,
     count(*)::bigint as sessions,
