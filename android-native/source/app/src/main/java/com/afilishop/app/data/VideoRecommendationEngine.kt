@@ -224,6 +224,7 @@ class VideoRecommendationEngine(
 
     private fun topics(video: SocialVideo): Set<String> {
         val result = linkedSetOf<String>()
+        video.categoryId?.takeIf { it.isNotBlank() }?.let { result += "category:$it" }
         video.product?.categoryId?.takeIf { it.isNotBlank() }?.let { result += "category:$it" }
 
         val normalizedText = normalize(
