@@ -14,7 +14,6 @@ SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000001','s
 SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000002','shared',18,null,'fixture',null);
 SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000003','shared',18,null,'fixture',null);
 SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000004','shared',18,null,'fixture',null);
-SELECT set_config('request.jwt.claim.role','',false);
 
 INSERT INTO public.profiles(id,display_name) VALUES
  ('00000000-0000-0000-0000-000000000001','Alice'),
@@ -29,9 +28,13 @@ INSERT INTO public.conversations(id,user_a,user_b,unread_b) VALUES
  ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',1);
 INSERT INTO public.messages(id,conversation_id,sender_id,content,likes_count) VALUES
  ('40000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','Olá',987);
+INSERT INTO public.conversations(id,user_a,user_b,status,requested_by) VALUES
+ ('30000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','pending','00000000-0000-0000-0000-000000000001');
 SELECT public.assert_true((SELECT likes_count = 0 FROM public.video_comments),'cannot seed fake comment likes');
 SELECT public.assert_true((SELECT likes_count = 0 FROM public.messages),'cannot seed fake message likes');
+SELECT set_config('request.jwt.claim.role','',false);
 SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.role','authenticated',false);
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
 SELECT public.set_social_follow('00000000-0000-0000-0000-000000000001',true);
 SELECT public.set_social_follow('00000000-0000-0000-0000-000000000001',true);
@@ -88,7 +91,52 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Non-admin moderation accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
-DO $$ BEGIN
+
+-- Requester gets exactly one intro message while pending.
+INSERT INTO public.messages(id,conversation_id,sender_id,content)
+VALUES(
+  '40000000-0000-0000-0000-000000000002',
+  '30000000-0000-0000-0000-000000000002',
+  '00000000-0000-0000-0000-000000000001',
+  'Oi, gostaria de conversar.'
+);
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO public.messages(id,conversation_id,sender_id,content)
+    VALUES(
+      '40000000-0000-0000-0000-000000000003',
+      '30000000-0000-0000-0000-000000000002',
+      '00000000-0000-0000-0000-000000000001',
+      'Segunda mensagem não pode.'
+    );
+    RAISE EXCEPTION 'ASSERTION FAILED: requester sent a second pending intro';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO public.messages(id,conversation_id,sender_id,content)
+    VALUES(
+      '40000000-0000-0000-0000-000000000004',
+      '30000000-0000-0000-0000-000000000002',
+      '00000000-0000-0000-0000-000000000004',
+      'Resposta antes de aceitar não pode.'
+    );
+    RAISE EXCEPTION 'ASSERTION FAILED: recipient replied before accepting';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $;
+SELECT public.assert_true(
+  (SELECT count(*)=1 FROM public.messages
+   WHERE conversation_id='30000000-0000-0000-0000-000000000002'),
+  'pending request must contain exactly one requester intro'
+);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+
+DO $ BEGIN
   BEGIN UPDATE public.video_comments SET likes_count = 987;
     RAISE EXCEPTION 'Forged comment count accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   BEGIN UPDATE public.messages SET likes_count = 987;
