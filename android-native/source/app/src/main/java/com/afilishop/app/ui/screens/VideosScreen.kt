@@ -677,7 +677,7 @@ private fun VideoFeedItem(
         }
     }
     var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
-    var priorMeaningfulImpressions by rememberSaveable(video.id) { mutableIntStateOf(0) }
+    var priorMeaningfulImpressions by remember(video.id) { mutableIntStateOf(0) }
 
     fun finishImpression() {
         val activeImpression = impression ?: return
