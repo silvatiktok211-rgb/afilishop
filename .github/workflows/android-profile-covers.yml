@@ -1,4 +1,4 @@
-name: AfiliShop profile covers and circular frames preview
+name: AfiliShop adaptive messages and profile preview
 
 on:
   push:
@@ -80,7 +80,7 @@ jobs:
           package = (temp / 'preview-package.txt').read_text()
           assert "name='com.afilishop.app.debug'" in package
           assert "versionName='1.4.24-preview'" in package
-          assert "versionCode='40'" in package
+          assert "versionCode='41'" in package
           assert "testOnly='true'" not in package
           signature = (temp / 'preview-signature.txt').read_text().lower()
           fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
@@ -114,8 +114,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk"
+          tag="android-chat-layout-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Mensagens-Adaptativas-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
@@ -127,8 +127,12 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24-preview, versionCode 40, com capas de 8 segundos, mensagens no perfil e molduras circulares.
+          notes = '''AfiliShop Android 1.4.24-preview, versionCode 41, com mensagens adaptativas, teclado alinhado, capas de 8 segundos e molduras circulares.
 
+          Conversas curtas ficam junto ao campo de escrita, sem o vazio até o teclado.
+          A conversa acompanha a altura do teclado e do campo de várias linhas.
+          A lista usa as margens de sistema uma vez; nomes, horário, selo e filtros cabem em telas pequenas.
+          Balões e prévias de mídia usam a largura disponível. Envio, câmera, áudio e anexos mantêm o fluxo existente.
           Corrige o vídeo que ultrapassava a capa e aparecia atrás dos contadores de seguidores.
           A capa usa TextureView, com recorte de limites e sombra integrada ao restante do perfil.
           Capas JPG, PNG, WebP e GIF existentes continuam disponíveis.
@@ -158,11 +162,11 @@ jobs:
           else
             gh release create "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/$duration_sql" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — perfil e molduras corrigidos' \
+              --title 'AfiliShop 1.4.24 — mensagens adaptativas e teclado corrigido' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Mensagens-Adaptativas-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -230,13 +234,14 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest,com.afilishop.app.ProfileCoverVideoUiTest,com.afilishop.app.ProfileFrameAvatarUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest,com.afilishop.app.ProfileCoverVideoUiTest,com.afilishop.app.ProfileFrameAvatarUiTest,com.afilishop.app.ui.screens.MessageLayoutUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
             python3 -c 'import pathlib,xml.etree.ElementTree as E; files=list(pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")); [(print("ANDROID_UI_REPORT", str(p), E.parse(p).getroot().attrib), [(print("ANDROID_UI_FAILURE", c.get("name"), f.text) if f is not None else None) for c in E.parse(p).getroot().iter("testcase") for f in [c.find("failure")]]) for p in files]'
-            adb logcat -d -s System.out:I | grep -E 'PERFORMANCE_SMOKE|PROFILE_COVER_VIDEO|PROFILE_FRAME_AVATAR' || true
+            adb logcat -d -s System.out:I | grep -E 'PERFORMANCE_SMOKE|PROFILE_COVER_VIDEO|PROFILE_FRAME_AVATAR|MESSAGE_LAYOUT' || true
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Capa-Recorte-Teste.png "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Molduras-Circulares-Teste.png "$RUNNER_TEMP/AfiliShop-Molduras-Circulares-Teste.png"
+            adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Chat-Teclado-Teste.png "$RUNNER_TEMP/AfiliShop-Chat-Teclado-Teste.png"
       - name: Publish the native captures without Actions artifact storage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,7 +253,7 @@ jobs:
           from pathlib import Path
           import subprocess
           temp = Path(os.environ["RUNNER_TEMP"])
-          for name in ("AfiliShop-Seguidores.png", "AfiliShop-Seguindo.png", "AfiliShop-Capa-Recorte-Teste.png", "AfiliShop-Molduras-Circulares-Teste.png"):
+          for name in ("AfiliShop-Seguidores.png", "AfiliShop-Seguindo.png", "AfiliShop-Capa-Recorte-Teste.png", "AfiliShop-Molduras-Circulares-Teste.png", "AfiliShop-Chat-Teclado-Teste.png"):
               data = (temp / name).read_bytes()
               assert data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])), name
               payload = temp / "capture-blob.json"
@@ -259,12 +264,12 @@ jobs:
               ]))
               print("NATIVE_CAPTURE_BLOB", name, result["sha"])
           PY
-          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
+          tag="android-chat-layout-v1.4.24-${GITHUB_SHA:0:12}"
           for attempt in {1..12}; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
             sleep 5
           done
-          gh release upload "$tag" "$RUNNER_TEMP/AfiliShop-Seguidores.png" "$RUNNER_TEMP/AfiliShop-Seguindo.png" "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png" "$RUNNER_TEMP/AfiliShop-Molduras-Circulares-Teste.png" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$RUNNER_TEMP/AfiliShop-Seguidores.png" "$RUNNER_TEMP/AfiliShop-Seguindo.png" "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png" "$RUNNER_TEMP/AfiliShop-Molduras-Circulares-Teste.png" "$RUNNER_TEMP/AfiliShop-Chat-Teclado-Teste.png" --repo "$GITHUB_REPOSITORY" --clobber
       - name: Require all Android UI tests to pass
         if: always()
         run: test ! -f "$RUNNER_TEMP/social-ui-test-failed"
@@ -284,11 +289,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/apk-install"
-          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --pattern 20261004233000_profile_video_covers_eight_seconds.sql --dir "$RUNNER_TEMP/apk-install"
+          tag="android-chat-layout-v1.4.24-${GITHUB_SHA:0:12}"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Mensagens-Adaptativas-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --pattern 20261004233000_profile_video_covers_eight_seconds.sql --dir "$RUNNER_TEMP/apk-install"
           (cd "$RUNNER_TEMP/apk-install" && sha256sum -c SHA256SUMS.txt)
-          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
-          gh release download android-eight-second-covers-v1.4.24-8c65860294ce --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
+          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Mensagens-Adaptativas-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
+          gh release download android-profile-frames-v1.4.24-06f591af0174 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
@@ -312,3 +317,37 @@ jobs:
             adb uninstall com.afilishop.app.debug
             adb install --no-streaming "$RUNNER_TEMP/apk-install/current.apk"
             echo VIDEO_COVER_PREVIEW_INSTALL_AND_UPDATE_PASS
+
+
+  legacy-message-layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test messaging with the real keyboard on Android 9
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          working-directory: android-native/source
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -no-snapshot-save
+          script: |
+            adb shell wm size 720x1600
+            adb shell wm density 320
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            chmod +x gradlew
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.MessageLayoutUiTest --build-cache --stacktrace
+            adb logcat -d -s System.out:I | grep MESSAGE_LAYOUT || true
