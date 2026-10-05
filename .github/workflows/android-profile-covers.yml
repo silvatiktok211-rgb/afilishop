@@ -1,4 +1,4 @@
-name: AfiliShop eight-second profile covers preview
+name: AfiliShop profile covers and circular frames preview
 
 on:
   push:
@@ -80,7 +80,7 @@ jobs:
           package = (temp / 'preview-package.txt').read_text()
           assert "name='com.afilishop.app.debug'" in package
           assert "versionName='1.4.24-preview'" in package
-          assert "versionCode='39'" in package
+          assert "versionCode='40'" in package
           assert "testOnly='true'" not in package
           signature = (temp / 'preview-signature.txt').read_text().lower()
           fingerprint = hashlib.sha256((temp / 'preview-certificate.der').read_bytes()).hexdigest()
@@ -114,8 +114,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
-          asset="AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk"
+          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
+          asset="AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk"
           publish_dir="$RUNNER_TEMP/social-download"
           mkdir -p "$publish_dir"
           cp "$VERIFIED_PREVIEW_APK" "$publish_dir/$asset"
@@ -127,7 +127,7 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          notes = '''AfiliShop Android 1.4.24-preview, versionCode 39, com capas de vídeo de até 8 segundos.
+          notes = '''AfiliShop Android 1.4.24-preview, versionCode 40, com capas de 8 segundos, mensagens no perfil e molduras circulares.
 
           Corrige o vídeo que ultrapassava a capa e aparecia atrás dos contadores de seguidores.
           A capa usa TextureView, com recorte de limites e sombra integrada ao restante do perfil.
@@ -139,6 +139,9 @@ jobs:
           Trocar a capa substitui a única referência do perfil e remove o arquivo anterior do Storage; falhas de limpeza ficam pendentes para nova tentativa.
           O vídeo continua em loop silencioso depois da primeira passagem; pausa fora da tela e em segundo plano.
           Mantém as otimizações, perfil, fonte TikTok Sans, conversa e seguidores anteriores.
+          Avatares com moldura mantêm foto circular em uma área quadrada; as decorações não ocultam a borda da foto.
+          No feed de vídeos, a foto mantém seu diâmetro e a moldura recebe espaço próprio ao redor.
+          As 20 imagens de moldura e as regras de XP/desbloqueio continuam sendo as originais.
           A duração é lida da faixa de vídeo para não rejeitar 8 segundos por preenchimento AAC.
           Trocar capa permanece no menu do perfil; o botão sobre o banner foi removido.
           Perfis visitados têm Enviar mensagem pelo fluxo de conversa existente. Quem já segue vê somente esse botão; Deixar de seguir fica nos três pontos.
@@ -155,11 +158,11 @@ jobs:
           else
             gh release create "$tag" "$publish_dir/$asset" "$publish_dir/$sql_asset" "$publish_dir/$duration_sql" "$publish_dir/SHA256SUMS.txt" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title 'AfiliShop 1.4.24 — capas de vídeo de até 8 segundos' \
+              --title 'AfiliShop 1.4.24 — perfil e molduras corrigidos' \
               --notes-file "$RUNNER_TEMP/social-release-notes.md" --prerelease --latest=false
           fi
           asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk") | .id')"
+            --jq '.assets[] | select(.name == "AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk") | .id')"
           test -n "$asset_id"
           curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/social-download-headers.txt" \
             --output /dev/null -H "Authorization: Bearer $GH_TOKEN" \
@@ -227,12 +230,13 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 320
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest,com.afilishop.app.ProfileCoverVideoUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
+            ./gradlew connectedDebugAndroidTest -PAFILISHOP_UI_TEST_ABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.afilishop.app.ui.screens.SocialUsersSheetUiTest,com.afilishop.app.NativePerformanceSmokeTest,com.afilishop.app.ProfileCoverVideoUiTest,com.afilishop.app.ProfileFrameAvatarUiTest --build-cache --stacktrace || touch "$RUNNER_TEMP/social-ui-test-failed"
             python3 -c 'import pathlib,xml.etree.ElementTree as E; files=list(pathlib.Path("app/build/outputs/androidTest-results").rglob("TEST-*.xml")); [(print("ANDROID_UI_REPORT", str(p), E.parse(p).getroot().attrib), [(print("ANDROID_UI_FAILURE", c.get("name"), f.text) if f is not None else None) for c in E.parse(p).getroot().iter("testcase") for f in [c.find("failure")]]) for p in files]'
-            adb logcat -d -s System.out:I | grep -E 'PERFORMANCE_SMOKE|PROFILE_COVER_VIDEO' || true
+            adb logcat -d -s System.out:I | grep -E 'PERFORMANCE_SMOKE|PROFILE_COVER_VIDEO|PROFILE_FRAME_AVATAR' || true
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguidores.png "$RUNNER_TEMP/AfiliShop-Seguidores.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Seguindo.png "$RUNNER_TEMP/AfiliShop-Seguindo.png"
             adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Capa-Recorte-Teste.png "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png"
+            adb pull /sdcard/Pictures/AfiliShopCapture/AfiliShop-Molduras-Circulares-Teste.png "$RUNNER_TEMP/AfiliShop-Molduras-Circulares-Teste.png"
       - name: Publish the native captures without Actions artifact storage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -244,7 +248,7 @@ jobs:
           from pathlib import Path
           import subprocess
           temp = Path(os.environ["RUNNER_TEMP"])
-          for name in ("AfiliShop-Seguidores.png", "AfiliShop-Seguindo.png", "AfiliShop-Capa-Recorte-Teste.png"):
+          for name in ("AfiliShop-Seguidores.png", "AfiliShop-Seguindo.png", "AfiliShop-Capa-Recorte-Teste.png", "AfiliShop-Molduras-Circulares-Teste.png"):
               data = (temp / name).read_bytes()
               assert data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])), name
               payload = temp / "capture-blob.json"
@@ -255,12 +259,12 @@ jobs:
               ]))
               print("NATIVE_CAPTURE_BLOB", name, result["sha"])
           PY
-          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
+          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
           for attempt in {1..12}; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
             sleep 5
           done
-          gh release upload "$tag" "$RUNNER_TEMP/AfiliShop-Seguidores.png" "$RUNNER_TEMP/AfiliShop-Seguindo.png" "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$RUNNER_TEMP/AfiliShop-Seguidores.png" "$RUNNER_TEMP/AfiliShop-Seguindo.png" "$RUNNER_TEMP/AfiliShop-Capa-Recorte-Teste.png" "$RUNNER_TEMP/AfiliShop-Molduras-Circulares-Teste.png" --repo "$GITHUB_REPOSITORY" --clobber
       - name: Require all Android UI tests to pass
         if: always()
         run: test ! -f "$RUNNER_TEMP/social-ui-test-failed"
@@ -280,11 +284,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/apk-install"
-          tag="android-eight-second-covers-v1.4.24-${GITHUB_SHA:0:12}"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --pattern 20261004233000_profile_video_covers_eight_seconds.sql --dir "$RUNNER_TEMP/apk-install"
+          tag="android-profile-frames-v1.4.24-${GITHUB_SHA:0:12}"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk --pattern SHA256SUMS.txt --pattern 20261004220000_profile_video_covers_and_first_visit_audio.sql --pattern 20261004233000_profile_video_covers_eight_seconds.sql --dir "$RUNNER_TEMP/apk-install"
           (cd "$RUNNER_TEMP/apk-install" && sha256sum -c SHA256SUMS.txt)
-          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
-          gh release download android-cover-fade-v1.4.24-ec4148339ee8 --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-Corrigida-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
+          mv "$RUNNER_TEMP/apk-install/AfiliShop-v1.4.24-Perfil-Molduras-Preview.apk" "$RUNNER_TEMP/apk-install/current.apk"
+          gh release download android-eight-second-covers-v1.4.24-8c65860294ce --repo "$GITHUB_REPOSITORY" --pattern AfiliShop-v1.4.24-Capa-8-Segundos-Preview.apk --output "$RUNNER_TEMP/apk-install/previous.apk"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4.rules
