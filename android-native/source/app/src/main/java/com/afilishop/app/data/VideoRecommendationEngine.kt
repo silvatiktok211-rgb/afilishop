@@ -27,6 +27,7 @@ class VideoRecommendationEngine(
         Context.MODE_PRIVATE,
     )
     private val viewerKey = viewerId?.takeIf { it.isNotBlank() } ?: "guest"
+    private val evidenceLock = Any()
 
     fun recordWatch(video: SocialVideo) {
         // Compatibility for old call sites: a meaningful watch is evidence,
@@ -184,21 +185,23 @@ class VideoRecommendationEngine(
 
     private fun addEntityEvidenceBatch(entities: Iterable<String>, strength: Float) {
         if (strength == 0f) return
-        val now = System.currentTimeMillis()
-        val editor = preferences.edit()
-        var changed = false
-        entities.forEach { entity ->
-            val oldPositive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
-            val oldNegative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
-            val nextPositive = (oldPositive + strength.coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
-            val nextNegative = (oldNegative + (-strength).coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
-            editor
-                .putFloat(positiveKey(entity), nextPositive)
-                .putFloat(negativeKey(entity), nextNegative)
-                .putLong(updatedKey(entity), now)
-            changed = true
+        synchronized(evidenceLock) {
+            val now = System.currentTimeMillis()
+            val editor = preferences.edit()
+            var changed = false
+            entities.forEach { entity ->
+                val oldPositive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
+                val oldNegative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
+                val nextPositive = (oldPositive + strength.coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+                val nextNegative = (oldNegative + (-strength).coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+                editor
+                    .putFloat(positiveKey(entity), nextPositive)
+                    .putFloat(negativeKey(entity), nextNegative)
+                    .putLong(updatedKey(entity), now)
+                changed = true
+            }
+            if (changed) editor.apply()
         }
-        if (changed) editor.apply()
     }
 
     private fun entityEvidence(entity: String): Float {
@@ -277,15 +280,17 @@ class VideoRecommendationEngine(
     }
 
     private fun markSeen(video: SocialVideo) {
-        val now = System.currentTimeMillis()
-        val watched = watchedCount(video.id)
-        val editor = preferences.edit()
-            .putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
-            .putLong(videoSeenAtKey(video.id), now)
-        video.userId?.takeIf { it.isNotBlank() }?.let {
-            editor.putString(lastCreatorKey(), it)
+        synchronized(evidenceLock) {
+            val now = System.currentTimeMillis()
+            val watched = watchedCount(video.id)
+            val editor = preferences.edit()
+                .putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
+                .putLong(videoSeenAtKey(video.id), now)
+            video.userId?.takeIf { it.isNotBlank() }?.let {
+                editor.putString(lastCreatorKey(), it)
+            }
+            editor.apply()
         }
-        editor.apply()
     }
 
     private fun repetitionPenalty(videoId: String): Float {
