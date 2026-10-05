@@ -2011,6 +2011,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun reportAgeVerificationError(message: String? = null) {
+        _uiState.update {
+            it.copy(
+                isAgeChecking = false,
+                ageGateMessage = message?.takeIf(String::isNotBlank)
+                    ?: "Não foi possível confirmar sua idade pelo Google Play agora.",
+            )
+        }
+    }
+
     fun clearAgeGateMessage() {
         _uiState.update { it.copy(ageGateMessage = null) }
     }
