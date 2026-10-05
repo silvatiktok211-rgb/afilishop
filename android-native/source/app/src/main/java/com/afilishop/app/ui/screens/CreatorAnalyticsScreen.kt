@@ -85,6 +85,16 @@ private data class AnalyticsSnapshot(
     val mostSaved: SocialVideo?,
 )
 
+private data class QualityAnalyticsSnapshot(
+    val sessions: Long = 0,
+    val totalWatchTimeMs: Long = 0,
+    val averageWatchTimeMs: Double = 0.0,
+    val completionRatePct: Double = 0.0,
+    val replayRatePct: Double = 0.0,
+    val quickSkipRatePct: Double = 0.0,
+)
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreatorAnalyticsScreen(
@@ -111,6 +121,7 @@ fun CreatorAnalyticsScreen(
                     state.socialProfile != null &&
                     state.profileVideos.isNotEmpty()
             if (!hasCreatorSnapshot) viewModel.loadSocialProfile(currentUserId)
+            viewModel.loadCreatorQualityAnalytics()
         }
         entered = true
     }
@@ -118,6 +129,8 @@ fun CreatorAnalyticsScreen(
     val videos = state.profileVideos
     val profile = state.socialProfile ?: state.profile
     val analytics = remember(videos) { buildAnalyticsSnapshot(videos) }
+    val qualityAnalytics = state.creatorQualityAnalytics
+    val quality = remember(qualityAnalytics) { buildQualityAnalyticsSnapshot(qualityAnalytics) }
     val orderedVideos = remember(videos, sortMode) {
         when (sortMode) {
             AnalyticsSortMode.VIEWS -> videos.sortedWith(
@@ -184,6 +197,15 @@ fun CreatorAnalyticsScreen(
                             totalViews = analytics.totalViews,
                             totalInteractions = analytics.totalInteractions,
                             engagement = analytics.engagement,
+                        )
+                    }
+                }
+
+                item {
+                    AnimatedSection(entered = entered, delayMillis = 50) {
+                        QualityOverviewCard(
+                            quality = quality,
+                            loading = state.isCreatorQualityAnalyticsLoading,
                         )
                     }
                 }
@@ -957,6 +979,79 @@ private fun formatDate(value: String?): String? {
     val date = value?.take(10)?.split("-") ?: return null
     if (date.size != 3) return null
     return "${date[2]}/${date[1]}/${date[0]}"
+}
+
+@Composable
+private fun QualityOverviewCard(
+    quality: QualityAnalyticsSnapshot,
+    loading: Boolean,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionHeader(
+                title = "Retenção e qualidade",
+                subtitle = "Tempo assistido, conclusão, replay e saída rápida reais",
+            )
+            if (loading && quality.sessions == 0L) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    HeroMetric("Sessões", compactCount(quality.sessions))
+                    HeroMetric("Tempo médio", formatDurationMs(quality.averageWatchTimeMs))
+                    HeroMetric("Conclusão", formatPercent(quality.completionRatePct))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    HeroMetric("Replay", formatPercent(quality.replayRatePct))
+                    HeroMetric("Saída rápida", formatPercent(quality.quickSkipRatePct))
+                    HeroMetric("Tempo total", formatDurationMs(quality.totalWatchTimeMs.toDouble()))
+                }
+            }
+        }
+    }
+}
+
+private fun buildQualityAnalyticsSnapshot(
+    rows: List<com.afilishop.app.model.CreatorVideoQualityAnalytics>,
+): QualityAnalyticsSnapshot {
+    val sessions = rows.sumOf { it.sessions }
+    if (sessions <= 0L) return QualityAnalyticsSnapshot()
+
+    val totalWatchTime = rows.sumOf { it.watchTimeMs }
+    val completions = rows.sumOf { it.completions }
+    val replaySessions = rows.sumOf { it.replaySessions }
+    val quickSkips = rows.sumOf { it.quickSkips }
+
+    return QualityAnalyticsSnapshot(
+        sessions = sessions,
+        totalWatchTimeMs = totalWatchTime,
+        averageWatchTimeMs = totalWatchTime.toDouble() / sessions.toDouble(),
+        completionRatePct = completions.toDouble() / sessions.toDouble() * 100.0,
+        replayRatePct = replaySessions.toDouble() / sessions.toDouble() * 100.0,
+        quickSkipRatePct = quickSkips.toDouble() / sessions.toDouble() * 100.0,
+    )
+}
+
+private fun formatDurationMs(valueMs: Double): String {
+    val seconds = (valueMs / 1000.0).coerceAtLeast(0.0)
+    return if (seconds < 60.0) {
+        String.format(Locale.getDefault(), "%.1fs", seconds)
+    } else {
+        val minutes = (seconds / 60.0).toInt()
+        val remainder = (seconds % 60.0).toInt()
+        "${minutes}m ${remainder}s"
+    }
 }
 
 private fun compactCount(value: Long): String = when {
