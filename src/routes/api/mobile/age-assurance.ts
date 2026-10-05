@@ -51,12 +51,6 @@ function requestHash(input: z.infer<typeof payloadSchema>) {
   return createHash("sha256").update(canonicalPayload(input), "utf8").digest("base64url");
 }
 
-function hashInstallId(installId?: string | null) {
-  return installId
-    ? createHash("sha256").update(installId, "utf8").digest("hex")
-    : null;
-}
-
 export const Route = createFileRoute("/api/mobile/age-assurance")({
   server: {
     handlers: {
@@ -138,9 +132,8 @@ export const Route = createFileRoute("/api/mobile/age-assurance")({
                 signal.status === "shared" && signal.ageRangeSource != null
                   ? String(signal.ageRangeSource)
                   : null,
-              // Never persist the raw install ID.
-              _install_id_hash:
-                signal.status === "shared" ? hashInstallId(signal.installId) : null,
+              // AfiliShop does not persist the Play install identifier.
+              _install_id_hash: null,
             },
           );
           if (error) {
