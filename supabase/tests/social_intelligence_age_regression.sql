@@ -48,7 +48,7 @@ select public.assert_true(
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select set_config('request.jwt.claim.role','authenticated',false);
-do $
+do $$
 begin
   begin
     perform * from public.vip_get_my_ai_usage();
@@ -61,7 +61,7 @@ begin
   exception when insufficient_privilege then null;
   end;
 end;
-$;
+$$;
 reset role;
 
 -- Direct REST-equivalent writes remain blocked while age is unverified.
@@ -197,7 +197,7 @@ values(
   '30000000-0000-0000-0000-000000000003',
   now()
 );
-do $
+do $$
 begin
   begin
     insert into public.video_view_events(video_id,user_id,impression_id,created_at)
@@ -211,7 +211,7 @@ begin
   exception when unique_violation then null;
   end;
 end;
-$;
+$$;
 select public.assert_true(
   (select count(*)=1 from public.video_view_events
     where video_id='20000000-0000-0000-0000-000000000002'
