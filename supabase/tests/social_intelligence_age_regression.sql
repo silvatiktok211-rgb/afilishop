@@ -188,6 +188,36 @@ select public.assert_true(
       and user_id='10000000-0000-0000-0000-000000000001'),
   'one active like per user/video'
 );
+
+-- Public view identity is the playback impression, not elapsed seconds.
+insert into public.video_view_events(video_id,user_id,impression_id,created_at)
+values(
+  '20000000-0000-0000-0000-000000000002',
+  '10000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000003',
+  now()
+);
+do $
+begin
+  begin
+    insert into public.video_view_events(video_id,user_id,impression_id,created_at)
+    values(
+      '20000000-0000-0000-0000-000000000002',
+      '10000000-0000-0000-0000-000000000001',
+      '30000000-0000-0000-0000-000000000003',
+      now()
+    );
+    raise exception 'ASSERTION FAILED: duplicate impression created another public view';
+  exception when unique_violation then null;
+  end;
+end;
+$;
+select public.assert_true(
+  (select count(*)=1 from public.video_view_events
+    where video_id='20000000-0000-0000-0000-000000000002'
+      and impression_id='30000000-0000-0000-0000-000000000003'),
+  'one public view row per real playback impression'
+);
 select public.assert_true(
   (select count(*)=1 from public.video_engagement_sessions
     where video_id='20000000-0000-0000-0000-000000000001'
