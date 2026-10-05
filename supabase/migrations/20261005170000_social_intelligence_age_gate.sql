@@ -5,7 +5,24 @@ begin;
 -- expose age information through public profile surfaces.
 
 alter table if exists public.social_videos
-  add column if not exists category_id uuid;
+  add column if not exists category_id uuid,
+  add column if not exists sound_id uuid;
+
+-- Keep this migration safe even when the optional video_sounds SQL was not
+-- applied yet. If the table is present, attach the FK without changing data.
+do $
+begin
+  if to_regclass('public.video_sounds') is not null
+     and not exists (
+       select 1 from pg_constraint
+        where conrelid='public.social_videos'::regclass
+          and conname='social_videos_sound_id_fkey'
+     ) then
+    alter table public.social_videos
+      add constraint social_videos_sound_id_fkey
+      foreign key(sound_id) references public.video_sounds(id) on delete set null;
+  end if;
+end $;
 
 create index if not exists idx_social_videos_category_created
   on public.social_videos(category_id, created_at desc)
@@ -523,7 +540,7 @@ begin
   elsif tg_table_name = 'video_comments' then
     strength := public.recommendation_value('comment_signal',0.55);
   else
-    return coalesce(new,old);
+    if tg_op='DELETE' then return old; else return new; end if;
   end if;
 
   perform public.apply_video_interest_signal(
@@ -531,7 +548,7 @@ begin
     case when tg_op='DELETE' then old.video_id else new.video_id end,
     strength
   );
-  return case when tg_op='DELETE' then old else new end;
+  if tg_op='DELETE' then return old; else return new; end if;
 end;
 $$;
 revoke all on function public.trg_video_interest_membership() from public, anon, authenticated;
@@ -574,9 +591,9 @@ begin
     (case when tg_op='DELETE' then old.following_id else new.following_id end)::text,
     strength
   );
-  return case when tg_op='DELETE' then old else new end;
+  if tg_op='DELETE' then return old; else return new; end if;
 end;
-$$;
+$;
 revoke all on function public.trg_follow_interest() from public, anon, authenticated;
 
 do $$
@@ -926,10 +943,22 @@ begin
       -- policy is harmless and keeps the rule uniform if permission is added later.
       policy_name := 'age18_'||table_name||'_'||lower(command_name);
       execute format('drop policy if exists %I on public.%I',policy_name,table_name);
-      execute format(
-        'create policy %I on public.%I as restrictive for %s to authenticated using (public.social_features_allowed(auth.uid())) with check (public.social_features_allowed(auth.uid()))',
-        policy_name,table_name,command_name
-      );
+      if command_name='INSERT' then
+        execute format(
+          'create policy %I on public.%I as restrictive for insert to authenticated with check (public.social_features_allowed(auth.uid()))',
+          policy_name,table_name
+        );
+      elsif command_name='DELETE' then
+        execute format(
+          'create policy %I on public.%I as restrictive for delete to authenticated using (public.social_features_allowed(auth.uid()))',
+          policy_name,table_name
+        );
+      else
+        execute format(
+          'create policy %I on public.%I as restrictive for update to authenticated using (public.social_features_allowed(auth.uid())) with check (public.social_features_allowed(auth.uid()))',
+          policy_name,table_name
+        );
+      end if;
     end loop;
   end loop;
 end $$;
