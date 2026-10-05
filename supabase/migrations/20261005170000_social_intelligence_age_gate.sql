@@ -916,13 +916,21 @@ language sql
 stable
 security definer
 set search_path = public
-as $$
-  select coalesce((
-    select status='verified_18_plus'
-      from public.account_age_assurance
-     where user_id=_user_id
-  ),false);
-$$;
+as $
+  select case
+    when auth.role()='service_role' then coalesce((
+      select status='verified_18_plus'
+        from public.account_age_assurance
+       where user_id=_user_id
+    ),false)
+    when auth.uid() is not null and _user_id=auth.uid() then coalesce((
+      select status='verified_18_plus'
+        from public.account_age_assurance
+       where user_id=auth.uid()
+    ),false)
+    else false
+  end;
+$;
 revoke all on function public.social_features_allowed(uuid) from public, anon;
 grant execute on function public.social_features_allowed(uuid) to authenticated, service_role;
 
