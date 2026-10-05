@@ -719,6 +719,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun addProductComment(productId: String, content: String) {
+        if (!ensureSocialFeatures("comentar")) return
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             try {
@@ -2147,6 +2148,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun sendMessage(conversationId: String, content: String) {
+        if (!ensureSocialFeatures("enviar mensagens")) return
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             if (repository.sendMessage(conversationId, userId, content)) loadConversation(conversationId)
@@ -2154,10 +2156,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun startLive(title: String) {
+        if (!ensureSocialFeatures("iniciar uma live")) return
         viewModelScope.launch { repository.startLive(title).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Live iniciada no canal ${response.channel}.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
     }
 
     fun joinLive(liveId: String) {
+        if (!ensureSocialFeatures("entrar em uma live")) return
         viewModelScope.launch { repository.joinLive(liveId).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Entrada autorizada na live.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
     }
 
@@ -2170,6 +2174,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun sendLiveGift(liveId: String, giftId: String) {
+        if (!ensureSocialFeatures("enviar presentes em lives")) return
         viewModelScope.launch { repository.sendLiveGift(liveId, giftId, 1).onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
     }
 
@@ -2229,6 +2234,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         contentType: String,
         sizeBytes: Long,
     ) {
+        if (!ensureSocialFeatures("usar recursos de conta comercial")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -2297,6 +2303,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         website: String?,
         segment: String,
     ) {
+        if (!ensureSocialFeatures("solicitar uma conta comercial")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -2336,6 +2343,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         purchaseToken: String,
         acknowledge: () -> Unit,
     ) {
+        if (!ensureSocialFeatures("ativar recursos comerciais")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
