@@ -45,6 +45,10 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -927,6 +931,8 @@ private fun ProfileHeaderActions(
         onMenuExpanded(false)
         action()
     }
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val menuWidth = (screenWidth - 28).coerceIn(300, 392).dp
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -936,216 +942,252 @@ private fun ProfileHeaderActions(
             ProfileCoverAction(Icons.Default.ArrowBack, "Voltar", onBack)
         }
         Spacer(Modifier.weight(1f))
-
         Box {
-            IconButton(
-                onClick = { onMenuExpanded(true) },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(Color(0xFF111317)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Menu,
-                        contentDescription = "Menu do perfil",
-                        tint = ProfileOrange,
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
+            ProfileMenuTrigger { onMenuExpanded(true) }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { onMenuExpanded(false) },
-                modifier = Modifier.width(310.dp),
-                containerColor = Color(0xFF101114),
+                modifier = Modifier.width(menuWidth),
                 shape = RoundedCornerShape(22.dp),
-                shadowElevation = 16.dp,
+                containerColor = Color(0xFF15171D),
+                shadowElevation = 18.dp,
+                tonalElevation = 0.dp,
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "Meu perfil",
-                        color = Color.White,
-                        fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
                     )
                     IconButton(
                         onClick = { onMenuExpanded(false) },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(42.dp),
                     ) {
                         Icon(
                             Icons.Default.Close,
-                            contentDescription = "Fechar",
-                            tint = Color(0xFFB7BAC1),
-                            modifier = Modifier.size(20.dp),
+                            contentDescription = "Fechar menu",
+                            tint = Color(0xFFAEB2BA),
+                            modifier = Modifier.size(29.dp),
                         )
                     }
                 }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    color = Color.White.copy(alpha = 0.08f),
+                ProfileMenuSectionHeader("PERFIL")
+
+                ProfileMenuItem(
+                    icon = Icons.Default.Edit,
+                    title = "Editar perfil",
+                    highlighted = true,
+                    onClick = { closeAnd(onEdit) },
+                )
+                ProfileMenuItem(
+                    icon = Icons.Default.Share,
+                    title = "Compartilhar perfil",
+                    showChevron = false,
+                    onClick = { closeAnd(onShare) },
+                )
+                ProfileMenuItem(
+                    icon = Icons.Default.Image,
+                    title = "Alterar capa",
+                    subtitle = "Imagem, GIF ou vídeo",
+                    enabled = !coverSaving,
+                    onClick = { closeAnd(onChooseCover) },
+                )
+                ProfileMenuItem(
+                    icon = Icons.Default.WorkspacePremium,
+                    title = "Moldura de perfil",
+                    onClick = { closeAnd(onFrames) },
                 )
 
                 if (isOwn) {
-                    ProfileMenuSectionLabel("PERFIL")
-                    ProfileMenuEntry(
-                        icon = Icons.Default.Edit,
-                        title = "Editar perfil",
-                        highlighted = true,
-                        onClick = { closeAnd(onEdit) },
-                    )
-                    ProfileMenuEntry(
-                        icon = Icons.Default.Share,
-                        title = "Compartilhar perfil",
-                        onClick = { closeAnd(onShare) },
-                    )
-                    ProfileMenuEntry(
-                        icon = Icons.Default.PhotoCamera,
-                        title = "Alterar capa",
-                        subtitle = "Imagem, GIF ou vídeo",
-                        enabled = !coverSaving,
-                        onClick = { closeAnd(onChooseCover) },
-                    )
-                    ProfileMenuEntry(
-                        icon = Icons.Default.WorkspacePremium,
-                        title = "Moldura de perfil",
-                        onClick = { closeAnd(onFrames) },
-                    )
+                    ProfileMenuSectionHeader("NEGÓCIO", topPadding = 12.dp)
 
-                    ProfileMenuSectionLabel("NEGÓCIO")
                     onCommercialAccount?.let { action ->
-                        ProfileMenuEntry(
+                        ProfileMenuItem(
                             icon = Icons.Default.Storefront,
                             title = "Conta comercial",
                             onClick = { closeAnd(action) },
                         )
                     }
                     onWallet?.let { action ->
-                        ProfileMenuEntry(
+                        ProfileMenuItem(
                             icon = Icons.Default.AccountBalanceWallet,
                             title = "Carteira",
                             onClick = { closeAnd(action) },
                         )
                     }
                     onAnalytics?.let { action ->
-                        ProfileMenuEntry(
+                        ProfileMenuItem(
                             icon = Icons.Default.Analytics,
                             title = "Estatísticas",
                             onClick = { closeAnd(action) },
                         )
                     }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        color = Color.White.copy(alpha = 0.08f),
-                    )
-                    onSettings?.let { action ->
-                        ProfileMenuEntry(
+                    if (onSettings != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                                .height(1.dp)
+                                .background(Color(0xFF34363E)),
+                        )
+                        ProfileMenuItem(
                             icon = Icons.Default.Settings,
                             title = "Configurações",
-                            onClick = { closeAnd(action) },
+                            onClick = { closeAnd(onSettings) },
                         )
                     }
                 } else {
-                    ProfileMenuEntry(
-                        icon = Icons.Default.Share,
-                        title = "Compartilhar perfil",
-                        onClick = { closeAnd(onShare) },
-                    )
                     onUnfollow?.let { action ->
-                        ProfileMenuEntry(
-                            icon = Icons.Default.PersonAdd,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 8.dp)
+                                .height(1.dp)
+                                .background(Color(0xFF34363E)),
+                        )
+                        ProfileMenuItem(
+                            icon = Icons.Default.AccountCircle,
                             title = "Deixar de seguir",
                             onClick = { closeAnd(action) },
                         )
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ProfileMenuSectionLabel(label: String) {
-    Text(
-        text = label,
-        color = ProfileOrange.copy(alpha = 0.88f),
-        fontWeight = FontWeight.Bold,
-        style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp),
-    )
+private fun ProfileMenuTrigger(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFF191B20))
+                .border(1.dp, Color(0xFF34363E), RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Menu,
+                contentDescription = "Menu do perfil",
+                tint = ProfileOrange,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
 }
 
 @Composable
-private fun ProfileMenuEntry(
+private fun ProfileMenuSectionHeader(
+    title: String,
+    topPadding: androidx.compose.ui.unit.Dp = 4.dp,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, top = topPadding, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = Color(0xFF9EA2AC),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Box(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .weight(1f)
+                .height(1.dp)
+                .background(Color(0xFF34363E)),
+        )
+    }
+}
+
+@Composable
+private fun ProfileMenuItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String? = null,
     highlighted: Boolean = false,
+    showChevron: Boolean = true,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(
-                    title,
-                    color = if (enabled) Color.White else Color(0xFF6F7279),
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                subtitle?.let {
-                    Text(
-                        it,
-                        color = if (enabled) Color(0xFF8E929A) else Color(0xFF5F6268),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(top = 1.dp),
-                    )
-                }
-            }
-        },
-        leadingIcon = {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color(0xFF191C21)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = when {
-                        !enabled -> Color(0xFF5F6268)
-                        highlighted -> ProfileOrange
-                        else -> Color(0xFFE7E8EB)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFF1D2026))
+                .then(
+                    if (highlighted) {
+                        Modifier.border(1.dp, ProfileOrange.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
+                    } else {
+                        Modifier
                     },
-                    modifier = Modifier.size(20.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (highlighted) ProfileOrange else Color(0xFFD0D3DA),
+                modifier = Modifier.size(27.dp),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .padding(start = 15.dp)
+                .weight(1f),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                title,
+                color = if (enabled) Color.White else Color(0xFF777B83),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    color = Color(0xFF9EA2AC),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        },
-        trailingIcon = {
+        }
+
+        if (showChevron) {
             Icon(
-                Icons.Default.KeyboardArrowRight,
+                Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = if (enabled) Color(0xFF686C73) else Color(0xFF484B50),
-                modifier = Modifier.size(19.dp),
+                tint = Color(0xFFAAAEB7),
+                modifier = Modifier.size(25.dp),
             )
-        },
-        enabled = enabled,
-        onClick = onClick,
-    )
+        }
+    }
 }
 
 @Composable
