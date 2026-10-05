@@ -40,7 +40,7 @@ class BackendFailure(
                 else -> "Não foi possível carregar $resource."
             }
             // Never expose response bodies, keys, credentials or user records in the UI.
-            return BackendFailure(kind, status, code, "$detail (HTTP $status)")
+            return BackendFailure(kind, status, code, detail)
         }
     }
 }
