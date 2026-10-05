@@ -94,6 +94,10 @@ export const Route = createFileRoute("/api/mobile/community")({
         if (!auth) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         }
+        // Community and private conversations are not public read-only content.
+        if (!(await hasVerifiedAdultAccess(auth.supabase, auth.userId))) {
+          return adultAccessDeniedResponse({ "Cache-Control": "no-store" });
+        }
 
         try {
           const url = new URL(request.url);
