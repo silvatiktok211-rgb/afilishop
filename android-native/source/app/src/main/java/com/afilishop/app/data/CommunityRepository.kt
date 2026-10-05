@@ -631,7 +631,24 @@ class CommunityRepository(context: Context) {
         if (conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
 
-        val direct = if (configured) {
+        val rpcAccepted = if (configured) {
+            runCatching {
+                val response = client.post("$supabaseUrl/rest/v1/rpc/accept_conversation") {
+                    commonHeaders(session.accessToken)
+                    header("Content-Type", "application/json")
+                    setBody(mapOf("conv_id" to conversationId))
+                }
+                response.status.value in 200..299
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (rpcAccepted) return true
+
+        // Compatibility for a backend that has not received the RPC update yet.
+        // Once the acceptance-guard migration is present, this REST path is also
+        // recipient-only at the database trigger level.
+        val guardedPatch = if (configured) {
             runCatching {
                 val response = client.patch("$supabaseUrl/rest/v1/conversations") {
                     commonHeaders(session.accessToken)
@@ -646,7 +663,7 @@ class CommunityRepository(context: Context) {
             false
         }
 
-        return direct || communityActionBridge(
+        return guardedPatch || communityActionBridge(
             action = "accept_conversation",
             conversationId = conversationId,
         ) != null
