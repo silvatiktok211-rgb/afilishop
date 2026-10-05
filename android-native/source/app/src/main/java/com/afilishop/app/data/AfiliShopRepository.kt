@@ -1425,13 +1425,31 @@ class AfiliShopRepository(context: Context) {
         source: String = "feed",
     ): Boolean {
         if (!configured || videoId.isBlank() || impressionId.isBlank()) return false
+        val safeSource = source.trim().ifBlank { "feed" }.take(32)
+
+        val rpcRecorded = runCatching {
+            socialRpc<Boolean>(
+                "record_video_view",
+                JsonObject(
+                    mapOf(
+                        "_video_id" to JsonPrimitive(videoId),
+                        "_impression_id" to JsonPrimitive(impressionId),
+                        "_source" to JsonPrimitive(safeSource),
+                    ),
+                ),
+            )
+        }.getOrNull()
+        if (rpcRecorded != null) return rpcRecorded
+
+        // Backward-compatible fallback while an older backend is still missing
+        // the idempotent RPC. Playback never crashes because analytics failed.
         return postSocialEvent(
             "video_view_events",
             VideoViewEventInsert(
                 videoId = videoId,
                 userId = session?.user?.id,
                 impressionId = impressionId,
-                source = source.take(32),
+                source = safeSource,
             ),
         )
     }
