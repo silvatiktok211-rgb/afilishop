@@ -184,7 +184,6 @@ fun VideosScreen(
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
-    val viewedThisSession = remember(state.user?.id) { mutableSetOf<String>() }
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
             creatorUserId == null -> recommendationEngine.rank(state.videos)
@@ -389,27 +388,31 @@ fun VideosScreen(
                         pagerScope.launch { pagerState.animateScrollToPage(page + 1) }
                     }
                 },
-                onQualifiedView = {
-                    if (viewedThisSession.add(video.id)) {
-                        viewModel.recordVideoView(video.id, video)
-                        video.promotionCampaignId?.let { campaignId ->
-                            pagerScope.launch {
-                                promotionRepository.recordEvent(campaignId, "qualified_view")
-                            }
+                onViewStarted = {
+                    // TikTok-style public view: count once when playback actually starts
+                    // for this impression. Replays on the same impression are not counted again.
+                    viewModel.recordVideoView(video.id, video)
+                },
+                onEngagedWatch = {
+                    // Keep quality/recommendation separate from the public view counter.
+                    // Six seconds (or full playback for shorter videos) is a stronger watch signal.
+                    video.promotionCampaignId?.let { campaignId ->
+                        pagerScope.launch {
+                            promotionRepository.recordEvent(campaignId, "qualified_view")
                         }
-                        if (state.user?.id != null && state.user?.id != video.userId) {
-                            pagerScope.launch {
-                                val reward = runCatching {
-                                    promotionRepository.rewardView(video.id)
-                                }.getOrNull()
-                                if (reward?.credited == true) viewModel.loadPoints()
-                            }
+                    }
+                    if (state.user?.id != null && state.user?.id != video.userId) {
+                        pagerScope.launch {
+                            val reward = runCatching {
+                                promotionRepository.rewardView(video.id)
+                            }.getOrNull()
+                            if (reward?.credited == true) viewModel.loadPoints()
                         }
-                        if (creatorUserId == null) {
-                            recommendationEngine.recordWatch(video)
-                            val keepThrough = (page + 1).coerceAtMost(videos.size)
-                            videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
-                        }
+                    }
+                    if (creatorUserId == null) {
+                        recommendationEngine.recordWatch(video)
+                        val keepThrough = (page + 1).coerceAtMost(videos.size)
+                        videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
                     }
                 },
                 onPositiveSignal = {
@@ -529,7 +532,8 @@ private fun VideoFeedItem(
     onNotInterested: () -> Unit,
     onRequireLogin: () -> Unit,
     onPlaybackEnded: () -> Unit,
-    onQualifiedView: () -> Unit,
+    onViewStarted: () -> Unit,
+    onEngagedWatch: () -> Unit,
     onPositiveSignal: () -> Unit,
     onSaveSignal: () -> Unit,
     onShareSignal: () -> Unit,
@@ -603,7 +607,8 @@ private fun VideoFeedItem(
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    val currentOnQualifiedView by rememberUpdatedState(onQualifiedView)
+    val currentOnViewStarted by rememberUpdatedState(onViewStarted)
+    val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
@@ -648,20 +653,48 @@ private fun VideoFeedItem(
             showProductCard = true
         }
     }
-    LaunchedEffect(video.id, isActive, isAppForeground, paused) {
-        if (isActive && isAppForeground && !paused) {
+    var viewRecordedForImpression by remember(video.id) { mutableStateOf(false) }
+    var engagedWatchRecordedForImpression by remember(video.id) { mutableStateOf(false) }
+
+    // A new pager impression starts after the video leaves the active page and becomes active again.
+    // This lets a return visit count again while automatic replay on the same impression does not.
+    LaunchedEffect(video.id, isActive) {
+        if (!isActive) {
+            viewRecordedForImpression = false
+            engagedWatchRecordedForImpression = false
+        }
+    }
+
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused && !viewRecordedForImpression) {
+            while (!player.isPlaying) delay(50)
+            if (!viewRecordedForImpression) {
+                viewRecordedForImpression = true
+                currentOnViewStarted()
+            }
+        }
+    }
+
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused && !engagedWatchRecordedForImpression) {
             var playedMs = 0L
             var previous = player.currentPosition
-            while (playedMs < 2_500L) {
+            var targetMs = 6_000L
+            while (playedMs < targetMs) {
                 delay(250)
                 val position = player.currentPosition
+                val duration = player.duration
+                if (duration > 0L && duration != C.TIME_UNSET) targetMs = duration.coerceAtMost(6_000L)
                 if (player.isPlaying) {
                     val delta = if (position >= previous) position - previous else position
                     playedMs += delta.coerceIn(0L, 500L)
                 }
                 previous = position
             }
-            currentOnQualifiedView()
+            if (!engagedWatchRecordedForImpression) {
+                engagedWatchRecordedForImpression = true
+                currentOnEngagedWatch()
+            }
         }
     }
     LaunchedEffect(video.id, isActive, isAppForeground, state.user?.id) {
