@@ -103,7 +103,8 @@ internal fun BannerCarousel(
 
     BoxWithConstraints {
         // Same mobile/desktop minimum heights and object-cover framing as PremiumHeroCarousel.
-        val bannerHeight = if (maxWidth >= 640.dp) 240.dp else 220.dp
+        val isWideBanner = maxWidth >= 640.dp
+        val bannerHeight = if (isWideBanner) 240.dp else 220.dp
         HorizontalPager(
             state = pagerState,
             key = { banners[it].id },
@@ -179,7 +180,7 @@ internal fun BannerCarousel(
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                             listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.75f)),
                         )))
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(if (maxWidth >= 640.dp) 24.dp else 20.dp)) {
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(if (isWideBanner) 24.dp else 20.dp)) {
                             Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.15f)) {
                                 Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -189,8 +190,8 @@ internal fun BannerCarousel(
                             }
                             banner.title?.takeIf(String::isNotBlank)?.let {
                                 Text(it, color = Color.White, fontWeight = FontWeight.Black,
-                                    fontSize = if (maxWidth >= 640.dp) 36.sp else 24.sp,
-                                    lineHeight = if (maxWidth >= 640.dp) 38.sp else 25.sp,
+                                    fontSize = if (isWideBanner) 36.sp else 24.sp,
+                                    lineHeight = if (isWideBanner) 38.sp else 25.sp,
                                     modifier = Modifier.fillMaxWidth(0.8f).padding(top = 8.dp))
                             }
                             banner.subtitle?.takeIf(String::isNotBlank)?.let {
