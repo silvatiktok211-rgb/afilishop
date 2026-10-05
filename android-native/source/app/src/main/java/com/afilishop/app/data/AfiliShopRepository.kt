@@ -24,6 +24,7 @@ import com.afilishop.app.model.ChatMessageInsert
 import com.afilishop.app.model.Conversation
 import com.afilishop.app.model.CreatorVideoQualityAnalytics
 import com.afilishop.app.model.CreatorBusinessAnalytics
+import com.afilishop.app.model.CreatorAudienceAnalytics
 import com.afilishop.app.model.LiveActionRequest
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
@@ -1512,6 +1513,33 @@ class AfiliShopRepository(context: Context) {
                 "get_creator_vip_analytics",
                 JsonObject(mapOf("_since" to JsonPrimitive(since))),
             )
+        }.getOrNull()
+    }
+
+    suspend fun recordProfileVisit(profileUserId: String, source: String = "profile"): Boolean {
+        if (session?.user?.id == null || profileUserId.isBlank()) return false
+        return runCatching {
+            socialRpc<Boolean>(
+                "record_profile_visit",
+                JsonObject(
+                    mapOf(
+                        "_profile_user_id" to JsonPrimitive(profileUserId),
+                        "_source" to JsonPrimitive(source.take(40)),
+                    ),
+                ),
+            )
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadCreatorAudienceAnalytics(days: Int = 30): CreatorAudienceAnalytics? {
+        if (session?.user?.id == null) return null
+        val safeDays = if (days <= 7) 7 else 30
+        val since = Instant.now().minusSeconds(safeDays.toLong() * 24L * 60L * 60L).toString()
+        return runCatching {
+            socialRpc<List<CreatorAudienceAnalytics>>(
+                "get_creator_audience_analytics",
+                JsonObject(mapOf("_since" to JsonPrimitive(since))),
+            ).firstOrNull()
         }.getOrNull()
     }
 
