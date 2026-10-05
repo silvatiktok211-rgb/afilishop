@@ -42,6 +42,10 @@ as $$
 declare
   c public.conversations;
 begin
+  if auth.role() = 'service_role' then
+    return new;
+  end if;
+
   if auth.uid() is null or new.sender_id <> auth.uid() then
     raise exception 'Message sender unavailable' using errcode='42501';
   end if;
