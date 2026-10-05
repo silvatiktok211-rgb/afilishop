@@ -1,8 +1,10 @@
 package com.afilishop.app.ui.screens
 
 import com.afilishop.app.ui.components.ProfileFrameAvatar
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -121,6 +125,9 @@ fun CommunityScreen(
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(CommunityTab.ALL) }
     var acceptingId by remember { mutableStateOf<String?>(null) }
+    var deleteCandidate by remember { mutableStateOf<CommunityConversation?>(null) }
+    var deletingId by remember { mutableStateOf<String?>(null) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(repository) { onDispose { repository.close() } }
 
@@ -184,6 +191,68 @@ fun CommunityScreen(
         needle.isBlank() ||
             conversation.otherProfile?.displayName.orEmpty().lowercase().contains(needle) ||
             conversation.lastMessagePreview.orEmpty().lowercase().contains(needle)
+    }
+
+    deleteCandidate?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (deletingId == null) {
+                    deleteCandidate = null
+                    deleteError = null
+                }
+            },
+            title = { Text("Excluir conversa?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "A conversa sai da sua lista. Se chegar uma nova mensagem, ela pode aparecer novamente.",
+                    )
+                    Text(
+                        "Registros necessários para segurança, denúncias e moderação podem ser preservados.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    deleteError?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = deletingId == null,
+                    onClick = {
+                        deletingId = target.id
+                        deleteError = null
+                        scope.launch {
+                            if (repository.hideConversation(target.id)) {
+                                conversations = conversations.filterNot { it.id == target.id }
+                                deleteCandidate = null
+                            } else {
+                                deleteError = "Não foi possível excluir a conversa agora. Tente novamente."
+                            }
+                            deletingId = null
+                        }
+                    },
+                ) {
+                    Text(if (deletingId == target.id) "Excluindo…" else "Excluir")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = deletingId == null,
+                    onClick = {
+                        deleteCandidate = null
+                        deleteError = null
+                    },
+                ) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 
     MessagingScaffold(
@@ -305,6 +374,10 @@ fun CommunityScreen(
                                     acceptingId = null
                                 }
                             },
+                            onLongPress = {
+                                deleteError = null
+                                deleteCandidate = conversation
+                            },
                         )
                     }
                 }
@@ -354,6 +427,7 @@ private fun ChatFilterChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ConversationRow(
     conversation: CommunityConversation,
@@ -362,6 +436,7 @@ internal fun ConversationRow(
     accepting: Boolean,
     onOpen: () -> Unit,
     onAccept: () -> Unit,
+    onLongPress: () -> Unit = {},
 ) {
     val profile = conversation.otherProfile
     val online = isCommunityOnline(profile?.lastSeenAt)
@@ -372,7 +447,10 @@ internal fun ConversationRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("conversation-row-" + conversation.id)
-            .clickable(enabled = !requestMode) { onOpen() }
+            .combinedClickable(
+                onClick = { if (!requestMode) onOpen() },
+                onLongClick = onLongPress,
+            )
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
