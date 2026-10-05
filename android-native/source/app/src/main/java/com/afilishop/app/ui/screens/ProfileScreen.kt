@@ -219,7 +219,7 @@ fun ProfileScreen(
                     }
                     .onFailure {
                         if (it is CancellationException) throw it
-                        coverSnackbar.showSnackbar(it.message ?: "Não foi possível iniciar a conversa.")
+                        coverSnackbar.showSnackbar("Não foi possível iniciar a conversa agora. Tente novamente.")
                     }
             } finally {
                 startingConversation = false
