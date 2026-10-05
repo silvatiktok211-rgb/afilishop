@@ -23,6 +23,7 @@ import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
 import com.afilishop.app.model.Conversation
 import com.afilishop.app.model.CreatorVideoQualityAnalytics
+import com.afilishop.app.model.CreatorBusinessAnalytics
 import com.afilishop.app.model.LiveActionRequest
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
@@ -1500,6 +1501,18 @@ class AfiliShopRepository(context: Context) {
                 JsonObject(emptyMap()),
             )
         }.getOrElse { emptyList() }
+    }
+
+    suspend fun loadCreatorBusinessAnalytics(days: Int = 30): CreatorBusinessAnalytics? {
+        if (session?.user?.id == null) return null
+        val safeDays = if (days <= 7) 7 else 30
+        val since = Instant.now().minusSeconds(safeDays.toLong() * 24L * 60L * 60L).toString()
+        return runCatching {
+            socialRpc<CreatorBusinessAnalytics>(
+                "get_creator_vip_analytics",
+                JsonObject(mapOf("_since" to JsonPrimitive(since))),
+            )
+        }.getOrNull()
     }
 
     suspend fun loadAgeAssurance(userId: String): AgeAssuranceRow? {
