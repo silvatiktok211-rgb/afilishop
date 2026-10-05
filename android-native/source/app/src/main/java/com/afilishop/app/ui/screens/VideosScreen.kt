@@ -363,6 +363,10 @@ fun VideosScreen(
                             promotionRepository.recordEvent(campaignId, "product_click")
                         }
                     }
+                    if (state.user != null) {
+                        viewModel.recordProductClick(productId, sourceVideoId = video.id)
+                        if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
+                    }
                     onProduct(productId)
                 },
                 onUseSound = { onUseSound(video) },
