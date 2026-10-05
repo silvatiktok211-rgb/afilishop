@@ -3,6 +3,11 @@ CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
 CREATE SCHEMA auth;
+CREATE TABLE auth.users(
+  id uuid PRIMARY KEY,
+  raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
+  created_at timestamptz DEFAULT now()
+);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
@@ -20,9 +25,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 CREATE TABLE public.products(id uuid PRIMARY KEY, title text, category_id uuid, created_by uuid, created_at timestamptz DEFAULT now());
 CREATE TABLE public.ml_products(id uuid PRIMARY KEY, title text, user_id uuid, availability boolean DEFAULT true);
-CREATE TABLE public.social_videos(id uuid PRIMARY KEY, user_id uuid, description text, is_active boolean DEFAULT true,
-  likes_count integer DEFAULT 0, comments_count integer DEFAULT 0, saves_count integer DEFAULT 0,
-  shares_count integer DEFAULT 0, views_count integer DEFAULT 0, updated_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now());
+CREATE TABLE public.social_videos(
+  id uuid PRIMARY KEY,
+  user_id uuid,
+  description text,
+  product_id uuid,
+  product_title text,
+  is_active boolean DEFAULT true,
+  likes_count integer DEFAULT 0,
+  comments_count integer DEFAULT 0,
+  saves_count integer DEFAULT 0,
+  shares_count integer DEFAULT 0,
+  views_count integer DEFAULT 0,
+  updated_at timestamptz DEFAULT now(),
+  created_at timestamptz DEFAULT now()
+);
 CREATE TABLE public.conversations(id uuid PRIMARY KEY, user_a uuid, user_b uuid, status text DEFAULT 'accepted', unread_a integer DEFAULT 0, unread_b integer DEFAULT 0);
 CREATE TABLE public.messages(id uuid PRIMARY KEY, conversation_id uuid REFERENCES public.conversations(id), sender_id uuid,
   content text, read_at timestamptz, delivered_at timestamptz, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT now());
@@ -30,7 +47,11 @@ CREATE TABLE public.video_comments(id uuid PRIMARY KEY, video_id uuid REFERENCES
 CREATE TABLE public.product_comments(id uuid PRIMARY KEY, product_id uuid, user_id uuid, content text, created_at timestamptz DEFAULT now());
 CREATE TABLE public.video_likes(video_id uuid, user_id uuid);
 CREATE TABLE public.video_saves(video_id uuid, user_id uuid);
-CREATE TABLE public.video_view_events(video_id uuid, user_id uuid);
+CREATE TABLE public.video_view_events(
+  video_id uuid,
+  user_id uuid,
+  created_at timestamptz DEFAULT now()
+);
 CREATE TABLE public.user_follows(follower_id uuid, following_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(follower_id, following_id));
 CREATE TABLE public.favorites(user_id uuid, product_id uuid);
 CREATE TABLE public.user_reports(id uuid, reported_user_id uuid, reason text, status text, created_at timestamptz);
