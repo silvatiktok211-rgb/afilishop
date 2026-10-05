@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +45,7 @@ import java.time.LocalDate
  * Explicit 18+ gate for social/creator/financial features.
  * Public catalog/video reading can continue outside this screen.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgeVerificationScreen(
     viewModel: AfiliShopViewModel,
