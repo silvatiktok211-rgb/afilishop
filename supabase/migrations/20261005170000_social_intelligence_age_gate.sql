@@ -1164,5 +1164,46 @@ $$;
 revoke all on function public.toggle_pin_conversation(uuid,boolean) from public, anon;
 grant execute on function public.toggle_pin_conversation(uuid,boolean) to authenticated;
 
+
+-- Creator-facing quality analytics use the same durable engagement sessions as
+-- recommendation. Only the owner can retrieve aggregates for their own videos.
+create or replace function public.get_creator_video_quality_analytics()
+returns table(
+  video_id uuid,
+  sessions bigint,
+  watch_time_ms bigint,
+  average_watch_time_ms double precision,
+  average_completion_rate double precision,
+  completions bigint,
+  replay_sessions bigint,
+  replay_count bigint,
+  quick_skips bigint
+)
+language sql
+stable
+security definer
+set search_path = public
+as $
+  select
+    s.video_id,
+    count(*)::bigint as sessions,
+    coalesce(sum(s.watch_time_ms),0)::bigint as watch_time_ms,
+    coalesce(avg(s.watch_time_ms),0)::double precision as average_watch_time_ms,
+    coalesce(avg(s.completion_rate),0)::double precision as average_completion_rate,
+    count(*) filter (where s.completed)::bigint as completions,
+    count(*) filter (where s.replay_count > 0)::bigint as replay_sessions,
+    coalesce(sum(s.replay_count),0)::bigint as replay_count,
+    count(*) filter (where s.quick_skip)::bigint as quick_skips
+  from public.video_engagement_sessions s
+  join public.social_videos v on v.id = s.video_id
+  where v.user_id = auth.uid()
+    and public.social_features_allowed(auth.uid())
+  group by s.video_id
+  order by max(s.updated_at) desc;
+$;
+revoke all on function public.get_creator_video_quality_analytics() from public, anon;
+grant execute on function public.get_creator_video_quality_analytics()
+  to authenticated, service_role;
+
 notify pgrst,'reload schema';
 commit;
