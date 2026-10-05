@@ -227,13 +227,17 @@ SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003'
 SELECT public.assert_true((SELECT level = 4 FROM public.profile_frame_select('wolf')),'admin has all frames');
 RESET ROLE;
 -- Recommendation data: a viewed category and four relevant recent products.
+INSERT INTO public.categories(id,slug,name)
+VALUES('60000000-0000-0000-0000-000000000001','fixture-interest','Fixture interest')
+ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.products(id,title,category_id,created_by,created_at) VALUES
  ('50000000-0000-0000-0000-000000000001','Interesse','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()-interval '10 days'),
  ('50000000-0000-0000-0000-000000000002','Novidade 1','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
  ('50000000-0000-0000-0000-000000000003','Novidade 2','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
  ('50000000-0000-0000-0000-000000000004','Novidade 3','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now()),
  ('50000000-0000-0000-0000-000000000005','Novidade 4','60000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now());
-INSERT INTO public.product_views VALUES ('00000000-0000-0000-0000-000000000002','50000000-0000-0000-0000-000000000001',now());
+INSERT INTO public.product_views(user_id,product_id,viewed_at)
+VALUES ('00000000-0000-0000-0000-000000000002','50000000-0000-0000-0000-000000000001',now());
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
 SELECT public.assert_true(public.refresh_smart_notifications(),'relevant recommendation generated');
