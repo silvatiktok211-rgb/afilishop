@@ -1,4 +1,97 @@
 workflows:
+
+  afilishop-preview-1-4-24:
+    name: AfiliShop 1.4.24 - notificacoes e conversa aberta
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: android-native/source
+    environment:
+      java: 17
+      android_signing:
+        - afilishop-preview
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+    scripts:
+      - name: Configurar SDK Android 36
+        script: |
+          set -euo pipefail
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          chmod +x gradlew
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-36" "build-tools;35.0.0"
+          ./gradlew --version
+      - name: Preparar a mesma assinatura dos APKs anteriores
+        script: |
+          set -euo pipefail
+          test -s "$CM_KEYSTORE_PATH"
+          keytool -exportcert -keystore "$CM_KEYSTORE_PATH" \
+            -storepass afilishop-preview -alias afilishop-preview \
+            -file "$CM_BUILD_DIR/preview-certificate.der"
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          actual = hashlib.sha256((Path(os.environ["CM_BUILD_DIR"]) / "preview-certificate.der").read_bytes()).hexdigest()
+          expected = "4ce82d5af8fd5a03061bcd094816df2dcc2e59e6034b44629873e88a5314a608"
+          assert actual == expected, "Chave diferente dos APKs de preview anteriores"
+          print("AFILISHOP_STABLE_PREVIEW_CERTIFICATE_PASS")
+          PY
+          echo "AFILISHOP_PREVIEW_KEYSTORE_PATH=$CM_KEYSTORE_PATH" >> "$CM_ENV"
+      - name: Testar e compilar Android nativo
+        script: |
+          set -euo pipefail
+          ./gradlew --no-daemon testPreviewUnitTest lintPreview assemblePreview \
+            compileDebugAndroidTestKotlin --build-cache --stacktrace
+        test_report: android-native/source/app/build/test-results/testPreviewUnitTest/*.xml
+      - name: Validar e exportar APK instalavel
+        script: |
+          set -euo pipefail
+          export AFILISHOP_EXPORT_DIR="$CM_BUILD_DIR/codemagic-artifacts"
+          export AFILISHOP_TOOLS_DIR="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          mkdir -p "$AFILISHOP_EXPORT_DIR"
+          python3 - <<'PY'
+          import hashlib, os, shutil, subprocess, zipfile
+          from pathlib import Path
+          apks = list(Path("app/build/outputs/apk/preview").glob("*.apk"))
+          assert len(apks) == 1, "Esperado um unico APK preview"
+          apk = apks[0]
+          tools = Path(os.environ["AFILISHOP_TOOLS_DIR"])
+          signature = subprocess.check_output([str(tools / "apksigner"), "verify", "--verbose", "--print-certs", str(apk)], text=True)
+          package = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
+          fingerprint = "4ce82d5af8fd5a03061bcd094816df2dcc2e59e6034b44629873e88a5314a608"
+          assert f"certificate SHA-256 digest: {fingerprint}" in signature, "Assinatura inesperada"
+          assert "name='com.afilishop.app.debug'" in package
+          assert "versionName='1.4.24-preview'" in package
+          assert "versionCode='43'" in package
+          assert "testOnly='true'" not in package
+          with zipfile.ZipFile(apk) as archive:
+              assert archive.testzip() is None, "APK corrompido"
+              abis = {name.split("/")[1] for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")}
+              assert abis == {"arm64-v8a", "armeabi-v7a"}, abis
+              dex = b"".join(archive.read(name) for name in archive.namelist() if name.endswith(".dex"))
+              assert b"com/afilishop/app/notifications/VisibleConversation" in dex
+          export = Path(os.environ["AFILISHOP_EXPORT_DIR"])
+          destination = export / "AfiliShop-v1.4.24-Notificacoes-Preview.apk"
+          shutil.copyfile(apk, destination)
+          (export / "SHA256SUMS.txt").write_text(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name + "\n")
+          (export / "package.txt").write_text(package)
+          (export / "signature.txt").write_text(signature)
+          print("AFILISHOP_PREVIEW_APK_VERIFIED", destination.name)
+          PY
+    artifacts:
+      - codemagic-artifacts/*.apk
+      - codemagic-artifacts/SHA256SUMS.txt
+      - codemagic-artifacts/package.txt
+      - codemagic-artifacts/signature.txt
+      - android-native/source/app/build/reports/lint-results-preview.html
+      - android-native/source/app/build/reports/tests/testPreviewUnitTest/**/*
+
   afilishop-native-preview:
     name: AfiliShop Android - APK de teste seguro
     max_build_duration: 60
