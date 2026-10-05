@@ -1925,6 +1925,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         return false
     }
 
+    fun requestAgeVerification(action: String = "usar este recurso"): Boolean =
+        ensureSocialFeatures(action)
+
     fun refreshAgeAssurance() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
