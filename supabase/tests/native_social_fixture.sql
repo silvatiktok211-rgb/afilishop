@@ -8,12 +8,12 @@ CREATE TABLE auth.users(
   raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
   created_at timestamptz DEFAULT now()
 );
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
-$;
-CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $
+$$;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claim.role', true), '');
-$;
+$$;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated;
 CREATE TYPE public.app_role AS ENUM ('user','editor','admin');
 CREATE TYPE public.notification_type AS ENUM ('admin','promo','video_comment');
