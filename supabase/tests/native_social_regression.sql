@@ -1,4 +1,21 @@
 \set ON_ERROR_STOP on
+
+-- These legacy social-regression actors are adults. The 18+ gate is tested
+-- separately; here we verify that existing social/moderation behavior still
+-- works after the gate is enabled.
+INSERT INTO auth.users(id,raw_user_meta_data) VALUES
+ ('00000000-0000-0000-0000-000000000001','{"birth_date":"1990-01-01"}'::jsonb),
+ ('00000000-0000-0000-0000-000000000002','{"birth_date":"1991-01-01"}'::jsonb),
+ ('00000000-0000-0000-0000-000000000003','{"birth_date":"1988-01-01"}'::jsonb),
+ ('00000000-0000-0000-0000-000000000004','{"birth_date":"1992-01-01"}'::jsonb);
+
+SELECT set_config('request.jwt.claim.role','service_role',false);
+SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000001','shared',18,null,'fixture',null);
+SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000002','shared',18,null,'fixture',null);
+SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000003','shared',18,null,'fixture',null);
+SELECT public.apply_play_age_assurance('00000000-0000-0000-0000-000000000004','shared',18,null,'fixture',null);
+SELECT set_config('request.jwt.claim.role','',false);
+
 INSERT INTO public.profiles(id,display_name) VALUES
  ('00000000-0000-0000-0000-000000000001','Alice'),
  ('00000000-0000-0000-0000-000000000002','Bruno'),
@@ -22,6 +39,39 @@ SELECT public.assert_true((SELECT count(*) = 1 FROM public.social_users_get('000
 SELECT public.mark_conversation_read('30000000-0000-0000-0000-000000000001');
 SELECT public.assert_true((SELECT unread_b = 0 FROM public.conversations),'inbox count cleared');
 SELECT public.assert_true((SELECT read_at IS NOT NULL FROM public.messages),'receipt persisted');
+
+SELECT public.assert_true(
+  public.set_conversation_hidden('30000000-0000-0000-0000-000000000001',true),
+  'participant can remove conversation from own inbox'
+);
+SELECT public.assert_true(
+  EXISTS(
+    SELECT 1 FROM public.conversation_user_states
+     WHERE conversation_id='30000000-0000-0000-0000-000000000001'
+       AND user_id='00000000-0000-0000-0000-000000000002'
+       AND hidden_at IS NOT NULL
+  ),
+  'conversation deletion is stored per user'
+);
+SELECT public.assert_true(
+  EXISTS(
+    SELECT 1 FROM public.messages
+     WHERE id='40000000-0000-0000-0000-000000000001'
+  ),
+  'inbox deletion must preserve shared message history for safety/moderation'
+);
+SELECT public.assert_true(
+  public.set_conversation_hidden('30000000-0000-0000-0000-000000000001',false),
+  'participant can intentionally reopen a hidden conversation'
+);
+SELECT public.assert_true(
+  NOT EXISTS(
+    SELECT 1 FROM public.conversation_user_states
+     WHERE conversation_id='30000000-0000-0000-0000-000000000001'
+       AND user_id='00000000-0000-0000-0000-000000000002'
+  ),
+  'reopened conversation clears per-user hidden state'
+);
 SELECT * FROM public.set_social_like('video','20000000-0000-0000-0000-000000000001',true);
 SELECT * FROM public.set_social_like('video','20000000-0000-0000-0000-000000000001',true);
 SELECT public.assert_true((SELECT likes_count = 1 FROM public.video_comments),'idempotent like');
