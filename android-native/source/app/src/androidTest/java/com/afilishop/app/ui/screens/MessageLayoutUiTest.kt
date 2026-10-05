@@ -161,12 +161,12 @@ class MessageLayoutUiTest {
         }
         rule.onNodeWithText("Solicitações").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(CommunityTab.REQUESTS, tab) }
-        val name = rule.onNodeWithTag("conversation-name-layout").fetchSemanticsNode().boundsInRoot
-        val time = rule.onNodeWithTag("conversation-time-layout").fetchSemanticsNode().boundsInRoot
-        val verification = rule.onNodeWithContentDescription("Conta verificada").fetchSemanticsNode().boundsInRoot
+        val name = rule.onNodeWithTag("conversation-name-layout", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val time = rule.onNodeWithTag("conversation-time-layout", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val verification = rule.onNodeWithContentDescription("Conta verificada", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("Long name cannot overlap verification", name.right <= verification.left)
         assertTrue("Verification cannot overlap time", verification.right <= time.left)
-        rule.onNodeWithContentDescription("Conta verificada").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Conta verificada", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("conversation-row-layout").performClick()
         rule.runOnIdle { assertTrue(opened) }
         println("MESSAGE_LAYOUT: long name, verified badge, timestamp and all filters stay usable at 320 dp / 1.5 font PASS")
@@ -198,8 +198,25 @@ class MessageLayoutUiTest {
 
     private fun capture(name: String) {
         val image = automation.takeScreenshot()
-        val directory = File("/sdcard/Pictures/AfiliShopCapture").apply { mkdirs() }
-        File(directory, name).outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        if (Build.VERSION.SDK_INT < 29) {
+            val directory = File(rule.activity.cacheDir, "AfiliShopCapture").apply { mkdirs() }
+            File(directory, name).outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        } else {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AfiliShopCapture/")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = rule.activity.contentResolver
+            val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+            checkNotNull(resolver.openOutputStream(uri)).use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
         image.recycle()
     }
 }

@@ -101,6 +101,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1563,6 +1564,9 @@ internal fun ConversationTimeline(
     val keyboardBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, keyboardBottom, viewportHeight, followLatest) {
         if (messages.isNotEmpty() && followLatest) {
+            // Scaffold subcomposes its content during measurement. Wait for the
+            // next frame before a scroll that can request a synchronous remeasure.
+            withFrameNanos { }
             listState.scrollToItem(messages.lastIndex)
             // A long final message may be taller than the viewport. Finish at its
             // bottom as well, without fixed keyboard heights or oversized offsets.
