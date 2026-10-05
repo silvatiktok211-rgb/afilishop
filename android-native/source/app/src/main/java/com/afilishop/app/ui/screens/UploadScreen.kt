@@ -116,6 +116,7 @@ import com.afilishop.app.media.PhotoProcessor
 import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.ui.components.PhotoCropEditor
 import com.afilishop.app.ui.components.PhotoDraftPreview
+import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
@@ -159,6 +160,7 @@ fun UploadScreen(
     var selectedUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var selectedMimeType by rememberSaveable { mutableStateOf("video/mp4") }
     var description by rememberSaveable { mutableStateOf("") }
+    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var acceptedGuidelines by remember { mutableStateOf(false) }
     var selectedSound by remember(initialSound?.id) { mutableStateOf(initialSound) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
@@ -218,6 +220,9 @@ fun UploadScreen(
             addAll(state.videos.filter { it.videoUrl.isNotBlank() })
         }.distinctBy { it.id }.take(20)
     }
+    val publishCategories = remember(state.home.categories) {
+        state.home.categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+    }
     val linkableProducts = remember(
         state.home.products,
         state.home.premiumProducts,
@@ -269,6 +274,7 @@ fun UploadScreen(
         selectedProduct = state.selectedProduct
         showSounds = false
         description = ""
+        selectedCategoryId = null
         acceptedGuidelines = false
         localMessage = null
         stage = PublishStage.CAPTURE
@@ -580,7 +586,7 @@ fun UploadScreen(
         if (waitingForVideoUpload && !state.uploadedVideoUrl.isNullOrBlank()) {
             waitingForVideoUpload = false
             publishingPost = true
-            viewModel.publishVideo(description.trim(), selectedProduct)
+            viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId)
         }
     }
 
@@ -854,6 +860,9 @@ fun UploadScreen(
                 selectedSound = selectedSound,
                 description = description,
                 onDescription = { description = it.take(500) },
+                categories = publishCategories,
+                selectedCategoryId = selectedCategoryId,
+                onCategory = { selectedCategoryId = it },
                 products = linkableProducts,
                 selectedProduct = selectedProduct,
                 onProduct = { selectedProduct = it },
@@ -881,10 +890,14 @@ fun UploadScreen(
                         localMessage = "Entre na sua conta para publicar."
                         return@DetailsStage
                     }
+                    if (selectedCategoryId.isNullOrBlank()) {
+                        localMessage = "Escolha uma categoria para publicar."
+                        return@DetailsStage
+                    }
                     if (!state.uploadedVideoUrl.isNullOrBlank()) {
                         localMessage = null
                         publishingPost = true
-                        viewModel.publishVideo(description.trim(), selectedProduct)
+                        viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId)
                         return@DetailsStage
                     }
                     processingMedia = true
@@ -1510,6 +1523,9 @@ private fun DetailsStage(
     selectedSound: SocialVideo?,
     description: String,
     onDescription: (String) -> Unit,
+    categories: List<Category>,
+    selectedCategoryId: String?,
+    onCategory: (String) -> Unit,
     products: List<Product>,
     selectedProduct: Product?,
     onProduct: (Product?) -> Unit,
@@ -1580,13 +1596,44 @@ private fun DetailsStage(
                 }
             }
 
+            Text(
+                "Categoria *",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+            )
+            if (categories.isEmpty()) {
+                Text(
+                    "Categorias indisponíveis no momento.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(categories, key = { it.id }) { category ->
+                        val selected = selectedCategoryId == category.id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) PublishOrange else PublishSurface,
+                            modifier = Modifier.clickable(enabled = !busy) { onCategory(category.id) },
+                        ) {
+                            Text(
+                                category.name,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                color = Color.White,
+                                fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = description,
                 onValueChange = onDescription,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Descrição") },
+                label = { Text("Descrição (opcional)") },
                 placeholder = { Text("Conte algo sobre esta publicação…") },
-                supportingText = { Text("${description.length}/500") },
+                supportingText = { Text("Ajuda seu vídeo a chegar a pessoas interessadas • ${description.length}/500") },
                 maxLines = 3,
                 enabled = !busy,
                 shape = RoundedCornerShape(18.dp),
@@ -1714,7 +1761,7 @@ private fun DetailsStage(
             Button(
                 onClick = onPublish,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                enabled = acceptedGuidelines && !busy,
+                enabled = acceptedGuidelines && !busy && !selectedCategoryId.isNullOrBlank(),
                 shape = RoundedCornerShape(18.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
             ) {
