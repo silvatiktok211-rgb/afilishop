@@ -13,7 +13,9 @@ type GoogleSubscription = {
 };
 
 const PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher";
+const PLAY_INTEGRITY_SCOPE = "https://www.googleapis.com/auth/playintegrity";
 const PLAY_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const INTEGRITY_FRESHNESS_MS = 2 * 60 * 1000;
 const ACTIVE_STATES = new Set([
   "SUBSCRIPTION_STATE_ACTIVE",
   "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
@@ -36,13 +38,13 @@ function getServiceAccount(): GoogleServiceAccount {
   }
 }
 
-async function getGoogleAccessToken() {
+async function getGoogleAccessToken(scope = PLAY_SCOPE) {
   const serviceAccount = getServiceAccount();
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claims = base64Url(JSON.stringify({
     iss: serviceAccount.client_email,
-    scope: PLAY_SCOPE,
+    scope,
     aud: serviceAccount.token_uri || PLAY_TOKEN_URL,
     iat: now,
     exp: now + 3600,
@@ -92,5 +94,93 @@ export async function verifyGooglePlaySubscription(purchaseToken: string, expect
     expiresAt: expiresAt!.toISOString(),
     orderId: purchase.latestOrderId || null,
     autoRenewing: Boolean(lineItem.autoRenewingPlan?.autoRenewEnabled),
+  };
+}
+
+
+type PlayIntegrityPayload = {
+  tokenPayloadExternal?: {
+    requestDetails?: {
+      requestPackageName?: string;
+      requestHash?: string;
+      timestampMillis?: string | number;
+    };
+    appIntegrity?: {
+      appRecognitionVerdict?: string;
+      packageName?: string;
+    };
+    deviceIntegrity?: {
+      deviceRecognitionVerdict?: string[];
+    };
+  };
+};
+
+/**
+ * Decodes a Standard Play Integrity token on Google's servers and validates it
+ * before an age signal is allowed to grant 18+ access.
+ */
+export async function verifyPlayIntegrityToken(
+  integrityToken: string,
+  expectedRequestHash: string,
+) {
+  if (!integrityToken || !expectedRequestHash) {
+    throw new Error("Verificação de integridade incompleta.");
+  }
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) {
+    throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  }
+
+  const accessToken = await getGoogleAccessToken(PLAY_INTEGRITY_SCOPE);
+  const endpoint =
+    `https://playintegrity.googleapis.com/v1/${encodeURIComponent(packageName)}:decodeIntegrityToken`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ integrity_token: integrityToken }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const decoded = (await response.json().catch(() => ({}))) as PlayIntegrityPayload;
+  if (!response.ok) {
+    throw new Error("Não foi possível validar a integridade do aplicativo.");
+  }
+
+  const payload = decoded.tokenPayloadExternal;
+  const requestDetails = payload?.requestDetails;
+  const appIntegrity = payload?.appIntegrity;
+  const deviceIntegrity = payload?.deviceIntegrity;
+  const requestedAt = Number(requestDetails?.timestampMillis ?? 0);
+  const ageMs = Date.now() - requestedAt;
+
+  if (
+    requestDetails?.requestPackageName !== packageName ||
+    requestDetails?.requestHash !== expectedRequestHash ||
+    !Number.isFinite(requestedAt) ||
+    requestedAt <= 0 ||
+    ageMs < -30_000 ||
+    ageMs > INTEGRITY_FRESHNESS_MS
+  ) {
+    throw new Error("A verificação do aplicativo expirou ou não corresponde a esta solicitação.");
+  }
+
+  if (
+    appIntegrity?.appRecognitionVerdict !== "PLAY_RECOGNIZED" ||
+    (appIntegrity?.packageName && appIntegrity.packageName !== packageName)
+  ) {
+    throw new Error("Instale a versão oficial do AfiliShop pelo Google Play.");
+  }
+
+  const deviceVerdicts = deviceIntegrity?.deviceRecognitionVerdict ?? [];
+  if (!deviceVerdicts.includes("MEETS_DEVICE_INTEGRITY")) {
+    throw new Error("Não foi possível confirmar a integridade deste dispositivo.");
+  }
+
+  return {
+    packageName,
+    requestedAt: new Date(requestedAt).toISOString(),
   };
 }
