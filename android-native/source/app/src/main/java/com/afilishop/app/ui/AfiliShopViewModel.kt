@@ -751,7 +751,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun toggleVideoLike(videoId: String, displayedVideo: SocialVideo? = null) {
+    fun toggleVideoLike(
+        videoId: String,
+        displayedVideo: SocialVideo? = null,
+        onConfirmed: ((Boolean) -> Unit)? = null,
+    ) {
         if (!ensureSocialFeatures("curtir vídeos")) return
         val current = _uiState.value
         val userId = current.user?.id ?: return
@@ -777,6 +781,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
             result
                 .onSuccess { confirmedLiked ->
+                    onConfirmed?.invoke(confirmedLiked)
                     _uiState.update { state ->
                         val corrected = state.copy(
                             likedVideoIds = if (confirmedLiked) {
@@ -813,7 +818,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun toggleVideoSave(videoId: String, displayedVideo: SocialVideo? = null) {
+    fun toggleVideoSave(
+        videoId: String,
+        displayedVideo: SocialVideo? = null,
+        onConfirmed: ((Boolean) -> Unit)? = null,
+    ) {
         if (!ensureSocialFeatures("salvar vídeos")) return
         val current = _uiState.value
         val userId = current.user?.id ?: return
@@ -844,6 +853,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
             result
                 .onSuccess { confirmedSaved ->
+                    onConfirmed?.invoke(confirmedSaved)
                     _uiState.update { state ->
                         val corrected = state.copy(
                             savedVideoIds = if (confirmedSaved) {
