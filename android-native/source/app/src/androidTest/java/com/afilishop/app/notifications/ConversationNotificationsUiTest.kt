@@ -61,6 +61,8 @@ class ConversationNotificationsUiTest {
         repeat(23) { index ->
             publisher.showNotification("Pessoa", "texto $index", "/mensagens/${first.substringAfter('/')}", first, "message", "event-$index")
             awaitMessages(first, (index + 1).coerceAtMost(20), "texto $index")
+            // Keep the fixture below Android\'s per-package notification rate limit.
+            Thread.sleep(250)
         }
         val n = manager.activeNotifications.single()
         val texts = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n.notification)!!.messages.map { it.text.toString() }
