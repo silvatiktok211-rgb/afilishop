@@ -346,7 +346,6 @@ fun VideosScreen(
         pagerState.currentPage,
         videos.size,
         creatorUserId,
-        feedExhausted,
         state.user?.id,
         appInForeground,
     ) {
