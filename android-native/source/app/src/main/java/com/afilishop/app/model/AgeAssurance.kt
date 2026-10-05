@@ -42,6 +42,7 @@ data class PlayAgeSignalSubmission(
     val ageLower: Int? = null,
     val ageUpper: Int? = null,
     val ageRangeSource: Int? = null,
+    val integrityToken: String? = null,
 )
 
 @Serializable
