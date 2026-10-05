@@ -1021,7 +1021,7 @@ class AfiliShopRepository(context: Context) {
                 getTable<SocialVideo>(
                     "social_videos",
                     mapOf(
-                        "select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                        "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                         "id" to "in.(${batch.joinToString(",")})",
                         "is_active" to "eq.true",
                         "limit" to batch.size.toString(),
