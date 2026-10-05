@@ -32,6 +32,7 @@ import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.Conversation
 import com.afilishop.app.model.CreatorVideoQualityAnalytics
+import com.afilishop.app.model.CreatorBusinessAnalytics
 import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.CommercialAccountDocument
 import com.afilishop.app.model.LiveActionResponse
@@ -86,6 +87,8 @@ data class AfiliShopUiState(
     val profileProducts: List<Product> = emptyList(),
     val creatorQualityAnalytics: List<CreatorVideoQualityAnalytics> = emptyList(),
     val isCreatorQualityAnalyticsLoading: Boolean = false,
+    val creatorBusinessAnalytics: CreatorBusinessAnalytics? = null,
+    val isCreatorBusinessAnalyticsLoading: Boolean = false,
     val isProfileLoading: Boolean = false,
     val isProfileCoverSaving: Boolean = false,
     val profileCoverMessage: String? = null,
@@ -675,6 +678,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     creatorQualityAnalytics = rows,
                     isCreatorQualityAnalyticsLoading = false,
+                )
+            }
+        }
+    }
+
+    fun loadCreatorBusinessAnalytics(days: Int = 30) {
+        if (!ensureSocialFeatures("usar as ferramentas de criador")) return
+        if (_uiState.value.user == null || _uiState.value.isCreatorBusinessAnalyticsLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatorBusinessAnalyticsLoading = true) }
+            val analytics = repository.loadCreatorBusinessAnalytics(days)
+            _uiState.update {
+                it.copy(
+                    creatorBusinessAnalytics = analytics,
+                    isCreatorBusinessAnalyticsLoading = false,
                 )
             }
         }
@@ -2745,6 +2763,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     profileVideos = emptyList(),
                     profileProducts = emptyList(),
                     creatorQualityAnalytics = emptyList(),
+                    creatorBusinessAnalytics = null,
+                    isCreatorBusinessAnalyticsLoading = false,
                     isCreatorQualityAnalyticsLoading = false,
                     publicProfileId = null,
                     isFollowingPublicProfile = false,
