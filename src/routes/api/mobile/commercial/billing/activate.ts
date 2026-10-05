@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { activateCommercialPlayBillingForUser } from "@/lib/srv/commercial-billing-core";
+import { adultAccessDeniedResponse, hasVerifiedAdultAccess } from "@/lib/srv/age-assurance.server";
 
 const payloadSchema = z.object({
   sku: z.string().min(1).max(80),
@@ -36,6 +37,9 @@ export const Route = createFileRoute("/api/mobile/commercial/billing/activate")(
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
         if (userError || !userData.user) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers });
+        }
+        if (!(await hasVerifiedAdultAccess(supabase, userData.user.id))) {
+          return adultAccessDeniedResponse(headers);
         }
 
         let raw: unknown;
