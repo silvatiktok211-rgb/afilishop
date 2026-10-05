@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { adultAccessDeniedResponse, hasVerifiedAdultAccess } from "@/lib/srv/age-assurance.server";
 
 const searchSchema = z.object({
   action: z.literal("search").optional(),
@@ -98,6 +99,15 @@ export const Route = createFileRoute("/api/mobile/vip/search")({
         const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
         if (userError || !userData.user) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+        }
+
+        // VIP search, affiliate validation/publication and slot management are
+        // 18+ features. Enforce this on the server as well as in Android UI.
+        if (!(await hasVerifiedAdultAccess(supabase, userData.user.id))) {
+          return adultAccessDeniedResponse({
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          });
         }
 
         let raw: unknown;
