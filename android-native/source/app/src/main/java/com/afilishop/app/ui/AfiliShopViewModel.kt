@@ -1258,6 +1258,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    fun consumeProfileCoverMessage(message: String) {
+        _uiState.update { state ->
+            if (state.profileCoverMessage == message) state.copy(profileCoverMessage = null) else state
+        }
+    }
+
     fun uploadProfileCover(uri: Uri) = changeProfileCover { userId ->
         repository.uploadProfileCover(userId, uri)
     }

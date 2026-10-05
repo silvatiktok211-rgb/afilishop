@@ -243,9 +243,7 @@ fun ProfileScreen(
     fun chooseCover() {
         coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
-    LaunchedEffect(state.profileCoverMessage, isOwn) {
-        if (isOwn) state.profileCoverMessage?.let { coverSnackbar.showSnackbar(it) }
-    }
+    ProfileCoverNotice(state.profileCoverMessage, isOwn, coverSnackbar, viewModel::consumeProfileCoverMessage)
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     DisposableEffect(view) {
@@ -1211,4 +1209,23 @@ private fun formatMetric(value: Int): String = when {
     value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0).replace(".0", "")
     value >= 1_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
     else -> value.toString()
+}
+
+/** A snackbar result is consumed even when its screen leaves composition. */
+@Composable
+internal fun ProfileCoverNotice(
+    message: String?,
+    isOwn: Boolean,
+    snackbar: SnackbarHostState,
+    onConsumed: (String) -> Unit,
+) {
+    LaunchedEffect(message, isOwn) {
+        if (isOwn && message != null) {
+            try {
+                snackbar.showSnackbar(message)
+            } finally {
+                onConsumed(message)
+            }
+        }
+    }
 }
