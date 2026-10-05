@@ -656,6 +656,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     suspend fun loadFavoriteProducts(): List<Product> = repository.loadFavoriteProducts()
 
     fun toggleFavorite(productId: String) {
+        if (!ensureSocialFeatures("salvar favoritos")) return
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
             repository.toggleFavorite(userId, productId).onSuccess { added ->
