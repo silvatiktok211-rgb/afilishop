@@ -265,10 +265,13 @@ class VideoRecommendationEngine(
     private fun markSeen(video: SocialVideo) {
         val now = System.currentTimeMillis()
         val watched = watchedCount(video.id)
-        preferences.edit()
+        val editor = preferences.edit()
             .putInt(videoWatchKey(video.id), (watched + 1).coerceAtMost(100))
             .putLong(videoSeenAtKey(video.id), now)
-            .apply()
+        video.userId?.takeIf { it.isNotBlank() }?.let {
+            editor.putString(lastCreatorKey(), it)
+        }
+        editor.apply()
     }
 
     private fun repetitionPenalty(videoId: String): Float {
