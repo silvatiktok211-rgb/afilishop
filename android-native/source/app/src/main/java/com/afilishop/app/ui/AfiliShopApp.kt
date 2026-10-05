@@ -40,7 +40,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
-import com.afilishop.app.age.GooglePlayAgeVerificationProvider
+import com.afilishop.app.age.createAgeVerificationProvider
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
@@ -91,7 +91,7 @@ fun AfiliShopApp(
     val context = LocalContext.current
     val activity = context as? Activity
     val ageVerificationProvider = remember(activity) {
-        activity?.let(::GooglePlayAgeVerificationProvider)
+        activity?.let(::createAgeVerificationProvider)
     }
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
