@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Rational
@@ -158,6 +159,7 @@ import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -379,7 +381,8 @@ fun VideosScreen(
                     videos = videos.filterNot { it.id == video.id }
                 },
                 onNotInterested = {
-                    recommendationEngine.recordSkip(video)
+                    recommendationEngine.recordNotInterested(video)
+                    viewModel.markVideoNotInterested(video.id)
                     videos = videos.filterNot { it.id == video.id }
                 },
                 onRequireLogin = onLogin,
@@ -387,11 +390,6 @@ fun VideosScreen(
                     if (autoScrollEnabled && zoomedVideoId == null && page < videos.lastIndex) {
                         pagerScope.launch { pagerState.animateScrollToPage(page + 1) }
                     }
-                },
-                onViewStarted = {
-                    // TikTok-style public view: count once when playback actually starts
-                    // for this impression. Replays on the same impression are not counted again.
-                    viewModel.recordVideoView(video.id, video)
                 },
                 onEngagedWatch = {
                     // Keep quality/recommendation separate from the public view counter.
@@ -409,8 +407,16 @@ fun VideosScreen(
                             if (reward?.credited == true) viewModel.loadPoints()
                         }
                     }
+                },
+                onWatchQuality = { completionRate, completed, replayCount, quickSkip ->
                     if (creatorUserId == null) {
-                        recommendationEngine.recordWatch(video)
+                        recommendationEngine.recordWatchQuality(
+                            video = video,
+                            completionRate = completionRate,
+                            completed = completed,
+                            replayCount = replayCount,
+                            quickSkip = quickSkip,
+                        )
                         val keepThrough = (page + 1).coerceAtMost(videos.size)
                         videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
                     }
@@ -532,8 +538,8 @@ private fun VideoFeedItem(
     onNotInterested: () -> Unit,
     onRequireLogin: () -> Unit,
     onPlaybackEnded: () -> Unit,
-    onViewStarted: () -> Unit,
     onEngagedWatch: () -> Unit,
+    onWatchQuality: (Float, Boolean, Int, Boolean) -> Unit,
     onPositiveSignal: () -> Unit,
     onSaveSignal: () -> Unit,
     onShareSignal: () -> Unit,
@@ -607,8 +613,8 @@ private fun VideoFeedItem(
     var captionsAvailable by remember(video.id) { mutableStateOf(false) }
     var captionsEnabled by remember(video.id) { mutableStateOf(false) }
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    val currentOnViewStarted by rememberUpdatedState(onViewStarted)
     val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
+    val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
@@ -653,47 +659,101 @@ private fun VideoFeedItem(
             showProductCard = true
         }
     }
-    var viewRecordedForImpression by remember(video.id) { mutableStateOf(false) }
-    var engagedWatchRecordedForImpression by remember(video.id) { mutableStateOf(false) }
+    var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
 
-    // A new pager impression starts after the video leaves the active page and becomes active again.
-    // This lets a return visit count again while automatic replay on the same impression does not.
+    fun finishImpression() {
+        val activeImpression = impression ?: return
+        if (activeImpression.submitted) return
+        activeImpression.submitted = true
+
+        val durationMs = activeImpression.durationMs.takeIf { it > 0L }
+            ?: player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+            ?: 0L
+        val completionRate = if (durationMs > 0L) {
+            (activeImpression.watchTimeMs.toDouble() / durationMs.toDouble())
+                .coerceIn(0.0, 1.0)
+                .toFloat()
+        } else {
+            0f
+        }
+        val completed = activeImpression.completed || completionRate >= 0.98f
+        val quickSkip = activeImpression.hadRealPlayback &&
+            !playbackError &&
+            !completed &&
+            activeImpression.watchTimeMs < 1_500L &&
+            (durationMs <= 0L || completionRate < 0.15f)
+
+        viewModel.recordVideoEngagement(
+            videoId = video.id,
+            impressionId = activeImpression.id,
+            watchTimeMs = activeImpression.watchTimeMs,
+            videoDurationMs = durationMs,
+            completed = completed,
+            replayCount = activeImpression.replayCount,
+            quickSkip = quickSkip,
+        )
+        currentOnWatchQuality(
+            completionRate,
+            completed,
+            activeImpression.replayCount,
+            quickSkip,
+        )
+        impression = null
+    }
+
+    // One impression is created only when this page actually becomes active.
+    // Returning later creates a new UUID; automatic replay keeps the same UUID.
     LaunchedEffect(video.id, isActive) {
-        if (!isActive) {
-            viewRecordedForImpression = false
-            engagedWatchRecordedForImpression = false
+        if (isActive) {
+            if (impression == null) impression = VideoPlaybackImpression()
+        } else {
+            finishImpression()
         }
     }
 
-    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum) {
-        if (photoAlbum == null && isActive && isAppForeground && !paused && !viewRecordedForImpression) {
-            while (!player.isPlaying) delay(50)
-            if (!viewRecordedForImpression) {
-                viewRecordedForImpression = true
-                currentOnViewStarted()
+    // Public view: real playback start, once per impression. It is not tied to a
+    // 5-second threshold and a loop cannot create another public view.
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused) {
+            while (isActive && isAppForeground && !paused && !player.isPlaying) delay(50)
+            val activeImpression = impression
+            if (player.isPlaying && activeImpression != null && !activeImpression.viewRecorded) {
+                activeImpression.viewRecorded = true
+                activeImpression.hadRealPlayback = true
+                viewModel.recordVideoView(video.id, activeImpression.id, video)
             }
         }
     }
 
-    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum) {
-        if (photoAlbum == null && isActive && isAppForeground && !paused && !engagedWatchRecordedForImpression) {
-            var playedMs = 0L
-            var previous = player.currentPosition
-            var targetMs = 6_000L
-            while (playedMs < targetMs) {
+    // Aggregate visible, real playing time locally and send one compact summary
+    // when the impression ends. No per-second network events.
+    LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
+        if (photoAlbum == null && isActive && isAppForeground && !paused) {
+            var lastTick = SystemClock.elapsedRealtime()
+            while (isActive && isAppForeground && !paused) {
                 delay(250)
-                val position = player.currentPosition
-                val duration = player.duration
-                if (duration > 0L && duration != C.TIME_UNSET) targetMs = duration.coerceAtMost(6_000L)
-                if (player.isPlaying) {
-                    val delta = if (position >= previous) position - previous else position
-                    playedMs += delta.coerceIn(0L, 500L)
+                val now = SystemClock.elapsedRealtime()
+                val delta = (now - lastTick).coerceIn(0L, 500L)
+                lastTick = now
+                val activeImpression = impression ?: continue
+                val playerDuration = player.duration
+                if (playerDuration > 0L && playerDuration != C.TIME_UNSET) {
+                    activeImpression.durationMs = playerDuration
                 }
-                previous = position
-            }
-            if (!engagedWatchRecordedForImpression) {
-                engagedWatchRecordedForImpression = true
-                currentOnEngagedWatch()
+                if (player.isPlaying) {
+                    activeImpression.hadRealPlayback = true
+                    activeImpression.watchTimeMs += delta
+                    val engagedTarget = activeImpression.durationMs
+                        .takeIf { it > 0L }
+                        ?.coerceAtMost(6_000L)
+                        ?: 6_000L
+                    if (!activeImpression.engagedRecorded &&
+                        activeImpression.watchTimeMs >= engagedTarget
+                    ) {
+                        activeImpression.engagedRecorded = true
+                        currentOnEngagedWatch()
+                    }
+                }
             }
         }
     }
@@ -732,17 +792,25 @@ private fun VideoFeedItem(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playbackError = false
-                if (playbackState == Player.STATE_ENDED && currentAutoScrollEnabled) currentOnPlaybackEnded()
+                if (playbackState == Player.STATE_ENDED) {
+                    impression?.completed = true
+                    if (currentAutoScrollEnabled) currentOnPlaybackEnded()
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    impression?.let {
+                        it.completed = true
+                        it.replayCount = (it.replayCount + 1).coerceAtMost(100)
+                    }
                     currentOnReplaySignal()
                 }
             }
         }
         player.addListener(listener)
         onDispose {
+            finishImpression()
             player.removeListener(listener)
             player.release()
         }
@@ -1619,6 +1687,18 @@ private fun InfoDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Entendi") } },
     )
 }
+
+private class VideoPlaybackImpression(
+    val id: String = UUID.randomUUID().toString(),
+    var viewRecorded: Boolean = false,
+    var hadRealPlayback: Boolean = false,
+    var engagedRecorded: Boolean = false,
+    var watchTimeMs: Long = 0L,
+    var durationMs: Long = 0L,
+    var replayCount: Int = 0,
+    var completed: Boolean = false,
+    var submitted: Boolean = false,
+)
 
 private fun relativeTime(raw: String?): String {
     val instant = raw?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return "Agora"
