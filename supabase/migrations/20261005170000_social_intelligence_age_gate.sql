@@ -238,7 +238,8 @@ insert into public.recommendation_config(key,value) values
   ('rank_freshness_hours',48.00),
   ('rank_freshness_weight',0.70),
   ('rank_following_weight',0.35),
-  ('rank_exploration_weight',0.30)
+  ('rank_exploration_weight',0.30),
+  ('creator_exposure_pool_max_views',5000)
 on conflict (key) do nothing;
 
 revoke all on public.recommendation_config from public, anon, authenticated;
@@ -649,7 +650,7 @@ begin
 end $$;
 
 -- Candidate pools: affinity, followed creators, recent videos, strong quality,
--- and deterministic exploration. Final client-side pass still enforces local
+-- low-exposure creators and deterministic exploration. Final client-side pass still enforces local
 -- diversity and keeps sponsored positions intact.
 create or replace function public.get_personalized_video_feed(
   _limit integer default 40,
@@ -701,6 +702,13 @@ followed as (
     from public.user_follows uf, me
    where uf.follower_id = me.id
 ),
+creator_exposure as (
+  select v.user_id as creator_id,
+         sum(greatest(coalesce(v.views_count,0),0))::double precision as total_views
+    from public.social_videos v
+   where v.is_active=true and v.user_id is not null
+   group by v.user_id
+),
 candidate_ids as (
   (select v.id
      from public.social_videos v
@@ -728,6 +736,16 @@ candidate_ids as (
     where v.is_active=true
     order by (coalesce(q.completion,0) + coalesce(q.replay_rate,0) - coalesce(q.skip_rate,0)) desc
     limit 120)
+  union
+  -- Low-exposure creators get a discovery pool without follower-count privilege.
+  -- Final ranking still depends on viewer affinity/quality rather than creator size.
+  (select v.id
+     from public.social_videos v
+     join creator_exposure x on x.creator_id=v.user_id
+    where v.is_active=true
+      and x.total_views <= public.recommendation_value('creator_exposure_pool_max_views',5000)
+    order by v.created_at desc
+    limit 80)
   union
   (select v.id
      from public.social_videos v, me
