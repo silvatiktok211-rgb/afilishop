@@ -23,11 +23,11 @@ CREATE TABLE public.profiles(id uuid PRIMARY KEY, display_name text, avatar_url 
 CREATE VIEW public.profiles_public AS SELECT * FROM public.profiles WHERE NOT is_banned AND status = 'active';
 CREATE TABLE public.user_roles(user_id uuid, role public.app_role);
 CREATE FUNCTION public.has_role(_id uuid, _role public.app_role) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _id AND role = _role);
 $$;
 CREATE FUNCTION public.has_any_role(_user_id uuid, _roles public.app_role[]) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.user_roles
      WHERE user_id=_user_id AND role = ANY(_roles)
@@ -177,7 +177,7 @@ CREATE TABLE public.product_clicks(
 );
 CREATE TABLE public.stores(slug text, is_active boolean DEFAULT true);
 CREATE FUNCTION public.effective_tier(_user_id uuid) RETURNS integer
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT CASE
     WHEN public.has_any_role(_user_id, ARRAY['admin'::public.app_role,'editor'::public.app_role]) THEN 3
     ELSE COALESCE((
@@ -189,12 +189,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
   END;
 $$;
 CREATE FUNCTION public.vip_ai_daily_limit(_user_id uuid) RETURNS integer
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT CASE WHEN public.effective_tier(_user_id) >= 0 THEN 20 ELSE 0 END;
 $$;
 CREATE FUNCTION public.consume_vip_ai_search(_user_id uuid, _day date, _limit integer)
 RETURNS TABLE(allowed boolean, used integer)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE next_count integer;
 BEGIN
   INSERT INTO public.vip_ai_search_usage(user_id,day,count,updated_at)
