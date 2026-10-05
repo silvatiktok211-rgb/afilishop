@@ -600,10 +600,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun signUp(email: String, password: String, name: String, onSuccess: () -> Unit) {
+    fun signUp(email: String, password: String, name: String, birthDate: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
-            repository.signUp(email, password, name).onSuccess { session ->
+            repository.signUp(email, password, name, birthDate).onSuccess { session ->
                 if (session?.user != null) {
                     _uiState.update {
                         it.copy(
