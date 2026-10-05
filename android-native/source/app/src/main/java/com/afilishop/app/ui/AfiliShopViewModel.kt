@@ -782,8 +782,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         state.copy(
                             likedVideoIds = if (wasLiked) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
                             pendingVideoLikeIds = state.pendingVideoLikeIds - videoId,
-                            videoActionMessage = error.message
-                                ?: "Não foi possível registrar a curtida. Tente novamente.",
+                            videoActionMessage = "Não foi possível registrar a curtida agora. Tente novamente.",
                         ).withAdjustedVideoCounts(
                             videoId = videoId,
                             likesDelta = if (shouldLike) -1 else 1,
@@ -850,8 +849,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         state.copy(
                             savedVideoIds = if (wasSaved) state.savedVideoIds + videoId else state.savedVideoIds - videoId,
                             pendingVideoSaveIds = state.pendingVideoSaveIds - videoId,
-                            videoActionMessage = error.message
-                                ?: "Não foi possível salvar o vídeo. Tente novamente.",
+                            videoActionMessage = "Não foi possível salvar o vídeo agora. Tente novamente.",
                         ).withAdjustedVideoCounts(
                             videoId = videoId,
                             savesDelta = if (shouldSave) -1 else 1,
@@ -2197,7 +2195,18 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun endLive(liveId: String) {
-        viewModelScope.launch { repository.endLive(liveId).onSuccess { _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Live encerrada.") }; loadLives() }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+        viewModelScope.launch {
+            repository.endLive(liveId)
+                .onSuccess {
+                    _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Live encerrada.") }
+                    loadLives()
+                }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(liveMessage = "Não foi possível encerrar a live agora.")
+                    }
+                }
+        }
     }
 
     fun sendLiveGift(liveId: String, giftId: String) {
@@ -2402,7 +2411,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isCommercialAccountLoading = false,
-                        commercialAccountMessage = error.message ?: "Não foi possível ativar a assinatura comercial.",
+                        commercialAccountMessage = "Não foi possível ativar a assinatura comercial agora. Tente novamente.",
                     )
                 }
             }
@@ -2445,7 +2454,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
-                        commercialAccountMessage = error.message ?: "Não foi possível revisar a solicitação.",
+                        commercialAccountMessage = "Não foi possível revisar a solicitação agora. Tente novamente.",
                     )
                 }
             }
