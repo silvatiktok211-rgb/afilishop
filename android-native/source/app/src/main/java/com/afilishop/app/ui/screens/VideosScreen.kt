@@ -351,6 +351,10 @@ fun VideosScreen(
                             promotionRepository.recordEvent(campaignId, "profile_visit")
                         }
                     }
+                    if (state.user != null && state.user?.id != video.userId) {
+                        viewModel.recordVideoRecommendationSignal(video.id, "profile_open")
+                        if (creatorUserId == null) recommendationEngine.recordProfileOpen(video)
+                    }
                     video.userId?.let(onProfile)
                 },
                 onProduct = { productId ->
@@ -437,6 +441,9 @@ fun VideosScreen(
                     if (creatorUserId == null) recommendationEngine.recordShare(video)
                 },
                 onProductSignal = {
+                    if (state.user != null && state.user?.id != video.userId) {
+                        viewModel.recordVideoRecommendationSignal(video.id, "product_open")
+                    }
                     if (creatorUserId == null) recommendationEngine.recordProductOpen(video)
                 },
                 onReplaySignal = {
