@@ -15,6 +15,9 @@ import com.afilishop.app.data.cache.PublicRefreshResult
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.CancellationException
 import com.afilishop.app.model.AuthSession
+import com.afilishop.app.model.AgeAssuranceApiResponse
+import com.afilishop.app.model.AgeAssuranceRow
+import com.afilishop.app.model.PlayAgeSignalSubmission
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
 import com.afilishop.app.model.Conversation
@@ -197,7 +200,9 @@ internal data class MobileAccountSnapshot(
 private data class VideoViewEventInsert(
     @SerialName("video_id") val videoId: String,
     @SerialName("user_id") val userId: String? = null,
-    @SerialName("progress_pct") val progressPercent: Int = 10,
+    @SerialName("impression_id") val impressionId: String,
+    val source: String = "feed",
+    @SerialName("progress_pct") val progressPercent: Int = 0,
     val completed: Boolean = false,
 )
 
@@ -1084,17 +1089,34 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
-    suspend fun signUp(email: String, password: String, displayName: String): Result<AuthSession?> = runCatching {
+    suspend fun signUp(
+        email: String,
+        password: String,
+        displayName: String,
+        birthDate: String,
+    ): Result<AuthSession?> = runCatching {
         require(configured) { "Supabase não configurado no aplicativo." }
         val normalizedEmail = email.trim()
         require(normalizedEmail.isNotBlank() && password.length >= 6) {
             "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
         }
+        require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)) {
+            "Informe uma data de nascimento válida."
+        }
 
         val response = client.post("$supabaseUrl/auth/v1/signup") {
             header("apikey", anonKey)
             header("Content-Type", "application/json")
-            setBody(SignUpRequest(normalizedEmail, password, mapOf("display_name" to displayName.trim())))
+            setBody(
+                SignUpRequest(
+                    normalizedEmail,
+                    password,
+                    mapOf(
+                        "display_name" to displayName.trim(),
+                        "birth_date" to birthDate,
+                    ),
+                ),
+            )
         }
         if (response.status.value !in 200..299) {
             val body = response.bodyAsText().lowercase()
@@ -1378,12 +1400,124 @@ class AfiliShopRepository(context: Context) {
         setVideoLike(userId, videoId, !exists).getOrThrow()
     }
 
-    suspend fun recordVideoView(videoId: String): Boolean {
-        if (!configured || videoId.isBlank()) return false
+    suspend fun recordVideoView(
+        videoId: String,
+        impressionId: String,
+        source: String = "feed",
+    ): Boolean {
+        if (!configured || videoId.isBlank() || impressionId.isBlank()) return false
         return postSocialEvent(
             "video_view_events",
-            VideoViewEventInsert(videoId = videoId, userId = session?.user?.id),
+            VideoViewEventInsert(
+                videoId = videoId,
+                userId = session?.user?.id,
+                impressionId = impressionId,
+                source = source.take(32),
+            ),
         )
+    }
+
+    suspend fun recordVideoEngagement(
+        videoId: String,
+        impressionId: String,
+        watchTimeMs: Long,
+        videoDurationMs: Long,
+        completed: Boolean,
+        replayCount: Int,
+        quickSkip: Boolean,
+    ): Boolean {
+        if (session?.user?.id == null || videoId.isBlank() || impressionId.isBlank()) return false
+        return runCatching {
+            socialRpc<Boolean>(
+                "record_video_engagement",
+                JsonObject(
+                    mapOf(
+                        "_video_id" to JsonPrimitive(videoId),
+                        "_impression_id" to JsonPrimitive(impressionId),
+                        "_watch_time_ms" to JsonPrimitive(watchTimeMs.coerceAtLeast(0L)),
+                        "_video_duration_ms" to JsonPrimitive(videoDurationMs.coerceAtLeast(0L)),
+                        "_completed" to JsonPrimitive(completed),
+                        "_replay_count" to JsonPrimitive(replayCount.coerceAtLeast(0)),
+                        "_quick_skip" to JsonPrimitive(quickSkip),
+                    ),
+                ),
+            )
+        }.getOrDefault(false)
+    }
+
+    suspend fun setVideoNotInterested(videoId: String, value: Boolean = true): Boolean {
+        if (session?.user?.id == null || videoId.isBlank()) return false
+        return runCatching {
+            socialRpc<Boolean>(
+                "set_video_not_interested",
+                JsonObject(
+                    mapOf(
+                        "_video_id" to JsonPrimitive(videoId),
+                        "_value" to JsonPrimitive(value),
+                    ),
+                ),
+            )
+        }.getOrDefault(false)
+    }
+
+    suspend fun recordVideoRecommendationAction(videoId: String, eventType: String): Boolean {
+        if (session?.user?.id == null || videoId.isBlank()) return false
+        return runCatching {
+            socialRpc<Boolean>(
+                "record_video_recommendation_action",
+                JsonObject(
+                    mapOf(
+                        "_video_id" to JsonPrimitive(videoId),
+                        "_event_type" to JsonPrimitive(eventType.take(40)),
+                    ),
+                ),
+            )
+        }.getOrDefault(false)
+    }
+
+    suspend fun recordSearchInterest(query: String): Boolean {
+        if (session?.user?.id == null || query.isBlank()) return false
+        return runCatching {
+            socialRpc<Boolean>(
+                "record_search_interest",
+                JsonObject(mapOf("_query" to JsonPrimitive(query.take(240)))),
+            )
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadAgeAssurance(userId: String): AgeAssuranceRow? {
+        if (!configured || userId.isBlank() || session?.user?.id != userId) return null
+        return runCatching {
+            getTable<AgeAssuranceRow>(
+                "account_age_assurance",
+                mapOf(
+                    "select" to "user_id,declared_birth_date,status,verification_provider,verified_at,last_checked_at",
+                    "user_id" to "eq.$userId",
+                    "limit" to "1",
+                ),
+            ).firstOrNull()
+        }.getOrNull()
+    }
+
+    suspend fun setDeclaredBirthDate(birthDate: String): Result<String> = runCatching {
+        require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)) {
+            "Informe uma data de nascimento válida."
+        }
+        socialRpc<String>(
+            "set_declared_birth_date",
+            JsonObject(mapOf("_birth_date" to JsonPrimitive(birthDate))),
+        )
+    }
+
+    suspend fun submitPlayAgeSignal(signal: PlayAgeSignalSubmission): Result<AgeAssuranceApiResponse> = runCatching {
+        val active = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/age-assurance") {
+            header("Authorization", "Bearer ${active.accessToken}")
+            header("Content-Type", "application/json")
+            setBody(wireJson.encodeToString(signal))
+        }
+        requireBackendSuccess(response, "verificação de idade")
+        response.body()
     }
 
     suspend fun recordVideoShare(videoId: String): Boolean {
@@ -1395,10 +1529,8 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
-        var published = postTable("social_videos", request)
-        if (!published && !request.categoryId.isNullOrBlank()) {
-            published = postTable("social_videos", request.copy(categoryId = null))
-        }
+        require(!request.categoryId.isNullOrBlank()) { "Escolha uma categoria para publicar." }
+        val published = postTable("social_videos", request)
         if (published) publicContentCache.invalidateVideos()
         published
     }
@@ -1416,10 +1548,8 @@ class AfiliShopRepository(context: Context) {
             setBody(wireJson.encodeToString(payload))
         }
         val payload = JsonObject(fields + ("id" to JsonPrimitive(album.publicationId)))
-        var response = postPayload(payload)
-        if (response.status.value !in 200..299 && !request.categoryId.isNullOrBlank()) {
-            response = postPayload(JsonObject((fields - "category_id") + ("id" to JsonPrimitive(album.publicationId))))
-        }
+        require(!request.categoryId.isNullOrBlank()) { "Escolha uma categoria para publicar." }
+        val response = postPayload(payload)
         if (response.status.value !in 200..299) return@runCatching false
         // A retry uses the same primary key. Confirm ownership and the exact asset
         // bundle rather than treating an ignored conflict as a new publication.
