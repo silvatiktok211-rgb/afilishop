@@ -1866,12 +1866,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     repository.loadMobileAccountSnapshot()
                 }
                 val account = if (bridgedAccount != null && bridgedAccount.userId == userId) {
-                    val savedVideos = withTimeoutOrNull(8_000L) {
-                        repository.loadSavedVideosSnapshot(userId)
+                    val extras = coroutineScope {
+                        val savedVideosRequest = async {
+                            withTimeoutOrNull(8_000L) { repository.loadSavedVideosSnapshot(userId) }
+                        }
+                        val ageAssuranceRequest = async {
+                            withTimeoutOrNull(8_000L) { repository.loadAgeAssurance(userId) }
+                        }
+                        savedVideosRequest.await() to ageAssuranceRequest.await()
                     }
-                    val ageAssurance = withTimeoutOrNull(8_000L) {
-                        repository.loadAgeAssurance(userId)
-                    }
+                    val savedVideos = extras.first
+                    val ageAssurance = extras.second
                     AccountSnapshot(
                         notifications = bridgedAccount.notifications,
                         notificationPreferences = bridgedAccount.notificationPreferences,
