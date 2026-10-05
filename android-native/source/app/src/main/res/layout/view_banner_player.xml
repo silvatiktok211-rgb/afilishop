@@ -7,7 +7,6 @@
     android:background="@android:color/transparent"
     android:focusable="false"
     android:clickable="false"
-    app:controller_auto_show="false"
     app:keep_content_on_player_reset="true"
     app:resize_mode="zoom"
     app:surface_type="texture_view"
