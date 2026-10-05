@@ -8,6 +8,8 @@ import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.data.RefreshPolicy
 import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
+import com.afilishop.app.model.AgeAccessStatus
+import com.afilishop.app.model.AgeAssuranceRow
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -72,6 +74,10 @@ data class AfiliShopUiState(
     val selectedProduct: Product? = null,
     val query: String = "",
     val user: AuthUser? = null,
+    val ageAccessStatus: AgeAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+    val declaredBirthDate: String? = null,
+    val isAgeChecking: Boolean = false,
+    val ageGateMessage: String? = null,
     val profile: Profile? = null,
     val socialProfile: Profile? = null,
     val profileVideos: List<SocialVideo> = emptyList(),
@@ -544,6 +550,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             try {
                 delay(250)
                 val results = repository.searchProducts(query)
+                if (query.isNotBlank() && _uiState.value.user != null) {
+                    launch { repository.recordSearchInterest(query) }
+                }
                 ensureActive()
                 if (productRequests.isCurrent(request)) {
                     _uiState.update { it.copy(home = it.home.copy(products = results)) }
@@ -698,9 +707,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun recordProductClick(productId: String) {
+    fun recordProductClick(productId: String, sourceVideoId: String? = null) {
         val userId = _uiState.value.user?.id
-        viewModelScope.launch { repository.recordProductClick(userId, productId) }
+        viewModelScope.launch {
+            repository.recordProductClick(userId, productId)
+            sourceVideoId?.takeIf { it.isNotBlank() }?.let {
+                repository.recordVideoRecommendationAction(it, "product_open")
+            }
+        }
     }
 
     fun addProductComment(productId: String, content: String) {
@@ -717,6 +731,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun toggleVideoLike(videoId: String, displayedVideo: SocialVideo? = null) {
+        if (!ensureSocialFeatures("curtir vídeos")) return
         val current = _uiState.value
         val userId = current.user?.id ?: return
         if (videoId.isBlank() || videoId in current.pendingVideoLikeIds) return
@@ -779,6 +794,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun toggleVideoSave(videoId: String, displayedVideo: SocialVideo? = null) {
+        if (!ensureSocialFeatures("salvar vídeos")) return
         val current = _uiState.value
         val userId = current.user?.id ?: return
         if (videoId.isBlank() || videoId in current.pendingVideoSaveIds) return
@@ -924,6 +940,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun recordVideoShare(videoId: String, displayedVideo: SocialVideo? = null) {
+        if (_uiState.value.user != null && !ensureSocialFeatures("interagir com vídeos")) return
         // Compartilhar continua disponível sem login, mas a tabela de métricas
         // aceita somente eventos autenticados. Evita exibir um falso erro após o chooser.
         if (videoId.isBlank() || _uiState.value.user == null) return
@@ -945,19 +962,63 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun recordVideoView(videoId: String, displayedVideo: SocialVideo? = null) {
-        if (videoId.isBlank()) return
+    fun recordVideoView(
+        videoId: String,
+        impressionId: String,
+        displayedVideo: SocialVideo? = null,
+    ) {
+        if (videoId.isBlank() || impressionId.isBlank()) return
         val write = videoInteractions.begin(videoId, _uiState.value.user?.id, membership = false)
         _uiState.update { state ->
             state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = 1, displayedVideo = displayedVideo)
         }
         viewModelScope.launch {
-            val recorded = repository.recordVideoView(videoId)
+            val recorded = repository.recordVideoView(videoId, impressionId)
             if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
             if (!recorded) {
                 _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = -1) }
             }
             refreshVideoCounts(videoId)
+        }
+    }
+
+    fun recordVideoEngagement(
+        videoId: String,
+        impressionId: String,
+        watchTimeMs: Long,
+        videoDurationMs: Long,
+        completed: Boolean,
+        replayCount: Int,
+        quickSkip: Boolean,
+    ) {
+        if (videoId.isBlank() || impressionId.isBlank() || _uiState.value.user == null) return
+        viewModelScope.launch {
+            repository.recordVideoEngagement(
+                videoId = videoId,
+                impressionId = impressionId,
+                watchTimeMs = watchTimeMs,
+                videoDurationMs = videoDurationMs,
+                completed = completed,
+                replayCount = replayCount,
+                quickSkip = quickSkip,
+            )
+        }
+    }
+
+    fun markVideoNotInterested(videoId: String) {
+        if (!ensureSocialFeatures("personalizar o feed")) return
+        if (videoId.isBlank()) return
+        viewModelScope.launch {
+            val ok = repository.setVideoNotInterested(videoId)
+            _uiState.update {
+                it.copy(
+                    videoActionMessage = if (ok) {
+                        "Vamos mostrar menos conteúdos parecidos."
+                    } else {
+                        "Não conseguimos atualizar sua preferência agora."
+                    },
+                )
+            }
         }
     }
 
@@ -979,6 +1040,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         repository.socialUsers(id, followers, query, offset)
 
     suspend fun setSocialFollowing(id: String, following: Boolean): Boolean {
+        if (!ensureSocialFeatures("seguir perfis")) return _uiState.value.isFollowingPublicProfile
         val viewer = _uiState.value.user?.id ?: error("Entre para seguir este perfil.")
         val result = repository.setFollow(viewer, id, following)
         _uiState.update { state ->
@@ -1001,6 +1063,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun editVideoComment(videoId: String, id: String, content: String, onDone: () -> Unit) {
+        if (!ensureSocialFeatures("editar comentários")) return
         val user = _uiState.value.user?.id ?: return
         if (_uiState.value.isCommentSending || content.isBlank()) return
         _uiState.update { it.copy(isCommentSending = true) }
@@ -1019,6 +1082,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun toggleVideoCommentLike(id: String) {
+        if (!ensureSocialFeatures("curtir comentários")) return
         val user = _uiState.value.user?.id ?: return
         val original = _uiState.value.videoComments.firstOrNull { it.id == id } ?: return
         if (id in _uiState.value.pendingCommentIds) return
@@ -1063,6 +1127,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun addVideoComment(videoId: String, content: String, parentId: String? = null, onSuccess: () -> Unit = {}) {
+        if (!ensureSocialFeatures("comentar")) return
         val userId = _uiState.value.user?.id ?: return
         if (content.isBlank() || _uiState.value.isCommentSending) return
         _uiState.update { it.copy(isCommentSending = true, videoActionMessage = null) }
@@ -1728,6 +1793,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     val savedVideos = withTimeoutOrNull(8_000L) {
                         repository.loadSavedVideosSnapshot(userId)
                     }
+                    val ageAssurance = withTimeoutOrNull(8_000L) {
+                        repository.loadAgeAssurance(userId)
+                    }
                     AccountSnapshot(
                         notifications = bridgedAccount.notifications,
                         notificationPreferences = bridgedAccount.notificationPreferences,
@@ -1742,6 +1810,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         savedVideos = savedVideos,
                         points = bridgedAccount.points,
                         pointTransactions = bridgedAccount.pointTransactions,
+                        ageAssurance = ageAssurance,
                     )
                 } else {
                     coroutineScope {
@@ -1760,6 +1829,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         val savedVideos = async { repository.loadSavedVideosSnapshot(userId) }
                         val points = async { repository.loadPoints(userId) }
                         val pointTransactions = async { repository.loadPointTransactions(userId) }
+                        val ageAssurance = async { repository.loadAgeAssurance(userId) }
                         AccountSnapshot(
                             notifications = notifications.await(),
                             notificationPreferences = notificationPreferences.await(),
@@ -1774,6 +1844,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             savedVideos = savedVideos.await(),
                             points = points.await(),
                             pointTransactions = pointTransactions.await(),
+                            ageAssurance = ageAssurance.await(),
                         )
                     }
                 }
@@ -1809,6 +1880,8 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             favoriteIds = account.favoriteIds,
                             points = account.points,
                             pointTransactions = account.pointTransactions,
+                            ageAccessStatus = account.ageAssurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                            declaredBirthDate = account.ageAssurance?.declaredBirthDate,
                         )
                     }
                 }
@@ -1825,6 +1898,78 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 }
             }
         }
+    }
+
+    private fun ensureSocialFeatures(action: String): Boolean {
+        val state = _uiState.value
+        if (state.user == null) return false
+        if (state.ageAccessStatus.socialFeaturesAllowed) return true
+        val message = when (state.ageAccessStatus) {
+            AgeAccessStatus.RESTRICTED_UNDER_18 ->
+                "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
+            AgeAccessStatus.VERIFICATION_REQUIRED ->
+                "Confirme sua idade pelo Google Play para $action."
+            AgeAccessStatus.AGE_UNVERIFIED ->
+                "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop."
+            AgeAccessStatus.VERIFIED_18_PLUS -> null
+        }
+        _uiState.update {
+            it.copy(
+                ageGateMessage = message,
+                videoActionMessage = message,
+                publishMessage = if (action == "publicar conteúdo") message else it.publishMessage,
+            )
+        }
+        return false
+    }
+
+    fun refreshAgeAssurance() {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAgeChecking = true) }
+            val assurance = repository.loadAgeAssurance(userId)
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = false,
+                    ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                    declaredBirthDate = assurance?.declaredBirthDate,
+                )
+            }
+        }
+    }
+
+    fun setDeclaredBirthDate(birthDate: String, onResult: (Boolean) -> Unit = {}) {
+        if (_uiState.value.user == null) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAgeChecking = true, ageGateMessage = null) }
+            repository.setDeclaredBirthDate(birthDate)
+                .onSuccess { status ->
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            declaredBirthDate = birthDate,
+                            ageAccessStatus = AgeAccessStatus.fromWire(status),
+                        )
+                    }
+                    onResult(true)
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageGateMessage = "Não foi possível salvar sua data de nascimento agora.",
+                        )
+                    }
+                    onResult(false)
+                }
+        }
+    }
+
+    fun clearAgeGateMessage() {
+        _uiState.update { it.copy(ageGateMessage = null) }
     }
 
     fun refreshNotifications() {
@@ -2201,7 +2346,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun publishVideo(description: String, product: Product? = null, categoryId: String? = null) {
+        if (!ensureSocialFeatures("publicar conteúdo")) return
         val userId = _uiState.value.user?.id ?: return
+        if (categoryId.isNullOrBlank()) {
+            _uiState.update { it.copy(publishMessage = "Escolha uma categoria para publicar.") }
+            return
+        }
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
@@ -2433,6 +2583,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             _uiState.update {
                 it.copy(
                     user = null,
+                    ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                    declaredBirthDate = null,
+                    isAgeChecking = false,
+                    ageGateMessage = null,
                     profile = null,
                     socialProfile = null,
                     profileVideos = emptyList(),
@@ -2511,6 +2665,7 @@ private data class AccountSnapshot(
     val savedVideos: List<SocialVideo>?,
     val points: PointBalance?,
     val pointTransactions: List<PointTransaction>,
+    val ageAssurance: AgeAssuranceRow?,
 )
 
 internal fun AfiliShopUiState.withAdjustedVideoCounts(
