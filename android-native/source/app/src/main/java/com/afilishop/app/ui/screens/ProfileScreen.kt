@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,8 +39,11 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
@@ -60,6 +64,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -922,6 +927,7 @@ private fun ProfileHeaderActions(
         onMenuExpanded(false)
         action()
     }
+
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -930,62 +936,137 @@ private fun ProfileHeaderActions(
             ProfileCoverAction(Icons.Default.ArrowBack, "Voltar", onBack)
         }
         Spacer(Modifier.weight(1f))
+
         Box {
-            ProfileCoverAction(Icons.Default.MoreVert, "Menu do perfil") { onMenuExpanded(true) }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpanded(false) }) {
-                DropdownMenuItem(
-                    text = { Text("Compartilhar perfil") },
-                    leadingIcon = { Icon(Icons.Default.Share, null) },
-                    onClick = { closeAnd(onShare) },
-                )
-                onUnfollow?.let { action ->
-                    DropdownMenuItem(
-                        text = { Text("Deixar de seguir") },
-                        onClick = { closeAnd(action) },
+            IconButton(
+                onClick = { onMenuExpanded(true) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color(0xFF111317)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Menu,
+                        contentDescription = "Menu do perfil",
+                        tint = ProfileOrange,
+                        modifier = Modifier.size(23.dp),
                     )
                 }
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { onMenuExpanded(false) },
+                modifier = Modifier.width(310.dp),
+                containerColor = Color(0xFF101114),
+                shape = RoundedCornerShape(22.dp),
+                shadowElevation = 16.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Meu perfil",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { onMenuExpanded(false) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Fechar",
+                            tint = Color(0xFFB7BAC1),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    color = Color.White.copy(alpha = 0.08f),
+                )
+
                 if (isOwn) {
-                    DropdownMenuItem(
-                        text = { Text("Editar perfil") },
-                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                    ProfileMenuSectionLabel("PERFIL")
+                    ProfileMenuEntry(
+                        icon = Icons.Default.Edit,
+                        title = "Editar perfil",
+                        highlighted = true,
                         onClick = { closeAnd(onEdit) },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Imagem, GIF ou vídeo de capa") },
-                        leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
+                    ProfileMenuEntry(
+                        icon = Icons.Default.Share,
+                        title = "Compartilhar perfil",
+                        onClick = { closeAnd(onShare) },
+                    )
+                    ProfileMenuEntry(
+                        icon = Icons.Default.PhotoCamera,
+                        title = "Alterar capa",
+                        subtitle = "Imagem, GIF ou vídeo",
                         enabled = !coverSaving,
                         onClick = { closeAnd(onChooseCover) },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Moldura de perfil") },
-                        leadingIcon = { Icon(Icons.Default.WorkspacePremium, null) },
+                    ProfileMenuEntry(
+                        icon = Icons.Default.WorkspacePremium,
+                        title = "Moldura de perfil",
                         onClick = { closeAnd(onFrames) },
                     )
+
+                    ProfileMenuSectionLabel("NEGÓCIO")
                     onCommercialAccount?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Conta comercial") },
-                            leadingIcon = { Icon(Icons.Default.Storefront, null) },
+                        ProfileMenuEntry(
+                            icon = Icons.Default.Storefront,
+                            title = "Conta comercial",
                             onClick = { closeAnd(action) },
                         )
                     }
                     onWallet?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Carteira") },
-                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null) },
+                        ProfileMenuEntry(
+                            icon = Icons.Default.AccountBalanceWallet,
+                            title = "Carteira",
                             onClick = { closeAnd(action) },
                         )
                     }
                     onAnalytics?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Estatísticas") },
-                            leadingIcon = { Icon(Icons.Default.Analytics, null) },
+                        ProfileMenuEntry(
+                            icon = Icons.Default.Analytics,
+                            title = "Estatísticas",
                             onClick = { closeAnd(action) },
                         )
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                    )
                     onSettings?.let { action ->
-                        DropdownMenuItem(
-                            text = { Text("Configurações") },
-                            leadingIcon = { Icon(Icons.Default.Settings, null) },
+                        ProfileMenuEntry(
+                            icon = Icons.Default.Settings,
+                            title = "Configurações",
+                            onClick = { closeAnd(action) },
+                        )
+                    }
+                } else {
+                    ProfileMenuEntry(
+                        icon = Icons.Default.Share,
+                        title = "Compartilhar perfil",
+                        onClick = { closeAnd(onShare) },
+                    )
+                    onUnfollow?.let { action ->
+                        ProfileMenuEntry(
+                            icon = Icons.Default.PersonAdd,
+                            title = "Deixar de seguir",
                             onClick = { closeAnd(action) },
                         )
                     }
@@ -993,6 +1074,78 @@ private fun ProfileHeaderActions(
             }
         }
     }
+}
+
+@Composable
+private fun ProfileMenuSectionLabel(label: String) {
+    Text(
+        text = label,
+        color = ProfileOrange.copy(alpha = 0.88f),
+        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun ProfileMenuEntry(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String? = null,
+    highlighted: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    title,
+                    color = if (enabled) Color.White else Color(0xFF6F7279),
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                subtitle?.let {
+                    Text(
+                        it,
+                        color = if (enabled) Color(0xFF8E929A) else Color(0xFF5F6268),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+            }
+        },
+        leadingIcon = {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Color(0xFF191C21)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = when {
+                        !enabled -> Color(0xFF5F6268)
+                        highlighted -> ProfileOrange
+                        else -> Color(0xFFE7E8EB)
+                    },
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+        trailingIcon = {
+            Icon(
+                Icons.Default.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (enabled) Color(0xFF686C73) else Color(0xFF484B50),
+                modifier = Modifier.size(19.dp),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
