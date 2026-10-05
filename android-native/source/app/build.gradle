@@ -46,6 +46,15 @@ def firebasePreviewAppId = project.findProperty("FIREBASE_PREVIEW_APP_ID") ?:
     firebasePreviewClient?.client_info?.mobilesdk_app_id ?:
     firebaseProductionAppId
 
+def playIntegrityCloudProjectNumberValue =
+    project.findProperty("PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER") ?:
+    System.getenv("PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER") ?:
+    firebaseSenderIdValue
+def playIntegrityCloudProjectNumber = playIntegrityCloudProjectNumberValue?.toString()?.trim()
+if (!playIntegrityCloudProjectNumber || !(playIntegrityCloudProjectNumber ==~ /\d+/)) {
+    throw new GradleException("PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER must be a numeric Google Cloud project number")
+}
+
 if (!firebaseApiKeyValue ||
     !firebaseProjectIdValue ||
     !firebaseSenderIdValue ||
@@ -136,6 +145,7 @@ android {
         buildConfigField "String", "FIREBASE_APP_ID", "\"${firebaseProductionAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "long", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "${playIntegrityCloudProjectNumber}L"
         manifestPlaceholders = [
             appLabel: "AfiliShop",
             supabaseUrl: supabaseUrl
@@ -231,6 +241,9 @@ android {
 }
 
 dependencies {
+    // Age assurance is access-control only. These signals must never feed ranking/ads/analytics.
+    implementation "com.google.android.play:age-signals:0.0.4"
+    implementation "com.google.android.play:integrity:1.6.0"
     implementation platform("androidx.compose:compose-bom:2025.04.01")
     implementation "androidx.activity:activity-compose:1.10.1"
     implementation "androidx.compose.ui:ui"
