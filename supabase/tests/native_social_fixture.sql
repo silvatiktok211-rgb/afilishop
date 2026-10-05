@@ -25,14 +25,14 @@ CREATE TABLE public.user_roles(user_id uuid, role public.app_role);
 CREATE FUNCTION public.has_role(_id uuid, _role public.app_role) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _id AND role = _role);
-$;
+$$;
 CREATE FUNCTION public.has_any_role(_user_id uuid, _roles public.app_role[]) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
   SELECT EXISTS (
     SELECT 1 FROM public.user_roles
      WHERE user_id=_user_id AND role = ANY(_roles)
   );
-$;
+$$;
 
 CREATE TABLE public.categories(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -187,11 +187,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
        LIMIT 1
     ),0)
   END;
-$;
+$$;
 CREATE FUNCTION public.vip_ai_daily_limit(_user_id uuid) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
   SELECT CASE WHEN public.effective_tier(_user_id) >= 0 THEN 20 ELSE 0 END;
-$;
+$$;
 CREATE FUNCTION public.consume_vip_ai_search(_user_id uuid, _day date, _limit integer)
 RETURNS TABLE(allowed boolean, used integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
@@ -206,7 +206,7 @@ BEGIN
    RETURNING count INTO next_count;
   RETURN QUERY SELECT next_count IS NOT NULL, COALESCE(next_count,0);
 END;
-$;
+$$;
 
 CREATE FUNCTION public.is_blocked_between(_a uuid, _b uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false; $$;
 CREATE FUNCTION public.enforce_message_receipt_only_updates() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
