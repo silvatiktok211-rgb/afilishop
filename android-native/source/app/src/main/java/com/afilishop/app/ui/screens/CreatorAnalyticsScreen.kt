@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Card
@@ -122,6 +123,7 @@ fun CreatorAnalyticsScreen(
                     state.profileVideos.isNotEmpty()
             if (!hasCreatorSnapshot) viewModel.loadSocialProfile(currentUserId)
             viewModel.loadCreatorQualityAnalytics()
+            viewModel.loadCreatorBusinessAnalytics()
         }
         entered = true
     }
@@ -216,6 +218,14 @@ fun CreatorAnalyticsScreen(
                             followers = profile?.followersCount ?: 0,
                             following = profile?.followingCount ?: 0,
                         )
+                    }
+                }
+
+                state.creatorBusinessAnalytics?.let { business ->
+                    item {
+                        AnimatedSection(entered = entered, delayMillis = 85) {
+                            CreatorBusinessFunnelCard(business)
+                        }
                     }
                 }
 
@@ -488,6 +498,59 @@ private fun AudienceCard(followers: Int, following: Int) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreatorBusinessFunnelCard(
+    analytics: com.afilishop.app.model.CreatorBusinessAnalytics,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.ShoppingBag,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(
+                        "Produtos e conversão",
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "Métricas reais dos últimos 30 dias para criadores PRO/VIP",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                HeroMetric("Visualizações", compactCount(analytics.productViews))
+                HeroMetric("Cliques", compactCount(analytics.productClicks))
+                HeroMetric("CTR", formatPercent(analytics.productCtrPct))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                HeroMetric("Views de vídeo", compactCount(analytics.videoViews))
+                HeroMetric("Produtos", compactCount(analytics.productCount))
+                HeroMetric("Vídeos", compactCount(analytics.videoCount))
             }
         }
     }
