@@ -500,6 +500,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "commercial-account"
                             navController.navigate("login") { launchSingleTop = true }
                         }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("commercial-account-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("usar a conta comercial")
+                        }
                     } else {
                         CommercialAccountScreen(
                             viewModel = viewModel,
@@ -516,6 +520,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "creator-wallet"
                             navController.navigate("login") { launchSingleTop = true }
                         }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("wallet-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("acessar a carteira")
+                        }
                     } else {
                         CreatorWalletScreen(
                             viewModel = viewModel,
@@ -529,6 +537,10 @@ fun AfiliShopApp(
                         LaunchedEffect("analytics-login-required") {
                             pendingPrivateRoute = "creator-analytics"
                             navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("analytics-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("usar as ferramentas de criador")
                         }
                     } else {
                         CreatorAnalyticsScreen(
@@ -596,13 +608,23 @@ fun AfiliShopApp(
                     )
                 }
                 composable("points") {
-                    PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                    if (state.user != null && !state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("points-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("acessar recursos financeiros")
+                        }
+                    } else {
+                        PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                    }
                 }
                 composable("community") {
                     if (state.user == null) {
                         LaunchedEffect("community-login-required") {
                             pendingPrivateRoute = "community"
                             navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("community-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("usar a comunidade")
                         }
                     } else {
                         CommunityScreen(
@@ -617,17 +639,41 @@ fun AfiliShopApp(
                     "conversation/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType }),
                 ) { entry ->
-                    ConversationScreen(
-                        viewModel = viewModel,
-                        conversationId = entry.arguments?.getString("id").orEmpty(),
-                        padding = padding,
-                        onBack = { navController.popBackStack() },
-                        onProfile = { userId -> navController.navigate("profile/$userId") },
-                        onProduct = { productId -> navController.navigate("product/$productId") },
-                    )
+                    when {
+                        state.user == null -> {
+                            LaunchedEffect("conversation-login-required") {
+                                pendingPrivateRoute = "conversation/${entry.arguments?.getString("id").orEmpty()}"
+                                navController.navigate("login") { launchSingleTop = true }
+                            }
+                        }
+                        !state.ageAccessStatus.socialFeaturesAllowed -> {
+                            LaunchedEffect("conversation-age-required", state.ageAccessStatus) {
+                                viewModel.requestAgeVerification("enviar mensagens")
+                            }
+                        }
+                        else -> ConversationScreen(
+                            viewModel = viewModel,
+                            conversationId = entry.arguments?.getString("id").orEmpty(),
+                            padding = padding,
+                            onBack = { navController.popBackStack() },
+                            onProfile = { userId -> navController.navigate("profile/$userId") },
+                            onProduct = { productId -> navController.navigate("product/$productId") },
+                        )
+                    }
                 }
                 composable("lives") {
-                    LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                    if (state.user == null) {
+                        LaunchedEffect("lives-login-required") {
+                            pendingPrivateRoute = "lives"
+                            navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("lives-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("usar transmissões ao vivo")
+                        }
+                    } else {
+                        LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                    }
                 }
                 composable("admin") {
                     AdminScreen(viewModel, padding, onBack = { navController.popBackStack() })
@@ -738,6 +784,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "live-entry-settings"
                             navController.navigate("login") { launchSingleTop = true }
                         }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("live-entry-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("configurar transmissões ao vivo")
+                        }
                     } else {
                         LiveEntrySettingsScreen(
                             viewModel = viewModel,
@@ -751,6 +801,10 @@ fun AfiliShopApp(
                         LaunchedEffect("upload-login-required") {
                             pendingPrivateRoute = "upload"
                             navController.navigate("login") { launchSingleTop = true }
+                        }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("upload-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("publicar conteúdo")
                         }
                     } else if (!hasVipFeatureAccess) {
                         LaunchedEffect("upload-vip-required") {
