@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -177,12 +179,31 @@ internal fun BannerCarousel(
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                             listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.75f)),
                         )))
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.85f).padding(20.dp)) {
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(if (maxWidth >= 640.dp) 24.dp else 20.dp)) {
+                            Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.15f)) {
+                                Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.WorkspacePremium, null, tint = Color(0xFFFDE047), modifier = Modifier.size(12.dp))
+                                    Text("VITRINE DOS AFILIADOS", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                }
+                            }
                             banner.title?.takeIf(String::isNotBlank)?.let {
-                                Text(it, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                                Text(it, color = Color.White, fontWeight = FontWeight.Black,
+                                    fontSize = if (maxWidth >= 640.dp) 36.sp else 24.sp,
+                                    lineHeight = if (maxWidth >= 640.dp) 38.sp else 25.sp,
+                                    modifier = Modifier.fillMaxWidth(0.8f).padding(top = 8.dp))
                             }
                             banner.subtitle?.takeIf(String::isNotBlank)?.let {
-                                Text(it, color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth(0.85f).padding(top = 6.dp))
+                            }
+                            Surface(modifier = Modifier.padding(top = 12.dp).height(36.dp), shape = CircleShape,
+                                color = Color.White, contentColor = MaterialTheme.colorScheme.primary) {
+                                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.WorkspacePremium, null, modifier = Modifier.size(16.dp))
+                                    Text("Ver mais", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -276,9 +297,11 @@ private fun HomeBannerVideo(
             player.volume = if (muted) 0f else 1f
             if (isActive && !wasActive) player.seekTo(0)
             wasActive = isActive
+            // Prepare the hero while the startup gate is waiting for usable media.
+            // READY releases that gate; autoplay is still restricted to the visible Home.
+            if (isActive && player.playbackState == Player.STATE_IDLE) player.prepare()
             player.playWhenReady = isActive && playbackAllowed
             if (player.playWhenReady) {
-                if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 player.play()
             } else player.pause()
         } catch (cancelled: CancellationException) {
