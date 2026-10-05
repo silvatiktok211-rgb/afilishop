@@ -193,8 +193,8 @@ fun VideosScreen(
             else -> state.videos.filter { it.userId == creatorUserId }
         }
     }
-    var videos by remember(creatorUserId) { mutableStateOf(initialVideos) }
-    var loading by remember(creatorUserId, startVideoId) {
+    var videos by remember(creatorUserId, state.user?.id) { mutableStateOf(initialVideos) }
+    var loading by remember(creatorUserId, startVideoId, state.user?.id) {
         mutableStateOf(initialVideos.isEmpty() || (startVideoId != null && initialVideos.none { it.id == startVideoId }))
     }
     var requestedVideoUnavailable by remember(creatorUserId, startVideoId) { mutableStateOf(false) }
@@ -257,7 +257,7 @@ fun VideosScreen(
         if (state.user != null) viewModel.loadVideoInteractions()
     }
 
-    LaunchedEffect(creatorUserId, startVideoId) {
+    LaunchedEffect(creatorUserId, startVideoId, state.user?.id) {
         if (videos.isEmpty()) loading = true
         var refreshedVideos = feedRepository.loadVideos(
             limit = if (creatorUserId == null) 40 else 100,
