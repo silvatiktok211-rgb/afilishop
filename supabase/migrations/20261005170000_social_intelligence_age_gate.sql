@@ -593,7 +593,7 @@ begin
   );
   if tg_op='DELETE' then return old; else return new; end if;
 end;
-$;
+$$;
 revoke all on function public.trg_follow_interest() from public, anon, authenticated;
 
 do $$
