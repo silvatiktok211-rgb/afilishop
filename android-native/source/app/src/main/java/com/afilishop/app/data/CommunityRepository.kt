@@ -59,6 +59,12 @@ data class CommunityProfile(
 }
 
 @Serializable
+private data class TogglePinConversationRequest(
+    @SerialName("conv_id") val conversationId: String,
+    val pin: Boolean,
+)
+
+@Serializable
 private data class CommunityConversationRow(
     val id: String,
     @SerialName("user_a") val userA: String,
@@ -785,12 +791,14 @@ class CommunityRepository(context: Context) {
     suspend fun setConversationPinned(conversationId: String, pinned: Boolean): Boolean {
         if (!configured || conversationId.isBlank()) return false
         val session = sessionStore.read() ?: return false
-        val response = client.post("$supabaseUrl/rest/v1/rpc/toggle_pin_conversation") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            setBody(mapOf("conv_id" to conversationId, "pin" to pinned))
-        }
-        return response.status.value in 200..299
+        return runCatching {
+            val response = client.post("$supabaseUrl/rest/v1/rpc/toggle_pin_conversation") {
+                commonHeaders(session.accessToken)
+                header("Content-Type", "application/json")
+                setBody(TogglePinConversationRequest(conversationId, pinned))
+            }
+            response.status.value in 200..299
+        }.getOrDefault(false)
     }
 
     suspend fun reportUser(conversationId: String, reportedUserId: String, reason: String): Boolean {
