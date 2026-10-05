@@ -617,7 +617,6 @@ private fun VideoFeedItem(
     val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
-    val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
     val hasProduct = !video.productId.isNullOrBlank() || !video.productExternalUrl.isNullOrBlank()
     val productImage = video.productImage ?: video.product?.imageUrl
@@ -800,11 +799,10 @@ private fun VideoFeedItem(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-                    impression?.let {
-                        it.completed = true
-                        it.replayCount = (it.replayCount + 1).coerceAtMost(100)
-                    }
-                    currentOnReplaySignal()
+                    // ExoPlayer REPEAT_MODE_ONE is an automatic loop. It confirms
+                    // completion, but it must not be treated as a voluntary replay
+                    // or create artificial recommendation/view inflation.
+                    impression?.completed = true
                 }
             }
         }
