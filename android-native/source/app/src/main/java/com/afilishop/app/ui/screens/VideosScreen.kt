@@ -878,7 +878,9 @@ private fun VideoFeedItem(
             onDismiss = { showActions = false },
             onPromote = {
                 showActions = false
-                showPromotion = true
+                if (viewModel.requestAgeVerification("impulsionar vídeos")) {
+                    showPromotion = true
+                }
             },
             onDelete = {
                 showActions = false
