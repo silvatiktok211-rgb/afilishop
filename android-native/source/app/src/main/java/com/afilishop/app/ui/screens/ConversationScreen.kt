@@ -434,7 +434,7 @@ private fun ConversationContent(
                         messages = messages.filterNot { message -> message.id == localId }
                         if (content.isBlank()) content = text
                         snackbarHostState.showSnackbar(
-                            it.message ?: "Não foi possível enviar a mensagem.",
+                            "Não foi possível enviar a mensagem agora. Tente novamente.",
                         )
                     }
             }
