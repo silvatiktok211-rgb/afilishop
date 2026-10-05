@@ -164,15 +164,17 @@ fun CommunityScreen(
         }
     }
 
-    val accepted = conversations.filter { it.status == "accepted" }
+    val inboxConversations = conversations.filter {
+        it.status == "accepted" || (it.status == "pending" && it.requestedBy == userId)
+    }
     val requests = conversations.filter {
         it.status == "pending" && it.requestedBy != null && it.requestedBy != userId
     }
-    val unreadConversations = accepted.filter {
+    val unreadConversations = inboxConversations.filter {
         it.unread > 0 && it.lastMessageSender != userId
     }
     val source = when (selectedTab) {
-        CommunityTab.ALL -> accepted
+        CommunityTab.ALL -> inboxConversations
         CommunityTab.UNREAD -> unreadConversations
         CommunityTab.REQUESTS -> requests
     }
@@ -241,7 +243,7 @@ fun CommunityScreen(
 
             CommunityFilters(
                 selectedTab = selectedTab,
-                acceptedUnreadCount = accepted.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
+                acceptedUnreadCount = inboxConversations.sumOf { if (it.lastMessageSender != userId) it.unread else 0 },
                 unreadCount = unreadConversations.size, requestsCount = requests.size,
                 onTab = { selectedTab = it },
             )
