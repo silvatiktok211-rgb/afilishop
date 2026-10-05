@@ -959,7 +959,7 @@ class AfiliShopRepository(context: Context) {
             val videos = runCatching {
                 getPublicTable<SocialVideo>(
                     "social_videos",
-                    common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
+                    common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
                 )
             }.getOrElse {
                 if (it is CancellationException) throw it
@@ -992,7 +992,7 @@ class AfiliShopRepository(context: Context) {
         return runCatching {
             getPublicTable<SocialVideo>(
                 "social_videos",
-                common + ("select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
+                common + ("select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"),
             )
         }.getOrElse {
             if (it is CancellationException) throw it
@@ -1021,7 +1021,7 @@ class AfiliShopRepository(context: Context) {
                 getTable<SocialVideo>(
                     "social_videos",
                     mapOf(
-                        "select" to "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+                        "select" to "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
                         "id" to "in.(${batch.joinToString(",")})",
                         "is_active" to "eq.true",
                         "limit" to batch.size.toString(),
@@ -1395,7 +1395,10 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
-        val published = postTable("social_videos", request)
+        var published = postTable("social_videos", request)
+        if (!published && !request.categoryId.isNullOrBlank()) {
+            published = postTable("social_videos", request.copy(categoryId = null))
+        }
         if (published) publicContentCache.invalidateVideos()
         published
     }
@@ -1405,13 +1408,17 @@ class AfiliShopRepository(context: Context) {
         val album = PhotoAlbum.fromVideoUrl(request.videoUrl) ?: return@runCatching false
         if (!album.storageDirectory.startsWith("${request.userId}/")) return@runCatching false
         val fields = wireJson.parseToJsonElement(wireJson.encodeToString(request)) as JsonObject
-        val payload = JsonObject(fields + ("id" to JsonPrimitive(album.publicationId)))
-        val response = client.post("$supabaseUrl/rest/v1/social_videos") {
+        suspend fun postPayload(payload: JsonObject) = client.post("$supabaseUrl/rest/v1/social_videos") {
             header("apikey", anonKey)
             session?.accessToken?.let { bearerAuth(it) }
             header("Content-Type", "application/json")
             header("Prefer", "resolution=ignore-duplicates,return=minimal")
             setBody(wireJson.encodeToString(payload))
+        }
+        val payload = JsonObject(fields + ("id" to JsonPrimitive(album.publicationId)))
+        var response = postPayload(payload)
+        if (response.status.value !in 200..299 && !request.categoryId.isNullOrBlank()) {
+            response = postPayload(JsonObject((fields - "category_id") + ("id" to JsonPrimitive(album.publicationId))))
         }
         if (response.status.value !in 200..299) return@runCatching false
         // A retry uses the same primary key. Confirm ownership and the exact asset
