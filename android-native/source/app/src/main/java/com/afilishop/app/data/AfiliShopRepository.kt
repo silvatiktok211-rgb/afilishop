@@ -80,6 +80,7 @@ import com.afilishop.app.model.AuthUser
 import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.HomePayload
+import com.afilishop.app.model.HomeBannerBootstrap
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.ProductBoost
 import com.afilishop.app.model.PremiumProductRow
@@ -137,6 +138,7 @@ data class HomeLoadResult(
     val home: HomePayload,
     val usingOfflineData: Boolean = false,
     val errorMessage: String? = null,
+    val bannersAvailable: Boolean = true,
 )
 
 @Serializable
@@ -578,10 +580,20 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
-    private suspend fun loadSiteBootstrapHome(): HomePayload? {
-        // Fallback web desativado: o catálogo vem diretamente do Supabase.
-        return null
-    }
+    @Volatile private var lastHomeBanners: List<Banner> = emptyList()
+
+    suspend fun loadHomeBanners(forceRefresh: Boolean = false): PublicRefreshResult<List<Banner>> =
+        publicContentCache.banners(
+            forceRefresh = forceRefresh,
+            fallback = lastHomeBanners,
+        ) {
+            val response = client.get("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/bootstrap") {
+                header("Cache-Control", "no-cache, no-store")
+                header("Accept", "application/json")
+            }
+            requireBackendSuccess(response, "banners da Home")
+            response.body<HomeBannerBootstrap>().requireBanners()
+        }.also { result -> lastHomeBanners = result.value }
 
     /**
      * Caminho estável da primeira tela: replica a arquitetura original do app nativo.
@@ -631,17 +643,8 @@ class AfiliShopRepository(context: Context) {
                 )
             }.getOrElse { emptyList() }
 
-            val banners = runCatching {
-                getAllPublicTable<Banner>(
-                    "banners",
-                    mapOf(
-                        "select" to "id,type,media_url,title,subtitle,link_url",
-                        "is_active" to "eq.true",
-                        "order" to "sort_order.asc",
-                    ),
-                    pageSize = 1_000,
-                )
-            }.getOrElse { emptyList() }
+            val bannerResult = loadHomeBanners()
+            val banners = bannerResult.value
 
             publicContentCache.seedRemoteContent(
                 products = products,
@@ -657,6 +660,7 @@ class AfiliShopRepository(context: Context) {
                     banners = banners,
                 ),
                 usingOfflineData = false,
+                bannersAvailable = bannerResult.failure == null,
             )
         } catch (error: Exception) {
             val cached = loadCachedPublicHome(HomePayload())
@@ -748,20 +752,7 @@ class AfiliShopRepository(context: Context) {
                 }
             }
             val bannersRequest = async {
-                publicContentCache.banners(
-                    forceRefresh = forceRefresh,
-                    fallback = bundledContent.banners,
-                ) {
-                    getAllPublicTable<Banner>(
-                        "banners",
-                        mapOf(
-                            "select" to "id,type,media_url,title,subtitle,link_url",
-                            "is_active" to "eq.true",
-                            "order" to "sort_order.asc",
-                        ),
-                        pageSize = 1_000,
-                    )
-                }
+                loadHomeBanners(forceRefresh)
             }
             val premiumRequest = async {
                 runCatching {
@@ -833,6 +824,7 @@ class AfiliShopRepository(context: Context) {
                     categoryResult.offlineFallback ||
                     bannerResult.offlineFallback,
                 errorMessage = loadFailure?.let { backendFailureMessage(it, "catálogo") },
+                bannersAvailable = bannerResult.failure == null,
             )
         }
 
@@ -2868,7 +2860,7 @@ class AfiliShopRepository(context: Context) {
     private fun bundledHome(): HomePayload = HomePayload(
         products = bundledContent.products,
         categories = bundledContent.categories,
-        banners = bundledContent.banners,
+        banners = emptyList(),
         premiumProducts = bundledPremiumProducts(),
         presentation = parsePresentation(
             bundledContent.siteSettings,

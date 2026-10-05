@@ -1,7 +1,7 @@
 workflows:
 
   afilishop-preview-1-4-24:
-    name: AfiliShop 1.4.24 - notificacoes e conversa aberta
+    name: AfiliShop 1.4.24 - banners da Home sincronizados
     instance_type: mac_mini_m2
     max_build_duration: 60
     working_directory: android-native/source
@@ -77,7 +77,7 @@ workflows:
               dex = b"".join(archive.read(name) for name in archive.namelist() if name.endswith(".dex"))
               assert b"com/afilishop/app/notifications/VisibleConversation" in dex
           export = Path(os.environ["AFILISHOP_EXPORT_DIR"])
-          destination = export / "AfiliShop-v1.4.24-Notificacoes-Preview.apk"
+          destination = export / "AfiliShop-v1.4.24-Home-Banners-Preview.apk"
           shutil.copyfile(apk, destination)
           (export / "SHA256SUMS.txt").write_text(hashlib.sha256(destination.read_bytes()).hexdigest() + "  " + destination.name + "\n")
           (export / "package.txt").write_text(package)

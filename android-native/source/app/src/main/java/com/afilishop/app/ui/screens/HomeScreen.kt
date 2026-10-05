@@ -1,8 +1,6 @@
 package com.afilishop.app.ui.screens
 
-import android.content.Intent
 import android.net.Uri
-import android.view.LayoutInflater
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -46,8 +42,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
@@ -67,14 +61,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -93,22 +84,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.common.PlaybackException
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
-import com.afilishop.app.model.Banner
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
@@ -116,6 +100,7 @@ import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
 import com.afilishop.app.util.openHttpUrl
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -174,6 +159,15 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val startupReady by viewModel.startupReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                viewModel.refreshHomeBanners()?.join()
+                delay(30_000L)
+            }
+        }
+    }
     var searchText by rememberSaveable { mutableStateOf("") }
     val presentation = state.home.presentation
     val logoUrl = presentation.logoUrl
@@ -217,8 +211,8 @@ fun HomeScreen(
             .mapNotNull { it.imageUrl ?: it.images.firstOrNull() }
             .filter(String::isNotBlank).distinct()
     }
-    val homeBanners = remember(state.home.banners) { state.home.banners.filterNot { it.isVideo() } }
-    val heroMedia = homeBanners.firstOrNull()?.let { it.mediaUrl to false }
+    val homeBanners = state.home.banners
+    val heroMedia = homeBanners.firstOrNull()?.let { it.resolvedMediaUrl(BuildConfig.API_BASE_URL) to it.isVideo() }
     var homeLaidOut by remember { mutableStateOf(false) }
     var previewsSettled by remember(previewUrls) { mutableStateOf(previewUrls.isEmpty()) }
     var heroSettled by remember(heroMedia) { mutableStateOf(heroMedia?.first.isNullOrBlank()) }
@@ -930,278 +924,6 @@ private fun PremiumVideosRail(
 }
 
 @Composable
-private fun BannerCarousel(
-    banners: List<Banner>,
-    onProduct: (String) -> Unit,
-    playbackAllowed: Boolean,
-    showMediaFallback: Boolean,
-    onActiveMediaSettled: (Boolean) -> Unit,
-) {
-    val context = LocalContext.current
-    val listState = rememberLazyListState()
-    val carouselScope = rememberCoroutineScope()
-    var soundVideosRemaining by rememberSaveable { mutableIntStateOf(0) }
-    val activeIndex = listState.firstVisibleItemIndex.coerceIn(0, banners.lastIndex.coerceAtLeast(0))
-
-    LaunchedEffect(banners, activeIndex, playbackAllowed) {
-        if (!playbackAllowed || banners.size < 2) return@LaunchedEffect
-        val activeBanner = banners.getOrNull(activeIndex) ?: return@LaunchedEffect
-        if (!activeBanner.isVideo()) {
-            delay(7_000)
-            if (listState.firstVisibleItemIndex != activeIndex) return@LaunchedEffect
-            val next = (activeIndex + 1) % banners.size
-            listState.animateScrollToItem(next)
-        }
-    }
-
-    Column {
-        BoxWithConstraints {
-            val cardWidth = maxWidth
-            LazyRow(
-                state = listState,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                itemsIndexed(banners, key = { _, item -> item.id }) { index, banner ->
-                    Card(
-                        onClick = {
-                            val link = banner.linkUrl.orEmpty()
-                            if (link.contains("/produto/")) {
-                                onProduct(link.substringAfterLast("/"))
-                            } else if (link.isNotBlank()) {
-                                val absolute = if (link.startsWith("/")) siteUrl(link) else link
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(absolute)))
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .width(cardWidth)
-                            .height(176.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        ),
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
-                            val media = banner.mediaUrl
-                            var mediaSucceeded by remember(media) { mutableStateOf<Boolean?>(null) }
-                            if (!media.isNullOrBlank()) {
-                                if (banner.isVideo()) {
-                                    val mutedForThisVideo = soundVideosRemaining <= 0
-                                    BannerVideo(
-                                        url = media,
-                                        isActive = index == listState.firstVisibleItemIndex,
-                                        playbackAllowed = playbackAllowed,
-                                        onMediaSettled = { success ->
-                                            mediaSucceeded = success
-                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(success)
-                                        },
-                                        muted = mutedForThisVideo,
-                                        onToggleMuted = {
-                                            soundVideosRemaining = if (mutedForThisVideo) 2 else 0
-                                        },
-                                        onEnded = {
-                                            if (soundVideosRemaining > 0) {
-                                                soundVideosRemaining -= 1
-                                            }
-                                            if (banners.size > 1 && index == listState.firstVisibleItemIndex) {
-                                                carouselScope.launch {
-                                                    listState.animateScrollToItem((index + 1) % banners.size)
-                                                }
-                                            }
-                                        },
-                                    )
-                                } else {
-                                    AsyncImage(
-                                        model = media,
-                                        contentDescription = banner.title ?: "Banner AfiliShop",
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                        onSuccess = {
-                                            mediaSucceeded = true
-                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(true)
-                                        },
-                                        onError = {
-                                            mediaSucceeded = false
-                                            if (index == listState.firstVisibleItemIndex) onActiveMediaSettled(false)
-                                        },
-                                    )
-                                }
-                            }
-                            if (mediaSucceeded == false ||
-                                (showMediaFallback && mediaSucceeded != true && index == listState.firstVisibleItemIndex)
-                            ) {
-                                Box(
-                                    Modifier.fillMaxSize().background(Color(0xFF242424)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("AfiliShop", color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.Transparent,
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = 0.68f),
-                                            ),
-                                        ),
-                                    ),
-                            )
-                            if (!banner.title.isNullOrBlank() || !banner.subtitle.isNullOrBlank()) {
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(15.dp),
-                                ) {
-                                    if (!banner.title.isNullOrBlank()) {
-                                        Text(
-                                            banner.title,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            style = MaterialTheme.typography.titleLarge,
-                                        )
-                                    }
-                                    if (!banner.subtitle.isNullOrBlank()) {
-                                        Text(
-                                            banner.subtitle,
-                                            color = Color.White.copy(alpha = 0.9f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (banners.size > 1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 7.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                banners.indices.forEach { index ->
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .width(if (index == listState.firstVisibleItemIndex) 22.dp else 6.dp)
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (index == listState.firstVisibleItemIndex) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                },
-                            ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BannerVideo(
-    url: String,
-    isActive: Boolean,
-    playbackAllowed: Boolean,
-    onMediaSettled: (Boolean) -> Unit,
-    muted: Boolean,
-    onToggleMuted: () -> Unit,
-    onEnded: () -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var appInForeground by remember {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-    var wasActive by remember(url) { mutableStateOf(false) }
-    val currentOnEnded by rememberUpdatedState(onEnded)
-    val currentOnMediaSettled by rememberUpdatedState(onMediaSettled)
-    val player = remember(url) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            repeatMode = Player.REPEAT_MODE_OFF
-            volume = if (muted) 0f else 1f
-            playWhenReady = false
-            prepare()
-        }
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> appInForeground = true
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> appInForeground = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(player, isActive, muted, appInForeground, playbackAllowed) {
-        player.volume = if (muted) 0f else 1f
-        if (isActive && playbackAllowed && !wasActive) player.seekTo(0)
-        wasActive = isActive && playbackAllowed
-        player.playWhenReady = isActive && appInForeground && playbackAllowed
-        if (player.playWhenReady) player.play() else player.pause()
-    }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() { currentOnMediaSettled(true) }
-            override fun onPlayerError(error: PlaybackException) { currentOnMediaSettled(false) }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) currentOnEnded()
-            }
-        }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.release()
-        }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(22.dp)),
-    ) {
-        AndroidView(
-            factory = {
-                (LayoutInflater.from(it).inflate(R.layout.view_banner_player, null) as PlayerView).apply {
-                    this.player = player
-                }
-            },
-            update = { it.player = player },
-            modifier = Modifier.fillMaxSize(),
-        )
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .size(36.dp),
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.38f),
-            contentColor = Color.White,
-        ) {
-            IconButton(onClick = onToggleMuted) {
-                Icon(
-                    imageVector = if (muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                    contentDescription = if (muted) "Ativar som do banner" else "Silenciar banner",
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun LoggedOutWelcome(onAccount: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1432,14 +1154,6 @@ private fun SocialVideo.hasHomeEngagement(): Boolean {
             (savesCount?.coerceAtLeast(0) ?: 0) +
             sharesCount.coerceAtLeast(0)
     return isFeatured || viewsCount >= 100 || interactions >= 10
-}
-
-private fun Banner.isVideo(): Boolean {
-    val value = mediaUrl.orEmpty().lowercase(Locale.ROOT)
-    return type.equals("video", ignoreCase = true) ||
-        value.endsWith(".mp4") ||
-        value.endsWith(".webm") ||
-        value.endsWith(".m3u8")
 }
 
 private fun formatCount(value: Int): String = when {

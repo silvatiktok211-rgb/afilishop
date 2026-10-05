@@ -41,7 +41,40 @@ data class Banner(
     val subtitle: String? = null,
     @SerialName("link_url") val linkUrl: String? = null,
     val type: String? = null,
-)
+) {
+    fun isVideo(): Boolean {
+        val mediaType = type.orEmpty().trim().lowercase(java.util.Locale.ROOT)
+        val path = mediaUrl.orEmpty().substringBefore('?').substringBefore('#')
+            .lowercase(java.util.Locale.ROOT)
+        return mediaType == "video" || mediaType.startsWith("video/") ||
+            listOf(".mp4", ".webm", ".m3u8").any(path::endsWith)
+    }
+
+    fun resolvedMediaUrl(siteBaseUrl: String): String? = resolveBannerUrl(mediaUrl, siteBaseUrl)
+    fun resolvedLinkUrl(siteBaseUrl: String): String? = resolveBannerUrl(linkUrl, siteBaseUrl)
+}
+
+private fun resolveBannerUrl(value: String?, siteBaseUrl: String): String? = runCatching {
+    val reference = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val uri = java.net.URI(siteBaseUrl.trimEnd('/') + "/").resolve(reference)
+    uri.takeIf { it.scheme?.lowercase(java.util.Locale.ROOT) in setOf("https", "http") && !it.host.isNullOrBlank() }?.toString()
+}.getOrNull()
+
+/** Only banners from the live bootstrap may replace the persisted Home banners. */
+@Serializable
+data class HomeBannerBootstrap(
+    val banners: List<Banner>? = null,
+    val warnings: List<String> = emptyList(),
+) {
+    fun requireBanners(): List<Banner> {
+        check(warnings.none { it == "banners" || it == "bootstrap" }) {
+            "O site não conseguiu atualizar os banners."
+        }
+        // An explicit empty list means that the administrator removed/disabled all banners.
+        // A missing field or a warning is a failed refresh, never an instruction to clear them.
+        return checkNotNull(banners) { "A resposta do site não contém a lista de banners." }
+    }
+}
 
 @Serializable
 data class Profile(

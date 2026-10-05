@@ -172,6 +172,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     val startupError: StateFlow<String?> = _startupError.asStateFlow()
 
     private var homeRefreshJob: Job? = null
+    private var homeBannerRefreshJob: Job? = null
+    private var homeBannersLoadedSeparately = false
+    private val homeBannerRefreshPolicy = RefreshPolicy(30_000L, SystemClock::elapsedRealtime)
     private var homeRefreshGeneration = 0
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
@@ -214,7 +217,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val cachedHome = runCatching { repository.loadCachedPublicHome(_uiState.value.home) }
                     .getOrElse { if (it is CancellationException) throw it; _uiState.value.home }
                 if (hasUsableStartupHome(cachedHome)) {
-                    _uiState.update { it.copy(home = cachedHome, isLoading = false) }
+                    _uiState.update { current -> current.copy(home = if (homeBannersLoadedSeparately) cachedHome.copy(banners = current.home.banners) else cachedHome, isLoading = false) }
                     onStartupHomePresented(cachedHome)
                 }
                 advanceStartupProgress(35)
@@ -249,8 +252,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
         if (!result.usingOfflineData && result.errorMessage == null) homeRefreshPolicy.markSuccess()
         _uiState.update { current ->
+            val refreshedHome = if (result.bannersAvailable && !homeBannersLoadedSeparately) result.home
+                else result.home.copy(banners = current.home.banners)
             current.copy(
-                home = if (productFilterActive) result.home.copy(products = current.home.products) else result.home,
+                home = if (productFilterActive) refreshedHome.copy(products = current.home.products) else refreshedHome,
                 isLoading = false,
                 usingOfflineData = result.usingOfflineData,
                 error = result.errorMessage,
@@ -398,6 +403,27 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
+    /** Refresh just the Home banners; never clear the catalogue or interrupt a search. */
+    fun refreshHomeBanners(forceRefresh: Boolean = false): Job? {
+        if (homeBannerRefreshJob?.isActive == true) return homeBannerRefreshJob
+        if (!homeBannerRefreshPolicy.shouldRefresh(true, forceRefresh)) return null
+        homeBannerRefreshJob = viewModelScope.launch {
+            try {
+                val result = repository.loadHomeBanners(forceRefresh = true)
+                if (result.failure == null) {
+                    homeBannersLoadedSeparately = true
+                    homeBannerRefreshPolicy.markSuccess()
+                    _uiState.update { current -> current.copy(home = current.home.copy(banners = result.value)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the currently displayed banner when the network/cache is unavailable.
+            }
+        }
+        return homeBannerRefreshJob
+    }
+
     fun refresh(
         showLoading: Boolean = true,
         startupRefresh: Boolean = false,
@@ -405,6 +431,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         manualRefresh: Boolean = false,
         preserveProductFilter: Boolean = false,
     ) {
+        if (forceRefresh) refreshHomeBanners(forceRefresh = true)
         val restoreCatalogue = !preserveProductFilter && productFilterActive
         if (!preserveProductFilter) {
             searchJob?.cancel()
@@ -427,7 +454,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 val cachedHome = runCatching { repository.loadCachedPublicHome(_uiState.value.home) }
                     .getOrElse { if (it is CancellationException) throw it; _uiState.value.home }
                 if (hasUsableStartupHome(cachedHome) && !productFilterActive) {
-                    _uiState.update { it.copy(home = cachedHome, isLoading = false) }
+                    _uiState.update { current -> current.copy(home = if (homeBannersLoadedSeparately) cachedHome.copy(banners = current.home.banners) else cachedHome, isLoading = false) }
                 }
                 val (_, videos) = repository.loadHomeAndVideos(forceRefresh) { result ->
                     if (generation == homeRefreshGeneration) applyHomeRefresh(result, startupRefresh)

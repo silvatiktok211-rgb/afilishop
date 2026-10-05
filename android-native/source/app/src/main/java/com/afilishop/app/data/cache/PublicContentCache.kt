@@ -83,9 +83,8 @@ class PublicContentCache(context: Context) {
         val updatedAt = metadata.updatedAt(PublicCacheKind.BANNERS)
         PublicCachedValue(
             value = value,
-            hasStoredValue = updatedAt > 0L && value.isNotEmpty(),
-            isFresh = updatedAt > 0L && value.isNotEmpty() &&
-                metadata.isFresh(PublicCacheKind.BANNERS),
+            hasStoredValue = updatedAt > 0L,
+            isFresh = updatedAt > 0L && metadata.isFresh(PublicCacheKind.BANNERS),
         )
     }
 
