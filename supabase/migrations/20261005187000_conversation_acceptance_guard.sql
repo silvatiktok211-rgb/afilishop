@@ -83,7 +83,7 @@ begin
 
   return;
 end;
-$;
+$$;
 
 revoke all on function public.accept_conversation(uuid) from public, anon;
 grant execute on function public.accept_conversation(uuid)
