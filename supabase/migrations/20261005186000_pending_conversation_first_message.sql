@@ -27,7 +27,6 @@ with check (
             from public.messages prior
             where prior.conversation_id = c.id
               and prior.sender_id = auth.uid()
-              and prior.deleted_at is null
           )
         )
       )
@@ -73,7 +72,6 @@ begin
          from public.messages m
         where m.conversation_id = c.id
           and m.sender_id = auth.uid()
-          and m.deleted_at is null
      ) then
     return new;
   end if;
