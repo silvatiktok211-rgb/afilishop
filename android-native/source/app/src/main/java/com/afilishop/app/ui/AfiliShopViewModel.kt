@@ -2160,12 +2160,36 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun startLive(title: String) {
         if (!ensureSocialFeatures("iniciar uma live")) return
-        viewModelScope.launch { repository.startLive(title).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Live iniciada no canal ${response.channel}.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+        viewModelScope.launch {
+            repository.startLive(title)
+                .onSuccess { response ->
+                    _uiState.update { state ->
+                        state.copy(activeLive = response, liveMessage = "Live iniciada.")
+                    }
+                }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(liveMessage = "Não foi possível iniciar a live agora.")
+                    }
+                }
+        }
     }
 
     fun joinLive(liveId: String) {
         if (!ensureSocialFeatures("entrar em uma live")) return
-        viewModelScope.launch { repository.joinLive(liveId).onSuccess { response -> _uiState.update { state -> state.copy(activeLive = response, liveMessage = "Entrada autorizada na live.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+        viewModelScope.launch {
+            repository.joinLive(liveId)
+                .onSuccess { response ->
+                    _uiState.update { state ->
+                        state.copy(activeLive = response, liveMessage = "Entrada autorizada na live.")
+                    }
+                }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(liveMessage = "Não foi possível entrar nesta live agora.")
+                    }
+                }
+        }
     }
 
     fun leaveLive(liveId: String) {
@@ -2178,7 +2202,15 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     fun sendLiveGift(liveId: String, giftId: String) {
         if (!ensureSocialFeatures("enviar presentes em lives")) return
-        viewModelScope.launch { repository.sendLiveGift(liveId, giftId, 1).onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }.onFailure { error -> _uiState.update { state -> state.copy(liveMessage = error.message) } } }
+        viewModelScope.launch {
+            repository.sendLiveGift(liveId, giftId, 1)
+                .onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(liveMessage = "Não foi possível enviar o presente agora.")
+                    }
+                }
+        }
     }
 
     fun loadLives() {
@@ -2201,13 +2233,14 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     }
 
     fun activatePlayBilling(sku: String, purchaseToken: String, acknowledge: () -> Unit) {
+        if (!ensureSocialFeatures("ativar recursos de monetização")) return
         viewModelScope.launch {
             _uiState.update { it.copy(billingMessage = "Validando sua compra com segurança…") }
             repository.activatePlayBilling(sku, purchaseToken).onSuccess {
                 _uiState.update { it.copy(billingMessage = "Plano ativado com sucesso.") }
                 loadAccountData(force = true)
                 acknowledge()
-            }.onFailure { error -> _uiState.update { it.copy(billingMessage = error.message ?: "Não foi possível ativar o plano.") } }
+            }.onFailure { _ -> _uiState.update { it.copy(billingMessage = "Não foi possível ativar o plano agora. Tente novamente.") } }
         }
     }
 
@@ -2265,7 +2298,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isCommercialDocumentUploading = false,
-                        commercialAccountMessage = error.message ?: "Não foi possível enviar o documento.",
+                        commercialAccountMessage = "Não foi possível enviar o documento agora. Tente novamente.",
                     )
                 }
             }
@@ -2334,7 +2367,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update {
                     it.copy(
                         isCommercialAccountLoading = false,
-                        commercialAccountMessage = error.message ?: "Não foi possível enviar a solicitação.",
+                        commercialAccountMessage = "Não foi possível enviar a solicitação agora. Tente novamente.",
                     )
                 }
             }
