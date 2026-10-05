@@ -421,11 +421,17 @@ fun VideosScreen(
                         videos = videos.take(keepThrough) + recommendationEngine.rank(videos.drop(keepThrough))
                     }
                 },
-                onPositiveSignal = {
-                    if (creatorUserId == null) recommendationEngine.recordLike(video)
+                onLikeSignal = { confirmedLiked ->
+                    if (creatorUserId == null) {
+                        if (confirmedLiked) recommendationEngine.recordLike(video)
+                        else recommendationEngine.recordUnlike(video)
+                    }
                 },
-                onSaveSignal = {
-                    if (creatorUserId == null) recommendationEngine.recordSave(video)
+                onSaveSignal = { confirmedSaved ->
+                    if (creatorUserId == null) {
+                        if (confirmedSaved) recommendationEngine.recordSave(video)
+                        else recommendationEngine.recordUnsave(video)
+                    }
                 },
                 onShareSignal = {
                     if (creatorUserId == null) recommendationEngine.recordShare(video)
@@ -540,8 +546,8 @@ private fun VideoFeedItem(
     onPlaybackEnded: () -> Unit,
     onEngagedWatch: () -> Unit,
     onWatchQuality: (Float, Boolean, Int, Boolean) -> Unit,
-    onPositiveSignal: () -> Unit,
-    onSaveSignal: () -> Unit,
+    onLikeSignal: (Boolean) -> Unit,
+    onSaveSignal: (Boolean) -> Unit,
     onShareSignal: () -> Unit,
     onProductSignal: () -> Unit,
     onReplaySignal: () -> Unit,
@@ -1008,11 +1014,16 @@ private fun VideoFeedItem(
             onTap = { paused = !paused; showTapFeedback = true },
             onDoubleTap = {
                 if (state.user != null) {
-                    if (!liked && !likePending) {
-                        viewModel.toggleVideoLike(video.id, video)
-                        onPositiveSignal()
+                    if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        viewModel.requestAgeVerification("curtir vídeos")
+                    } else {
+                        if (!liked && !likePending) {
+                            viewModel.toggleVideoLike(video.id, video) { confirmed ->
+                                onLikeSignal(confirmed)
+                            }
+                        }
+                        heartBurstNonce += 1
                     }
-                    heartBurstNonce += 1
                 }
             },
             onLongPress = { showActions = true },
@@ -1330,18 +1341,18 @@ private fun VideoFeedItem(
                         onProfile = onProfile,
                         onLike = {
                             if (state.user != null && !likePending) {
-                                val willLike = !liked
-                                viewModel.toggleVideoLike(video.id, video)
-                                if (willLike) onPositiveSignal()
+                                viewModel.toggleVideoLike(video.id, video) { confirmed ->
+                                    onLikeSignal(confirmed)
+                                }
                             }
                         },
                         onComments = onComments,
                         onShare = ::shareVideo,
                         onSave = {
                             if (state.user != null && !savePending) {
-                                val willSave = !saved
-                                viewModel.toggleVideoSave(video.id, video)
-                                if (willSave) onSaveSignal()
+                                viewModel.toggleVideoSave(video.id, video) { confirmed ->
+                                    onSaveSignal(confirmed)
+                                }
                             }
                         },
                         onSound = onUseSound,
