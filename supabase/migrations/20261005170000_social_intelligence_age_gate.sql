@@ -916,7 +916,7 @@ language sql
 stable
 security definer
 set search_path = public
-as $
+as $$
   select case
     when auth.role()='service_role' then coalesce((
       select status='verified_18_plus'
@@ -930,7 +930,7 @@ as $
     ),false)
     else false
   end;
-$;
+$$;
 revoke all on function public.social_features_allowed(uuid) from public, anon;
 grant execute on function public.social_features_allowed(uuid) to authenticated, service_role;
 
@@ -983,7 +983,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare actor uuid := auth.uid();
 begin
   if auth.role() = 'service_role' then
@@ -1000,10 +1000,10 @@ begin
 
   if tg_op='DELETE' then return old; else return new; end if;
 end;
-$;
+$$;
 revoke all on function public.enforce_verified_adult_write() from public, anon, authenticated;
 
-do $
+do $$
 declare table_name text;
 begin
   foreach table_name in array array[
@@ -1019,7 +1019,7 @@ begin
       table_name
     );
   end loop;
-end $;
+end $$;
 
 
 -- SECURITY DEFINER messaging RPCs bypass table RLS by design, so enforce the
@@ -1029,7 +1029,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   me uuid := auth.uid();
   a uuid;
@@ -1074,7 +1074,7 @@ begin
   returning id into conv_id;
   return conv_id;
 end;
-$;
+$$;
 
 revoke all on function public.start_conversation(uuid) from public, anon;
 grant execute on function public.start_conversation(uuid) to authenticated;
@@ -1084,7 +1084,7 @@ returns void
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   me uuid := auth.uid();
   c public.conversations;
@@ -1111,7 +1111,7 @@ begin
          unread_b=case when c.user_b=me then 0 else unread_b end
    where id=conv_id;
 end;
-$;
+$$;
 
 revoke all on function public.mark_conversation_read(uuid) from public, anon;
 grant execute on function public.mark_conversation_read(uuid) to authenticated;
@@ -1121,7 +1121,7 @@ returns void
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   me uuid := auth.uid();
   c public.conversations;
@@ -1140,7 +1140,7 @@ begin
     update public.conversations set pinned_by_b=pin where id=conv_id;
   end if;
 end;
-$;
+$$;
 
 revoke all on function public.toggle_pin_conversation(uuid,boolean) from public, anon;
 grant execute on function public.toggle_pin_conversation(uuid,boolean) to authenticated;
