@@ -87,7 +87,9 @@ class GooglePlayAgeVerificationProvider(
             .addOnSuccessListener { result ->
                 val unsigned = PlayAgeSignalSubmission(
                     status = "shared",
-                    installId = result.installId(),
+                    // The Play install identifier is not needed for AfiliShop's
+                    // 18+ decision and is deliberately not collected.
+                    installId = null,
                     ageLower = result.ageLower(),
                     ageUpper = result.ageUpper(),
                     ageRangeSource = result.ageRangeSource(),
