@@ -12,29 +12,33 @@ workflows:
           include: true
           source: true
       cancel_previous_builds: true
-    working_directory: android-native/source
     scripts:
       - name: Configurar Android SDK
         script: |
           set -euo pipefail
+          cd android-native/source
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
       - name: Validar backend fixo do AfiliShop
         script: |
           set -euo pipefail
+          cd android-native/source
           grep -q 'https://mdfmqslxlpwjczleyfjn.supabase.co' app/build.gradle
           grep -q 'versionName "1.4.24"' app/build.gradle
       - name: Testes unitários e lint
         script: |
           set -euo pipefail
+          cd android-native/source
           ./gradlew testDebugUnitTest lintDebug --stacktrace
       - name: Gerar APK de teste local
         script: |
           set -euo pipefail
+          cd android-native/source
           ./gradlew assembleDebug --stacktrace
       - name: Gerar APK preview 1.4.24
         script: |
           set -euo pipefail
+          cd android-native/source
           ./gradlew assemblePreview --stacktrace
     artifacts:
       - android-native/source/app/build/outputs/apk/debug/*.apk
