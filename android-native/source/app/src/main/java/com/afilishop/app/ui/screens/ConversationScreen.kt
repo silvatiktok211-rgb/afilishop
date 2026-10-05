@@ -168,6 +168,32 @@ private val ConversationText: Color
 
 private val ChatEmojis = listOf("❤️", "😂", "🔥", "👍", "😮", "😢")
 
+private fun mergeChatMessageFast(
+    existing: List<CommunityMessage>,
+    incoming: CommunityMessage,
+): List<CommunityMessage> {
+    val sameIndex = existing.indexOfFirst { it.id == incoming.id }
+    if (sameIndex >= 0) {
+        if (existing[sameIndex] == incoming) return existing
+        val copy = existing.toMutableList()
+        copy[sameIndex] = incoming
+        val previousTime = copy.getOrNull(sameIndex - 1)?.createdAt.orEmpty()
+        val currentTime = incoming.createdAt.orEmpty()
+        val nextTime = copy.getOrNull(sameIndex + 1)?.createdAt.orEmpty()
+        return if (
+            (sameIndex == 0 || previousTime <= currentTime) &&
+            (sameIndex == copy.lastIndex || currentTime <= nextTime)
+        ) copy else copy.sortedBy { it.createdAt.orEmpty() }
+    }
+
+    val last = existing.lastOrNull()
+    return if (last == null || last.createdAt.orEmpty() <= incoming.createdAt.orEmpty()) {
+        existing + incoming
+    } else {
+        (existing + incoming).sortedBy { it.createdAt.orEmpty() }
+    }
+}
+
 @Composable
 fun ConversationScreen(
     viewModel: AfiliShopViewModel,
@@ -263,9 +289,7 @@ private fun ConversationContent(
                     attachmentType = type,
                     extension = ext,
                 ).onSuccess { sentMessage ->
-                    messages = (messages + sentMessage)
-                        .distinctBy { it.id }
-                        .sortedBy { it.createdAt.orEmpty() }
+                    messages = mergeChatMessageFast(messages, sentMessage)
                 }.onFailure {
                     snackbarHostState.showSnackbar(it.message ?: "Não foi possível enviar o arquivo.")
                 }
@@ -397,15 +421,14 @@ private fun ConversationContent(
                 createdAt = Instant.now().toString(),
             )
             content = ""
-            messages = (messages + optimisticMessage)
-                .distinctBy { it.id }
-                .sortedBy { it.createdAt.orEmpty() }
+            messages = mergeChatMessageFast(messages, optimisticMessage)
             scope.launch {
                 repository.sendMessage(conversationId, text)
                     .onSuccess { sentMessage ->
-                        messages = (messages.filterNot { it.id == localId } + sentMessage)
-                            .distinctBy { it.id }
-                            .sortedBy { it.createdAt.orEmpty() }
+                        messages = mergeChatMessageFast(
+                            messages.filterNot { it.id == localId },
+                            sentMessage,
+                        )
                     }
                     .onFailure {
                         messages = messages.filterNot { message -> message.id == localId }
@@ -488,9 +511,7 @@ private fun ConversationContent(
                             messages
                         }
 
-                        messages = (withoutMatchingOptimistic.filterNot { it.id == incoming.id } + incoming)
-                            .distinctBy { it.id }
-                            .sortedBy { it.createdAt.orEmpty() }
+                        messages = mergeChatMessageFast(withoutMatchingOptimistic, incoming)
 
                         if (incoming.senderId != activeViewerId && incoming.readAt == null) {
                             launch { repository.markRead(conversationId) }
