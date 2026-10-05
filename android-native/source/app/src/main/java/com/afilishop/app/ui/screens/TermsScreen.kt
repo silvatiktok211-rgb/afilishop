@@ -73,14 +73,14 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
                 Term(
                     Icons.Default.Lock,
                     "4. Privacidade de Dados",
-                    "Usamos dados de conta, perfil, publicações, interações e dispositivo para operar e proteger o serviço. Seus dados não são vendidos. Você controla status de atividade, notificações e contas bloqueadas e pode excluir a conta em Conta e segurança.",
+                    "Usamos dados de conta, perfil, publicações, interações e dispositivo para operar e proteger o serviço. Para recursos 18+, podemos usar a data de nascimento declarada e sinais de idade fornecidos pelo Google Play exclusivamente para segurança, conformidade e controle de acesso. Esses sinais não são usados para anúncios, marketing, ranking ou recomendação e armazenamos apenas o mínimo necessário sobre o estado de verificação. Seus dados não são vendidos. Você controla status de atividade, notificações e contas bloqueadas e pode excluir a conta em Conta e segurança.",
                 )
             }
             item {
                 Term(
                     Icons.Default.Gavel,
                     "5. Segurança da Comunidade",
-                    "Use o menu de cada vídeo ou comentário para denunciar conteúdo e bloquear contas. Pessoas bloqueadas deixam de aparecer no seu feed e podem ser desbloqueadas em Configurações e privacidade. Denúncias abusivas também podem ser revisadas.",
+                    "Os recursos sociais, de criador, afiliados e financeiros do AfiliShop são destinados a pessoas com 18 anos ou mais e podem exigir confirmação de idade. Use o menu de cada vídeo ou comentário para denunciar conteúdo e bloquear contas. Mensagens ou conteúdos denunciados podem ter uma cópia protegida preservada pelo período necessário para moderação, segurança e cumprimento de obrigações, com acesso restrito a pessoas autorizadas. Denúncias abusivas também podem ser revisadas.",
                 )
             }
             item {
@@ -92,7 +92,7 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
             }
             item {
                 Text(
-                    "Última atualização: 29 de agosto de 2026",
+                    "Última atualização: 5 de outubro de 2026",
                     modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
