@@ -41,6 +41,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -335,12 +336,18 @@ class CommunityRepository(context: Context) {
         }.getOrElse { emptyMap() }
     }
 
+    private fun parseServerInstant(value: String?): Instant? {
+        if (value.isNullOrBlank()) return null
+        return runCatching { Instant.parse(value) }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+    }
+
     private fun isHiddenForViewer(
         row: CommunityConversationRow,
         state: ConversationUserStateRow?,
     ): Boolean {
-        val hiddenAt = state?.hiddenAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
-        val lastMessageAt = row.lastMessageAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val hiddenAt = parseServerInstant(state?.hiddenAt) ?: return false
+        val lastMessageAt = parseServerInstant(row.lastMessageAt)
         return lastMessageAt == null || !lastMessageAt.isAfter(hiddenAt)
     }
 
