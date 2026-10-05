@@ -20,7 +20,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.awaitAll
 
 @Serializable
 private data class PersonalizedVideoRow(
@@ -197,26 +196,25 @@ class VideoFeedRepository(context: Context) {
         if (!reply.ok || reply.items.isEmpty()) return organic
 
         val existing = organic.associateBy { it.id }
-        val sponsored = coroutineScope {
-            reply.items
-                .take(4)
-                .map { item ->
-                    async {
-                        val base = existing[item.videoId]
-                            ?: runCatching {
-                                fetchVideos(1, videoId = item.videoId).firstOrNull()
-                            }.getOrNull()
-                        base?.copy(
-                            isFeatured = true,
-                            promotionCampaignId = item.campaignId,
-                            promotionObjective = item.objective,
-                        )
-                    }
-                }
-                .awaitAll()
-                .filterNotNull()
-                .distinctBy { it.id }
+        val sponsoredItems = reply.items.take(4)
+        val missingIds = sponsoredItems
+            .map { it.videoId }
+            .filterNot(existing::containsKey)
+            .distinct()
+        val missingById = if (missingIds.isEmpty()) {
+            emptyMap()
+        } else {
+            fetchVideosByIds(missingIds).associateBy(SocialVideo::id)
         }
+        val sponsored = sponsoredItems
+            .mapNotNull { item ->
+                (existing[item.videoId] ?: missingById[item.videoId])?.copy(
+                    isFeatured = true,
+                    promotionCampaignId = item.campaignId,
+                    promotionObjective = item.objective,
+                )
+            }
+            .distinctBy { it.id }
 
         if (sponsored.isEmpty()) return organic
 
