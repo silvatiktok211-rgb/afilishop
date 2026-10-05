@@ -319,13 +319,21 @@ class AfiliShopRepository(context: Context) {
     }
 
     private suspend inline fun <reified T> socialRpc(name: String, payload: JsonObject): T {
-        val active = synchronizeSession()
-        val response = client.post("$supabaseUrl/rest/v1/rpc/$name") {
-            header("apikey", anonKey)
-            active?.accessToken?.let { bearerAuth(it) }
-            header("Content-Type", "application/json")
-            setBody(payload)
-        }
+        // Use the current token immediately. Only a real 401 pays the refresh
+        // cost; social/feed events must not call /auth/v1/user before every RPC.
+        val active = session ?: restoreSession()
+        val response = requestWithSessionRefresh(
+            active?.accessToken?.takeIf(String::isNotBlank),
+            { token ->
+                client.post("$supabaseUrl/rest/v1/rpc/$name") {
+                    header("apikey", anonKey)
+                    token?.takeIf(String::isNotBlank)?.let { bearerAuth(it) }
+                    header("Content-Type", "application/json")
+                    setBody(payload)
+                }
+            },
+            ::refreshAfterUnauthorized,
+        )
         requireBackendSuccess(response, name)
         return response.body()
     }
