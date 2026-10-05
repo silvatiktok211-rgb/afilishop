@@ -163,6 +163,23 @@ select public.record_video_engagement(
   '30000000-0000-0000-0000-000000000001',
   9500,10000,true,1,false
 );
+-- Simulate an automatic loop in the same impression. Raw diagnostic time can
+-- increase, but effective quality time must remain capped by duration/replay.
+select public.record_video_engagement(
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  30000,10000,true,0,false
+);
+select public.assert_true(
+  exists(
+    select 1 from public.video_engagement_sessions
+     where video_id='20000000-0000-0000-0000-000000000001'
+       and impression_id='30000000-0000-0000-0000-000000000001'
+       and watch_time_ms=30000
+       and effective_watch_time_ms=10000
+  ),
+  'raw watch time may exceed duration while effective quality time stays capped'
+);
 reset role;
 
 select public.assert_true(
