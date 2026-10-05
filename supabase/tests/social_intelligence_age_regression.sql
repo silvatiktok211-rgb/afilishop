@@ -44,6 +44,26 @@ select public.assert_true(
   'declared minor must start restricted'
 );
 
+-- SECURITY DEFINER endpoints must fail closed even if the Android UI is bypassed.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+do $
+begin
+  begin
+    perform * from public.vip_get_my_ai_usage();
+    raise exception 'ASSERTION FAILED: unverified user called VIP RPC directly';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.get_creator_vip_analytics(now() - interval '30 days');
+    raise exception 'ASSERTION FAILED: unverified user called creator analytics directly';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$;
+reset role;
+
 -- Direct REST-equivalent writes remain blocked while age is unverified.
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
