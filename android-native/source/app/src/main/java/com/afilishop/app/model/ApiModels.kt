@@ -116,6 +116,7 @@ data class SocialVideo(
     @SerialName("thumbnail_url") val thumbnailUrl: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("description") val caption: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
     @SerialName("is_active") val isActive: Boolean = true,
     @SerialName("is_featured") val isFeatured: Boolean = false,
     @SerialName("product_id") val productId: String? = null,
