@@ -10,6 +10,7 @@ import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.AgeAccessStatus
 import com.afilishop.app.model.AgeAssuranceRow
+import com.afilishop.app.model.PlayAgeSignalSubmission
 import com.afilishop.app.model.Profile
 import com.afilishop.app.model.FavoriteTogglePayload
 import com.afilishop.app.model.PointBalance
@@ -1961,6 +1962,48 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         it.copy(
                             isAgeChecking = false,
                             ageGateMessage = "Não foi possível salvar sua data de nascimento agora.",
+                        )
+                    }
+                    onResult(false)
+                }
+        }
+    }
+
+    fun submitPlayAgeSignal(
+        signal: PlayAgeSignalSubmission,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (_uiState.value.user == null) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAgeChecking = true, ageGateMessage = null) }
+            repository.submitPlayAgeSignal(signal)
+                .onSuccess { response ->
+                    val next = AgeAccessStatus.fromWire(response.status)
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageAccessStatus = next,
+                            ageGateMessage = when (next) {
+                                AgeAccessStatus.VERIFIED_18_PLUS -> "Idade confirmada. Recursos sociais liberados."
+                                AgeAccessStatus.RESTRICTED_UNDER_18 ->
+                                    "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
+                                AgeAccessStatus.VERIFICATION_REQUIRED ->
+                                    "Confirme sua idade pelo Google Play para continuar."
+                                AgeAccessStatus.AGE_UNVERIFIED ->
+                                    response.message ?: "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop."
+                            },
+                        )
+                    }
+                    onResult(response.ok && next == AgeAccessStatus.VERIFIED_18_PLUS)
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageGateMessage = "Não foi possível confirmar sua idade pelo Google Play agora.",
                         )
                     }
                     onResult(false)
