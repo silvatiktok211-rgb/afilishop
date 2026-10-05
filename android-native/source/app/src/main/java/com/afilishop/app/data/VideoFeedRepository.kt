@@ -68,17 +68,24 @@ class VideoFeedRepository(context: Context) {
         creatorUserId: String? = null,
         videoId: String? = null,
         forceRefresh: Boolean = false,
+        offset: Int = 0,
     ): List<SocialVideo> {
         val isGeneralFeed = creatorUserId.isNullOrBlank() && videoId.isNullOrBlank()
 
+        val safeOffset = offset.coerceAtLeast(0)
         val source = if (isGeneralFeed) {
             if (configured) {
-                fetchPersonalizedVideos(limit) ?: publicContentCache.videos(
-                    forceRefresh = forceRefresh,
-                    fallback = emptyList(),
-                ) {
-                    fetchVideos(limit = limit)
-                }.value
+                fetchPersonalizedVideos(limit, safeOffset) ?: if (safeOffset == 0) {
+                    publicContentCache.videos(
+                        forceRefresh = forceRefresh,
+                        fallback = emptyList(),
+                    ) {
+                        fetchVideos(limit = limit)
+                    }.value
+                } else {
+                    // Later pages should never return the cached first page again.
+                    fetchVideos(limit = limit, offset = safeOffset)
+                }
             } else {
                 emptyList()
             }
@@ -87,12 +94,18 @@ class VideoFeedRepository(context: Context) {
                 limit = limit,
                 creatorUserId = creatorUserId,
                 videoId = videoId,
+                offset = safeOffset,
             )
         } else {
             emptyList()
         }
 
-        return blendPromotedVideos(attachCachedProducts(source), limit)
+        val hydrated = attachCachedProducts(source)
+        return if (isGeneralFeed && safeOffset == 0) {
+            blendPromotedVideos(hydrated, limit)
+        } else {
+            hydrated.take(limit.coerceIn(1, 100))
+        }
     }
 
     /**
@@ -100,7 +113,7 @@ class VideoFeedRepository(context: Context) {
      * behavior. Any schema/network problem falls back to the existing public feed
      * so recommendation work can never blank the app.
      */
-    private suspend fun fetchPersonalizedVideos(limit: Int): List<SocialVideo>? {
+    private suspend fun fetchPersonalizedVideos(limit: Int, offset: Int = 0): List<SocialVideo>? {
         val session = sessionStore.read() ?: return null
         if (session.accessToken.isBlank()) return null
 
@@ -109,7 +122,7 @@ class VideoFeedRepository(context: Context) {
                 header("apikey", anonKey)
                 bearerAuth(session.accessToken)
                 url.parameters.append("_limit", limit.coerceIn(1, 100).toString())
-                url.parameters.append("_offset", "0")
+                url.parameters.append("_offset", offset.coerceAtLeast(0).toString())
             }
             if (response.status.value !in 200..299) return@runCatching emptyList()
             response.body<List<PersonalizedVideoRow>>().map { it.videoId }.distinct()
@@ -144,6 +157,7 @@ class VideoFeedRepository(context: Context) {
         limit: Int,
         creatorUserId: String? = null,
         videoId: String? = null,
+        offset: Int = 0,
     ): List<SocialVideo> = runCatching {
         suspend fun request(select: String): List<SocialVideo>? {
             val response = client.get("$supabaseUrl/rest/v1/social_videos") {
@@ -157,6 +171,7 @@ class VideoFeedRepository(context: Context) {
                 }
                 url.parameters.append("order", "created_at.desc")
                 url.parameters.append("limit", limit.coerceIn(1, 100).toString())
+                if (offset > 0) url.parameters.append("offset", offset.coerceAtLeast(0).toString())
             }
             if (response.status.value !in 200..299) return null
             return response.body<List<SocialVideo>>()
