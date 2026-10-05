@@ -615,7 +615,19 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
                 loadAccountData(force = true)
                 onSuccess()
-            }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authMessage = when {
+                            error.message?.contains("credential", ignoreCase = true) == true ||
+                                error.message?.contains("password", ignoreCase = true) == true ->
+                                "E-mail ou senha incorretos."
+                            else -> backendFailureMessage(error, "login")
+                        },
+                    )
+                }
+            }
         }
     }
 
