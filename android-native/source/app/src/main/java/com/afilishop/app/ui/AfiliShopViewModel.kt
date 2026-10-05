@@ -653,7 +653,19 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         )
                     }
                 }
-            }.onFailure { error -> _uiState.update { it.copy(isLoading = false, authMessage = error.message) } }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authMessage = when {
+                            error.message?.contains("already", ignoreCase = true) == true ||
+                                error.message?.contains("registered", ignoreCase = true) == true ->
+                                "Já existe uma conta com este e-mail."
+                            else -> backendFailureMessage(error, "cadastro")
+                        },
+                    )
+                }
+            }
         }
     }
 
