@@ -22,12 +22,6 @@ with check (
         or (
           c.status = 'pending'
           and c.requested_by = auth.uid()
-          and not exists (
-            select 1
-            from public.messages prior
-            where prior.conversation_id = c.id
-              and prior.sender_id = auth.uid()
-          )
         )
       )
   )
