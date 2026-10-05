@@ -110,7 +110,7 @@ class VideoFeedRepository(context: Context) {
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
         val videos = request(
-            "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
+            "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
         ) ?: request(
             "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at",
         ).orEmpty()
