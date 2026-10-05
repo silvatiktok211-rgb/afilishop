@@ -1,0 +1,169 @@
+\set ON_ERROR_STOP on
+
+-- Isolated regression checks for AfiliShop 1.4.24 social intelligence + 18+ gate.
+-- Requires native_social_fixture.sql plus the 20261005 migrations.
+
+insert into auth.users(id, raw_user_meta_data) values
+  ('10000000-0000-0000-0000-000000000001', '{"birth_date":"1995-05-20"}'::jsonb),
+  ('10000000-0000-0000-0000-000000000002', '{"birth_date":"2012-05-20"}'::jsonb),
+  ('10000000-0000-0000-0000-000000000003', '{"birth_date":"1990-01-01"}'::jsonb);
+
+insert into public.profiles(id,display_name) values
+  ('10000000-0000-0000-0000-000000000001','Viewer adult'),
+  ('10000000-0000-0000-0000-000000000002','Viewer minor'),
+  ('10000000-0000-0000-0000-000000000003','Creator adult');
+
+insert into public.social_videos(
+  id,user_id,description,product_title,is_active,created_at
+) values
+  (
+    '20000000-0000-0000-0000-000000000001',
+    '10000000-0000-0000-0000-000000000003',
+    'Review #tecnologia de celular',
+    'Celular teste',
+    true,
+    now()
+  ),
+  (
+    '20000000-0000-0000-0000-000000000002',
+    '10000000-0000-0000-0000-000000000003',
+    'Receita #cozinha',
+    null,
+    true,
+    now() - interval '1 hour'
+  );
+
+select public.assert_true(
+  (select status='age_unverified' from public.account_age_assurance
+    where user_id='10000000-0000-0000-0000-000000000001'),
+  'adult declaration alone must not grant social access'
+);
+select public.assert_true(
+  (select status='restricted_under_18' from public.account_age_assurance
+    where user_id='10000000-0000-0000-0000-000000000002'),
+  'declared minor must start restricted'
+);
+
+-- Direct REST-equivalent writes remain blocked while age is unverified.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+do $$
+begin
+  begin
+    insert into public.video_likes(video_id,user_id)
+    values(
+      '20000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000001'
+    );
+    raise exception 'ASSERTION FAILED: unverified user inserted a like';
+  exception
+    when insufficient_privilege then null;
+  end;
+end;
+$$;
+reset role;
+
+-- A trusted server path can apply a Play result; declared DOB stays the stricter signal.
+select set_config('request.jwt.claim.role','service_role',false);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'shared',18,null,'test',null
+  )='verified_18_plus',
+  '18+ shared Play signal should verify compatible adult'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000003',
+    'shared',18,null,'test',null
+  )='verified_18_plus',
+  'creator should be verified for creator analytics'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000002',
+    'shared',18,null,'test',null
+  )='restricted_under_18',
+  'declared minor must remain restricted even if a conflicting adult signal is submitted'
+);
+
+-- Verified adult can use the social write path and duplicate membership is impossible.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+insert into public.video_likes(video_id,user_id)
+values(
+  '20000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001'
+);
+insert into public.video_likes(video_id,user_id)
+values(
+  '20000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001'
+)
+on conflict do nothing;
+
+select public.record_video_engagement(
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  9000,10000,true,1,false
+);
+-- Retry the exact same impression: it must update one row, never double-apply affinity.
+select public.record_video_engagement(
+  '20000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  9500,10000,true,1,false
+);
+reset role;
+
+select public.assert_true(
+  (select count(*)=1 from public.video_likes
+    where video_id='20000000-0000-0000-0000-000000000001'
+      and user_id='10000000-0000-0000-0000-000000000001'),
+  'one active like per user/video'
+);
+select public.assert_true(
+  (select count(*)=1 from public.video_engagement_sessions
+    where video_id='20000000-0000-0000-0000-000000000001'
+      and impression_id='30000000-0000-0000-0000-000000000001'),
+  'engagement retry must stay idempotent'
+);
+select public.assert_true(
+  exists(
+    select 1 from public.user_interest_affinity
+     where user_id='10000000-0000-0000-0000-000000000001'
+       and entity_type in ('creator','hashtag','keyword')
+       and signal_count > 0
+  ),
+  'watch/like behavior should build dynamic observable-entity affinity'
+);
+
+-- The personalized feed should return active content without fixed topic scores.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  exists(
+    select 1 from public.get_personalized_video_feed(20,0)
+     where video_id='20000000-0000-0000-0000-000000000001'
+  ),
+  'personalized feed should include eligible active content'
+);
+reset role;
+
+-- Creator quality analytics can only expose the current creator's own videos.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  exists(
+    select 1
+      from public.get_creator_video_quality_analytics()
+     where video_id='20000000-0000-0000-0000-000000000001'
+       and sessions=1
+       and completions=1
+  ),
+  'creator analytics should aggregate watch quality from durable sessions'
+);
+reset role;
