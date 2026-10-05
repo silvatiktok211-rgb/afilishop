@@ -437,6 +437,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "vip"
                             navController.navigate("login") { launchSingleTop = true }
                         }
+                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                        LaunchedEffect("vip-age-required", state.ageAccessStatus) {
+                            viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
+                        }
                     } else {
                         VipScreen(
                             viewModel = viewModel,
@@ -446,18 +450,29 @@ fun AfiliShopApp(
                     }
                 }
                 composable("vip-assistant") {
-                    if (!hasVipFeatureAccess) {
-                        LaunchedEffect("vip-assistant-access") {
-                            if (state.user == null) pendingPrivateRoute = "vip-assistant"
-                            navController.navigate(if (state.user == null) "login" else "vip") {
-                                launchSingleTop = true
+                    when {
+                        state.user == null -> {
+                            LaunchedEffect("vip-assistant-login-required") {
+                                pendingPrivateRoute = "vip-assistant"
+                                navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                    } else {
-                        VipAssistantScreen(
-                            padding = padding,
-                            onBack = { navController.popBackStack() },
-                        )
+                        !state.ageAccessStatus.socialFeaturesAllowed -> {
+                            LaunchedEffect("vip-assistant-age-required", state.ageAccessStatus) {
+                                viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
+                            }
+                        }
+                        !hasVipFeatureAccess -> {
+                            LaunchedEffect("vip-assistant-access") {
+                                navController.navigate("vip") { launchSingleTop = true }
+                            }
+                        }
+                        else -> {
+                            VipAssistantScreen(
+                                padding = padding,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
                     }
                 }
                 composable("account") {
