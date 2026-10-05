@@ -121,7 +121,9 @@ class VideoRecommendationEngine(
         val lastCreator = preferences.getString(lastCreatorKey(), null)
 
         val scored = videos.mapIndexed { index, video ->
-            val affinity = affinityFor(video)
+            val videoEntities = entities(video)
+            val affinity = affinityFor(videoEntities)
+            val contentKey = primaryContentKey(video, videoEntities)
             val quality = engagementQuality(video)
             val freshness = freshness(video.createdAt)
             val seenPenalty = repetitionPenalty(video.id)
@@ -140,6 +142,8 @@ class VideoRecommendationEngine(
             RankedVideo(
                 originalIndex = index,
                 video = video,
+                creatorId = video.userId?.takeIf { it.isNotBlank() },
+                contentKey = contentKey,
                 score = affinity * SignalConfig.AFFINITY_RANK +
                     quality +
                     freshness +
@@ -158,8 +162,8 @@ class VideoRecommendationEngine(
         return diversify(scored).map(RankedVideo::video)
     }
 
-    private fun affinityFor(video: SocialVideo): Float {
-        val evidence = entities(video)
+    private fun affinityFor(videoEntities: Set<String>): Float {
+        val evidence = videoEntities
             .map(::entityEvidence)
             .filter { it != 0f }
             .sortedByDescending { abs(it) }
@@ -317,13 +321,11 @@ class VideoRecommendationEngine(
 
         while (remaining.isNotEmpty()) {
             val bestDiverse = remaining.indexOfFirst { candidate ->
-                val creator = candidate.video.userId
-                val contentKey = primaryContentKey(candidate.video)
-                (creator.isNullOrBlank() || creator != previousCreator) &&
-                    (contentKey == null || contentKey != previousContentKey)
+                (candidate.creatorId == null || candidate.creatorId != previousCreator) &&
+                    (candidate.contentKey == null || candidate.contentKey != previousContentKey)
             }
             val creatorDiverse = remaining.indexOfFirst {
-                it.video.userId.isNullOrBlank() || it.video.userId != previousCreator
+                it.creatorId == null || it.creatorId != previousCreator
             }
             val index = when {
                 bestDiverse >= 0 -> bestDiverse
@@ -332,17 +334,17 @@ class VideoRecommendationEngine(
             }
             val chosen = remaining.removeAt(index)
             result += chosen
-            previousCreator = chosen.video.userId?.takeIf { it.isNotBlank() }
-            previousContentKey = primaryContentKey(chosen.video)
+            previousCreator = chosen.creatorId
+            previousContentKey = chosen.contentKey
         }
         return result
     }
 
-    private fun primaryContentKey(video: SocialVideo): String? =
+    private fun primaryContentKey(video: SocialVideo, videoEntities: Set<String>): String? =
         video.categoryId?.takeIf { it.isNotBlank() }?.let { "category:$it" }
             ?: video.product?.categoryId?.takeIf { it.isNotBlank() }?.let { "category:$it" }
-            ?: entities(video).firstOrNull { it.startsWith("hashtag:") }
-            ?: entities(video).firstOrNull { it.startsWith("keyword:") }
+            ?: videoEntities.firstOrNull { it.startsWith("hashtag:") }
+            ?: videoEntities.firstOrNull { it.startsWith("keyword:") }
 
     private fun stableExploration(videoId: String): Float {
         val bucket = (("$viewerKey:$videoId").hashCode().toLong() and 0x7fffffffL) % 1000L
@@ -367,6 +369,8 @@ class VideoRecommendationEngine(
     private data class RankedVideo(
         val originalIndex: Int,
         val video: SocialVideo,
+        val creatorId: String?,
+        val contentKey: String?,
         val score: Float,
     )
 
