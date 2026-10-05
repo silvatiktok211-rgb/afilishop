@@ -2200,13 +2200,24 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun publishVideo(description: String, product: Product? = null) {
+    fun publishVideo(description: String, product: Product? = null, categoryId: String? = null) {
         val userId = _uiState.value.user?.id ?: return
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
         viewModelScope.launch {
-            val request = SocialVideoInsert(userId, videoUrl, description.ifBlank { null }, product?.id, product?.affiliateUrl, product?.title, product?.price, product?.imageUrl, thumbnailUrl)
+            val request = SocialVideoInsert(
+                userId = userId,
+                videoUrl = videoUrl,
+                description = description.ifBlank { null },
+                categoryId = categoryId?.takeIf { it.isNotBlank() },
+                productId = product?.id,
+                productExternalUrl = product?.affiliateUrl,
+                productTitle = product?.title,
+                productPrice = product?.price,
+                productImage = product?.imageUrl,
+                thumbnailUrl = thumbnailUrl,
+            )
             val ok = if (photoAlbum == null) repository.publishVideo(request) else {
                 attemptedPhotoPublications += photoAlbum.storageDirectory
                 repository.publishPhotoAlbum(request)
