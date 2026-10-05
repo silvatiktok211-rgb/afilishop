@@ -1013,5 +1013,129 @@ begin
   end loop;
 end $;
 
+
+-- SECURITY DEFINER messaging RPCs bypass table RLS by design, so enforce the
+-- same 18+ rule inside the functions themselves.
+create or replace function public.start_conversation(target_user_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  me uuid := auth.uid();
+  a uuid;
+  b uuid;
+  conv_id uuid;
+  mutual boolean;
+begin
+  if me is null then
+    raise exception 'Not authenticated' using errcode='42501';
+  end if;
+  if not public.social_features_allowed(me) then
+    raise exception 'Age verification required' using errcode='42501';
+  end if;
+  if target_user_id = me then
+    raise exception 'Cannot message yourself';
+  end if;
+  if public.is_blocked_between(me, target_user_id) then
+    raise exception 'Conversa indisponível';
+  end if;
+
+  if me < target_user_id then a := me; b := target_user_id;
+  else a := target_user_id; b := me;
+  end if;
+
+  select id into conv_id
+    from public.conversations
+   where user_a=a and user_b=b;
+  if conv_id is not null then return conv_id; end if;
+
+  mutual :=
+    exists (
+      select 1 from public.user_follows
+       where follower_id=me and following_id=target_user_id
+    )
+    and exists (
+      select 1 from public.user_follows
+       where follower_id=target_user_id and following_id=me
+    );
+
+  insert into public.conversations(user_a,user_b,status,requested_by)
+  values(a,b,case when mutual then 'accepted' else 'pending' end,me)
+  returning id into conv_id;
+  return conv_id;
+end;
+$;
+
+revoke all on function public.start_conversation(uuid) from public, anon;
+grant execute on function public.start_conversation(uuid) to authenticated;
+
+create or replace function public.mark_conversation_read(conv_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  me uuid := auth.uid();
+  c public.conversations;
+begin
+  if me is null then
+    raise exception 'Not authenticated' using errcode='42501';
+  end if;
+  if not public.social_features_allowed(me) then
+    raise exception 'Age verification required' using errcode='42501';
+  end if;
+
+  select * into c from public.conversations where id=conv_id;
+  if c.id is null then return; end if;
+  if c.user_a<>me and c.user_b<>me then return; end if;
+
+  update public.messages
+     set read_at=now()
+   where conversation_id=conv_id
+     and sender_id<>me
+     and read_at is null;
+
+  update public.conversations
+     set unread_a=case when c.user_a=me then 0 else unread_a end,
+         unread_b=case when c.user_b=me then 0 else unread_b end
+   where id=conv_id;
+end;
+$;
+
+revoke all on function public.mark_conversation_read(uuid) from public, anon;
+grant execute on function public.mark_conversation_read(uuid) to authenticated;
+
+create or replace function public.toggle_pin_conversation(conv_id uuid, pin boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  me uuid := auth.uid();
+  c public.conversations;
+begin
+  if me is null then
+    raise exception 'Not authenticated' using errcode='42501';
+  end if;
+  if not public.social_features_allowed(me) then
+    raise exception 'Age verification required' using errcode='42501';
+  end if;
+
+  select * into c from public.conversations where id=conv_id;
+  if c.user_a=me then
+    update public.conversations set pinned_by_a=pin where id=conv_id;
+  elsif c.user_b=me then
+    update public.conversations set pinned_by_b=pin where id=conv_id;
+  end if;
+end;
+$;
+
+revoke all on function public.toggle_pin_conversation(uuid,boolean) from public, anon;
+grant execute on function public.toggle_pin_conversation(uuid,boolean) to authenticated;
+
 notify pgrst,'reload schema';
 commit;
