@@ -92,9 +92,10 @@ class VideoRecommendationEngine(
     }
 
     fun recordSearch(query: String) {
-        extractWords(query, max = 8).forEach { word ->
-            addEntityEvidence("keyword:$word", SignalConfig.SEARCH)
-        }
+        addEntityEvidenceBatch(
+            extractWords(query, max = 8).map { word -> "keyword:$word" },
+            SignalConfig.SEARCH,
+        )
     }
 
     fun rank(videos: List<SocialVideo>): List<SocialVideo> {
@@ -170,21 +171,30 @@ class VideoRecommendationEngine(
     }
 
     private fun addEvidence(video: SocialVideo, strength: Float) {
-        if (strength == 0f) return
-        entities(video).forEach { entity -> addEntityEvidence(entity, strength) }
+        addEntityEvidenceBatch(entities(video), strength)
     }
 
     private fun addEntityEvidence(entity: String, strength: Float) {
+        addEntityEvidenceBatch(listOf(entity), strength)
+    }
+
+    private fun addEntityEvidenceBatch(entities: Iterable<String>, strength: Float) {
+        if (strength == 0f) return
         val now = System.currentTimeMillis()
-        val oldPositive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
-        val oldNegative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
-        val nextPositive = (oldPositive + strength.coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
-        val nextNegative = (oldNegative + (-strength).coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
-        preferences.edit()
-            .putFloat(positiveKey(entity), nextPositive)
-            .putFloat(negativeKey(entity), nextNegative)
-            .putLong(updatedKey(entity), now)
-            .apply()
+        val editor = preferences.edit()
+        var changed = false
+        entities.forEach { entity ->
+            val oldPositive = decayedStoredValue(positiveKey(entity), updatedKey(entity), now)
+            val oldNegative = decayedStoredValue(negativeKey(entity), updatedKey(entity), now)
+            val nextPositive = (oldPositive + strength.coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+            val nextNegative = (oldNegative + (-strength).coerceAtLeast(0f)).coerceAtMost(MAX_EVIDENCE)
+            editor
+                .putFloat(positiveKey(entity), nextPositive)
+                .putFloat(negativeKey(entity), nextNegative)
+                .putLong(updatedKey(entity), now)
+            changed = true
+        }
+        if (changed) editor.apply()
     }
 
     private fun entityEvidence(entity: String): Float {
