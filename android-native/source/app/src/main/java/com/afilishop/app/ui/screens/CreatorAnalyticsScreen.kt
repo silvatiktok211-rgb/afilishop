@@ -124,6 +124,7 @@ fun CreatorAnalyticsScreen(
             if (!hasCreatorSnapshot) viewModel.loadSocialProfile(currentUserId)
             viewModel.loadCreatorQualityAnalytics()
             viewModel.loadCreatorBusinessAnalytics()
+            viewModel.loadCreatorAudienceAnalytics()
         }
         entered = true
     }
@@ -217,6 +218,7 @@ fun CreatorAnalyticsScreen(
                         AudienceCard(
                             followers = profile?.followersCount ?: 0,
                             following = profile?.followingCount ?: 0,
+                            analytics = state.creatorAudienceAnalytics,
                         )
                     }
                 }
@@ -468,36 +470,51 @@ private fun AnalyticsHero(
 }
 
 @Composable
-private fun AudienceCard(followers: Int, following: Int) {
+private fun AudienceCard(
+    followers: Int,
+    following: Int,
+    analytics: com.afilishop.app.model.CreatorAudienceAnalytics?,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(17.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                Icons.Default.Groups,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp),
-            )
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Público", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Tamanho atual da sua comunidade",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Groups,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp),
                 )
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text("Público", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Comunidade atual e crescimento real dos últimos 30 dias",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("${compactCount(followers.toLong())} seguidores", fontWeight = FontWeight.Bold)
-                Text(
-                    "${compactCount(following.toLong())} seguindo",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                HeroMetric("Seguidores", compactCount(followers.toLong()))
+                HeroMetric("Seguindo", compactCount(following.toLong()))
+                HeroMetric("Novos", compactCount(analytics?.followersGained ?: 0))
+            }
+            if (analytics != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    HeroMetric("Visitas perfil", compactCount(analytics.profileVisits))
+                    HeroMetric("Visitantes", compactCount(analytics.uniqueProfileVisitors))
+                }
             }
         }
     }
