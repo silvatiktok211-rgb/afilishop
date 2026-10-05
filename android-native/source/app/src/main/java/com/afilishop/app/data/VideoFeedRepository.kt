@@ -15,13 +15,23 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+@Serializable
+private data class PersonalizedVideoRow(
+    @SerialName("video_id") val videoId: String,
+    val relevance: Double = 0.0,
+)
+
 class VideoFeedRepository(context: Context) {
-    private val publicContentCache = PublicContentCache(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val publicContentCache = PublicContentCache(appContext)
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
-    private val promotionRepository = VideoPromotionRepository(context.applicationContext)
+    private val promotionRepository = VideoPromotionRepository(appContext)
+    private val sessionStore = SessionStore(appContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(OkHttp) {
@@ -60,7 +70,7 @@ class VideoFeedRepository(context: Context) {
 
         val source = if (isGeneralFeed) {
             if (configured) {
-                publicContentCache.videos(
+                fetchPersonalizedVideos(limit) ?: publicContentCache.videos(
                     forceRefresh = forceRefresh,
                     fallback = emptyList(),
                 ) {
@@ -81,6 +91,51 @@ class VideoFeedRepository(context: Context) {
 
         return blendPromotedVideos(attachCachedProducts(source), limit)
     }
+
+    /**
+     * Authenticated feed asks the backend for candidate order built from durable
+     * behavior. Any schema/network problem falls back to the existing public feed
+     * so recommendation work can never blank the app.
+     */
+    private suspend fun fetchPersonalizedVideos(limit: Int): List<SocialVideo>? {
+        val session = sessionStore.read() ?: return null
+        if (session.accessToken.isBlank()) return null
+
+        val ids = runCatching {
+            val response = client.get("$supabaseUrl/rest/v1/rpc/get_personalized_video_feed") {
+                header("apikey", anonKey)
+                bearerAuth(session.accessToken)
+                url.parameters.append("_limit", limit.coerceIn(1, 100).toString())
+                url.parameters.append("_offset", "0")
+            }
+            if (response.status.value !in 200..299) return@runCatching emptyList()
+            response.body<List<PersonalizedVideoRow>>().map { it.videoId }.distinct()
+        }.getOrNull() ?: return null
+
+        if (ids.isEmpty()) return null
+        val fetched = fetchVideosByIds(ids)
+        if (fetched.isEmpty()) return null
+        val byId = fetched.associateBy(SocialVideo::id)
+        return ids.mapNotNull(byId::get)
+    }
+
+    private suspend fun fetchVideosByIds(ids: List<String>): List<SocialVideo> = runCatching {
+        if (ids.isEmpty()) return@runCatching emptyList()
+        suspend fun request(select: String): List<SocialVideo>? {
+            val response = client.get("$supabaseUrl/rest/v1/social_videos") {
+                header("apikey", anonKey)
+                bearerAuth(anonKey)
+                url.parameters.append("select", select)
+                url.parameters.append("is_active", "eq.true")
+                url.parameters.append("id", "in.(${ids.joinToString(",")})")
+                url.parameters.append("limit", ids.size.coerceIn(1,100).toString())
+            }
+            if (response.status.value !in 200..299) return null
+            return response.body()
+        }
+        val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
+        attachProducts(attachProfiles(videos))
+    }.getOrElse { emptyList() }
 
     private suspend fun fetchVideos(
         limit: Int,
@@ -109,11 +164,7 @@ class VideoFeedRepository(context: Context) {
         // repete com o conjunto de colunas que existe desde a criação do feed.
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
-        val videos = request(
-            "id,video_url,thumbnail_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at",
-        ) ?: request(
-            "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at",
-        ).orEmpty()
+        val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
 
         attachProducts(attachProfiles(videos))
     }.getOrElse { emptyList() }
@@ -206,7 +257,7 @@ class VideoFeedRepository(context: Context) {
                 bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
-                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url",
+                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url,category_id",
                 )
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }
@@ -216,6 +267,13 @@ class VideoFeedRepository(context: Context) {
         if (products.isEmpty()) return videos
         val byId = products.associateBy(Product::id)
         return videos.map { video -> video.copy(product = video.productId?.let(byId::get)) }
+    }
+
+    private companion object {
+        const val FULL_VIDEO_SELECT =
+            "id,video_url,thumbnail_url,cover_url,description,category_id,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,sound_id,sound_title,sound_owner_name,sound_uses_count,sound_source_video_url,shares_count,views_count,user_id,likes_count,comments_count,saves_count,created_at"
+        const val LEGACY_VIDEO_SELECT =
+            "id,video_url,thumbnail_url,description,is_active,is_featured,product_id,product_external_url,product_title,product_price,product_image,views_count,user_id,likes_count,comments_count,created_at"
     }
 
     fun close() {
