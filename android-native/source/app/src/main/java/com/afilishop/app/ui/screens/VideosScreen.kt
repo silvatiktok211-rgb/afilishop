@@ -162,6 +162,8 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 @Composable
@@ -270,7 +272,11 @@ fun VideosScreen(
             else requestedVideoUnavailable = true
         }
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
-            videos = if (creatorUserId == null) recommendationEngine.rank(refreshedVideos) else refreshedVideos
+            videos = if (creatorUserId == null) {
+                withContext(Dispatchers.Default) { recommendationEngine.rank(refreshedVideos) }
+            } else {
+                refreshedVideos
+            }
         }
         loading = false
     }
