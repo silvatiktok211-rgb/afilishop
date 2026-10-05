@@ -28,6 +28,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 CREATE TABLE public.products(id uuid PRIMARY KEY, title text, category_id uuid, created_by uuid, created_at timestamptz DEFAULT now());
 CREATE TABLE public.ml_products(id uuid PRIMARY KEY, title text, user_id uuid, availability boolean DEFAULT true);
+CREATE TABLE public.vip_pending_publications(
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  ml_product_id text,
+  title text,
+  price numeric,
+  thumbnail text,
+  permalink text
+);
+CREATE TABLE public.vip_ai_search_usage(
+  user_id uuid NOT NULL,
+  day date NOT NULL,
+  count integer NOT NULL DEFAULT 0,
+  PRIMARY KEY(user_id,day)
+);
 CREATE TABLE public.social_videos(
   id uuid PRIMARY KEY,
   user_id uuid,
