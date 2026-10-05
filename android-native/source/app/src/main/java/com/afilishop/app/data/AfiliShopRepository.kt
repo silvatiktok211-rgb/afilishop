@@ -22,6 +22,7 @@ import com.afilishop.app.model.PlayAgeSignalSubmission
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
 import com.afilishop.app.model.Conversation
+import com.afilishop.app.model.CreatorVideoQualityAnalytics
 import com.afilishop.app.model.LiveActionRequest
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
@@ -1489,6 +1490,16 @@ class AfiliShopRepository(context: Context) {
                 JsonObject(mapOf("_query" to JsonPrimitive(query.take(240)))),
             )
         }.getOrDefault(false)
+    }
+
+    suspend fun loadCreatorVideoQualityAnalytics(): List<CreatorVideoQualityAnalytics> {
+        if (session?.user?.id == null) return emptyList()
+        return runCatching {
+            socialRpc<List<CreatorVideoQualityAnalytics>>(
+                "get_creator_video_quality_analytics",
+                JsonObject(emptyMap()),
+            )
+        }.getOrElse { emptyList() }
     }
 
     suspend fun loadAgeAssurance(userId: String): AgeAssuranceRow? {
