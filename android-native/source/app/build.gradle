@@ -256,6 +256,7 @@ dependencies {
     implementation "androidx.room:room-ktx:$roomVersion"
     kapt "androidx.room:room-compiler:$roomVersion"
     implementation "androidx.work:work-runtime-ktx:2.10.1"
+    implementation "com.google.android.play:age-signals:0.0.4"
 
     // Câmera nativa da tela Publicar: preview em tela cheia, troca de câmera
     // e gravação sem abrir o aplicativo de câmera externo.
