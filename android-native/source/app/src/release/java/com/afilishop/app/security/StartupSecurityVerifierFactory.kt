@@ -64,6 +64,13 @@ private class PlayIntegrityStartupSecurityVerifier(
     @Volatile
     private var tokenProvider: StandardIntegrityManager.StandardIntegrityTokenProvider? = null
 
+    @Volatile
+    private var prepareTask: Task<StandardIntegrityManager.StandardIntegrityTokenProvider>? = null
+
+    override fun warmUp() {
+        startPrepareTask()
+    }
+
     override suspend fun verify(): StartupSecurityResult {
         return try {
             val requestHash = freshRequestHash()
@@ -128,12 +135,31 @@ private class PlayIntegrityStartupSecurityVerifier(
         }
     }
 
-    private suspend fun prepareProvider(): StandardIntegrityManager.StandardIntegrityTokenProvider =
-        integrityManager.prepareIntegrityToken(
+    private fun startPrepareTask(): Task<StandardIntegrityManager.StandardIntegrityTokenProvider> {
+        tokenProvider?.let { provider ->
+            return com.google.android.gms.tasks.Tasks.forResult(provider)
+        }
+        prepareTask?.let { return it }
+
+        val task = integrityManager.prepareIntegrityToken(
             StandardIntegrityManager.PrepareIntegrityTokenRequest.builder()
                 .setCloudProjectNumber(BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER)
                 .build(),
-        ).awaitTask()
+        )
+        prepareTask = task
+        task.addOnSuccessListener { provider ->
+            tokenProvider = provider
+        }
+        task.addOnCompleteListener {
+            prepareTask = null
+        }
+        return task
+    }
+
+    private suspend fun prepareProvider(): StandardIntegrityManager.StandardIntegrityTokenProvider {
+        tokenProvider?.let { return it }
+        return startPrepareTask().awaitTask()
+    }
 
     private fun freshRequestHash(): String {
         val nonce = ByteArray(32).also(SecureRandom()::nextBytes)
