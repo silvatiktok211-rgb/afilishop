@@ -277,6 +277,7 @@ reset role;
 
 -- User deletion scrubs participant-visible chat data while keeping a private
 -- moderation archive inaccessible to normal authenticated clients.
+select set_config('request.jwt.claim.role','service_role',false);
 insert into public.conversations(
   id,user_a,user_b,status,requested_by,last_message_preview,last_message_at,last_message_sender
 ) values(
@@ -298,6 +299,8 @@ insert into public.messages(
   'conteúdo moderável original',
   now()
 );
+select set_config('request.jwt.claim.role','',false);
+select set_config('request.jwt.claim.sub','',false);
 
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
