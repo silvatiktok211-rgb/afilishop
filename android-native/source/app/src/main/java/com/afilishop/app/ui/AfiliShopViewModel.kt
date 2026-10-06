@@ -2025,9 +2025,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
             AgeAccessStatus.RESTRICTED_UNDER_18 ->
                 "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
             AgeAccessStatus.VERIFICATION_REQUIRED ->
-                "Confirme sua idade pelo Google Play para $action."
+                "Conclua a confirmação de idade da sua conta no Google Play para $action."
             AgeAccessStatus.AGE_UNVERIFIED ->
-                "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop."
+                "Confirme sua idade pela sua conta do Google Play para $action."
             AgeAccessStatus.VERIFIED_18_PLUS -> null
         }
         _uiState.update {
@@ -2079,9 +2079,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                                 AgeAccessStatus.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
                                 AgeAccessStatus.VERIFICATION_REQUIRED ->
-                                    "Confirme sua idade pelo Google Play para continuar."
+                                    "Conclua a confirmação de idade da sua conta no Google Play e tente novamente."
                                 AgeAccessStatus.AGE_UNVERIFIED ->
-                                    response.message ?: "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop."
+                                    response.message ?: "Confirme sua idade pela sua conta do Google Play para continuar."
                             },
                         )
                     }
