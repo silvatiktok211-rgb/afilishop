@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -104,7 +103,6 @@ fun AuthScreen(
     val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var name by remember { mutableStateOf("") }
-    var birthDate by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -420,29 +418,6 @@ fun AuthScreen(
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             )
-                            OutlinedTextField(
-                                value = birthDate,
-                                onValueChange = { raw ->
-                                    birthDate = raw.filter(Char::isDigit).take(8).let { digits ->
-                                        buildString {
-                                            digits.forEachIndexed { index, ch ->
-                                                if (index == 4 || index == 6) append('-')
-                                                append(ch)
-                                            }
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Data de nascimento") },
-                                placeholder = { Text("AAAA-MM-DD") },
-                                leadingIcon = { Icon(Icons.Default.DateRange, null) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Number,
-                                    imeAction = ImeAction.Next,
-                                ),
-                                supportingText = { Text("Usamos sua idade para proteger os recursos sociais 18+.") },
-                            )
                         }
 
                         OutlinedTextField(
@@ -489,7 +464,7 @@ fun AuthScreen(
                             onClick = {
                                 viewModel.clearMessage()
                                 when (mode) {
-                                    AuthMode.SIGN_UP -> viewModel.signUp(email.trim(), password, name.trim(), birthDate, onDone)
+                                    AuthMode.SIGN_UP -> viewModel.signUp(email.trim(), password, name.trim(), onDone)
                                     AuthMode.RECOVER -> viewModel.requestPasswordReset(email.trim())
                                     AuthMode.LOGIN -> viewModel.signIn(email.trim(), password, onDone)
                                 }
@@ -503,7 +478,7 @@ fun AuthScreen(
                             enabled = !state.isLoading &&
                                 email.contains("@") &&
                                 (mode == AuthMode.RECOVER || password.length >= 6) &&
-                                (mode != AuthMode.SIGN_UP || (name.trim().length >= 2 && Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate))),
+                                (mode != AuthMode.SIGN_UP || name.trim().length >= 2),
                             interactionSource = primaryInteraction,
                         ) {
                             if (state.isLoading) {
