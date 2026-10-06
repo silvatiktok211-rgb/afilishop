@@ -79,7 +79,6 @@ data class AfiliShopUiState(
     val query: String = "",
     val user: AuthUser? = null,
     val ageAccessStatus: AgeAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
-    val declaredBirthDate: String? = null,
     val isAgeChecking: Boolean = false,
     val ageGateMessage: String? = null,
     val profile: Profile? = null,
@@ -2000,7 +1999,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             points = account.points,
                             pointTransactions = account.pointTransactions,
                             ageAccessStatus = account.ageAssurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
-                            declaredBirthDate = account.ageAssurance?.declaredBirthDate,
                         )
                     }
                 }
@@ -2054,7 +2052,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     isAgeChecking = false,
                     ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
-                    declaredBirthDate = assurance?.declaredBirthDate,
                 )
             }
         }
@@ -2779,7 +2776,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     user = null,
                     ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
-                    declaredBirthDate = null,
                     isAgeChecking = false,
                     ageGateMessage = null,
                     profile = null,
