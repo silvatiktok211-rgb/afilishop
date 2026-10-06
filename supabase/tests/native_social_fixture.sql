@@ -138,11 +138,12 @@ CREATE TABLE public.conversations(
   pinned_by_b boolean DEFAULT false,
   last_message_preview text,
   last_message_at timestamptz,
+  last_message_sender uuid,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
 CREATE TABLE public.messages(
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   conversation_id uuid REFERENCES public.conversations(id),
   sender_id uuid,
   content text,
@@ -163,9 +164,13 @@ CREATE TABLE public.product_comments(id uuid PRIMARY KEY, product_id uuid, user_
 CREATE TABLE public.video_likes(video_id uuid, user_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(video_id,user_id));
 CREATE TABLE public.video_saves(video_id uuid, user_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(video_id,user_id));
 CREATE TABLE public.video_view_events(
-  video_id uuid,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  video_id uuid NOT NULL REFERENCES public.social_videos(id) ON DELETE CASCADE,
   user_id uuid,
-  created_at timestamptz DEFAULT now()
+  progress_pct integer NOT NULL DEFAULT 0 CHECK (progress_pct >= 0 AND progress_pct <= 100),
+  completed boolean NOT NULL DEFAULT false,
+  duration_seconds integer,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE public.user_follows(follower_id uuid, following_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(follower_id, following_id));
 CREATE TABLE public.blocked_users(
