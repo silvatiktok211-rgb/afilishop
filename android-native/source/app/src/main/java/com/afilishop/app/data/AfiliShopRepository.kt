@@ -1575,12 +1575,30 @@ class AfiliShopRepository(context: Context) {
             getTable<AgeAssuranceRow>(
                 "account_age_assurance",
                 mapOf(
-                    "select" to "user_id,status,verification_provider,verified_at,last_checked_at",
+                    "select" to "user_id,declared_birth_date,status,age_band,verification_provider,verified_at,last_checked_at",
                     "user_id" to "eq.$userId",
                     "limit" to "1",
                 ),
             ).firstOrNull()
         }.getOrNull()
+    }
+
+    suspend fun setDeclaredBirthDate(birthDate: String): Result<AgeAssuranceRow?> = runCatching {
+        val active = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        val userId = active.user?.id ?: error("Sua sessão expirou. Entre novamente.")
+        val normalized = birthDate.trim()
+
+        val current = loadAgeAssurance(userId)
+        if (!current?.declaredBirthDate.isNullOrBlank()) {
+            if (current?.declaredBirthDate == normalized) return@runCatching current
+            error("A data de nascimento já foi confirmada para esta conta.")
+        }
+
+        socialRpc<String>(
+            "set_declared_birth_date",
+            JsonObject(mapOf("_birth_date" to JsonPrimitive(normalized))),
+        )
+        loadAgeAssurance(userId)
     }
 
     suspend fun submitPlayAgeSignal(signal: PlayAgeSignalSubmission): Result<AgeAssuranceApiResponse> = runCatching {
