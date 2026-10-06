@@ -51,6 +51,12 @@ class MainActivity : ComponentActivity() {
         val appViewModel = ViewModelProvider(this, factory)[AfiliShopViewModel::class.java]
         val startupSecurityVerifier = createStartupSecurityVerifier(this)
 
+        // Start both expensive paths together. Public Home data can warm in the
+        // background, but the UI remains covered until the release integrity
+        // verdict is accepted. Auth/session restoration starts only after allow.
+        startupSecurityVerifier.warmUp()
+        appViewModel.preloadPublicContent()
+
         setContent {
             val startupProgress by appViewModel.startupProgress.collectAsState()
             val startupReady by appViewModel.startupReady.collectAsState()
@@ -71,7 +77,8 @@ class MainActivity : ComponentActivity() {
 
             val securityAllowed = securityState is StartupSecurityResult.Allowed
             val effectiveStartupReady = securityAllowed && startupReady
-            val effectiveStartupProgress = if (securityAllowed) startupProgress else 8
+            val effectiveStartupProgress =
+                if (securityAllowed) startupProgress else startupProgress.coerceAtMost(92)
             val effectiveStartupError = when (val state = securityState) {
                 is StartupSecurityResult.Blocked -> state.message
                 is StartupSecurityResult.Retryable -> state.message
