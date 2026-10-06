@@ -273,6 +273,59 @@ select public.assert_true(
   'creator audience analytics should use real profile visits and follows'
 );
 reset role;
+
+
+-- User deletion scrubs participant-visible chat data while keeping a private
+-- moderation archive inaccessible to normal authenticated clients.
+insert into public.conversations(
+  id,user_a,user_b,status,requested_by,last_message_preview,last_message_at,last_message_sender
+) values(
+  '40000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000003',
+  'accepted',
+  '10000000-0000-0000-0000-000000000001',
+  'mensagem de teste',
+  now(),
+  '10000000-0000-0000-0000-000000000001'
+);
+insert into public.messages(
+  id,conversation_id,sender_id,content,created_at
+) values(
+  '41000000-0000-0000-0000-000000000001',
+  '40000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  'conteúdo moderável original',
+  now()
+);
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.delete_own_message('41000000-0000-0000-0000-000000000001'),
+  'message owner should be able to delete own message'
+);
+select public.assert_true(
+  exists(
+    select 1 from public.messages
+     where id='41000000-0000-0000-0000-000000000001'
+       and deleted_at is not null
+       and content='Mensagem excluída'
+       and attachment_url is null
+  ),
+  'message deletion must scrub participant-facing payload'
+);
+reset role;
+
+select public.assert_true(
+  exists(
+    select 1 from public.message_moderation_archive
+     where message_id='41000000-0000-0000-0000-000000000001'
+       and content='conteúdo moderável original'
+  ),
+  'message moderation archive should retain the original payload privately'
+);
 select public.assert_true(
   exists(
     select 1 from public.user_interest_affinity
