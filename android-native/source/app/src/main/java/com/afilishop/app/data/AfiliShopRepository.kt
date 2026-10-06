@@ -1,7 +1,6 @@
 package com.afilishop.app.data
 
 import android.graphics.BitmapFactory
-import java.time.LocalDate
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -1107,22 +1106,12 @@ class AfiliShopRepository(context: Context) {
         email: String,
         password: String,
         displayName: String,
-        birthDate: String,
     ): Result<AuthSession?> = runCatching {
         require(configured) { "Supabase não configurado no aplicativo." }
         val normalizedEmail = email.trim()
         require(normalizedEmail.isNotBlank() && password.length >= 6) {
             "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
         }
-        require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)) {
-            "Informe uma data de nascimento válida."
-        }
-        val parsedBirthDate = runCatching { LocalDate.parse(birthDate) }.getOrNull()
-        val today = LocalDate.now()
-        require(parsedBirthDate != null && !parsedBirthDate.isAfter(today) && parsedBirthDate.isAfter(today.minusYears(125))) {
-            "Informe uma data de nascimento válida."
-        }
-
         val response = client.post("$supabaseUrl/auth/v1/signup") {
             header("apikey", anonKey)
             header("Content-Type", "application/json")
@@ -1132,7 +1121,6 @@ class AfiliShopRepository(context: Context) {
                     password,
                     mapOf(
                         "display_name" to displayName.trim(),
-                        "birth_date" to birthDate,
                     ),
                 ),
             )
@@ -1593,16 +1581,6 @@ class AfiliShopRepository(context: Context) {
                 ),
             ).firstOrNull()
         }.getOrNull()
-    }
-
-    suspend fun setDeclaredBirthDate(birthDate: String): Result<String> = runCatching {
-        require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)) {
-            "Informe uma data de nascimento válida."
-        }
-        socialRpc<String>(
-            "set_declared_birth_date",
-            JsonObject(mapOf("_birth_date" to JsonPrimitive(birthDate))),
-        )
     }
 
     suspend fun submitPlayAgeSignal(signal: PlayAgeSignalSubmission): Result<AgeAssuranceApiResponse> = runCatching {
