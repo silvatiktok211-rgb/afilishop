@@ -4,14 +4,6 @@ workflows:
     max_build_duration: 120
     environment:
       java: 17
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: 'feat/android-1-4-24-social-polish'
-          include: true
-          source: true
-      cancel_previous_builds: true
     scripts:
       - name: Configurar Android SDK
         script: |
