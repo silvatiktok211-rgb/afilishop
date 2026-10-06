@@ -44,6 +44,21 @@ select public.assert_true(
   'declared minor must start restricted'
 );
 
+-- Read-only browsing remains available: age restriction blocks social writes,
+-- not the public playback counter itself.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.record_video_view(
+    '20000000-0000-0000-0000-000000000002',
+    '30000000-0000-0000-0000-000000000004',
+    'feed'
+  ),
+  'restricted account may still contribute a public playback view in read-only mode'
+);
+reset role;
+
 -- SECURITY DEFINER endpoints must fail closed even if the Android UI is bypassed.
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
