@@ -755,6 +755,7 @@ private fun VideoFeedItem(
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
     val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
+    val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
     val isOwner = state.user?.id != null && state.user?.id == video.userId
