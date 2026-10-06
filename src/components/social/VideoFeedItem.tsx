@@ -40,7 +40,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { FollowButton } from "./FollowButton";
 import { VideoProductCard } from "./VideoProductCard";
 import { toast } from "sonner";
-import { recordVideoProgress, recordVideoShare } from "@/lib/srv/dashboard.functions";
+import { recordVideoProgress, recordVideoShare, recordVideoStart } from "@/lib/srv/dashboard.functions";
 import { usePrefetchVideo } from "@/hooks/usePrefetchVideo";
 
 const MODERATION_REASONS = [
@@ -94,6 +94,8 @@ export function VideoFeedItem({
   const progressBarRef = useRef<HTMLDivElement>(null);
   const maxProgressRef = useRef(0);
   const reportedRef = useRef(false);
+  const impressionIdRef = useRef<string | null>(null);
+  const viewRecordedRef = useRef(false);
   const lastTapRef = useRef(0);
   const { user, isAdmin, isEditor } = useAuth();
   const [liked, setLiked] = useState(false);
@@ -127,12 +129,14 @@ export function VideoFeedItem({
   usePrefetchVideo(video.video_url, isActive);
 
   const reportProgress = () => {
-    if (reportedRef.current || maxProgressRef.current < 5) return;
+    const impressionId = impressionIdRef.current;
+    if (reportedRef.current || !viewRecordedRef.current || !impressionId) return;
     reportedRef.current = true;
     const currentVideo = ref.current;
     recordVideoProgress({
       data: {
         videoId: video.id,
+        impressionId,
         progressPct: Math.round(maxProgressRef.current),
         durationSeconds: currentVideo?.duration ? Math.round(currentVideo.duration) : undefined,
       },
@@ -149,6 +153,8 @@ export function VideoFeedItem({
       currentVideo.playbackRate = speed;
       maxProgressRef.current = 0;
       reportedRef.current = false;
+      impressionIdRef.current = crypto.randomUUID();
+      viewRecordedRef.current = false;
       if (progressBarRef.current) progressBarRef.current.style.transform = "scaleX(0)";
 
       currentVideo.play().catch(() => {
@@ -405,6 +411,17 @@ export function VideoFeedItem({
         preload={isActive ? "auto" : "metadata"}
         disablePictureInPicture
         className="h-full w-full object-contain"
+        onPlaying={() => {
+          const impressionId = impressionIdRef.current;
+          if (!impressionId || viewRecordedRef.current) return;
+          viewRecordedRef.current = true;
+          recordVideoStart({
+            data: { videoId: video.id, impressionId },
+          }).catch(() => {
+            // Allow a later playing event in the same impression to retry.
+            viewRecordedRef.current = false;
+          });
+        }}
         onTimeUpdate={(event) => {
           const currentVideo = event.currentTarget;
           if (!currentVideo.duration || !Number.isFinite(currentVideo.duration)) return;
