@@ -890,6 +890,7 @@ fun AfiliShopApp(
 
         val shouldShowCheckingAge =
             state.user != null &&
+                currentRoute !in setOf("login", "reset-password") &&
                 state.ageCheckState != com.afilishop.app.model.AgeCheckState.VERIFIED_18_PLUS &&
                 (
                     !ageCheckDeferred ||
