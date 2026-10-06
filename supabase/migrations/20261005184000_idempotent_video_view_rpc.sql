@@ -15,7 +15,6 @@ as $$
 declare
   me uuid := auth.uid();
   safe_source text := left(lower(btrim(coalesce(_source,'feed'))),32);
-  inserted_count integer := 0;
 begin
   if _video_id is null or _impression_id is null then return false; end if;
   if safe_source = '' then safe_source := 'feed'; end if;
@@ -51,8 +50,8 @@ begin
     where impression_id is not null
   do nothing;
 
-  get diagnostics inserted_count = row_count;
-  return inserted_count > 0;
+  -- A retry of the same impression is a successful no-op.
+  return true;
 end;
 $$;
 
