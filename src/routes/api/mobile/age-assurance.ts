@@ -149,17 +149,27 @@ export const Route = createFileRoute("/api/mobile/age-assurance")({
           }
 
           const normalized = typeof status === "string" ? status : "age_unverified";
+          const { data: assurance } = await (supabaseAdmin as any)
+            .from("account_age_assurance")
+            .select("age_band")
+            .eq("user_id", userData.user.id)
+            .maybeSingle();
+          const ageBand =
+            typeof assurance?.age_band === "string" ? assurance.age_band : "unknown";
+
           const message =
             normalized === "verified_18_plus"
               ? "Idade confirmada. Recursos sociais liberados."
-              : normalized === "restricted_under_18"
-                ? "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
-                : normalized === "verification_required"
-                  ? "Confirme sua idade pelo Google Play para continuar."
-                  : "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop.";
+              : ageBand === "under_13"
+                ? "Esta conta está na faixa de idade abaixo de 13 anos e não pode usar os recursos sociais."
+                : ageBand === "teen_13_17"
+                  ? "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
+                  : normalized === "verification_required"
+                    ? "Confirme sua idade pelo Google Play para continuar."
+                    : "Precisamos confirmar sua idade antes de liberar os recursos sociais do AfiliShop.";
 
           return Response.json(
-            { ok: true, status: normalized, message },
+            { ok: true, status: normalized, ageBand, message },
             { headers },
           );
         } catch (error) {
