@@ -153,6 +153,13 @@ CREATE TABLE public.video_view_events(
   created_at timestamptz DEFAULT now()
 );
 CREATE TABLE public.user_follows(follower_id uuid, following_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(follower_id, following_id));
+CREATE TABLE public.blocked_users(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  blocker_id uuid NOT NULL,
+  blocked_id uuid NOT NULL,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE(blocker_id, blocked_id)
+);
 CREATE TABLE public.favorites(user_id uuid, product_id uuid);
 CREATE TABLE public.user_reports(id uuid, reported_user_id uuid, reason text, status text, created_at timestamptz);
 CREATE TABLE public.point_transactions(id uuid, user_id uuid, delta integer, reason text, created_at timestamptz);
