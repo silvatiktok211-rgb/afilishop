@@ -93,6 +93,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -137,6 +138,43 @@ private val ProfileDarkColors = darkColorScheme(
     outline = Color(0xFF323232),
 )
 private enum class ProfileTab { VIDEOS, PRODUCTS }
+
+/**
+ * Ambient reflection used only behind the profile identity/actions area.
+ * It never changes layout: black remains dominant and the reflection fades
+ * before the content grid. The seed is stable per cover so changing the cover
+ * also changes the ambience without polling video frames or taxing Media3.
+ */
+private fun profileCoverAmbientColors(coverUrl: String?): Pair<Color, Color> {
+    if (coverUrl.isNullOrBlank()) return Color.Transparent to Color.Transparent
+    val hash = coverUrl.hashCode()
+    fun channel(shift: Int): Int = 72 + ((hash ushr shift) and 0x7F)
+    var primary = Color(channel(0), channel(7), channel(14))
+    var secondary = Color(channel(5), channel(12), channel(19))
+    // Keep enough chroma to read as a reflection while preserving the black UI.
+    if (primary.luminance() < 0.08f) primary = Color(0xFF6B3A24)
+    if (secondary.luminance() < 0.08f) secondary = Color(0xFF3D365F)
+    return primary to secondary
+}
+
+@Composable
+private fun ProfileCoverAmbientReflection(
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    if (coverUrl.isNullOrBlank()) return
+    val colors = remember(coverUrl) { profileCoverAmbientColors(coverUrl) }
+    Box(
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                0f to colors.first.copy(alpha = 0.12f),
+                0.32f to colors.second.copy(alpha = 0.075f),
+                0.68f to colors.first.copy(alpha = 0.025f),
+                1f to Color.Transparent,
+            ),
+        ),
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,6 +409,14 @@ fun ProfileScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth()) {
+                        // Visual-only layer: preserves every existing profile position/size.
+                        // It softly carries the current cover's ambience below the banner.
+                        ProfileCoverAmbientReflection(
+                            coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(coverHeight + if (compactPhone) 260.dp else 300.dp),
+                        )
                         ProfileCoverHeader(
                             coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
                             ownerId = profileUserId,
