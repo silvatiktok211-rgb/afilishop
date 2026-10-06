@@ -33,11 +33,11 @@ class BackendFailure(
                 else -> BackendFailureKind.RESPONSE
             }
             val detail = when (kind) {
-                BackendFailureKind.PERMISSION -> "Você não tem permissão para concluir esta ação em $resource."
+                BackendFailureKind.PERMISSION -> "Sua conta não tem permissão para concluir esta ação."
                 BackendFailureKind.AUTHENTICATION -> "Sua sessão expirou. Entre novamente para continuar."
-                BackendFailureKind.SCHEMA -> "Este recurso está temporariamente indisponível. Tente novamente em instantes."
-                BackendFailureKind.UNAVAILABLE -> "O backend está temporariamente indisponível ao carregar $resource. Tente novamente."
-                else -> "Não foi possível carregar $resource."
+                BackendFailureKind.SCHEMA -> "Este recurso está passando por uma atualização. Tente novamente em instantes."
+                BackendFailureKind.UNAVAILABLE -> "O AfiliShop está com dificuldade para responder agora. Tente novamente em instantes."
+                else -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
             }
             // Never expose response bodies, keys, credentials or user records in the UI.
             return BackendFailure(kind, status, code, detail)
@@ -48,10 +48,42 @@ class BackendFailure(
 fun backendFailureMessage(error: Throwable, resource: String = "dados"): String {
     if (error is CancellationException) throw error
     return when (error) {
-        is BackendFailure -> error.message.orEmpty()
-        is SerializationException -> "A resposta de $resource não pôde ser interpretada pelo aplicativo."
-        is UnknownHostException -> "Não foi possível localizar o backend. Verifique sua conexão."
-        is IOException -> "Falha de conexão ao carregar $resource. Tente novamente."
-        else -> "Não foi possível carregar $resource. Tente novamente."
+        is BackendFailure -> when (error.kind) {
+            BackendFailureKind.AUTHENTICATION -> "Sua sessão expirou. Entre novamente para continuar."
+            BackendFailureKind.PERMISSION -> "Sua conta não tem permissão para concluir esta ação."
+            BackendFailureKind.SCHEMA -> "Este recurso está passando por uma atualização. Tente novamente em instantes."
+            BackendFailureKind.UNAVAILABLE -> "O AfiliShop está com dificuldade para responder agora. Tente novamente em instantes."
+            BackendFailureKind.CONNECTION -> "Sua conexão parece instável. Confira sua internet e tente novamente."
+            BackendFailureKind.RESPONSE -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+        }
+        is SerializationException -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+        is UnknownHostException -> "Sem conexão com o AfiliShop. Confira sua internet e tente novamente."
+        is IOException -> "Sua conexão parece instável. Confira sua internet e tente novamente."
+        else -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
     }
+}
+
+private fun friendlyAction(resource: String): String = when (resource.trim().lowercase()) {
+    "catálogo" -> "carregar o catálogo"
+    "vídeos", "video", "videos" -> "carregar os vídeos"
+    "sessão" -> "validar sua sessão"
+    "sincronização" -> "atualizar seus dados"
+    "categoria" -> "carregar esta categoria"
+    "pesquisa" -> "fazer a pesquisa"
+    "login" -> "entrar na sua conta"
+    "cadastro" -> "criar sua conta"
+    "favoritos" -> "atualizar seus favoritos"
+    "carteira" -> "carregar sua carteira"
+    "comentário" -> "atualizar o comentário"
+    "comentários" -> "carregar os comentários"
+    "curtida" -> "registrar sua curtida"
+    "perfil" -> "atualizar o perfil"
+    "foto de perfil" -> "atualizar sua foto de perfil"
+    "conta" -> "atualizar sua conta"
+    "banner" -> "atualizar o banner"
+    "plano" -> "atualizar o plano"
+    "preço" -> "atualizar o preço"
+    "moderação do vídeo" -> "atualizar a moderação do vídeo"
+    "painel administrativo" -> "carregar o painel administrativo"
+    else -> "concluir esta ação"
 }
