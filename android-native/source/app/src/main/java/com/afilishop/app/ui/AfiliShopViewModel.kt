@@ -631,10 +631,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun signUp(email: String, password: String, name: String, birthDate: String, onSuccess: () -> Unit) {
+    fun signUp(email: String, password: String, name: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
-            repository.signUp(email, password, name, birthDate).onSuccess { session ->
+            repository.signUp(email, password, name).onSuccess { session ->
                 if (session?.user != null) {
                     _uiState.update {
                         it.copy(
@@ -2057,46 +2057,6 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     declaredBirthDate = assurance?.declaredBirthDate,
                 )
             }
-        }
-    }
-
-    fun setDeclaredBirthDate(birthDate: String, onResult: (Boolean) -> Unit = {}) {
-        if (_uiState.value.user == null) {
-            onResult(false)
-            return
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isAgeChecking = true, ageGateMessage = null) }
-            repository.setDeclaredBirthDate(birthDate)
-                .onSuccess { status ->
-                    val next = AgeAccessStatus.fromWire(status)
-                    _uiState.update {
-                        it.copy(
-                            isAgeChecking = false,
-                            declaredBirthDate = birthDate,
-                            ageAccessStatus = next,
-                            ageGateMessage = when (next) {
-                                AgeAccessStatus.RESTRICTED_UNDER_18 ->
-                                    "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
-                                AgeAccessStatus.VERIFICATION_REQUIRED ->
-                                    "Confirme sua idade pelo Google Play para continuar."
-                                AgeAccessStatus.AGE_UNVERIFIED ->
-                                    "Data salva. Agora confirme sua idade com o Google Play."
-                                AgeAccessStatus.VERIFIED_18_PLUS -> null
-                            },
-                        )
-                    }
-                    onResult(true)
-                }
-                .onFailure {
-                    _uiState.update {
-                        it.copy(
-                            isAgeChecking = false,
-                            ageGateMessage = "Não foi possível salvar sua data de nascimento agora.",
-                        )
-                    }
-                    onResult(false)
-                }
         }
     }
 
