@@ -81,6 +81,7 @@ data class AfiliShopUiState(
     val selectedProduct: Product? = null,
     val query: String = "",
     val user: AuthUser? = null,
+    val isSessionRestoring: Boolean = true,
     val ageAccessStatus: AgeAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
     val ageBand: AgeBand = AgeBand.UNKNOWN,
     val ageCheckState: AgeCheckState = AgeCheckState.CHECKING,
@@ -446,6 +447,9 @@ class AfiliShopViewModel(
                         }
                     }
                 } finally {
+                    // Só depois de consultar a sessão criptografada local a UI pode concluir
+                    // que este aparelho realmente precisa mostrar a tela de login.
+                    _uiState.update { it.copy(isSessionRestoring = false) }
                     // Login/sessão é independente do catálogo público e nunca bloqueia a primeira tela.
                     advanceStartupProgress(45)
                 }
