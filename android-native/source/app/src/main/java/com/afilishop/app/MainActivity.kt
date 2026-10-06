@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.security.StartupSecurityResult
+import com.afilishop.app.security.createStartupSecurityVerifier
 import com.afilishop.app.ui.AfiliShopApp
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.screens.NativeSplashScreen
@@ -42,20 +45,42 @@ class MainActivity : ComponentActivity() {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                return AfiliShopViewModel(repository) as T
+                return AfiliShopViewModel(repository, autoStart = false) as T
             }
         }
         val appViewModel = ViewModelProvider(this, factory)[AfiliShopViewModel::class.java]
-        // Inicializa o pipeline do Supabase/estado antes de desenhar a primeira tela.
-        // start() é idempotente; o init do ViewModel continua protegendo outros entry points.
-        appViewModel.start()
+        val startupSecurityVerifier = createStartupSecurityVerifier(this)
 
         setContent {
             val startupProgress by appViewModel.startupProgress.collectAsState()
             val startupReady by appViewModel.startupReady.collectAsState()
             val startupError by appViewModel.startupError.collectAsState()
-            LaunchedEffect(startupReady) {
-                if (startupReady) {
+            var securityAttempt by remember { mutableIntStateOf(0) }
+            var securityState by remember {
+                mutableStateOf<StartupSecurityResult>(StartupSecurityResult.Checking)
+            }
+
+            LaunchedEffect(securityAttempt) {
+                securityState = StartupSecurityResult.Checking
+                val result = startupSecurityVerifier.verify()
+                securityState = result
+                if (result is StartupSecurityResult.Allowed) {
+                    appViewModel.start()
+                }
+            }
+
+            val securityAllowed = securityState is StartupSecurityResult.Allowed
+            val effectiveStartupReady = securityAllowed && startupReady
+            val effectiveStartupProgress = if (securityAllowed) startupProgress else 8
+            val effectiveStartupError = when (val state = securityState) {
+                is StartupSecurityResult.Blocked -> state.message
+                is StartupSecurityResult.Retryable -> state.message
+                StartupSecurityResult.Allowed -> startupError
+                StartupSecurityResult.Checking -> null
+            }
+
+            LaunchedEffect(effectiveStartupReady) {
+                if (effectiveStartupReady) {
                     delay(180) // Include the splash exit animation in Android's full-draw metric.
                     withFrameNanos { }
                     reportFullyDrawn()
@@ -66,27 +91,36 @@ class MainActivity : ComponentActivity() {
             // controlam o próprio fundo escuro conforme a rota.
             AfiliShopTheme(themeMode = ThemeMode.LIGHT) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // A tela real já é composta e aquecida enquanto o splash permanece por cima.
-                    AfiliShopApp(
-                        viewModel = appViewModel,
-                        initialIntent = incomingIntent,
-                        onIntentConsumed = {
-                            setIntent(Intent(this@MainActivity, MainActivity::class.java))
-                            incomingIntent = null
-                        },
-                    )
+                    if (securityAllowed) {
+                        // Release never composes the app before the server accepts
+                        // the Play Integrity verdict. Debug/preview use an allow-only verifier.
+                        AfiliShopApp(
+                            viewModel = appViewModel,
+                            initialIntent = incomingIntent,
+                            onIntentConsumed = {
+                                setIntent(Intent(this@MainActivity, MainActivity::class.java))
+                                incomingIntent = null
+                            },
+                        )
+                    }
 
                     AnimatedVisibility(
-                        visible = !startupReady,
+                        visible = !effectiveStartupReady,
                         exit = fadeOut(animationSpec = tween(180)),
                     ) {
                         NativeSplashScreen(
-                            progress = startupProgress,
-                            error = startupError,
-                            onRetry = appViewModel::retryStartup,
+                            progress = effectiveStartupProgress,
+                            error = effectiveStartupError,
+                            onRetry = {
+                                if (securityAllowed) {
+                                    appViewModel.retryStartup()
+                                } else {
+                                    securityAttempt += 1
+                                }
+                            },
                         )
                     }
-                    BackHandler(enabled = !startupReady) { }
+                    BackHandler(enabled = !effectiveStartupReady) { }
                 }
             }
         }
