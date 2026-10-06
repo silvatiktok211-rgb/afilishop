@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -27,11 +28,13 @@ fun MessageInteractions(
     own: Boolean,
     repository: CommunityRepository,
     onUpdate: (CommunityMessage) -> Unit,
+    onDeleted: (String) -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var menuExpanded by remember(message.id) { mutableStateOf(false) }
     var editing by remember(message.id) { mutableStateOf(false) }
+    var confirmDelete by remember(message.id) { mutableStateOf(false) }
     var text by remember(message.id, message.content) { mutableStateOf(message.content.orEmpty()) }
     var pending by remember(message.id) { mutableStateOf(false) }
     var error by remember(message.id) { mutableStateOf<String?>(null) }
@@ -85,6 +88,17 @@ fun MessageInteractions(
                     onClick = { menuExpanded = false; editing = true },
                 )
             }
+            if (own) {
+                DropdownMenuItem(
+                    text = { Text("Excluir mensagem") },
+                    leadingIcon = { Icon(Icons.Default.Delete, null) },
+                    enabled = !pending && serverId,
+                    onClick = {
+                        menuExpanded = false
+                        confirmDelete = true
+                    },
+                )
+            }
         }
     }
     if (message.likesCount > 0) {
@@ -106,6 +120,47 @@ fun MessageInteractions(
         }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { if (!pending) confirmDelete = false },
+        title = { Text("Excluir mensagem?") },
+        text = {
+            Text(
+                "A mensagem deixará de aparecer na conversa. Dados necessários para segurança e moderação podem ser preservados de forma restrita.",
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !pending,
+                onClick = {
+                    pending = true
+                    error = null
+                    scope.launch {
+                        try {
+                            if (repository.deleteOwnMessage(message.id)) {
+                                confirmDelete = false
+                                onDeleted(message.id)
+                            } else {
+                                error = "Não foi possível excluir a mensagem agora."
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            error = "Não foi possível excluir a mensagem agora."
+                        } finally {
+                            pending = false
+                        }
+                    }
+                },
+            ) { Text("Excluir") }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !pending,
+                onClick = { confirmDelete = false },
+            ) { Text("Cancelar") }
+        },
+    )
+
     if (editing) AlertDialog(
         onDismissRequest = { if (!pending) editing = false },
         title = { Text("Editar mensagem") },
