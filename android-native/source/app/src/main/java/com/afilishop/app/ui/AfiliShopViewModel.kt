@@ -167,7 +167,7 @@ data class AfiliShopUiState(
     val moderationMessage: String? = null,
 )
 
-class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewModel() {
+class AfiliShopViewModel(\n    private val repository: AfiliShopRepository,\n    private val autoStart: Boolean = true,\n) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private val homeRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
