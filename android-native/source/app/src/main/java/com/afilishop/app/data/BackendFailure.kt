@@ -37,7 +37,7 @@ class BackendFailure(
                 BackendFailureKind.AUTHENTICATION -> "Sua sessão expirou. Entre novamente para continuar."
                 BackendFailureKind.SCHEMA -> "Este recurso está passando por uma atualização. Tente novamente em instantes."
                 BackendFailureKind.UNAVAILABLE -> "O AfiliShop está com dificuldade para responder agora. Tente novamente em instantes."
-                else -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+                else -> "Não conseguimos ${friendlyAction(resource)} agora. Tente novamente."
             }
             // Never expose response bodies, keys, credentials or user records in the UI.
             return BackendFailure(kind, status, code, detail)
@@ -54,12 +54,12 @@ fun backendFailureMessage(error: Throwable, resource: String = "dados"): String 
             BackendFailureKind.SCHEMA -> "Este recurso está passando por uma atualização. Tente novamente em instantes."
             BackendFailureKind.UNAVAILABLE -> "O AfiliShop está com dificuldade para responder agora. Tente novamente em instantes."
             BackendFailureKind.CONNECTION -> "Sua conexão parece instável. Confira sua internet e tente novamente."
-            BackendFailureKind.RESPONSE -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+            BackendFailureKind.RESPONSE -> "Não conseguimos ${friendlyAction(resource)} agora. Tente novamente."
         }
-        is SerializationException -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+        is SerializationException -> "Não conseguimos ${friendlyAction(resource)} agora. Tente novamente."
         is UnknownHostException -> "Sem conexão com o AfiliShop. Confira sua internet e tente novamente."
         is IOException -> "Sua conexão parece instável. Confira sua internet e tente novamente."
-        else -> "Não conseguimos \${friendlyAction(resource)} agora. Tente novamente."
+        else -> "Não conseguimos ${friendlyAction(resource)} agora. Tente novamente."
     }
 }
 
