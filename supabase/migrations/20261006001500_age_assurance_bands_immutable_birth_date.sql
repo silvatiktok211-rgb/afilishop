@@ -1,106 +1,135 @@
 begin;
 
--- AfiliShop age-assurance hardening.
--- IMPORTANT: this migration adapts the existing public.account_age_assurance
--- structure. It does not create a replacement age system and must be applied to
--- the Lovable-managed shared database before the prepared Android flow is shipped.
+-- AfiliShop 1.4.24
+-- Age assurance hardening:
+-- 1) derive neutral age bands from the declared birth date;
+-- 2) keep all <18 declarations restricted;
+-- 3) require a compatible trusted Play signal before VERIFIED_18_PLUS;
+-- 4) make the first valid declared birth date immutable.
+--
+-- No raw Google age signal is persisted. Existing account_age_assurance rows
+-- and status names remain compatible with the Android 1.4.24 client.
 
-do $$
-begin
-  if to_regclass('public.account_age_assurance') is null then
-    raise exception 'account_age_assurance must exist before this migration';
-  end if;
-end $$;
+create or replace function public.age_band_from_birth_date(_birth_date date)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when _birth_date is null then 'unknown'
+    when _birth_date > current_date then 'unknown'
+    when _birth_date < current_date - interval '125 years' then 'unknown'
+    when _birth_date > current_date - interval '13 years' then 'under_13'
+    when _birth_date > current_date - interval '18 years' then 'age_13_17'
+    else 'adult_18_plus'
+  end;
+$$;
 
-alter table public.account_age_assurance
-  add column if not exists age_band text,
-  add column if not exists declared_birth_date_locked_at timestamptz;
+revoke all on function public.age_band_from_birth_date(date) from public, anon;
+grant execute on function public.age_band_from_birth_date(date) to authenticated, service_role;
 
-do $$
-begin
-  if not exists (
-    select 1
-      from pg_constraint
-     where conrelid='public.account_age_assurance'::regclass
-       and conname='account_age_assurance_age_band_check'
-  ) then
-    alter table public.account_age_assurance
-      add constraint account_age_assurance_age_band_check
-      check (age_band is null or age_band in (
-        'unknown','under_13','teen_13_17','adult_18_plus'
-      ));
-  end if;
-end $$;
+create or replace function public.play_age_band(
+  _age_lower integer,
+  _age_upper integer
+)
+returns text
+language sql
+immutable
+security definer
+set search_path = public
+as $$
+  select case
+    when _age_lower is not null and (_age_lower < 0 or _age_lower > 125) then 'unknown'
+    when _age_upper is not null and (_age_upper < 0 or _age_upper > 125) then 'unknown'
+    when _age_lower is not null and _age_upper is not null and _age_lower > _age_upper then 'unknown'
+    when _age_lower is not null and _age_lower >= 18 then 'adult_18_plus'
+    when _age_upper is not null and _age_upper < 13 then 'under_13'
+    when _age_lower is not null and _age_lower >= 13
+      and _age_upper is not null and _age_upper < 18 then 'age_13_17'
+    -- Any range fully below 18 is restricted even if it spans both minor bands.
+    when _age_upper is not null and _age_upper < 18 then 'under_18'
+    else 'unknown'
+  end;
+$$;
 
--- Backfill the new band from the canonical declared birth date already stored in
--- account_age_assurance. raw_user_meta_data is intentionally not consulted.
-update public.account_age_assurance
-   set age_band = case
-         when declared_birth_date is null then
-           case
-             when status='verified_18_plus' then 'adult_18_plus'
-             else 'unknown'
-           end
-         when declared_birth_date > current_date - interval '13 years'
-           then 'under_13'
-         when declared_birth_date > current_date - interval '18 years'
-           then 'teen_13_17'
-         else 'adult_18_plus'
-       end,
-       declared_birth_date_locked_at = case
-         when declared_birth_date is not null
-           then coalesce(declared_birth_date_locked_at, updated_at, now())
-         else declared_birth_date_locked_at
-       end
- where age_band is null
-    or declared_birth_date_locked_at is null;
+revoke all on function public.play_age_band(integer,integer) from public, anon;
+grant execute on function public.play_age_band(integer,integer) to authenticated, service_role;
 
--- Fail closed for records whose canonical DOB conflicts with an old adult state.
-update public.account_age_assurance
-   set status='restricted_under_18',
-       verified_at=null,
-       updated_at=now()
- where age_band in ('under_13','teen_13_17')
-   and status <> 'restricted_under_18';
-
--- A previously verified row without a canonical DOB must provide one before
--- continuing under the new combined DOB + Play flow.
-update public.account_age_assurance
-   set status='age_unverified',
-       age_band='unknown',
-       verified_at=null,
-       updated_at=now()
- where declared_birth_date is null
-   and status='verified_18_plus';
-
--- New auth users receive an empty assurance row only. User metadata is not an
--- authoritative age source and is never copied into declared_birth_date.
-create or replace function public.initialize_age_assurance()
+-- Birth date is write-once. A repeated write of the exact same date is
+-- idempotent; changing or clearing an already declared date is rejected.
+create or replace function public.prevent_declared_birth_date_change()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
 begin
-  insert into public.account_age_assurance(
-    user_id,status,age_band,updated_at
-  ) values (
-    new.id,'age_unverified','unknown',now()
-  )
-  on conflict(user_id) do nothing;
+  if old.declared_birth_date is not null
+     and new.declared_birth_date is distinct from old.declared_birth_date then
+    raise exception 'birth_date_immutable' using errcode='22023';
+  end if;
   return new;
 end;
 $$;
-revoke all on function public.initialize_age_assurance() from public, anon, authenticated;
 
-drop trigger if exists trg_initialize_age_assurance on auth.users;
-create trigger trg_initialize_age_assurance
-after insert on auth.users
-for each row execute function public.initialize_age_assurance();
+revoke all on function public.prevent_declared_birth_date_change()
+  from public, anon, authenticated;
 
--- The declared birth date can be set once. Re-sending the same value is
--- idempotent; changing it requires a future audited support/admin path rather
--- than a client RPC.
+drop trigger if exists trg_immutable_declared_birth_date
+  on public.account_age_assurance;
+create trigger trg_immutable_declared_birth_date
+before update of declared_birth_date
+on public.account_age_assurance
+for each row execute function public.prevent_declared_birth_date_change();
+
+-- New accounts use the same neutral bands. Declared adults are NOT considered
+-- verified adults until the trusted Play path confirms them.
+create or replace function public.initialize_age_assurance()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  dob date;
+  band text;
+begin
+  begin
+    dob := nullif(new.raw_user_meta_data->>'birth_date','')::date;
+  exception when others then
+    dob := null;
+  end;
+
+  band := public.age_band_from_birth_date(dob);
+  if band = 'unknown' then dob := null; end if;
+
+  insert into public.account_age_assurance(
+    user_id,
+    declared_birth_date,
+    status,
+    updated_at
+  )
+  values(
+    new.id,
+    dob,
+    case
+      when band in ('under_13','age_13_17') then 'restricted_under_18'
+      else 'age_unverified'
+    end,
+    now()
+  )
+  on conflict(user_id) do nothing;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.initialize_age_assurance()
+  from public, anon, authenticated;
+
+-- Existing RPC signature is preserved. First valid DOB wins permanently.
 create or replace function public.set_declared_birth_date(_birth_date date)
 returns text
 language plpgsql
@@ -110,69 +139,92 @@ as $$
 declare
   me uuid := auth.uid();
   existing_dob date;
-  current_status text;
-  next_band text;
+  existing_status text;
+  band text;
   next_status text;
 begin
   if me is null then
     raise exception 'Authentication required' using errcode='42501';
   end if;
-  if _birth_date is null
-     or _birth_date > current_date
-     or _birth_date < current_date - interval '125 years' then
+
+  band := public.age_band_from_birth_date(_birth_date);
+  if band = 'unknown' then
     raise exception 'Invalid birth date' using errcode='22023';
   end if;
 
-  insert into public.account_age_assurance(user_id,status,age_band,updated_at)
-  values(me,'age_unverified','unknown',now())
-  on conflict(user_id) do nothing;
-
   select declared_birth_date,status
-    into existing_dob,current_status
+    into existing_dob,existing_status
     from public.account_age_assurance
    where user_id=me
    for update;
 
-  if existing_dob is not null then
-    if existing_dob <> _birth_date then
-      raise exception 'birth_date_locked' using errcode='42501';
+  if found and existing_dob is not null then
+    if existing_dob is distinct from _birth_date then
+      raise exception 'birth_date_immutable' using errcode='22023';
     end if;
-    return current_status;
+
+    -- Same DOB is an idempotent retry. Preserve trusted status, but a declared
+    -- minor can never be promoted by this client-side RPC.
+    if band in ('under_13','age_13_17') then
+      update public.account_age_assurance
+         set status='restricted_under_18',
+             verified_at=null,
+             updated_at=now()
+       where user_id=me
+         and status <> 'restricted_under_18';
+      return 'restricted_under_18';
+    end if;
+
+    return coalesce(existing_status,'age_unverified');
   end if;
 
-  next_band := case
-    when _birth_date > current_date - interval '13 years' then 'under_13'
-    when _birth_date > current_date - interval '18 years' then 'teen_13_17'
-    else 'adult_18_plus'
-  end;
-
   next_status := case
-    when next_band in ('under_13','teen_13_17') then 'restricted_under_18'
-    when current_status='verified_18_plus' then 'verified_18_plus'
+    when band in ('under_13','age_13_17') then 'restricted_under_18'
     else 'age_unverified'
   end;
 
-  update public.account_age_assurance
-     set declared_birth_date=_birth_date,
-         declared_birth_date_locked_at=now(),
-         age_band=next_band,
-         status=next_status,
-         verified_at=case
-           when next_status='verified_18_plus' then coalesce(verified_at,now())
-           else null
-         end,
-         last_checked_at=now(),
-         updated_at=now()
-   where user_id=me;
+  insert into public.account_age_assurance(
+    user_id,declared_birth_date,status,verification_provider,age_lower,age_upper,
+    install_id_hash,verified_at,last_checked_at,updated_at
+  )
+  values(
+    me,_birth_date,next_status,null,null,null,null,null,now(),now()
+  )
+  on conflict(user_id) do update set
+    declared_birth_date = case
+      when public.account_age_assurance.declared_birth_date is null
+        then excluded.declared_birth_date
+      else public.account_age_assurance.declared_birth_date
+    end,
+    status = case
+      when public.account_age_assurance.declared_birth_date is null
+        then excluded.status
+      else public.account_age_assurance.status
+    end,
+    verification_provider = case
+      when public.account_age_assurance.declared_birth_date is null then null
+      else public.account_age_assurance.verification_provider
+    end,
+    age_lower = null,
+    age_upper = null,
+    install_id_hash = null,
+    verified_at = case
+      when public.account_age_assurance.declared_birth_date is null then null
+      else public.account_age_assurance.verified_at
+    end,
+    last_checked_at = now(),
+    updated_at = now();
 
   return next_status;
 end;
 $$;
-revoke all on function public.set_declared_birth_date(date) from public, anon;
-grant execute on function public.set_declared_birth_date(date) to authenticated;
 
--- Combine canonical DOB and Google Play age range using the more restrictive
--- result. Raw Google age values remain transient and are not persisted.
+revoke all on function public.set_declared_birth_date(date) from public, anon;
+grant execute on function public.set_declared_birth_date(date)
+  to authenticated, service_role;
+
+-- Trusted Play result uses the stricter of declared age and Play range.
+-- NOT_SHARED never unlocks adult access; VERIFICATION_REQUIRED remains locked.
 create or replace function public.apply_play_age_assurance(
   _user_id uuid,
   _play_status text,
@@ -188,72 +240,61 @@ set search_path = public
 as $$
 declare
   dob date;
-  declared_band text := 'unknown';
-  play_band text := 'unknown';
-  effective_band text := 'unknown';
-  normalized_play_status text := lower(coalesce(_play_status,''));
-  next_status text := 'age_unverified';
+  declared_band text;
+  google_band text;
+  normalized_play_status text := lower(btrim(coalesce(_play_status,'')));
+  next_status text;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'Service role required' using errcode='42501';
   end if;
 
-  select declared_birth_date into dob
+  select declared_birth_date
+    into dob
     from public.account_age_assurance
-   where user_id=_user_id;
+   where user_id=_user_id
+   for update;
 
-  declared_band := case
-    when dob is null then 'unknown'
-    when dob > current_date - interval '13 years' then 'under_13'
-    when dob > current_date - interval '18 years' then 'teen_13_17'
-    else 'adult_18_plus'
-  end;
-
-  if normalized_play_status='shared' then
-    play_band := case
-      when _age_upper is not null and _age_upper < 13 then 'under_13'
-      when _age_upper is not null and _age_upper < 18
-           and coalesce(_age_lower,13) >= 13 then 'teen_13_17'
-      when _age_lower is not null and _age_lower >= 18 then 'adult_18_plus'
-      else 'unknown'
-    end;
-  end if;
-
-  effective_band := case
-    when declared_band='under_13' or play_band='under_13' then 'under_13'
-    when declared_band='teen_13_17' or play_band='teen_13_17' then 'teen_13_17'
-    when declared_band='adult_18_plus' and play_band='adult_18_plus' then 'adult_18_plus'
-    when declared_band='adult_18_plus' then 'adult_18_plus'
-    else 'unknown'
-  end;
+  declared_band := public.age_band_from_birth_date(dob);
+  google_band := public.play_age_band(_age_lower,_age_upper);
 
   next_status := case
-    when effective_band in ('under_13','teen_13_17') then 'restricted_under_18'
-    when dob is null then 'age_unverified'
-    when normalized_play_status='verification_required' then 'verification_required'
-    when normalized_play_status<>'shared' then 'age_unverified'
-    when declared_band='adult_18_plus' and play_band='adult_18_plus'
+    when declared_band in ('under_13','age_13_17')
+      then 'restricted_under_18'
+    when declared_band <> 'adult_18_plus'
+      then 'age_unverified'
+    when normalized_play_status = 'verification_required'
+      then 'verification_required'
+    when normalized_play_status <> 'shared'
+      then 'age_unverified'
+    when google_band = 'adult_18_plus'
       then 'verified_18_plus'
-    else 'verification_required'
+    when google_band in ('under_13','age_13_17','under_18')
+      then 'restricted_under_18'
+    else 'age_unverified'
   end;
 
   insert into public.account_age_assurance(
-    user_id,status,age_band,verification_provider,age_lower,age_upper,
-    install_id_hash,verified_at,last_checked_at,updated_at
-  ) values(
-    _user_id,next_status,effective_band,
+    user_id,status,verification_provider,age_lower,age_upper,install_id_hash,
+    verified_at,last_checked_at,updated_at
+  )
+  values(
+    _user_id,
+    next_status,
     case
       when normalized_play_status='shared'
-        then 'google_play:'||coalesce(_age_range_source,'unknown')
-      else 'google_play'
+        then 'google_play:'||coalesce(nullif(_age_range_source,''),'unknown')
+      else 'google_play:'||coalesce(nullif(normalized_play_status,''),'unknown')
     end,
-    null,null,null,
+    null,
+    null,
+    null,
     case when next_status='verified_18_plus' then now() else null end,
-    now(),now()
+    now(),
+    now()
   )
   on conflict(user_id) do update set
     status=excluded.status,
-    age_band=excluded.age_band,
     verification_provider=excluded.verification_provider,
     age_lower=null,
     age_upper=null,
@@ -265,33 +306,31 @@ begin
   return next_status;
 end;
 $$;
-revoke all on function public.apply_play_age_assurance(uuid,text,integer,integer,text,text)
-  from public, anon, authenticated;
-grant execute on function public.apply_play_age_assurance(uuid,text,integer,integer,text,text)
-  to service_role;
 
--- Access remains fail-closed: only a verified adult gets social/creator/financial
--- write access. The age_band exists to distinguish under-13 from 13-17 safely.
-create or replace function public.social_features_allowed(_user_id uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select coalesce((
-    select status='verified_18_plus'
-      from public.account_age_assurance
-     where user_id=_user_id
-       and (
-         auth.role()='service_role'
-         or (auth.uid() is not null and auth.uid()=_user_id)
-       )
-  ),false);
-$$;
-revoke all on function public.social_features_allowed(uuid) from public, anon;
-grant execute on function public.social_features_allowed(uuid)
-  to authenticated, service_role;
+revoke all on function public.apply_play_age_assurance(
+  uuid,text,integer,integer,text,text
+) from public, anon, authenticated;
+grant execute on function public.apply_play_age_assurance(
+  uuid,text,integer,integer,text,text
+) to service_role;
+
+-- Normalize any already-declared minors. Adult rows are deliberately not
+-- promoted or downgraded here because their existing Play assurance may carry
+-- stricter information than the declaration.
+update public.account_age_assurance
+   set status='restricted_under_18',
+       verified_at=null,
+       updated_at=now()
+ where public.age_band_from_birth_date(declared_birth_date)
+       in ('under_13','age_13_17')
+   and status <> 'restricted_under_18';
+
+comment on function public.age_band_from_birth_date(date) is
+  'Derives under_13, age_13_17, adult_18_plus or unknown from the immutable declared birth date.';
+comment on function public.play_age_band(integer,integer) is
+  'Normalizes trusted Play age bounds for access-control comparison only.';
+comment on function public.set_declared_birth_date(date) is
+  'Stores the first valid declared birth date. Later changes are rejected.';
 
 notify pgrst,'reload schema';
 commit;
