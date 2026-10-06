@@ -281,6 +281,32 @@ select public.assert_true(
 );
 reset role;
 
+-- Blocking a creator is a hard exclusion, not merely a small negative ranking signal.
+insert into public.blocked_users(blocker_id,blocked_id)
+values(
+  '10000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000003'
+)
+on conflict do nothing;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  not exists(
+    select 1
+      from public.get_personalized_video_feed(20,0) feed
+      join public.social_videos video on video.id=feed.video_id
+     where video.user_id='10000000-0000-0000-0000-000000000003'
+  ),
+  'blocked creators must be absent from personalized feed candidates'
+);
+reset role;
+
+delete from public.blocked_users
+ where blocker_id='10000000-0000-0000-0000-000000000001'
+   and blocked_id='10000000-0000-0000-0000-000000000003';
+
 -- A fresh public view creates a short configurable cooldown for the same item.
 insert into public.video_view_events(video_id,user_id,impression_id,created_at)
 values(
