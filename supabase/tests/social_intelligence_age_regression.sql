@@ -4,9 +4,9 @@
 -- Requires native_social_fixture.sql plus the 20261005 migrations.
 
 insert into auth.users(id, raw_user_meta_data) values
-  ('10000000-0000-0000-0000-000000000001', '{"birth_date":"1995-05-20"}'::jsonb),
-  ('10000000-0000-0000-0000-000000000002', '{"birth_date":"2012-05-20"}'::jsonb),
-  ('10000000-0000-0000-0000-000000000003', '{"birth_date":"1990-01-01"}'::jsonb);
+  ('10000000-0000-0000-0000-000000000001', '{}'::jsonb),
+  ('10000000-0000-0000-0000-000000000002', '{}'::jsonb),
+  ('10000000-0000-0000-0000-000000000003', '{}'::jsonb);
 
 insert into public.profiles(id,display_name) values
   ('10000000-0000-0000-0000-000000000001','Viewer adult'),
@@ -36,12 +36,12 @@ insert into public.social_videos(
 select public.assert_true(
   (select status='age_unverified' from public.account_age_assurance
     where user_id='10000000-0000-0000-0000-000000000001'),
-  'adult declaration alone must not grant social access'
+  'new account must start unverified until Google Play responds'
 );
 select public.assert_true(
-  (select status='restricted_under_18' from public.account_age_assurance
+  (select status='age_unverified' from public.account_age_assurance
     where user_id='10000000-0000-0000-0000-000000000002'),
-  'declared minor must start restricted'
+  'second new account must also start unverified without manual DOB'
 );
 
 -- Read-only browsing remains available: age restriction blocks social writes,
@@ -99,7 +99,7 @@ end;
 $$;
 reset role;
 
--- A trusted server path can apply a Play result; declared DOB stays the stricter signal.
+-- A trusted server path applies Google Play Age Signals as the access-control source.
 select set_config('request.jwt.claim.role','service_role',false);
 select public.assert_true(
   public.apply_play_age_assurance(
@@ -146,9 +146,9 @@ select public.assert_true(
 select public.assert_true(
   public.apply_play_age_assurance(
     '10000000-0000-0000-0000-000000000002',
-    'shared',18,null,'test',null
+    'shared',16,17,'test',null
   )='restricted_under_18',
-  'declared minor must remain restricted even if a conflicting adult signal is submitted'
+  'Google Play minor range must restrict social access'
 );
 
 -- Verified adult can use the social write path and duplicate membership is impossible.
