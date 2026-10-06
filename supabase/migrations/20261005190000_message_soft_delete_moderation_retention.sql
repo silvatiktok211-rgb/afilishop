@@ -11,7 +11,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare actor uuid := auth.uid();
 begin
   if auth.role() = 'service_role' then
@@ -55,7 +55,7 @@ begin
 
   if tg_op='DELETE' then return old; else return new; end if;
 end;
-$;
+$$;
 
 revoke all on function public.enforce_verified_adult_write()
   from public, anon, authenticated;
