@@ -100,6 +100,20 @@ fun AuthScreen(
     onDone: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // Never ask Google again while the encrypted local session is still being
+    // restored. If restoration succeeds after a private-route navigation raced
+    // with startup, leave auth immediately without opening an OAuth surface.
+    LaunchedEffect(state.isSessionRestoring, state.user?.id) {
+        if (!state.isSessionRestoring && state.user != null) onDone()
+    }
+    if (state.isSessionRestoring) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
     val context = LocalContext.current
     val oauthToolbarColor = MaterialTheme.colorScheme.surface.toArgb()
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
