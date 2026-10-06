@@ -894,10 +894,8 @@ fun AfiliShopApp(
         ) {
             AgeAssuranceDialog(
                 status = state.ageAccessStatus,
-                declaredBirthDate = state.declaredBirthDate,
                 message = state.ageGateMessage.orEmpty(),
                 isChecking = state.isAgeChecking,
-                onSaveBirthDate = { birthDate -> viewModel.setDeclaredBirthDate(birthDate) },
                 onVerifyWithPlay = {
                     val provider = ageVerificationProvider
                     if (provider == null) {
