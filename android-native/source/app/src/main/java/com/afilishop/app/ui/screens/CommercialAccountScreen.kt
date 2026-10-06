@@ -342,14 +342,14 @@ fun CommercialAccountScreen(
                         if (activity == null) {
                             pendingMessage = "Não foi possível abrir o pagamento neste dispositivo."
                         } else if (!playProductAvailable) {
-                            pendingMessage = "A assinatura comercial ainda não foi publicada na Play Console. O fluxo já está preparado para o produto conta_comercial_monthly."
+                            pendingMessage = "A assinatura comercial ainda não está disponível para compra. Tente novamente mais tarde."
                         } else {
                             val code = billingManager.launchSubscription(
                                 activity,
                                 PlayBillingSkus.COMMERCIAL_MONTHLY,
                             )
                             if (code != com.android.billingclient.api.BillingClient.BillingResponseCode.OK) {
-                                pendingMessage = "A Google Play não conseguiu iniciar o pagamento (código $code)."
+                                pendingMessage = "Não foi possível abrir o pagamento pela Google Play agora. Tente novamente."
                             }
                         }
                     },
@@ -1140,9 +1140,9 @@ private fun CommercialApproved(
                 )
                 Text(
                     if (playAvailable) {
-                        "Pagamento protegido pela Google Play. A ativação só acontece depois da validação do purchase token no servidor."
+                        "Pagamento protegido pela Google Play. A ativação acontece automaticamente após a confirmação da compra."
                     } else {
-                        "Produto preparado: conta_comercial_monthly. Assim que ele for criado e ativado na Play Console, este botão passa a abrir o checkout automaticamente."
+                        "A assinatura comercial está sendo preparada e ainda não pode ser comprada. Tente novamente mais tarde."
                     },
                     color = CommercialMuted,
                     style = MaterialTheme.typography.bodySmall,
