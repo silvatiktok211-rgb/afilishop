@@ -1122,7 +1122,16 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     suspend fun watchVideoCounts(videoId: String) = coroutineScope {
         launch {
             repository.observeVideoCounts(videoId)
-                .retryWhen { _, _ -> delay(5_000); true }
+                .retryWhen { _, attempt ->
+                    val reconnectDelay = when (attempt) {
+                        0L -> 2_000L
+                        1L -> 5_000L
+                        2L -> 10_000L
+                        else -> 30_000L
+                    }
+                    delay(reconnectDelay)
+                    true
+                }
                 .collect { counts ->
                     val snapshot = videoInteractions.counts(videoId, _uiState.value.user?.id)
                     _uiState.update { state ->
@@ -1130,7 +1139,12 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     }
                 }
         }
-        while (true) { delay(30_000); refreshVideoCounts(videoId) }
+        // Realtime is the primary path. This is only a slow reconciliation for
+        // missed events/reconnections, so it must not poll aggressively.
+        while (true) {
+            delay(60_000)
+            refreshVideoCounts(videoId)
+        }
     }
 
     suspend fun socialUsers(id: String, followers: Boolean, query: String, offset: Int) =
