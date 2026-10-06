@@ -23,7 +23,8 @@ begin
     from public.social_videos
    where id = _video_id;
 
-  if owner_id is null or owner_id = _user_id then return; end if;
+  if not found then return; end if;
+  if owner_id = _user_id then return; end if;
 
   if not exists (
     select 1
