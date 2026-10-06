@@ -249,41 +249,64 @@ export const getDashboardStats = createServerFn({ method: "GET" })
   });
 
 /**
- * Record video view event (retention tracking)
+ * A public view starts on actual playback, not after an arbitrary watch threshold.
+ * The impression id makes retries/re-renders idempotent.
+ */
+export const recordVideoStart = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => {
+    const value = input as { videoId: string; impressionId: string };
+    if (typeof value?.videoId !== "string" || !value.videoId) throw new Error("videoId required");
+    if (typeof value?.impressionId !== "string" || !value.impressionId) {
+      throw new Error("impressionId required");
+    }
+    return { videoId: value.videoId, impressionId: value.impressionId };
+  })
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: inserted, error } = await supabaseAdmin.rpc("record_video_view", {
+      _video_id: data.videoId,
+      _impression_id: data.impressionId,
+      _source: "web_feed",
+    });
+    if (error) throw new Error("Não foi possível registrar a reprodução.");
+    return { ok: true, inserted: Boolean(inserted) };
+  });
+
+/**
+ * Retention updates the same playback impression and never creates another public
+ * view. This keeps web analytics consistent with the native Android feed.
  */
 export const recordVideoProgress = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => {
     const value = input as {
       videoId: string;
+      impressionId: string;
       progressPct: number;
       durationSeconds?: number;
     };
-    if (typeof value?.videoId !== "string") throw new Error("videoId required");
+    if (typeof value?.videoId !== "string" || !value.videoId) throw new Error("videoId required");
+    if (typeof value?.impressionId !== "string" || !value.impressionId) {
+      throw new Error("impressionId required");
+    }
     return {
       videoId: value.videoId,
+      impressionId: value.impressionId,
       progressPct: Math.max(0, Math.min(100, Math.round(value.progressPct))),
       durationSeconds: value.durationSeconds,
     };
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("video_view_events").insert({
-      video_id: data.videoId,
-      progress_pct: data.progressPct,
-      completed: data.progressPct >= 80,
-      duration_seconds: data.durationSeconds,
-    });
-    if (error) throw new Error(error.message);
-
-    const { count } = await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from("video_view_events")
-      .select("id", { count: "exact", head: true })
-      .eq("video_id", data.videoId);
-    await supabaseAdmin
-      .from("social_videos")
-      .update({ views_count: count ?? 0 })
-      .eq("id", data.videoId);
-
+      .update({
+        progress_pct: data.progressPct,
+        completed: data.progressPct >= 98,
+        duration_seconds: data.durationSeconds,
+      })
+      .eq("video_id", data.videoId)
+      .eq("impression_id", data.impressionId);
+    if (error) throw new Error("Não foi possível atualizar a retenção do vídeo.");
     return { ok: true };
   });
 
