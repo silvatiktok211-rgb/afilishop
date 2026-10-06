@@ -511,9 +511,16 @@ private fun ConversationContent(
                             messages
                         }
 
-                        messages = mergeChatMessageFast(withoutMatchingOptimistic, incoming)
+                        messages = if (incoming.deletedAt != null) {
+                            withoutMatchingOptimistic.filterNot { it.id == incoming.id }
+                        } else {
+                            mergeChatMessageFast(withoutMatchingOptimistic, incoming)
+                        }
 
-                        if (incoming.senderId != activeViewerId && incoming.readAt == null) {
+                        if (incoming.deletedAt == null &&
+                            incoming.senderId != activeViewerId &&
+                            incoming.readAt == null
+                        ) {
                             launch { repository.markRead(conversationId) }
                         }
                     }
@@ -796,7 +803,12 @@ private fun ConversationContent(
                             message = message,
                             own = own,
                             repository = repository,
-                            onUpdate = { updated -> messages = messages.map { if (it.id == updated.id) updated else it } },
+                            onUpdate = { updated ->
+                                messages = messages.map { if (it.id == updated.id) updated else it }
+                            },
+                            onDeleted = { deletedId ->
+                                messages = messages.filterNot { it.id == deletedId }
+                            },
                             onProduct = onProduct,
                         )
                     }
@@ -1013,11 +1025,18 @@ internal fun MessageBubble(
     repository: CommunityRepository,
     onProduct: (String) -> Unit,
     onUpdate: (CommunityMessage) -> Unit,
+    onDeleted: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat-message-" + message.id), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
         val maxWidth = (this.maxWidth * 0.84f).coerceAtMost(420.dp)
         Column(Modifier.widthIn(max = maxWidth), horizontalAlignment = if (own) Alignment.End else Alignment.Start) {
-            MessageInteractions(message, own, repository, onUpdate) { interactionModifier ->
+            MessageInteractions(
+                message = message,
+                own = own,
+                repository = repository,
+                onUpdate = onUpdate,
+                onDeleted = onDeleted,
+            ) { interactionModifier ->
                 Surface(
                     modifier = interactionModifier.widthIn(max = maxWidth),
                     shape = RoundedCornerShape(20.dp),
