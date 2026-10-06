@@ -79,11 +79,26 @@ end;
 $$;
 reset role;
 
+-- Manual DOB is not an age-verification path anymore.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+do $
+begin
+  begin
+    perform public.set_declared_birth_date(date '1990-01-01');
+    raise exception 'ASSERTION FAILED: manual birth-date RPC must not be a verification path';
+  exception when insufficient_privilege then null;
+  end;
+end;
+$;
+reset role;
+
 -- Direct REST-equivalent writes remain blocked while age is unverified.
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select set_config('request.jwt.claim.role','authenticated',false);
-do $$
+do $
 begin
   begin
     insert into public.video_likes(video_id,user_id)
