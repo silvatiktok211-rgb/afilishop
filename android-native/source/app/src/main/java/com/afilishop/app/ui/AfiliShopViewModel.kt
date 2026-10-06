@@ -266,7 +266,7 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
     private fun applyHomeRefresh(result: com.afilishop.app.data.HomeLoadResult, startup: Boolean = false) {
         if (!hasUsableStartupHome(result.home)) {
-            val message = result.errorMessage ?: "O backend respondeu sem produtos visíveis."
+            val message = result.errorMessage ?: "Ainda não há produtos disponíveis para mostrar."
             if (startup && !_startupReady.value) failStartup(message)
             else _uiState.update { it.copy(isLoading = false, error = message) }
             return
