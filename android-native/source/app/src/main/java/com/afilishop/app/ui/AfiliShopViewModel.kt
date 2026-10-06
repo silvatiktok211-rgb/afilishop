@@ -9,6 +9,8 @@ import com.afilishop.app.data.RefreshPolicy
 import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.AgeAccessStatus
+import com.afilishop.app.model.AgeBand
+import com.afilishop.app.model.AgeCheckState
 import com.afilishop.app.model.AgeAssuranceRow
 import com.afilishop.app.model.PlayAgeSignalSubmission
 import com.afilishop.app.model.Profile
@@ -65,6 +67,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class AfiliShopUiState(
@@ -79,6 +82,9 @@ data class AfiliShopUiState(
     val query: String = "",
     val user: AuthUser? = null,
     val ageAccessStatus: AgeAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+    val ageBand: AgeBand = AgeBand.UNKNOWN,
+    val ageCheckState: AgeCheckState = AgeCheckState.CHECKING,
+    val hasDeclaredBirthDate: Boolean = false,
     val isAgeChecking: Boolean = false,
     val ageGateMessage: String? = null,
     val profile: Profile? = null,
@@ -1999,6 +2005,10 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             points = account.points,
                             pointTransactions = account.pointTransactions,
                             ageAccessStatus = account.ageAssurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                            ageBand = account.ageAssurance?.ageBand ?: AgeBand.UNKNOWN,
+                            hasDeclaredBirthDate = !account.ageAssurance?.declaredBirthDate.isNullOrBlank(),
+                            ageCheckState = AgeCheckState.from(account.ageAssurance),
+                            isAgeChecking = false,
                         )
                     }
                 }
@@ -2021,14 +2031,20 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         val state = _uiState.value
         if (state.user == null) return false
         if (state.ageAccessStatus.socialFeaturesAllowed) return true
-        val message = when (state.ageAccessStatus) {
-            AgeAccessStatus.RESTRICTED_UNDER_18 ->
+        val message = when (state.ageCheckState) {
+            AgeCheckState.RESTRICTED_UNDER_13 ->
+                "Esta conta está na faixa de idade abaixo de 13 anos e não pode usar os recursos sociais do AfiliShop."
+            AgeCheckState.RESTRICTED_13_17,
+            AgeCheckState.RESTRICTED_UNDER_18 ->
                 "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
-            AgeAccessStatus.VERIFICATION_REQUIRED ->
+            AgeCheckState.NEEDS_BIRTH_DATE ->
+                "Informe sua data de nascimento para $action."
+            AgeCheckState.VERIFICATION_REQUIRED ->
                 "Conclua a confirmação de idade da sua conta no Google Play para $action."
-            AgeAccessStatus.AGE_UNVERIFIED ->
-                "Confirme sua idade pela sua conta do Google Play para $action."
-            AgeAccessStatus.VERIFIED_18_PLUS -> null
+            AgeCheckState.NEEDS_PLAY_VERIFICATION,
+            AgeCheckState.CHECKING ->
+                "Confirme sua idade para $action."
+            AgeCheckState.VERIFIED_18_PLUS -> null
         }
         _uiState.update {
             it.copy(
@@ -2046,14 +2062,97 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
     fun refreshAgeAssurance() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isAgeChecking = true) }
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = true,
+                    ageCheckState = AgeCheckState.CHECKING,
+                )
+            }
             val assurance = repository.loadAgeAssurance(userId)
             _uiState.update {
                 it.copy(
                     isAgeChecking = false,
                     ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                    ageBand = assurance?.ageBand ?: AgeBand.UNKNOWN,
+                    hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
+                    ageCheckState = AgeCheckState.from(assurance),
                 )
             }
+        }
+    }
+
+    fun submitDeclaredBirthDate(
+        birthDate: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val userId = _uiState.value.user?.id
+        if (userId.isNullOrBlank()) {
+            onResult(false)
+            return
+        }
+
+        val parsed = runCatching { LocalDate.parse(birthDate.trim()) }.getOrNull()
+        val today = LocalDate.now()
+        if (
+            parsed == null ||
+            parsed.isAfter(today) ||
+            parsed.isBefore(today.minusYears(125))
+        ) {
+            _uiState.update {
+                it.copy(ageGateMessage = "Informe uma data de nascimento válida.")
+            }
+            onResult(false)
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = true,
+                    ageCheckState = AgeCheckState.CHECKING,
+                    ageGateMessage = null,
+                )
+            }
+            repository.setDeclaredBirthDate(parsed.toString())
+                .onSuccess { assurance ->
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                            ageBand = assurance?.ageBand ?: AgeBand.UNKNOWN,
+                            hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
+                            ageCheckState = AgeCheckState.from(assurance),
+                            ageGateMessage = when (AgeCheckState.from(assurance)) {
+                                AgeCheckState.RESTRICTED_UNDER_13 ->
+                                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                                AgeCheckState.RESTRICTED_13_17,
+                                AgeCheckState.RESTRICTED_UNDER_18 ->
+                                    "Os recursos sociais estão disponíveis apenas para pessoas com 18 anos ou mais."
+                                AgeCheckState.NEEDS_PLAY_VERIFICATION ->
+                                    "Data registrada. Agora confirme sua faixa etária pelo Google Play."
+                                else -> null
+                            },
+                        )
+                    }
+                    onResult(assurance != null)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageCheckState = if (it.hasDeclaredBirthDate) it.ageCheckState else AgeCheckState.NEEDS_BIRTH_DATE,
+                            ageGateMessage = if (
+                                error.message?.contains("já foi confirmada", ignoreCase = true) == true ||
+                                error.message?.contains("birth_date_locked", ignoreCase = true) == true
+                            ) {
+                                "A data de nascimento desta conta já foi confirmada e não pode ser alterada pelo aplicativo."
+                            } else {
+                                "Não foi possível salvar sua data de nascimento agora. Tente novamente."
+                            },
+                        )
+                    }
+                    onResult(false)
+                }
         }
     }
 
