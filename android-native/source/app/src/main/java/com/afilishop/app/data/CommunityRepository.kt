@@ -122,6 +122,7 @@ data class CommunityMessage(
     @SerialName("reply_to_id") val replyToId: String? = null,
     @SerialName("likes_count") val likesCount: Int = 0,
     @SerialName("edited_at") val editedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
     val liked: Boolean = false,
     @SerialName("attachment_type") val attachmentType: String? = null,
     @SerialName("attachment_url") val attachmentUrl: String? = null,
@@ -244,9 +245,23 @@ class CommunityRepository(context: Context) {
             message: CommunityMessage,
         ) {
             val key = cacheKey(viewerId, conversationId)
-            messageCache[key] = (messageCache[key].orEmpty().filterNot { it.id == message.id } + message)
-                .distinctBy { it.id }
-                .sortedBy { it.createdAt.orEmpty() }
+            val current = messageCache[key].orEmpty().filterNot { it.id == message.id }
+            messageCache[key] = if (message.deletedAt != null) {
+                current
+            } else {
+                (current + message)
+                    .distinctBy { it.id }
+                    .sortedBy { it.createdAt.orEmpty() }
+            }
+        }
+
+        private fun removeMessage(
+            viewerId: String,
+            conversationId: String,
+            messageId: String,
+        ) {
+            val key = cacheKey(viewerId, conversationId)
+            messageCache[key] = messageCache[key].orEmpty().filterNot { it.id == messageId }
         }
     }
     private val appContext = context.applicationContext
@@ -398,7 +413,15 @@ class CommunityRepository(context: Context) {
                 val message = record ?: return@collect
                 if (message.conversationId != conversationId) return@collect
                 currentUserId()?.let { viewerId ->
-                    appendMessage(viewerId, conversationId, message)
+                    if (message.deletedAt != null) {
+                        removeMessage(viewerId, conversationId, message.id)
+                    } else {
+                        appendMessage(viewerId, conversationId, message)
+                    }
+                }
+                if (message.deletedAt != null) {
+                    emit(message.copy(liked = false, likesCount = 0))
+                    return@collect
                 }
                 val enriched = if (message.likesCount > 0) {
                     val state = interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("social_likes_get",
@@ -680,9 +703,10 @@ class CommunityRepository(context: Context) {
                     commonHeaders(session.accessToken)
                     url.parameters.append(
                         "select",
-                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,likes_count",
+                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,deleted_at,likes_count",
                     )
                     url.parameters.append("conversation_id", "eq.$conversationId")
+                    url.parameters.append("deleted_at", "is.null")
                     url.parameters.append("order", "created_at.desc")
                     url.parameters.append("limit", "100")
                 }
@@ -972,6 +996,27 @@ class CommunityRepository(context: Context) {
     suspend fun editMessage(id: String, content: String): Boolean = interactionRpc("edit_social_text",
         kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
             "_id" to kotlinx.serialization.json.JsonPrimitive(id), "_content" to kotlinx.serialization.json.JsonPrimitive(content.trim()))))
+
+    suspend fun deleteOwnMessage(id: String): Boolean {
+        if (id.isBlank()) return false
+        val deleted = interactionRpc<Boolean>(
+            "delete_own_message",
+            kotlinx.serialization.json.JsonObject(
+                mapOf("_message_id" to kotlinx.serialization.json.JsonPrimitive(id)),
+            ),
+        )
+        if (deleted) {
+            val viewerId = currentUserId()
+            if (viewerId != null) {
+                messageCache.entries
+                    .filter { (key, _) -> key.startsWith("$viewerId:") }
+                    .forEach { (key, rows) ->
+                        messageCache[key] = rows.filterNot { it.id == id }
+                    }
+            }
+        }
+        return deleted
+    }
 
     suspend fun setMessageLike(id: String, liked: Boolean): com.afilishop.app.model.SocialLikeState =
         interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("set_social_like",
