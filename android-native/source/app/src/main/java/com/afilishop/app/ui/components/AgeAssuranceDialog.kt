@@ -31,7 +31,11 @@ fun AgeAssuranceDialog(
                 if (status != AgeAccessStatus.RESTRICTED_UNDER_18) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "A confirmação é feita pela sua conta do Google Play. O AfiliShop não pede sua data de nascimento nesta tela.",
+                        if (status == AgeAccessStatus.VERIFICATION_REQUIRED) {
+                            "Abra o Google Play, conclua a confirmação da sua conta e volte ao AfiliShop para tentar novamente."
+                        } else {
+                            "A confirmação é feita pela sua conta do Google Play. O AfiliShop não pede sua data de nascimento nesta tela."
+                        },
                     )
                 }
             }
@@ -45,7 +49,11 @@ fun AgeAssuranceDialog(
                 }
                 else -> {
                     Button(onClick = onVerifyWithPlay, enabled = !isChecking) {
-                        Text(if (isChecking) "Verificando…" else "Confirmar com Google Play")
+                        Text(
+                            if (isChecking) "Verificando…"
+                            else if (status == AgeAccessStatus.VERIFICATION_REQUIRED) "Tentar novamente"
+                            else "Confirmar com Google Play",
+                        )
                     }
                 }
             }
