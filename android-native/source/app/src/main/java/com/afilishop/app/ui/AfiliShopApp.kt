@@ -95,6 +95,8 @@ fun AfiliShopApp(
     }
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var automaticAgePromptAttempted by remember(state.user?.id) { mutableStateOf(false) }
+    var automaticAgePromptInFlight by remember(state.user?.id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingUploadSound by remember { mutableStateOf<SocialVideo?>(null) }
@@ -887,10 +889,46 @@ fun AfiliShopApp(
             }
         }
 
+        LaunchedEffect(
+            state.user?.id,
+            state.ageAccessStatus,
+            state.ageGateMessage,
+            state.isAgeChecking,
+            ageVerificationProvider,
+        ) {
+            val userId = state.user?.id ?: return@LaunchedEffect
+            if (
+                state.ageAccessStatus != com.afilishop.app.model.AgeAccessStatus.AGE_UNVERIFIED ||
+                state.ageGateMessage.isNullOrBlank() ||
+                state.isAgeChecking ||
+                automaticAgePromptAttempted ||
+                ageVerificationProvider == null
+            ) return@LaunchedEffect
+
+            automaticAgePromptAttempted = true
+            automaticAgePromptInFlight = true
+            ageVerificationProvider.request(
+                onResult = { signal ->
+                    automaticAgePromptInFlight = false
+                    viewModel.submitPlayAgeSignal(signal)
+                },
+                onError = { message ->
+                    automaticAgePromptInFlight = false
+                    viewModel.reportAgeVerificationError(message)
+                },
+            )
+        }
+
         if (
             state.user != null &&
             !state.ageAccessStatus.socialFeaturesAllowed &&
-            !state.ageGateMessage.isNullOrBlank()
+            !state.ageGateMessage.isNullOrBlank() &&
+            !automaticAgePromptInFlight &&
+            (
+                state.ageAccessStatus != com.afilishop.app.model.AgeAccessStatus.AGE_UNVERIFIED ||
+                    automaticAgePromptAttempted ||
+                    ageVerificationProvider == null
+            )
         ) {
             AgeAssuranceDialog(
                 status = state.ageAccessStatus,
