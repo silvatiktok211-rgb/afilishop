@@ -325,7 +325,17 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             val session = repository.restoreExternalSession(accessToken, refreshToken)
             if (session?.user != null) {
-                _uiState.update { it.copy(user = session.user, authMessage = "Link de recuperação validado.") }
+                _uiState.update {
+                    it.copy(
+                        user = session.user,
+                        authMessage = "Link de recuperação validado.",
+                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                        ageBand = AgeBand.UNKNOWN,
+                        hasDeclaredBirthDate = false,
+                        ageCheckState = AgeCheckState.CHECKING,
+                        isAgeChecking = true,
+                    )
+                }
                 loadAccountData(force = true)
             } else _uiState.update { it.copy(authMessage = "O link de recuperação expirou.") }
         }
@@ -348,6 +358,11 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                         isLoading = false,
                         user = session.user,
                         authMessage = "Login com Google realizado.",
+                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                        ageBand = AgeBand.UNKNOWN,
+                        hasDeclaredBirthDate = false,
+                        ageCheckState = AgeCheckState.CHECKING,
+                        isAgeChecking = true,
                     )
                 }
                 loadAccountData(force = true)
@@ -396,11 +411,23 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                     // a validação/renovação continua silenciosamente logo depois.
                     val storedSession = withContext(Dispatchers.IO) { repository.restoreSession() }
                     if (storedSession?.user != null) {
-                        _uiState.update { it.copy(user = storedSession.user) }
+                        _uiState.update {
+                            it.copy(
+                                user = storedSession.user,
+                                ageCheckState = AgeCheckState.CHECKING,
+                                isAgeChecking = true,
+                            )
+                        }
                         viewModelScope.launch synchronize@{
                             val synchronizedSession = synchronizeAccountSession()
                             if (synchronizedSession?.user != null) {
-                                _uiState.update { it.copy(user = synchronizedSession.user) }
+                                _uiState.update {
+                                    it.copy(
+                                        user = synchronizedSession.user,
+                                        ageCheckState = AgeCheckState.CHECKING,
+                                        isAgeChecking = true,
+                                    )
+                                }
                                 startupReady.first { it }
                                 if (_uiState.value.user?.id != synchronizedSession.user.id) return@synchronize
                                 loadAccountData(force = true)
@@ -417,7 +444,13 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
 
             val synchronizedSession = synchronizeAccountSession()
             if (synchronizedSession?.user != null) {
-                _uiState.update { it.copy(user = synchronizedSession.user) }
+                _uiState.update {
+                    it.copy(
+                        user = synchronizedSession.user,
+                        ageCheckState = AgeCheckState.CHECKING,
+                        isAgeChecking = true,
+                    )
+                }
                 loadAccountData(force = true)
                 viewModelScope.launch { repository.warmPrivateScreenCaches() }
             }
@@ -617,7 +650,18 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signIn(email, password).onSuccess { session ->
-                _uiState.update { it.copy(isLoading = false, user = session.user, authMessage = "Login realizado") }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        user = session.user,
+                        authMessage = "Login realizado",
+                        ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                        ageBand = AgeBand.UNKNOWN,
+                        hasDeclaredBirthDate = false,
+                        ageCheckState = AgeCheckState.CHECKING,
+                        isAgeChecking = true,
+                    )
+                }
                 loadAccountData(force = true)
                 onSuccess()
             }.onFailure { error ->
@@ -636,7 +680,24 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         }
     }
 
-    fun signUp(email: String, password: String, name: String, onSuccess: () -> Unit) {
+    fun signUp(
+        email: String,
+        password: String,
+        name: String,
+        birthDate: String,
+        onSuccess: () -> Unit,
+    ) {
+        val parsedBirthDate = runCatching { LocalDate.parse(birthDate.trim()) }.getOrNull()
+        val today = LocalDate.now()
+        if (
+            parsedBirthDate == null ||
+            parsedBirthDate.isAfter(today) ||
+            parsedBirthDate.isBefore(today.minusYears(125))
+        ) {
+            _uiState.update { it.copy(authMessage = "Informe uma data de nascimento válida.") }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, authMessage = null) }
             repository.signUp(email, password, name).onSuccess { session ->
@@ -646,15 +707,21 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                             isLoading = false,
                             user = session.user,
                             authMessage = "Conta criada e login realizado.",
+                            ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                            ageBand = AgeBand.UNKNOWN,
+                            hasDeclaredBirthDate = false,
+                            ageCheckState = AgeCheckState.CHECKING,
+                            isAgeChecking = true,
                         )
                     }
+                    repository.setDeclaredBirthDate(parsedBirthDate.toString())
                     loadAccountData(force = true)
                     onSuccess()
                 } else {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            authMessage = "Conta criada. Verifique seu e-mail para confirmar o cadastro e depois entre no AfiliShop.",
+                            authMessage = "Conta criada. Confirme seu e-mail e entre no AfiliShop. A confirmação de idade será concluída no primeiro acesso.",
                         )
                     }
                 }
@@ -2160,36 +2227,65 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
         signal: PlayAgeSignalSubmission,
         onResult: (Boolean) -> Unit = {},
     ) {
-        if (_uiState.value.user == null) {
+        val userId = _uiState.value.user?.id
+        if (userId.isNullOrBlank()) {
             onResult(false)
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isAgeChecking = true, ageGateMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = true,
+                    ageCheckState = AgeCheckState.CHECKING,
+                    ageGateMessage = null,
+                )
+            }
             repository.submitPlayAgeSignal(signal)
                 .onSuccess { response ->
-                    val next = AgeAccessStatus.fromWire(response.status)
+                    val assurance = repository.loadAgeAssurance(userId)
+                        ?: AgeAssuranceRow(
+                            userId = userId,
+                            declaredBirthDate = if (_uiState.value.hasDeclaredBirthDate) "set" else null,
+                            status = response.status,
+                            ageBandWire = response.ageBand,
+                        )
+                    val nextState = AgeCheckState.from(assurance)
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
-                            ageAccessStatus = next,
-                            ageGateMessage = when (next) {
-                                AgeAccessStatus.VERIFIED_18_PLUS -> "Idade confirmada. Recursos sociais liberados."
-                                AgeAccessStatus.RESTRICTED_UNDER_18 ->
+                            ageAccessStatus = assurance.accessStatus,
+                            ageBand = assurance.ageBand,
+                            hasDeclaredBirthDate = !assurance.declaredBirthDate.isNullOrBlank(),
+                            ageCheckState = nextState,
+                            ageGateMessage = when (nextState) {
+                                AgeCheckState.VERIFIED_18_PLUS ->
+                                    "Idade confirmada. Recursos sociais liberados."
+                                AgeCheckState.RESTRICTED_UNDER_13 ->
+                                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                                AgeCheckState.RESTRICTED_13_17,
+                                AgeCheckState.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
-                                AgeAccessStatus.VERIFICATION_REQUIRED ->
+                                AgeCheckState.VERIFICATION_REQUIRED ->
                                     "Conclua a confirmação de idade da sua conta no Google Play e tente novamente."
-                                AgeAccessStatus.AGE_UNVERIFIED ->
-                                    response.message ?: "Confirme sua idade pela sua conta do Google Play para continuar."
+                                AgeCheckState.NEEDS_BIRTH_DATE ->
+                                    "Informe sua data de nascimento para continuar."
+                                AgeCheckState.NEEDS_PLAY_VERIFICATION ->
+                                    response.message ?: "Confirme sua idade pelo Google Play para continuar."
+                                AgeCheckState.CHECKING -> null
                             },
                         )
                     }
-                    onResult(response.ok && next == AgeAccessStatus.VERIFIED_18_PLUS)
+                    onResult(response.ok && assurance.accessStatus == AgeAccessStatus.VERIFIED_18_PLUS)
                 }
                 .onFailure {
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
+                            ageCheckState = if (it.hasDeclaredBirthDate) {
+                                AgeCheckState.NEEDS_PLAY_VERIFICATION
+                            } else {
+                                AgeCheckState.NEEDS_BIRTH_DATE
+                            },
                             ageGateMessage = "Não foi possível confirmar sua idade pelo Google Play agora.",
                         )
                     }
@@ -2875,6 +2971,9 @@ class AfiliShopViewModel(private val repository: AfiliShopRepository) : ViewMode
                 it.copy(
                     user = null,
                     ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
+                    ageBand = AgeBand.UNKNOWN,
+                    ageCheckState = AgeCheckState.CHECKING,
+                    hasDeclaredBirthDate = false,
                     isAgeChecking = false,
                     ageGateMessage = null,
                     profile = null,
