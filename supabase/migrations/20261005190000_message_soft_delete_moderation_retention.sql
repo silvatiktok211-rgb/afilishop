@@ -3,6 +3,63 @@ begin;
 -- Deleted chat messages disappear from participant-facing clients, while a
 -- service-role-only archive keeps the original payload for safety/moderation.
 -- The public row is scrubbed before Realtime distributes the UPDATE.
+-- Deleting one's own existing data remains available even if the account later
+-- becomes age-restricted. This exception permits only the exact soft-delete
+-- transition; it does not permit sending, editing or other social writes.
+create or replace function public.enforce_verified_adult_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+declare actor uuid := auth.uid();
+begin
+  if auth.role() = 'service_role' then
+    if tg_op='DELETE' then return old; else return new; end if;
+  end if;
+
+  if actor is not null and public.has_role(actor,'admin'::public.app_role) then
+    if tg_op='DELETE' then return old; else return new; end if;
+  end if;
+
+  if tg_table_name='messages'
+     and tg_op='UPDATE'
+     and actor is not null
+     and old.sender_id=actor
+     and old.deleted_at is null
+     and new.deleted_at is not null
+     and (to_jsonb(new) - array[
+       'content','attachment_type','attachment_url','deleted_at','edited_at'
+     ]) is not distinct from
+     (to_jsonb(old) - array[
+       'content','attachment_type','attachment_url','deleted_at','edited_at'
+     ]) then
+    return new;
+  end if;
+
+  if tg_table_name='social_videos' and tg_op='UPDATE' and
+     (to_jsonb(new) - array[
+       'likes_count','comments_count','saves_count','shares_count','views_count',
+       'updated_at','last_updated'
+     ]) is not distinct from
+     (to_jsonb(old) - array[
+       'likes_count','comments_count','saves_count','shares_count','views_count',
+       'updated_at','last_updated'
+     ]) then
+    return new;
+  end if;
+
+  if actor is null or not public.social_features_allowed(actor) then
+    raise exception 'age_verification_required' using errcode='42501';
+  end if;
+
+  if tg_op='DELETE' then return old; else return new; end if;
+end;
+$;
+
+revoke all on function public.enforce_verified_adult_write()
+  from public, anon, authenticated;
+
 create table if not exists public.message_moderation_archive (
   message_id uuid primary key,
   conversation_id uuid not null,
