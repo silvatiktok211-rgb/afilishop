@@ -141,8 +141,23 @@ CREATE TABLE public.conversations(
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
-CREATE TABLE public.messages(id uuid PRIMARY KEY, conversation_id uuid REFERENCES public.conversations(id), sender_id uuid,
-  content text, read_at timestamptz, delivered_at timestamptz, edited_at timestamptz, deleted_at timestamptz, created_at timestamptz DEFAULT now());
+CREATE TABLE public.messages(
+  id uuid PRIMARY KEY,
+  conversation_id uuid REFERENCES public.conversations(id),
+  sender_id uuid,
+  content text,
+  read_at timestamptz,
+  delivered_at timestamptz,
+  reply_to_id uuid,
+  attachment_type text,
+  attachment_url text,
+  is_flagged boolean NOT NULL DEFAULT false,
+  flag_reason text,
+  flag_severity text,
+  edited_at timestamptz,
+  deleted_at timestamptz,
+  created_at timestamptz DEFAULT now()
+);
 CREATE TABLE public.video_comments(id uuid PRIMARY KEY, video_id uuid REFERENCES public.social_videos(id), user_id uuid, content text, created_at timestamptz DEFAULT now());
 CREATE TABLE public.product_comments(id uuid PRIMARY KEY, product_id uuid, user_id uuid, content text, created_at timestamptz DEFAULT now());
 CREATE TABLE public.video_likes(video_id uuid, user_id uuid, created_at timestamptz DEFAULT now(), PRIMARY KEY(video_id,user_id));
