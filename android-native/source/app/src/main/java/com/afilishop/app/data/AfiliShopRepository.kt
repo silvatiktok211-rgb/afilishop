@@ -1575,7 +1575,7 @@ class AfiliShopRepository(context: Context) {
             getTable<AgeAssuranceRow>(
                 "account_age_assurance",
                 mapOf(
-                    "select" to "user_id,declared_birth_date,status,verification_provider,verified_at,last_checked_at",
+                    "select" to "user_id,status,verification_provider,verified_at,last_checked_at",
                     "user_id" to "eq.$userId",
                     "limit" to "1",
                 ),
