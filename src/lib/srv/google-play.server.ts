@@ -199,46 +199,12 @@ export type StartupIntegrityDecision =
   | { allowed: true; reason: "ok" }
   | { allowed: false; reason: string; message: string };
 
-/**
- * Release-startup gate. The decision is made server-side from a fresh Standard
- * Play Integrity verdict. Optional environment verdicts are enforced only when
- * Google actually evaluates and returns them.
- */
-export async function verifyStartupPlayIntegrity(
-  integrityToken: string,
+export function evaluateStartupPlayIntegrityPayload(
+  decoded: PlayIntegrityPayload,
   expectedRequestHash: string,
-): Promise<StartupIntegrityDecision> {
-  if (!integrityToken || !expectedRequestHash) {
-    return {
-      allowed: false,
-      reason: "invalid_request",
-      message: "A verificação de segurança está incompleta.",
-    };
-  }
-
-  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
-  if (!packageName) {
-    throw new Error("Nome do pacote Google Play não configurado no servidor.");
-  }
-
-  const accessToken = await getGoogleAccessToken(PLAY_INTEGRITY_SCOPE);
-  const endpoint =
-    `https://playintegrity.googleapis.com/v1/${encodeURIComponent(packageName)}:decodeIntegrityToken`;
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({ integrity_token: integrityToken }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const decoded = (await response.json().catch(() => ({}))) as PlayIntegrityPayload;
-  if (!response.ok) {
-    throw new Error("Não foi possível validar a integridade do aplicativo.");
-  }
-
+  packageName: string,
+  nowMs = Date.now(),
+): StartupIntegrityDecision {
   const payload = decoded.tokenPayloadExternal;
   const requestDetails = payload?.requestDetails;
   const appIntegrity = payload?.appIntegrity;
@@ -246,7 +212,7 @@ export async function verifyStartupPlayIntegrity(
   const accountDetails = payload?.accountDetails;
   const environmentDetails = payload?.environmentDetails;
   const requestedAt = Number(requestDetails?.timestampMillis ?? 0);
-  const ageMs = Date.now() - requestedAt;
+  const ageMs = nowMs - requestedAt;
 
   if (
     requestDetails?.requestPackageName !== packageName ||
@@ -331,4 +297,51 @@ export async function verifyStartupPlayIntegrity(
   }
 
   return { allowed: true, reason: "ok" };
+}
+
+/**
+ * Release-startup gate. The decision is made server-side from a fresh Standard
+ * Play Integrity verdict. Optional environment verdicts are enforced only when
+ * Google actually evaluates and returns them.
+ */
+export async function verifyStartupPlayIntegrity(
+  integrityToken: string,
+  expectedRequestHash: string,
+): Promise<StartupIntegrityDecision> {
+  if (!integrityToken || !expectedRequestHash) {
+    return {
+      allowed: false,
+      reason: "invalid_request",
+      message: "A verificação de segurança está incompleta.",
+    };
+  }
+
+  const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!packageName) {
+    throw new Error("Nome do pacote Google Play não configurado no servidor.");
+  }
+
+  const accessToken = await getGoogleAccessToken(PLAY_INTEGRITY_SCOPE);
+  const endpoint =
+    `https://playintegrity.googleapis.com/v1/${encodeURIComponent(packageName)}:decodeIntegrityToken`;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ integrity_token: integrityToken }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const decoded = (await response.json().catch(() => ({}))) as PlayIntegrityPayload;
+  if (!response.ok) {
+    throw new Error("Não foi possível validar a integridade do aplicativo.");
+  }
+
+  return evaluateStartupPlayIntegrityPayload(
+    decoded,
+    expectedRequestHash,
+    packageName,
+  );
 }
