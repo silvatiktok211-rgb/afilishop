@@ -73,7 +73,7 @@ fun TermsScreen(padding: PaddingValues, onBack: () -> Unit) {
                 Term(
                     Icons.Default.Lock,
                     "4. Privacidade de Dados",
-                    "Usamos dados de conta, perfil, publicações, interações e dispositivo para operar e proteger o serviço. Para recursos 18+, podemos usar a data de nascimento declarada e sinais de idade fornecidos pelo Google Play exclusivamente para segurança, conformidade e controle de acesso. Esses sinais não são usados para anúncios, marketing, ranking ou recomendação e armazenamos apenas o mínimo necessário sobre o estado de verificação. Seus dados não são vendidos. Você controla status de atividade, notificações e contas bloqueadas e pode excluir a conta em Conta e segurança.",
+                    "Usamos dados de conta, perfil, publicações, interações e dispositivo para operar e proteger o serviço. Para recursos 18+, usamos os indicadores de idade disponibilizados pelo Google Play exclusivamente para segurança, conformidade e controle de acesso. Esses sinais não são usados para anúncios, marketing, ranking ou recomendação e armazenamos apenas o mínimo necessário sobre o estado de verificação. Seus dados não são vendidos. Você controla status de atividade, notificações e contas bloqueadas e pode excluir a conta em Conta e segurança.",
                 )
             }
             item {
