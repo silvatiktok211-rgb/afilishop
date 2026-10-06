@@ -180,7 +180,7 @@ fun VipScreen(
             if (!hasVipAccess && paidPlans.isEmpty()) {
                 item {
                     Text(
-                        "Nenhum plano ativo foi retornado pelo backend.",
+                        "Não encontramos planos disponíveis agora. Tente novamente mais tarde.",
                         color = Color(0xFFB7B7B7),
                     )
                 }
@@ -402,7 +402,7 @@ private fun PlanCard(
                 colors = ButtonDefaults.buttonColors(containerColor = VipPlanOrange),
             ) {
                 Text(
-                    if (!available) "SKU indisponível"
+                    if (!available) "Plano indisponível"
                     else if (isUpgrade) "Fazer upgrade"
                     else "Assinar agora",
                     fontWeight = FontWeight.Black,
