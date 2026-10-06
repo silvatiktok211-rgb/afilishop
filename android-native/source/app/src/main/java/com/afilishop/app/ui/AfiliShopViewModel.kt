@@ -167,7 +167,10 @@ data class AfiliShopUiState(
     val moderationMessage: String? = null,
 )
 
-class AfiliShopViewModel(\n    private val repository: AfiliShopRepository,\n    private val autoStart: Boolean = true,\n) : ViewModel() {
+class AfiliShopViewModel(
+    private val repository: AfiliShopRepository,
+    private val autoStart: Boolean = true,
+) : ViewModel() {
     private val siteSyncMutex = Mutex()
     private val homeRefreshPolicy = RefreshPolicy(60_000L, SystemClock::elapsedRealtime)
     private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
@@ -200,20 +203,27 @@ class AfiliShopViewModel(\n    private val repository: AfiliShopRepository,\n   
     private var accountLoadJob: Job? = null
     private var accountLoadUserId: String? = null
     private var startupRequested = false
+    private var publicStartupRequested = false
 
     init {
-        start()
+        if (autoStart) start()
     }
 
     /**
      * Idempotente: a MainActivity pode iniciar o fluxo antes da primeira composição.
      * Dados liberam a tela; callbacks visuais e restauração de sessão não bloqueiam a Home.
      */
+    fun preloadPublicContent() {
+        if (publicStartupRequested) return
+        publicStartupRequested = true
+        startInitialLoad()
+    }
+
     fun start() {
         if (startupRequested) return
         startupRequested = true
         restoreSession(startupRestore = true)
-        startInitialLoad()
+        preloadPublicContent()
     }
 
     private fun hasUsableStartupHome(home: HomePayload): Boolean =
