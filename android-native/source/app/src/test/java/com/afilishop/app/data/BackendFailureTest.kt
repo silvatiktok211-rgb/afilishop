@@ -19,11 +19,12 @@ class BackendFailureTest {
         cases.forEach { (status, body, expected) ->
             val failure = BackendFailure.http(status, "catálogo", body)
             assertEquals(expected, failure.kind)
-            assertTrue(failure.message.orEmpty().contains("HTTP $status"))
+            assertFalse(failure.message.orEmpty().contains("HTTP $status"))
+            assertFalse(failure.message.orEmpty().contains("RPC", ignoreCase = true))
         }
         val failure = BackendFailure.http(403, "favoritos", "{\"message\":\"secret-token private-record\"}")
         assertFalse(failure.message.orEmpty().contains("secret-token"))
-        assertTrue(failure.message.orEmpty().contains("RLS"))
+        assertTrue(failure.message.orEmpty().contains("permissão", ignoreCase = true))
         assertTrue(backendFailureMessage(IOException(), "vídeos").contains("conexão"))
     }
 
