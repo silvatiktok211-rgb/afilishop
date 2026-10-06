@@ -100,7 +100,7 @@ select public.assert_true(
   public.set_declared_birth_date(date '1990-01-01')='age_unverified',
   'adult declaration alone must remain unverified'
 );
-do $
+do $$
 begin
   begin
     perform public.set_declared_birth_date(date '1991-01-01');
@@ -108,7 +108,7 @@ begin
   exception when sqlstate '22023' then null;
   end;
 end;
-$;
+$$;
 reset role;
 
 set role authenticated;
