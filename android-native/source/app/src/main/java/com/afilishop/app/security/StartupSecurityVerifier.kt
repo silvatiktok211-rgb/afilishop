@@ -8,5 +8,6 @@ sealed interface StartupSecurityResult {
 }
 
 interface StartupSecurityVerifier {
+    fun warmUp() = Unit
     suspend fun verify(): StartupSecurityResult
 }
