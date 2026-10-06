@@ -6,27 +6,34 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FakeAgeVerificationProviderTest {
-    @Test
-    fun adultFakeReturnsOpenEndedAdultRange() {
+    private fun signalFor(band: FakeAgeBand): PlayAgeSignalSubmission {
         var received: PlayAgeSignalSubmission? = null
-        FakeAgeVerificationProvider(adult = true).request(
+        FakeAgeVerificationProvider(band).request(
             onResult = { received = it },
             onError = { error(it) },
         )
-        assertEquals("shared", received?.status)
-        assertEquals(18, received?.ageLower)
-        assertNull(received?.ageUpper)
+        return requireNotNull(received)
     }
 
     @Test
-    fun minorFakeReturnsRestrictedRange() {
-        var received: PlayAgeSignalSubmission? = null
-        FakeAgeVerificationProvider(adult = false).request(
-            onResult = { received = it },
-            onError = { error(it) },
-        )
-        assertEquals("shared", received?.status)
-        assertEquals(16, received?.ageLower)
-        assertEquals(17, received?.ageUpper)
+    fun adultFakeReturnsOpenEndedAdultRange() {
+        val received = signalFor(FakeAgeBand.ADULT_18_PLUS)
+        assertEquals("shared", received.status)
+        assertEquals(18, received.ageLower)
+        assertNull(received.ageUpper)
+    }
+
+    @Test
+    fun teenFakeReturns13To17Range() {
+        val received = signalFor(FakeAgeBand.TEEN_13_17)
+        assertEquals(13, received.ageLower)
+        assertEquals(17, received.ageUpper)
+    }
+
+    @Test
+    fun childFakeReturnsUnder13Range() {
+        val received = signalFor(FakeAgeBand.UNDER_13)
+        assertEquals(0, received.ageLower)
+        assertEquals(12, received.ageUpper)
     }
 }
