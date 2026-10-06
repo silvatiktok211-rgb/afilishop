@@ -79,26 +79,61 @@ end;
 $$;
 reset role;
 
--- Manual DOB is not an age-verification path anymore.
+-- Declared DOB is required for comparison, but it never verifies adulthood by itself.
+select public.assert_true(
+  public.age_band_from_birth_date((current_date - interval '10 years')::date)='under_13',
+  '<13 declaration must map to under_13'
+);
+select public.assert_true(
+  public.age_band_from_birth_date((current_date - interval '15 years')::date)='age_13_17',
+  '13-17 declaration must map to age_13_17'
+);
+select public.assert_true(
+  public.age_band_from_birth_date((current_date - interval '25 years')::date)='adult_18_plus',
+  '18+ declaration must map to adult_18_plus'
+);
+
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.set_declared_birth_date(date '1990-01-01')='age_unverified',
+  'adult declaration alone must remain unverified'
+);
 do $
 begin
   begin
-    perform public.set_declared_birth_date(date '1990-01-01');
-    raise exception 'ASSERTION FAILED: manual birth-date RPC must not be a verification path';
-  exception when insufficient_privilege then null;
+    perform public.set_declared_birth_date(date '1991-01-01');
+    raise exception 'ASSERTION FAILED: declared birth date changed after first save';
+  exception when sqlstate '22023' then null;
   end;
 end;
 $;
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.set_declared_birth_date((current_date - interval '15 years')::date)='restricted_under_18',
+  '13-17 declaration must be restricted'
+);
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+select set_config('request.jwt.claim.role','authenticated',false);
+select public.assert_true(
+  public.set_declared_birth_date(date '1990-01-01')='age_unverified',
+  'creator adult declaration must remain unverified until trusted Play confirmation'
+);
 reset role;
 
 -- Direct REST-equivalent writes remain blocked while age is unverified.
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select set_config('request.jwt.claim.role','authenticated',false);
-do $
+do $$
 begin
   begin
     insert into public.video_likes(video_id,user_id)
@@ -150,6 +185,13 @@ select public.assert_true(
     'shared',16,17,'test',null
   )='restricted_under_18',
   'shared Play signal capped below 18 must restrict'
+);
+select public.assert_true(
+  public.apply_play_age_assurance(
+    '10000000-0000-0000-0000-000000000001',
+    'shared',0,12,'test',null
+  )='restricted_under_18',
+  'Play under-13 range must restrict'
 );
 select public.assert_true(
   public.apply_play_age_assurance(
