@@ -1,5 +1,6 @@
 package com.afilishop.app.model
 
+import com.afilishop.app.BuildConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -10,7 +11,7 @@ enum class AgeAccessStatus {
     VERIFIED_18_PLUS;
 
     val socialFeaturesAllowed: Boolean
-        get() = this == VERIFIED_18_PLUS
+        get() = !BuildConfig.AGE_GATE_ENFORCED || this == VERIFIED_18_PLUS
 
     companion object {
         fun fromWire(value: String?): AgeAccessStatus = when (value?.lowercase()) {
