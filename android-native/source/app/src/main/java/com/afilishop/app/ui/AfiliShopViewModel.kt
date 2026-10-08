@@ -2898,11 +2898,15 @@ class AfiliShopViewModel(
                 mediaStatusJob?.cancel()
                 activeModerationDraft = if (mediaType == "video" && bucket == "videos") repository.beginModeratedMedia(0) else null
                 val draft = activeModerationDraft
-                val uploadBucket = if (draft != null) "media-pending" else bucket
+                val uploadBucket = if (draft != null) "r2-private-staging" else bucket
                 val uploadPath = draft?.let { "${it.directory}/video.mp4" } ?: path
                 activeUploadTarget = uploadBucket to uploadPath
                 _uiState.update { it.copy(mediaPublication = null) }
-                val uploaded = repository.uploadObject(uploadBucket, uploadPath, uri, contentType) { progress ->
+                val uploaded = if (draft != null) {
+                    if (repository.uploadModeratedR2Asset(draft, uploadPath, uri, contentType) { progress ->
+                            if (mediaUploadJob === thisJob) _uiState.update { it.copy(uploadProgress = progress.coerceIn(0, 100)) }
+                        }) draft.videoUrl else null
+                } else repository.uploadObject(uploadBucket, uploadPath, uri, contentType) { progress ->
                     if (mediaUploadJob === thisJob) {
                         _uiState.update { state ->
                             state.copy(uploadProgress = progress.coerceIn(0, 100))
@@ -2958,6 +2962,9 @@ class AfiliShopViewModel(
         }
     }
 
+    // Never confuse private R2 drafts with files in the existing public Storage.
+    private fun draftWasLegacy(bucket: String): Boolean = bucket != "r2-private-staging"
+
     fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri) {
         val userId = _uiState.value.user?.id ?: return
         require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
@@ -2974,7 +2981,7 @@ class AfiliShopViewModel(
                 mediaStatusJob?.cancel()
                 activeModerationDraft = repository.beginModeratedMedia(orderedFrames.size)
                 val draft = activeModerationDraft
-                uploadBucket = if (draft != null) "media-pending" else "videos"
+                uploadBucket = if (draft != null) "r2-private-staging" else "videos"
                 val directory = draft?.directory ?: PhotoAlbum.storageDirectory(userId, orderedFrames.size)
                 val imagePaths = PhotoAlbum.imagePaths(directory, orderedFrames.size)
                 _uiState.update { it.copy(mediaPublication = null) }
@@ -2984,13 +2991,23 @@ class AfiliShopViewModel(
                     val path = imagePaths[index]
                     attemptedPaths += path
                     _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${orderedFrames.size}…") }
-                    repository.uploadObject(uploadBucket, path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
+                    if (draft != null) {
+                        check(repository.uploadModeratedR2Asset(draft, path, uri, "image/jpeg")) { "Não foi possível enviar uma das fotos." }
+                        draft.thumbnailUrl ?: error("Capa não autorizada")
+                    } else {
+                        repository.uploadObject(uploadBucket, path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
+                    }
                 }
                 ensureActive()
                 val path = "$directory/video.mp4"
                 attemptedPaths += path
                 _uiState.update { it.copy(publishMessage = "Finalizando envio das fotos…") }
-                val uploaded = repository.uploadObject(uploadBucket, path, fallbackVideo, "video/mp4")
+                val uploaded = if (draft != null) {
+                    check(repository.uploadModeratedR2Asset(draft, path, fallbackVideo, "video/mp4")) {
+                        "Não foi possível concluir o envio."
+                    }
+                    draft.videoUrl
+                } else repository.uploadObject(uploadBucket, path, fallbackVideo, "video/mp4")
                     ?: error("Não foi possível concluir o envio.")
                 val videoUrl = draft?.videoUrl ?: uploaded
                 ensureActive()
@@ -3007,7 +3024,7 @@ class AfiliShopViewModel(
             } catch (_: Exception) {
                 _uiState.update { it.copy(isUploading = false, publishMessage = "Não foi possível enviar as fotos. Tente novamente.") }
             } finally {
-                if (!completed) withContext(NonCancellable) {
+                if (!completed && draftWasLegacy(uploadBucket)) withContext(NonCancellable) {
                     withTimeoutOrNull(12_000L) { attemptedPaths.forEach { repository.deleteStorageObject(uploadBucket, it) } }
                 }
                 deleteTransientPublishFile(fallbackVideo)
@@ -3031,7 +3048,7 @@ class AfiliShopViewModel(
             )
         }
         target?.let { (bucket, path) ->
-            viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
+            if (draftWasLegacy(bucket)) viewModelScope.launch { repository.deleteStorageObject(bucket, path) }
         }
     }
 
@@ -3041,9 +3058,8 @@ class AfiliShopViewModel(
             activeModerationDraft = null
             _uiState.update { it.copy(uploadedVideoUrl = null, uploadedVideoPath = null, uploadUrl = null,
                 uploadedImageUrl = null, uploadedImagePath = null, mediaPublication = null, publishMessage = "Vídeo removido da publicação.") }
-            if (draft.id !in submittedMediaDrafts) viewModelScope.launch {
-                draft.paths.forEach { repository.deleteStorageObject("media-pending", it) }
-            }
+            // Unsubmitted private R2 objects are purged by the server after 24 hours.
+            // Do not call the Lovable Storage delete API for an R2 draft.
             return
         }
         val path = _uiState.value.uploadedVideoPath
