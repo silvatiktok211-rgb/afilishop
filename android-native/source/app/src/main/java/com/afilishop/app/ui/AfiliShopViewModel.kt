@@ -1,5 +1,6 @@
 package com.afilishop.app.ui
 
+import com.afilishop.app.BuildConfig
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
@@ -2111,7 +2112,7 @@ class AfiliShopViewModel(
     private fun ensureSocialFeatures(action: String): Boolean {
         val state = _uiState.value
         if (state.user == null) return false
-        if (state.ageAccessStatus.socialFeaturesAllowed) return true
+        if (state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin)) return true
         val message = when (state.ageCheckState) {
             AgeCheckState.RESTRICTED_UNDER_13 ->
                 "Esta conta está na faixa de idade abaixo de 13 anos e não pode usar os recursos sociais do AfiliShop."
