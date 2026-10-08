@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.model.Product
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.util.openHttpUrl
@@ -97,8 +98,10 @@ fun ProductDetailScreen(
 
     fun buy() {
         val url = purchaseLink ?: return
-        viewModel.recordProductClick(id)
-        openUrl(url)
+        if (context.openHttpUrl(url)) {
+            viewModel.recordProductClick(id)
+            VideoRecommendationEngine(context, state.user?.id).recordAffiliateClickForProduct(id)
+        }
     }
 
     Scaffold(

@@ -190,11 +190,12 @@ fun VideosScreen(
     val recommendationEngine = remember(state.user?.id) {
         VideoRecommendationEngine(context, state.user?.id)
     }
+    recommendationEngine.setCategoryNames(state.home.categories.associate { it.id to it.name })
     // Paint cached feed immediately. Personalization of refreshed candidates runs
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
-            creatorUserId == null -> state.videos
+            creatorUserId == null -> recommendationEngine.rank(state.videos, selectedVideoId = startVideoId)
             state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
             else -> state.videos.filter { it.userId == creatorUserId }
         }
@@ -291,7 +292,7 @@ fun VideosScreen(
         }
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
             videos = if (creatorUserId == null) {
-                withContext(Dispatchers.Default) { recommendationEngine.rank(refreshedVideos) }
+                withContext(Dispatchers.Default) { recommendationEngine.rank(refreshedVideos, selectedVideoId = startVideoId) }
             } else {
                 refreshedVideos
             }
@@ -386,7 +387,7 @@ fun VideosScreen(
                 val unseen = page.filter { it.id !in existingIds }
                 if (unseen.isNotEmpty()) {
                     appended = withContext(Dispatchers.Default) {
-                        recommendationEngine.rank(unseen)
+                        recommendationEngine.rank(unseen, videos.drop(pagerState.currentPage + 1))
                     }
                 }
                 attempts++
@@ -398,6 +399,14 @@ fun VideosScreen(
         } finally {
             loadingMore = false
         }
+    }
+
+    fun rerankFuture(keepPage: Int = pagerState.currentPage) {
+        if (creatorUserId != null) return
+        val keep = (keepPage + 1).coerceIn(0, videos.size)
+        val prefix = videos.take(keep)
+        val tail = videos.drop(keep)
+        if (tail.isNotEmpty()) videos = prefix + recommendationEngine.rank(tail)
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
@@ -414,6 +423,11 @@ fun VideosScreen(
                 video = video,
                 viewModel = viewModel,
                 isActive = pagerState.currentPage == page,
+                isLeaving = pagerState.isScrollInProgress && pagerState.targetPage != page && pagerState.settledPage == page,
+                recommendationReason = if (video.id == startVideoId) "Aberto a partir da sua seleção" else recommendationEngine.explain(video.id),
+                onLocalPlayback = { watchedMs, durationMs ->
+                    if (creatorUserId == null) recommendationEngine.recordPlayback(video, watchedMs, durationMs)
+                },
                 isAppForeground = appInForeground,
                 onZoomChanged = { zoomed ->
                     if (zoomed) zoomedVideoId = video.id
@@ -473,9 +487,7 @@ fun VideosScreen(
                 },
                 onNotInterested = {
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            recommendationEngine.recordNotInterested(video)
-                        }
+                        recommendationEngine.recordNotInterested(video)
                     }
                     viewModel.markVideoNotInterested(video.id)
                     videos = videos.filterNot { it.id == video.id }
@@ -503,75 +515,49 @@ fun VideosScreen(
                         }
                     }
                 },
-                onWatchQuality = { completionRate, completed, replayCount, quickSkip ->
+                onWatchQuality = { completionRate, completed, replayCount, quickSkip, watchedMs, durationMs ->
                     if (creatorUserId == null) {
-                        pagerScope.launch {
-                            withContext(Dispatchers.Default) {
-                                recommendationEngine.recordWatchQuality(
-                                    video = video,
-                                    completionRate = completionRate,
-                                    completed = completed,
-                                    replayCount = replayCount,
-                                    quickSkip = quickSkip,
-                                )
-                            }
-
-                            // Re-rank only the unseen tail and never move the page
-                            // currently being watched. If pagination changes the
-                            // list while ranking, discard this stale reorder.
-                            val currentList = videos
-                            val keepThrough = (page + 1).coerceAtMost(currentList.size)
-                            val prefix = currentList.take(keepThrough)
-                            val tail = currentList.drop(keepThrough)
-                            if (tail.size > 1) {
-                                val rankedTail = withContext(Dispatchers.Default) {
-                                    recommendationEngine.rank(tail)
-                                }
-                                if (videos === currentList || videos == currentList) {
-                                    videos = prefix + rankedTail
-                                }
-                            }
-                        }
+                        recommendationEngine.recordWatchQuality(video, completionRate, completed, replayCount,
+                            quickSkip, watchedMs, durationMs)
+                        // Commit feedback before the swipe settles, protecting the outgoing
+                        // page; the next slot is chosen with this session's latest signal.
+                        rerankFuture(maxOf(page, pagerState.currentPage))
                     }
                 },
                 onLikeSignal = { confirmedLiked ->
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            if (confirmedLiked) recommendationEngine.recordLike(video)
-                            else recommendationEngine.recordUnlike(video)
-                        }
+                        if (confirmedLiked) recommendationEngine.recordLike(video)
+                        else recommendationEngine.recordUnlike(video)
+                        rerankFuture()
                     }
                 },
                 onSaveSignal = { confirmedSaved ->
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            if (confirmedSaved) recommendationEngine.recordSave(video)
-                            else recommendationEngine.recordUnsave(video)
-                        }
+                        if (confirmedSaved) recommendationEngine.recordSave(video)
+                        else recommendationEngine.recordUnsave(video)
+                        rerankFuture()
                     }
                 },
                 onShareSignal = {
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            recommendationEngine.recordShare(video)
-                        }
+                        recommendationEngine.recordShare(video)
+                        rerankFuture()
                     }
                 },
-                onProductSignal = {
+                onProductSignal = { affiliateClick ->
                     if (state.user != null && state.user?.id != video.userId) {
                         viewModel.recordVideoRecommendationSignal(video.id, "product_open")
                     }
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            recommendationEngine.recordProductOpen(video)
-                        }
+                        if (affiliateClick) recommendationEngine.recordAffiliateClick(video)
+                        else recommendationEngine.recordProductOpen(video)
+                        rerankFuture()
                     }
                 },
                 onReplaySignal = {
                     if (creatorUserId == null) {
-                        pagerScope.launch(Dispatchers.Default) {
-                            recommendationEngine.recordReplay(video)
-                        }
+                        recommendationEngine.recordReplay(video)
+                        rerankFuture()
                     }
                 },
             )
@@ -681,11 +667,14 @@ private fun VideoFeedItem(
     onRequireLogin: () -> Unit,
     onPlaybackEnded: () -> Unit,
     onEngagedWatch: () -> Unit,
-    onWatchQuality: (Float, Boolean, Int, Boolean) -> Unit,
+    isLeaving: Boolean,
+    recommendationReason: String,
+    onLocalPlayback: (Long, Long) -> Unit,
+    onWatchQuality: (Float, Boolean, Int, Boolean, Long, Long) -> Unit,
     onLikeSignal: (Boolean) -> Unit,
     onSaveSignal: (Boolean) -> Unit,
     onShareSignal: () -> Unit,
-    onProductSignal: () -> Unit,
+    onProductSignal: (Boolean) -> Unit,
     onReplaySignal: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -757,6 +746,7 @@ private fun VideoFeedItem(
     var videoResizeMode by remember(video.id) { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
     val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
+    val currentOnLocalPlayback by rememberUpdatedState(onLocalPlayback)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
@@ -832,8 +822,7 @@ private fun VideoFeedItem(
         val completed = activeImpression.completed || completionRate >= 0.98f
         val quickSkip = !playbackError &&
             !completed &&
-            activeImpression.watchTimeMs < 1_500L &&
-            (durationMs <= 0L || completionRate < 0.15f)
+            activeImpression.watchTimeMs < 1_500L
 
         val meaningfulThresholdMs = if (durationMs > 0L) {
             (durationMs / 2L).coerceIn(1_500L, 5_000L)
@@ -858,8 +847,14 @@ private fun VideoFeedItem(
             completed,
             activeImpression.replayCount,
             quickSkip,
+            activeImpression.watchTimeMs,
+            durationMs,
         )
         impression = null
+    }
+
+    LaunchedEffect(isLeaving) {
+        if (isLeaving) finishImpression()
     }
 
     // One impression is created only when this page actually becomes active.
@@ -891,6 +886,7 @@ private fun VideoFeedItem(
             if (player.isPlaying && activeImpression != null && !activeImpression.viewRecorded) {
                 activeImpression.viewRecorded = true
                 activeImpression.hadRealPlayback = true
+                currentOnLocalPlayback(0L, player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L)
                 viewModel.recordVideoView(video.id, activeImpression.id, video)
                 if (activeImpression.returnReplayPending && !activeImpression.replaySignaled) {
                     activeImpression.replaySignaled = true
@@ -918,6 +914,7 @@ private fun VideoFeedItem(
                 if (player.isPlaying) {
                     activeImpression.hadRealPlayback = true
                     activeImpression.watchTimeMs += delta
+                    currentOnLocalPlayback(activeImpression.watchTimeMs, activeImpression.durationMs)
                     val engagedTarget = activeImpression.durationMs
                         .takeIf { it > 0L }
                         ?.coerceAtMost(6_000L)
@@ -1034,7 +1031,7 @@ private fun VideoFeedItem(
     if (showWhy) {
         InfoDialog(
             title = "Por que esta publicação?",
-            message = "O Para você combina vídeos novos, engajamento, assuntos com que você interage, histórico de visualização e diversidade de criadores. Se este conteúdo não fizer sentido, use “Não tenho interesse” para reduzir recomendações parecidas.",
+            message = recommendationReason,
             onDismiss = { showWhy = false },
         )
     }
@@ -1125,15 +1122,13 @@ private fun VideoFeedItem(
     fun openProduct() {
         val productId = video.productId
         if (!productId.isNullOrBlank()) {
-            onProductSignal()
+            onProductSignal(false)
             onProduct(productId)
             return
         }
         video.productExternalUrl?.takeIf(String::isNotBlank)?.let { external ->
-            onProductSignal()
-            if (!context.openHttpUrl(external)) {
-                infoMessage = "Não foi possível abrir o link deste produto."
-            }
+            if (context.openHttpUrl(external)) onProductSignal(true)
+            else infoMessage = "Não foi possível abrir o link deste produto."
         }
     }
 

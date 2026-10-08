@@ -15,17 +15,9 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-
-@Serializable
-private data class PersonalizedVideoRow(
-    @SerialName("video_id") val videoId: String,
-    val relevance: Double = 0.0,
-)
 
 class VideoFeedRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -33,7 +25,6 @@ class VideoFeedRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val promotionRepository = VideoPromotionRepository(appContext)
-    private val sessionStore = SessionStore(appContext)
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
 
     private val client = HttpClient(OkHttp) {
@@ -74,7 +65,7 @@ class VideoFeedRepository(context: Context) {
         val safeOffset = offset.coerceAtLeast(0)
         val source = if (isGeneralFeed) {
             if (configured) {
-                fetchPersonalizedVideos(limit, safeOffset) ?: if (safeOffset == 0) {
+                if (safeOffset == 0) {
                     publicContentCache.videos(
                         forceRefresh = forceRefresh,
                         fallback = emptyList(),
@@ -105,33 +96,6 @@ class VideoFeedRepository(context: Context) {
         } else {
             hydrated.take(limit.coerceIn(1, 100))
         }
-    }
-
-    /**
-     * Authenticated feed asks the backend for candidate order built from durable
-     * behavior. Any schema/network problem falls back to the existing public feed
-     * so recommendation work can never blank the app.
-     */
-    private suspend fun fetchPersonalizedVideos(limit: Int, offset: Int = 0): List<SocialVideo>? {
-        val session = sessionStore.read() ?: return null
-        if (session.accessToken.isBlank()) return null
-
-        val ids = runCatching {
-            val response = client.get("$supabaseUrl/rest/v1/rpc/get_personalized_video_feed") {
-                header("apikey", anonKey)
-                bearerAuth(session.accessToken)
-                url.parameters.append("_limit", limit.coerceIn(1, 100).toString())
-                url.parameters.append("_offset", offset.coerceAtLeast(0).toString())
-            }
-            if (response.status.value !in 200..299) return@runCatching emptyList()
-            response.body<List<PersonalizedVideoRow>>().map { it.videoId }.distinct()
-        }.getOrNull() ?: return null
-
-        if (ids.isEmpty()) return null
-        val fetched = fetchVideosByIds(ids)
-        if (fetched.isEmpty()) return null
-        val byId = fetched.associateBy(SocialVideo::id)
-        return ids.mapNotNull(byId::get)
     }
 
     private suspend fun fetchVideosByIds(ids: List<String>): List<SocialVideo> = runCatching {
@@ -297,7 +261,7 @@ class VideoFeedRepository(context: Context) {
                 bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
-                    "id,title,price,currency,image_url,old_price,discount_percentage,affiliate_url,original_affiliate_url,category_id",
+                    "*",
                 )
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
             }

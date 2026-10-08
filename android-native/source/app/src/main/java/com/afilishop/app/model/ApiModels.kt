@@ -18,6 +18,8 @@ data class Product(
     @SerialName("affiliate_url") val affiliateUrl: String? = null,
     @SerialName("original_affiliate_url") val originalAffiliateUrl: String? = null,
     val description: String? = null,
+    val brand: String? = null,
+    @SerialName("commission_rate") val commissionRate: Double? = null,
     @SerialName("category_id") val categoryId: String? = null,
     @SerialName("user_id") val userId: String? = null,
     @SerialName("priority_tier") val priorityTier: Int? = 0,
