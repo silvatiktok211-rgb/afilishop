@@ -1,5 +1,6 @@
 package com.afilishop.app.ui
 
+import com.afilishop.app.BuildConfig
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -889,7 +890,8 @@ fun AfiliShopApp(
         }
 
         val shouldShowCheckingAge =
-            state.user != null &&
+            BuildConfig.AGE_GATE_ENFORCED &&
+                state.user != null &&
                 currentRoute !in setOf("login", "reset-password") &&
                 state.ageCheckState != com.afilishop.app.model.AgeCheckState.VERIFIED_18_PLUS &&
                 (
