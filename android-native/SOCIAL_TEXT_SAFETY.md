@@ -2,7 +2,17 @@
 
 Implementação na branch `test/android-1-4-24-no-age-gate`, no Android e no banco Lovable existentes. Não há servidor, SDK ou modelo novo. A moderação é determinística e executada no PostgreSQL antes de publicar texto.
 
-## Ativação no backend
+## Pendência registrada em 08/10/2026 — ativação adiada
+
+**Decisão do usuário:** reservar os **5 créditos restantes na Lovable** para terminar o problema já em andamento na tabela de proteção de menores. Não usar esses créditos para ativar a moderação de comentários/DM agora.
+
+- O código de filtro, strikes e bloqueio bilateral fica guardado nesta branch; a migration de moderação continua pendente no backend.
+- Prioridade atual: concluir a correção da tabela de proteção de menores que o usuário já está tratando com a Lovable. Não confundir essa pendência anterior com a nova migration de moderação.
+- Retomar a ativação de `20261008210000_social_text_safety.sql` quando o usuário pedir para continuar esta parte. A instrução abaixo é para essa retomada, não para executar agora.
+- Ao preparar um próximo APK, conferir essa dependência: os novos RPCs de moderação exigem a migration no banco; código publicado não significa recurso ativado no Lovable.
+- Não iniciar uma compilação no Codemagic por causa desta anotação.
+
+## Ativação no backend — para retomada futura
 
 O código está pronto, mas **a migration não foi aplicada ao Lovable nesta sessão**. Não há ferramenta conectada com acesso administrativo ao banco. Aplicar `supabase/migrations/20261008210000_social_text_safety.sql` no mesmo projeto que o site/Android já usam, antes de instalar o APK com os novos RPCs. A migration termina com `NOTIFY pgrst, 'reload schema'`.
 
