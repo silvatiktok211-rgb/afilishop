@@ -7,7 +7,7 @@ import java.util.UUID
 data class PhotoAlbum private constructor(val directoryUrl: String, val count: Int) {
     val publicationId: String get() = directoryUrl.substringAfterLast('/').removePrefix("photos-v1-$count-")
     val imageUrls: List<String> get() = (1..count).map { "$directoryUrl/$it.jpg" }
-    val storageDirectory: String get() = URI(directoryUrl).rawPath.substringAfter("/storage/v1/object/public/videos/")
+    val storageDirectory: String get() = URI(directoryUrl).rawPath.trim('/').split('/').takeLast(3).joinToString("/")
     val storagePaths: List<String> get() = imagePaths(storageDirectory, count) + "$storageDirectory/video.mp4"
 
     companion object {
@@ -30,11 +30,18 @@ data class PhotoAlbum private constructor(val directoryUrl: String, val count: I
             val uri = URI(url)
             if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.rawQuery != null ||
                 uri.rawFragment != null || uri.rawUserInfo != null) return@runCatching null
+            // Both the original Lovable Storage URL and the moderated R2
+            // playback URL use <owner>/posts/<versioned-album>/video.mp4.
             val parts = uri.rawPath.split('/')
-            if (parts.size != 10 || parts.take(6) != listOf("", "storage", "v1", "object", "public", "videos") ||
-                parts[6].isBlank() || parts[7] != "posts" || parts.last() != "video.mp4") return@runCatching null
-            if (UUID.fromString(parts[6]).toString() != parts[6]) return@runCatching null
-            val match = directoryPattern.matchEntire(parts[8]) ?: return@runCatching null
+            if (parts.size < 5) return@runCatching null
+            val suffix = parts.takeLast(4)
+            if (suffix[1] != "posts" || suffix[3] != "video.mp4") return@runCatching null
+            val prefix = parts.dropLast(4).joinToString("/")
+            // Invalid Lovable Storage prefixes must never be interpreted as R2.
+            if (prefix.startsWith("/storage/") &&
+                prefix != "/storage/v1/object/public/videos") return@runCatching null
+            if (UUID.fromString(suffix[0]).toString() != suffix[0]) return@runCatching null
+            val match = directoryPattern.matchEntire(suffix[2]) ?: return@runCatching null
             PhotoAlbum(url.removeSuffix("/video.mp4"), match.groupValues[1].toInt())
         }.getOrNull()
     }
