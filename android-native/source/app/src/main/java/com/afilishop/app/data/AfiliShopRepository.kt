@@ -226,6 +226,9 @@ private data class R2UploadUrlResponse(
 )
 
 @Serializable
+private data class R2ModeratedSignedPut(val uploadUrl: String)
+
+@Serializable
 private data class R2DeleteRequest(
     val path: String,
 )
@@ -1620,6 +1623,64 @@ class AfiliShopRepository(context: Context) {
         if (!enabled) return null
         mediaModerationPreferences.edit().putBoolean("activated", true).apply()
         return socialRpc("begin_media_upload", JsonObject(mapOf("_photo_count" to JsonPrimitive(photoCount))))
+    }
+
+    /**
+     * Only an owner-authorized draft asset receives a 10-minute PUT URL for
+     * PRIVATE R2 staging. No R2 credentials or public playback URL are used
+     * until the server has inspected the entire bundle.
+     */
+    suspend fun uploadModeratedR2Asset(
+        draft: MediaUploadDraft,
+        path: String,
+        contentUri: Uri,
+        contentType: String,
+        onProgress: (Int) -> Unit = {},
+    ): Boolean {
+        val activeSession = synchronizeSession() ?: return false
+        val normalizedType = contentType.lowercase()
+        if (path !in draft.paths || normalizedType !in setOf("image/jpeg", "video/mp4")) return false
+        if ((path.endsWith(".jpg") && normalizedType != "image/jpeg") ||
+            (path.endsWith(".mp4") && normalizedType != "video/mp4")) return false
+        val bytes = appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
+            ?.use { it.length.takeIf { length -> length in 12L..41943040L } }
+            ?: return false
+        val signed = client.post("$supabaseUrl/functions/v1/media-moderation") {
+            header("apikey", anonKey)
+            bearerAuth(activeSession.accessToken)
+            header("Content-Type", "application/json")
+            setBody(JsonObject(mapOf(
+                "action" to JsonPrimitive("upload-url"),
+                "id" to JsonPrimitive(draft.id),
+                "path" to JsonPrimitive(path),
+                "contentType" to JsonPrimitive(normalizedType),
+                "sizeBytes" to JsonPrimitive(bytes),
+            )))
+            timeout { requestTimeoutMillis = 30_000; socketTimeoutMillis = 30_000 }
+        }
+        if (signed.status.value !in 200..299) return false
+        val uploadUrl = runCatching { signed.body<R2ModeratedSignedPut>().uploadUrl }.getOrNull()
+            ?: return false
+        // Signed URLs always point at Cloudflare's S3 endpoint, never at an
+        // arbitrary domain supplied by the response.
+        val allowedHost = Regex("^[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com$")
+        val parsed = runCatching { java.net.URI(uploadUrl) }.getOrNull() ?: return false
+        if (parsed.scheme != "https" || !allowedHost.matches(parsed.host.orEmpty()) ||
+            parsed.userInfo != null || parsed.fragment != null) return false
+        val resolvedType = ContentType.parse(normalizedType)
+        val upload = client.put(uploadUrl) {
+            timeout { requestTimeoutMillis = 10 * 60_000; socketTimeoutMillis = 10 * 60_000 }
+            setBody(object : OutgoingContent.ReadChannelContent() {
+                override val contentType: ContentType = resolvedType
+                override val contentLength: Long = bytes
+                override fun readFrom(): ByteReadChannel {
+                    val stream = appContext.contentResolver.openInputStream(contentUri)
+                        ?: error("Não foi possível abrir a mídia selecionada.")
+                    return UploadProgressInputStream(stream, bytes, onProgress).toByteReadChannel()
+                }
+            })
+        }
+        return upload.status.value in 200..299
     }
 
     suspend fun submitModeratedMedia(draft: MediaUploadDraft, request: SocialVideoInsert): MediaPublicationReceipt {
