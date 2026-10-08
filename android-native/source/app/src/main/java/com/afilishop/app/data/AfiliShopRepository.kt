@@ -1,5 +1,7 @@
 package com.afilishop.app.data
 
+import com.afilishop.app.model.publicationCategoryRequired
+
 import android.graphics.BitmapFactory
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -198,16 +200,6 @@ internal data class MobileAccountSnapshot(
     val points: PointBalance? = null,
     val pointTransactions: List<PointTransaction> = emptyList(),
     val warnings: List<String> = emptyList(),
-)
-
-@Serializable
-private data class VideoViewEventInsert(
-    @SerialName("video_id") val videoId: String,
-    @SerialName("user_id") val userId: String? = null,
-    @SerialName("impression_id") val impressionId: String,
-    val source: String = "feed",
-    @SerialName("progress_pct") val progressPercent: Int = 0,
-    val completed: Boolean = false,
 )
 
 @Serializable
@@ -1407,39 +1399,37 @@ class AfiliShopRepository(context: Context) {
         setVideoLike(userId, videoId, !exists).getOrThrow()
     }
 
-    suspend fun recordVideoView(
-        videoId: String,
-        impressionId: String = UUID.randomUUID().toString(),
-        source: String = "feed",
-    ): Boolean {
-        if (!configured || videoId.isBlank() || impressionId.isBlank()) return false
-        val safeSource = source.trim().ifBlank { "feed" }.take(32)
+    private val videoViewPreferences = context.applicationContext.getSharedPreferences("afilishop_video_view_guest", Context.MODE_PRIVATE)
+    private val qualifiedVideoViews = QualifiedVideoViewRequests(
+        guestStore = object : VideoViewGuestStore {
+            override fun read(): String? = videoViewPreferences.getString("viewer_token", null)
+            override fun write(token: String?) { videoViewPreferences.edit().putString("viewer_token", token).apply() }
+        },
+        identity = { session?.user?.id ?: "guest" },
+        beginRequest = { videoId, impressionId, viewerToken ->
+            socialRpc<QualifiedVideoViewStart>("begin_qualified_video_view", JsonObject(mapOf(
+                "_video_id" to JsonPrimitive(videoId), "_impression_id" to JsonPrimitive(impressionId),
+                "_viewer_token" to (viewerToken?.let(::JsonPrimitive) ?: JsonNull),
+                "_source" to JsonPrimitive("android_feed"),
+            )))
+        },
+        confirmRequest = { viewToken, watchedMs, viewerToken ->
+            socialRpc<QualifiedVideoViewReceipt>("confirm_qualified_video_view", JsonObject(mapOf(
+                "_view_token" to JsonPrimitive(viewToken), "_watch_time_ms" to JsonPrimitive(watchedMs),
+                "_viewer_token" to (viewerToken?.let(::JsonPrimitive) ?: JsonNull),
+            )))
+        },
+    )
 
-        val rpcRecorded = runCatching {
-            socialRpc<Boolean>(
-                "record_video_view",
-                JsonObject(
-                    mapOf(
-                        "_video_id" to JsonPrimitive(videoId),
-                        "_impression_id" to JsonPrimitive(impressionId),
-                        "_source" to JsonPrimitive(safeSource),
-                    ),
-                ),
-            )
-        }.getOrNull()
-        if (rpcRecorded != null) return rpcRecorded
+    suspend fun beginVideoView(videoId: String, impressionId: String): QualifiedVideoViewStart? {
+        if (!configured || videoId.isBlank() || impressionId.isBlank()) return null
+        return qualifiedVideoViews.begin(videoId, impressionId)
+    }
 
-        // Backward-compatible fallback while an older backend is still missing
-        // the idempotent RPC. Playback never crashes because analytics failed.
-        return postSocialEvent(
-            "video_view_events",
-            VideoViewEventInsert(
-                videoId = videoId,
-                userId = session?.user?.id,
-                impressionId = impressionId,
-                source = safeSource,
-            ),
-        )
+    suspend fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long): QualifiedVideoViewReceipt? {
+        if (!configured || videoId.isBlank() || impressionId.isBlank()) return null
+        // No INSERT or legacy RPC fallback: missing server validation is not a view.
+        return qualifiedVideoViews.confirm(videoId, impressionId, watchedMs)
     }
 
     suspend fun recordVideoEngagement(
@@ -1621,7 +1611,9 @@ class AfiliShopRepository(context: Context) {
     }
 
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
-        require(!request.categoryId.isNullOrBlank()) { "Escolha uma categoria para publicar." }
+        require(!publicationCategoryRequired(request.productId, request.productExternalUrl) || !request.categoryId.isNullOrBlank()) {
+            "Escolha uma categoria para o produto."
+        }
         val published = postTable("social_videos", request)
         if (published) publicContentCache.invalidateVideos()
         published
@@ -1640,7 +1632,9 @@ class AfiliShopRepository(context: Context) {
             setBody(wireJson.encodeToString(payload))
         }
         val payload = JsonObject(fields + ("id" to JsonPrimitive(album.publicationId)))
-        require(!request.categoryId.isNullOrBlank()) { "Escolha uma categoria para publicar." }
+        require(!publicationCategoryRequired(request.productId, request.productExternalUrl) || !request.categoryId.isNullOrBlank()) {
+            "Escolha uma categoria para o produto."
+        }
         val response = postPayload(payload)
         if (response.status.value !in 200..299) return@runCatching false
         // A retry uses the same primary key. Confirm ownership and the exact asset

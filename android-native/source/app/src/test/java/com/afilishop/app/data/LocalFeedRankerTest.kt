@@ -243,7 +243,7 @@ class LocalFeedRankerTest {
         ) }
         fun social(item: FeedCandidate) = com.afilishop.app.model.SocialVideo(
             id = item.id, videoUrl = "https://example.invalid/${item.id}.mp4", categoryId = item.category,
-            caption = item.tags.joinToString(" "), viewsCount = item.views, productId = item.productId,
+            caption = item.tags.joinToString(" "), viewsCount = item.views.toLong(), productId = item.productId,
             product = com.afilishop.app.model.Product(item.productId ?: item.id, item.tags.joinToString(" "),
                 price = item.price, categoryId = item.category, brand = item.brand))
         val rows = mutableListOf<String>()

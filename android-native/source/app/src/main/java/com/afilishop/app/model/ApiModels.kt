@@ -131,7 +131,7 @@ data class SocialVideo(
     @SerialName("sound_owner_name") val soundOwnerName: String? = null,
     @SerialName("sound_uses_count") val soundUsesCount: Int? = 0,
     @SerialName("sound_source_video_url") val soundSourceVideoUrl: String? = null,
-    @SerialName("views_count") val viewsCount: Int = 0,
+    @SerialName("views_count") val viewsCount: Long = 0,
     @SerialName("shares_count") val sharesCount: Int = 0,
     @SerialName("likes_count") val likesCount: Int? = 0,
     @SerialName("comments_count") val commentsCount: Int? = 0,

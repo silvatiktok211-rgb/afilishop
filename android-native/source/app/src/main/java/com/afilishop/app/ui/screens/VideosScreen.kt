@@ -147,8 +147,10 @@ import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.data.VideoRecommendationEngine
+import com.afilishop.app.model.formatVideoViews
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
+import com.afilishop.app.ui.QualifiedVideoPlayback
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.MediaZoom
 import com.afilishop.app.model.PhotoAlbum
@@ -714,6 +716,7 @@ private fun VideoFeedItem(
     val comments = countOverride?.commentsCount ?: video.commentsCount ?: 0
     val saves = countOverride?.savesCount ?: video.savesCount ?: 0
     val shares = countOverride?.sharesCount ?: video.sharesCount
+    val views = countOverride?.viewsCount ?: video.viewsCount
     var paused by remember(video.id) { mutableStateOf(false) }
     var speed by remember(video.id) { mutableStateOf(1f) }
     var heartBurst by remember(video.id) { mutableStateOf(false) }
@@ -747,6 +750,8 @@ private fun VideoFeedItem(
     val currentOnEngagedWatch by rememberUpdatedState(onEngagedWatch)
     val currentOnWatchQuality by rememberUpdatedState(onWatchQuality)
     val currentOnLocalPlayback by rememberUpdatedState(onLocalPlayback)
+    val currentIsActive by rememberUpdatedState(isActive)
+    val currentIsForeground by rememberUpdatedState(isAppForeground)
     val currentOnReplaySignal by rememberUpdatedState(onReplaySignal)
     val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
     val currentAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled && photoAlbum == null)
@@ -797,9 +802,22 @@ private fun VideoFeedItem(
     var impression by remember(video.id) { mutableStateOf<VideoPlaybackImpression?>(null) }
     var priorMeaningfulImpressions by remember(video.id) { mutableIntStateOf(0) }
 
+    fun updateQualifiedView(playing: Boolean = player.isPlaying) {
+        if (photoAlbum != null) return
+        val active = impression ?: return
+        if (active.qualifiedView.update(SystemClock.elapsedRealtime(), playing, currentIsForeground, currentIsActive)) {
+            viewModel.recordVideoView(video.id, active.id, active.qualifiedView.playedMs)
+        }
+    }
+
+    LaunchedEffect(isActive, isAppForeground, paused) {
+        updateQualifiedView()
+    }
+
     fun finishImpression() {
         val activeImpression = impression ?: return
         if (activeImpression.submitted) return
+        updateQualifiedView()
         activeImpression.submitted = true
 
         // Buffering/error-only appearances are not quality sessions. Public view
@@ -877,17 +895,18 @@ private fun VideoFeedItem(
         }
     }
 
-    // Public view: real playback start, once per impression. It is not tied to a
-    // 5-second threshold and a loop cannot create another public view.
+    // Start the server challenge on real playback. Qualification happens only
+    // after 3 seconds of foreground playing time in the tick loop below.
     LaunchedEffect(video.id, isActive, isAppForeground, paused, photoAlbum, impression?.id) {
         if (photoAlbum == null && isActive && isAppForeground && !paused) {
             while (isActive && isAppForeground && !paused && !player.isPlaying) delay(50)
             val activeImpression = impression
-            if (player.isPlaying && activeImpression != null && !activeImpression.viewRecorded) {
-                activeImpression.viewRecorded = true
+            if (player.isPlaying && activeImpression != null && !activeImpression.viewStarted) {
+                activeImpression.viewStarted = true
                 activeImpression.hadRealPlayback = true
                 currentOnLocalPlayback(0L, player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L)
-                viewModel.recordVideoView(video.id, activeImpression.id, video)
+                updateQualifiedView()
+                viewModel.beginVideoView(video.id, activeImpression.id)
                 if (activeImpression.returnReplayPending && !activeImpression.replaySignaled) {
                     activeImpression.replaySignaled = true
                     currentOnReplaySignal()
@@ -911,6 +930,7 @@ private fun VideoFeedItem(
                 if (playerDuration > 0L && playerDuration != C.TIME_UNSET) {
                     activeImpression.durationMs = playerDuration
                 }
+                updateQualifiedView()
                 if (player.isPlaying) {
                     activeImpression.hadRealPlayback = true
                     activeImpression.watchTimeMs += delta
@@ -949,6 +969,10 @@ private fun VideoFeedItem(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateQualifiedView(isPlaying)
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 // The default fits the original frame; only an explicit pinch enlarges it.
                 videoResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -1344,6 +1368,13 @@ private fun VideoFeedItem(
                                 )
                             }
                         }
+
+                        Text(
+                            "${formatVideoViews(views)} visualizações",
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
 
                         if (!video.promotionCampaignId.isNullOrBlank()) {
                             Spacer(Modifier.height(7.dp))
@@ -1866,7 +1897,7 @@ private fun InfoDialog(
 
 private class VideoPlaybackImpression(
     val id: String = UUID.randomUUID().toString(),
-    var viewRecorded: Boolean = false,
+    var viewStarted: Boolean = false,
     var hadRealPlayback: Boolean = false,
     var engagedRecorded: Boolean = false,
     var watchTimeMs: Long = 0L,
@@ -1876,6 +1907,7 @@ private class VideoPlaybackImpression(
     var replaySignaled: Boolean = false,
     var completed: Boolean = false,
     var submitted: Boolean = false,
+    val qualifiedView: QualifiedVideoPlayback = QualifiedVideoPlayback(),
 )
 
 private fun relativeTime(raw: String?): String {

@@ -65,8 +65,38 @@ class VideoInteractionStateTest {
             assertEquals(21, it.commentsCount ?: -1)
             assertEquals(22, it.savesCount ?: -1)
             assertEquals(23, it.sharesCount)
-            assertEquals(24, it.viewsCount)
+            assertEquals(24L, it.viewsCount)
         }
+    }
+
+    @Test
+    fun qualifiedViewReceiptUpdatesAllCopiesWithoutChangingOtherMetrics() {
+        val initial = AfiliShopUiState(
+            videos = listOf(video), profileVideos = listOf(video), savedVideos = listOf(video),
+        )
+        val receipt = VideoCountsRow(
+            id = video.id, viewsCount = 3_500_000_000L,
+            likesCount = null, commentsCount = null, savesCount = null, sharesCount = null,
+        )
+        val updated = initial.withVideoCounts(receipt).withVideoCounts(receipt)
+        listOf(updated.videos.single(), updated.profileVideos.single(), updated.savedVideos.single()).forEach {
+            assertEquals(3_500_000_000L, it.viewsCount)
+            assertEquals(video.likesCount, it.likesCount)
+            assertEquals(video.savesCount, it.savesCount)
+        }
+    }
+
+    @Test
+    fun partialViewReceiptPreservesOverridesForVideosOnlyInFeedRepository() {
+        val initial = AfiliShopUiState().withAdjustedVideoCounts(
+            video.id, likesDelta = 1, displayedVideo = video.copy(likesCount = 84),
+        )
+        val updated = initial.withVideoCounts(VideoCountsRow(
+            id = video.id, viewsCount = 50,
+            likesCount = null, commentsCount = null, savesCount = null, sharesCount = null,
+        ))
+        assertEquals(85, updated.videoCountOverrides.getValue(video.id).likesCount)
+        assertEquals(50L, updated.videoCountOverrides.getValue(video.id).viewsCount)
     }
 
     @Test

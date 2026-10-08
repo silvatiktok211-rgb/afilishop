@@ -124,6 +124,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.Product
+import com.afilishop.app.model.formatVideoViews
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProfileFrameAvatar
@@ -1351,7 +1352,7 @@ private fun ProfileVideoCard(video: SocialVideo, onClick: () -> Unit) {
             ) {
                 Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
                 Text(
-                    formatMetric(video.viewsCount),
+                    formatVideoViews(video.viewsCount),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelSmall,

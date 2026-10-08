@@ -50,7 +50,7 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
             tags = (keywords + descriptionPhraseSignals(video.caption.orEmpty())).distinct().take(64),
             brand = video.product?.brand?.takeIf(String::isNotBlank),
             price = (video.productPrice ?: video.product?.price)?.takeIf { it.isFinite() && it > 0 },
-            views = video.viewsCount.coerceAtLeast(0),
+            views = video.viewsCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
             commission = video.product?.commissionRate?.takeIf(Double::isFinite)?.coerceAtLeast(0.0) ?: 0.0,
             productId = video.productId,
         )

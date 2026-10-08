@@ -95,6 +95,7 @@ import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
+import com.afilishop.app.model.formatVideoViews
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import com.afilishop.app.ui.components.ProductCard
@@ -908,7 +909,7 @@ private fun PremiumVideosRail(
                                     modifier = Modifier.size(13.dp),
                                 )
                                 Text(
-                                    formatCount(video.viewsCount),
+                                    formatVideoViews(video.viewsCount),
                                     color = Color.White.copy(alpha = 0.86f),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,

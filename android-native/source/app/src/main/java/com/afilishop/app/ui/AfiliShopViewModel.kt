@@ -1159,21 +1159,23 @@ class AfiliShopViewModel(
         }
     }
 
-    fun recordVideoView(
-        videoId: String,
-        impressionId: String,
-        displayedVideo: SocialVideo? = null,
-    ) {
+    fun beginVideoView(videoId: String, impressionId: String) {
         if (videoId.isBlank() || impressionId.isBlank()) return
+        viewModelScope.launch { repository.beginVideoView(videoId, impressionId) }
+    }
+
+    fun recordVideoView(videoId: String, impressionId: String, watchedMs: Long) {
+        if (videoId.isBlank() || impressionId.isBlank() || watchedMs < 3_000L) return
         val write = videoInteractions.begin(videoId, _uiState.value.user?.id, membership = false)
-        _uiState.update { state ->
-            state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = 1, displayedVideo = displayedVideo)
-        }
         viewModelScope.launch {
-            val recorded = repository.recordVideoView(videoId, impressionId)
+            val receipt = repository.recordVideoView(videoId, impressionId, watchedMs)
             if (!videoInteractions.finish(write, _uiState.value.user?.id)) return@launch
-            if (!recorded) {
-                _uiState.update { state -> state.withAdjustedVideoCounts(videoId = videoId, viewsDelta = -1) }
+            // Only display a server count. A retry/cooldown never adds a local +1.
+            receipt?.viewsCount?.let { total ->
+                _uiState.update { state -> state.withVideoCounts(VideoCountsRow(
+                    id = videoId, viewsCount = total, likesCount = null, commentsCount = null,
+                    savesCount = null, sharesCount = null,
+                )) }
             }
             refreshVideoCounts(videoId)
         }
@@ -3100,7 +3102,6 @@ internal fun AfiliShopUiState.withAdjustedVideoCounts(
     commentsDelta: Int = 0,
     savesDelta: Int = 0,
     sharesDelta: Int = 0,
-    viewsDelta: Int = 0,
     displayedVideo: SocialVideo? = null,
 ): AfiliShopUiState {
     val sourceVideo = displayedVideo?.takeIf { it.id == videoId }
@@ -3122,19 +3123,29 @@ internal fun AfiliShopUiState.withAdjustedVideoCounts(
             commentsCount = ((current.commentsCount ?: 0) + commentsDelta).coerceAtLeast(0),
             savesCount = ((current.savesCount ?: 0) + savesDelta).coerceAtLeast(0),
             sharesCount = ((current.sharesCount ?: 0) + sharesDelta).coerceAtLeast(0),
-            viewsCount = ((current.viewsCount ?: 0) + viewsDelta).coerceAtLeast(0),
+            viewsCount = current.viewsCount,
         ),
     )
 }
 
 internal fun AfiliShopUiState.withVideoCounts(counts: VideoCountsRow): AfiliShopUiState {
+    // A view receipt contains only views_count. Keep the known like/save counts
+    // for a video loaded by the feed repository outside these three lists.
+    val previous = videoCountOverrides[counts.id]
+    val merged = counts.copy(
+        likesCount = counts.likesCount ?: previous?.likesCount,
+        commentsCount = counts.commentsCount ?: previous?.commentsCount,
+        savesCount = counts.savesCount ?: previous?.savesCount,
+        sharesCount = counts.sharesCount ?: previous?.sharesCount,
+        viewsCount = counts.viewsCount ?: previous?.viewsCount,
+    )
     fun apply(video: SocialVideo): SocialVideo = if (video.id == counts.id) {
         video.copy(
-            likesCount = counts.likesCount ?: video.likesCount,
-            commentsCount = counts.commentsCount ?: video.commentsCount,
-            savesCount = counts.savesCount ?: video.savesCount,
-            sharesCount = counts.sharesCount ?: video.sharesCount,
-            viewsCount = counts.viewsCount ?: video.viewsCount,
+            likesCount = merged.likesCount ?: video.likesCount,
+            commentsCount = merged.commentsCount ?: video.commentsCount,
+            savesCount = merged.savesCount ?: video.savesCount,
+            sharesCount = merged.sharesCount ?: video.sharesCount,
+            viewsCount = merged.viewsCount ?: video.viewsCount,
         )
     } else {
         video
@@ -3143,7 +3154,7 @@ internal fun AfiliShopUiState.withVideoCounts(counts: VideoCountsRow): AfiliShop
         videos = videos.map(::apply),
         profileVideos = profileVideos.map(::apply),
         savedVideos = savedVideos.map(::apply),
-        videoCountOverrides = videoCountOverrides + (counts.id to counts),
+        videoCountOverrides = videoCountOverrides + (counts.id to merged),
     )
 }
 
