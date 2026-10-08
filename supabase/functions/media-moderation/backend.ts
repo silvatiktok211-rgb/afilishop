@@ -52,7 +52,11 @@ export function createHandler(config: BackendConfig, background: (promise: Promi
     if (request.method !== "POST") return Response.json({error: "method_not_allowed"}, {status: 405});
     let body: {id?: string; action?: string; path?: string; contentType?: string; sizeBytes?: number};
     try { body = await request.json(); } catch { return Response.json({error: "invalid_request"}, {status: 400}); }
-    const id = body?.id ?? null;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.action !== undefined && body.action !== "upload-url")) {
+      return Response.json({error:"invalid_request"}, {status:400});
+    }
+    const id = body.id ?? null;
     if (id !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return Response.json({error: "invalid_id"}, {status: 400});
     }
