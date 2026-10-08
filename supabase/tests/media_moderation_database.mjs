@@ -43,7 +43,7 @@ await db.exec(await readFile(new URL('../migrations/20261008230000_media_moderat
 assert.equal((await sql('SELECT moderation_status FROM public.social_videos WHERE id=$1',[legacy]))[0].moderation_status,'approved');pass('legacy rows are explicitly unscanned compatibility, not deleted');
 await actor(owner);assert.equal((await sql('SELECT public.media_moderation_enabled() AS enabled'))[0].enabled,false);pass('migration does not activate rollout');
 await assert.rejects(()=>sql('SELECT public.begin_media_upload(0)'));pass('drafts cannot start before explicit activation');
-await root();await db.exec("UPDATE private.media_moderation_config SET enabled=true,project_url='https://project.example'");
+await root();await db.exec("UPDATE private.media_moderation_config SET enabled=true,project_url='https://project.example',r2_public_base_url='https://videos.example.com'");
 await sql('UPDATE public.profiles SET can_post=false WHERE id=$1',[other]);await actor(other);
 await assert.rejects(()=>sql('SELECT public.begin_media_upload(0)'));pass('moderated RPC preserves existing VIP/admin publishing access');
 await root();await sql('UPDATE public.profiles SET can_post=true WHERE id=$1',[other]);
@@ -52,20 +52,27 @@ await assert.rejects(()=>sql("INSERT INTO public.social_videos(user_id,video_url
 const begin=async(n=0)=>(await sql('SELECT public.begin_media_upload($1) AS r',[n]))[0].r;
 const submit=async(j,p={})=>(await sql('SELECT public.submit_media_upload($1,$2::jsonb) AS r',[j.id,JSON.stringify(p)]))[0].r;
 const j=await begin(3);assert.equal(j.photo_count,3);assert.match(j.directory,/photos-v1-3-/);pass('ordered photo bundle matches existing native carousel paths');
-await assert.rejects(()=>submit(j));pass('incomplete upload cannot be submitted');
-await assert.rejects(()=>sql("INSERT INTO storage.objects(bucket_id,name) VALUES('media-pending','someone/else')"));pass('private bucket accepts only registered owner manifest');
-await assert.rejects(()=>sql("INSERT INTO storage.objects(bucket_id,name) VALUES('videos',$1)",[j.directory+'/video.mp4']));pass('legacy permissive storage policy cannot publish unscanned media');
-for(const name of ['1.jpg','2.jpg','3.jpg','video.mp4'])await sql("INSERT INTO storage.objects(bucket_id,name) VALUES('media-pending',$1)",[j.directory+'/'+name]);
-assert.equal((await sql("UPDATE storage.objects SET name=name WHERE bucket_id='media-pending' RETURNING id")).length,0);pass('staged files cannot be overwritten even before sealing');
+const authAsset=async(path,mime='image/jpeg',size=512)=>
+ (await sql('SELECT public.media_asset_upload_authorized($1,$2,$3,$4) AS ok',[j.id,path,mime,size]))[0].ok;
+assert.equal(await authAsset(j.directory+'/1.jpg'),true);
+assert.equal(await authAsset(j.directory+'/video.mp4','video/mp4'),true);
+assert.equal(await authAsset(j.directory+'/1.jpg','video/mp4'),false);
+assert.equal(await authAsset(other+'/outside.jpg'),false);
+assert.equal(await authAsset(j.directory+'/1.jpg','image/jpeg',41943041),false);
+pass('owner can authorize only exact immutable R2 manifest, MIME and allowed size');
+await actor(other);assert.equal(await authAsset(j.directory+'/1.jpg'),false);
+pass('other account cannot obtain signed staging authorization');
+await actor(owner);
 const receipt=await submit(j,{description:'A photo carousel',user_id:other,video_url:'https://evil.example',is_active:true,moderation_status:'approved'});
 assert.equal(receipt.status,'pending');await root();
 const row=(await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id]))[0];
 assert.equal(row.user_id,owner);assert.equal(row.video_url,j.video_url);assert.equal(row.is_active,false);assert.equal(row.moderation_status,'pending');pass('server chooses owner and canonical URLs; client status/activation ignored');
 await actor(owner);assert.equal((await submit(j)).id,j.id);pass('submit retry reuses one row after a lost response');
 await actor(other);await assert.rejects(()=>sql('SELECT public.media_upload_status($1)',[j.id]));await assert.rejects(()=>submit(j));pass('other account cannot read or submit the draft');
-await actor(null);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id])).length,0);assert.equal((await sql("SELECT * FROM storage.objects WHERE bucket_id='media-pending'")).length,0);pass('pending posts and their bytes are hidden from anonymous reads');
-await actor(owner);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id])).length,0);assert.equal((await sql("SELECT * FROM storage.objects WHERE bucket_id='media-pending'")).length,0);pass('sealed bytes are immutable and hidden even from the owner; status remains available');
-const deleted=await sql("DELETE FROM storage.objects WHERE bucket_id='media-pending' RETURNING id");assert.equal(deleted.length,0);pass('owner cannot delete scanned bytes between scan and promotion');
+await actor(null);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id])).length,0);pass('pending post is hidden from anonymous reads; staging lives in private R2');
+await actor(owner);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id])).length,0);
+assert.equal((await authAsset(j.directory+'/1.jpg')),false);
+pass('submitted draft cannot authorize another signed PUT after sealing');
 await assert.rejects(()=>sql('SELECT public.claim_media_job($1)',[j.id]));await assert.rejects(()=>sql("SELECT * FROM private.media_moderation_logs"));pass('worker RPCs and moderation logs are inaccessible to the client');
 const claim=async id=>(await sql('SELECT public.claim_media_job($1) AS r',[id]))[0].r;
 await worker();let claimed=await claim(j.id);assert.equal(claimed.assets.length,4);assert.equal(await claim(j.id),null);pass('one valid lease serializes concurrent workers');
@@ -89,7 +96,7 @@ await worker();await sql('SELECT public.mark_media_published($1,$2,$3)',[j.id,cl
 await actor(null);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[j.id])).length,1);pass('last asset promotion atomically activates the approved post');
 await actor(owner);await assert.rejects(()=>sql("UPDATE public.social_videos SET moderation_status='rejected' WHERE id=$1",[j.id]));await assert.rejects(()=>sql("UPDATE public.social_videos SET video_url='https://evil.example' WHERE id=$1",[j.id]));pass('author cannot alter scan fields or replace approved bytes with arbitrary URLs');
 await sql('UPDATE public.social_videos SET views_count=views_count+1 WHERE id=$1',[j.id]);pass('existing counter updates are not blocked by media guard');
-const bad=await begin();await sql("INSERT INTO storage.objects(bucket_id,name) VALUES('media-pending',$1)",[bad.directory+'/video.mp4']);await submit(bad);await worker();const badClaim=await claim(bad.id);await record(badClaim,badClaim.assets[0].path,'rejected',{classification:'porn',porn:true});
+const bad=await begin();await submit(bad);await worker();const badClaim=await claim(bad.id);await record(badClaim,badClaim.assets[0].path,'rejected',{classification:'porn',porn:true});
 await root();const rejected=(await sql('SELECT moderation_status,is_active,is_nsfw FROM public.social_videos WHERE id=$1',[bad.id]))[0];assert.deepEqual(rejected,{moderation_status:'rejected',is_active:false,is_nsfw:true});
 assert.equal((await sql("SELECT count(*)::int AS n FROM private.media_moderation_logs WHERE job_id=$1 AND action='rejected'",[bad.id]))[0].n,1);pass('unsafe content is rejected, inactive, flagged and logged');
 await actor(null);assert.equal((await sql('SELECT * FROM public.social_videos WHERE id=$1',[bad.id])).length,0);pass('rejected post remains invisible');
@@ -100,7 +107,8 @@ await root();await sql("UPDATE private.media_jobs SET created_at=now()-interval 
 assert.equal((await sql('SELECT public.media_cleanup_candidate() AS r'))[0].r.id,bad.id);pass('rejected temporary bytes expire after seven days without losing analysis logs');
 await root();await sql('UPDATE private.media_jobs SET created_at=now() WHERE id=$1',[bad.id]);
 await actor(owner);for(let n=0;n<18;n++)await begin();await assert.rejects(()=>begin());pass('per-owner serialized daily limit rejects the 21st draft');
-await root();assert.equal((await sql("SELECT public AS visible FROM storage.buckets WHERE id='media-pending'"))[0].visible,false);pass('staging bucket is private independently of post visibility');
+await root();assert.equal((await sql("SELECT count(*)::int AS n FROM storage.buckets WHERE id='media-pending'"))[0].n,0);
+pass('migration never creates a Lovable Storage staging bucket');
 // The R2 architecture review deliberately blocks the previous Storage deployment.
 await db.exec('UPDATE private.media_moderation_config SET enabled=false');
 const activation=await readFile(new URL('../sql/activate_media_moderation.sql',import.meta.url),'utf8');
