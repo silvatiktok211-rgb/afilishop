@@ -113,11 +113,3 @@ test('cleanup deletes only from private R2 and only then marks done',async()=>{
  });await backend.work(null);
  assert.deepEqual(calls,['delete-private','mark-cleaned']);
 });
-  if(url.endsWith('/object/media-pending')){
-   assert.equal(init.method,'DELETE');assert.deepEqual(JSON.parse(init.body),{prefixes:paths});calls.push('delete-private');
-   return Response.json([]);
-  }
-  if(url.includes('mark_media_cleanup_done')){calls.push('mark-cleaned');return Response.json(null)}
-  assert.fail(`Unexpected URL ${url}`);
- });await backend.work(null);assert.deepEqual(calls,['delete-private','mark-cleaned']);
-});
