@@ -1,5 +1,7 @@
 package com.afilishop.app.ui
 
+import com.afilishop.app.model.socialInteractionAllowed
+
 import com.afilishop.app.BuildConfig
 import android.net.Uri
 import android.os.SystemClock
@@ -961,7 +963,7 @@ class AfiliShopViewModel(
                         state.copy(
                             likedVideoIds = if (wasLiked) state.likedVideoIds + videoId else state.likedVideoIds - videoId,
                             pendingVideoLikeIds = state.pendingVideoLikeIds - videoId,
-                            videoActionMessage = "Não foi possível registrar a curtida agora. Tente novamente.",
+                            videoActionMessage = if (error is com.afilishop.app.data.VideoMembershipException) error.message else backendFailureMessage(error, "curtida"),
                         ).withAdjustedVideoCounts(
                             videoId = videoId,
                             likesDelta = if (shouldLike) -1 else 1,
@@ -2112,7 +2114,7 @@ class AfiliShopViewModel(
     private fun ensureSocialFeatures(action: String): Boolean {
         val state = _uiState.value
         if (state.user == null) return false
-        if (state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin)) return true
+        if (socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin, BuildConfig.INTERNAL_ADMIN_PREVIEW)) return true
         val message = when (state.ageCheckState) {
             AgeCheckState.RESTRICTED_UNDER_13 ->
                 "Esta conta está na faixa de idade abaixo de 13 anos e não pode usar os recursos sociais do AfiliShop."
@@ -3145,3 +3147,4 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
+

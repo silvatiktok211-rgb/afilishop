@@ -7,7 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal class SessionRefreshCoordinator {
-    private val mutex = Mutex()
+    private companion object { val mutex = Mutex() }
 
     suspend fun refresh(
         staleAccessToken: String?,
@@ -31,3 +31,4 @@ internal suspend fun requestWithSessionRefresh(
     val renewed = refresh(token).getOrThrow()
     return request(renewed.accessToken)
 }
+

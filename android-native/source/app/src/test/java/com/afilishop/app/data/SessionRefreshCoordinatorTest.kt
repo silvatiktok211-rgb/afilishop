@@ -15,13 +15,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionRefreshCoordinatorTest {
-    @Test fun concurrentFailuresRotateRefreshTokenOnlyOnce() = runBlocking {
-        val coordinator = SessionRefreshCoordinator()
+    @Test fun independentRepositoriesRotateRefreshTokenOnlyOnce() = runBlocking {
         var current = AuthSession("old-access", "old-refresh")
         var refreshes = 0
         val sessions = List(12) {
             async {
-                coordinator.refresh("old-access", { current }) {
+                SessionRefreshCoordinator().refresh("old-access", { current }) {
                     refreshes++
                     delay(15)
                     Result.success(AuthSession("new-access", "new-refresh").also { current = it })
@@ -78,3 +77,4 @@ class SessionRefreshCoordinatorTest {
         assertEquals(1, requests)
     }
 }
+

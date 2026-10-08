@@ -562,7 +562,7 @@ class AfiliShopRepository(context: Context) {
     suspend fun refreshSession(): Result<AuthSession> = refreshAfterUnauthorized(session?.accessToken)
 
     private suspend fun refreshAfterUnauthorized(staleAccessToken: String?): Result<AuthSession> =
-        sessionRefreshCoordinator.refresh(staleAccessToken, { session ?: restoreSession() }, ::refreshSessionLocked)
+        sessionRefreshCoordinator.refresh(staleAccessToken, { sessionStore.read()?.also { session = it } ?: session }, ::refreshSessionLocked)
 
     private suspend fun refreshSessionLocked(): Result<AuthSession> = runCatching {
         require(configured) { "Supabase não configurado no aplicativo." }
@@ -3275,3 +3275,4 @@ class AfiliShopRepository(context: Context) {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
+

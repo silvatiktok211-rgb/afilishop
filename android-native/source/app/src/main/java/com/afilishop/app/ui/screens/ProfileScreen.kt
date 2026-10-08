@@ -1,6 +1,22 @@
 package com.afilishop.app.ui.screens
 
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import coil3.asDrawable
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -93,7 +109,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -139,41 +154,36 @@ private val ProfileDarkColors = darkColorScheme(
 )
 private enum class ProfileTab { VIDEOS, PRODUCTS }
 
-/**
- * Ambient reflection used only behind the profile identity/actions area.
- * It never changes layout: black remains dominant and the reflection fades
- * before the content grid. The seed is stable per cover so changing the cover
- * also changes the ambience without polling video frames or taxing Media3.
- */
-private fun profileCoverAmbientColors(coverUrl: String?): Pair<Color, Color> {
-    if (coverUrl.isNullOrBlank()) return Color.Transparent to Color.Transparent
-    val hash = coverUrl.hashCode()
-    fun channel(shift: Int): Int = 72 + ((hash ushr shift) and 0x7F)
-    var primary = Color(channel(0), channel(7), channel(14))
-    var secondary = Color(channel(5), channel(12), channel(19))
-    // Keep enough chroma to read as a reflection while preserving the black UI.
-    if (primary.luminance() < 0.08f) primary = Color(0xFF6B3A24)
-    if (secondary.luminance() < 0.08f) secondary = Color(0xFF3D365F)
-    return primary to secondary
+/** A tiny sample of the displayed media, enlarged with filtering for blur on every Android version. */
+private fun sampleCoverReflection(drawable: Drawable): Bitmap {
+    val sample = Bitmap.createBitmap(16, 6, Bitmap.Config.ARGB_8888)
+    val previous = Rect(drawable.bounds)
+    try {
+        drawable.setBounds(0, 0, sample.width, sample.height)
+        drawable.draw(Canvas(sample))
+        return Bitmap.createScaledBitmap(sample, 128, 48, true)
+    } finally {
+        drawable.bounds = previous
+        sample.recycle()
+    }
 }
 
 @Composable
-private fun ProfileCoverAmbientReflection(
-    coverUrl: String?,
-    modifier: Modifier = Modifier,
-) {
-    if (coverUrl.isNullOrBlank()) return
-    val colors = remember(coverUrl) { profileCoverAmbientColors(coverUrl) }
-    Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                0f to colors.first.copy(alpha = 0.12f),
-                0.32f to colors.second.copy(alpha = 0.075f),
-                0.68f to colors.first.copy(alpha = 0.025f),
-                1f to Color.Transparent,
-            ),
-        ),
-    )
+private fun ProfileCoverAmbientReflection(frame: Bitmap?, modifier: Modifier = Modifier) {
+    if (frame == null) return
+    Box(modifier.clipToBounds()) {
+        Image(
+            bitmap = frame.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f }.alpha(0.24f),
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.25f),
+            0.55f to Color.Black.copy(alpha = 0.75f),
+            1f to Color.Black,
+        )))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -277,6 +287,8 @@ fun ProfileScreen(
             }
         }
     }
+    val displayedCoverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl
+    var reflectionFrame by remember(displayedCoverUrl, profileUserId) { mutableStateOf<Bitmap?>(null) }
     val hasCoverHeader = isOwn || !profile?.coverUrl.isNullOrBlank()
     val coverHeight = when {
         !hasCoverHeader -> 64.dp
@@ -412,10 +424,11 @@ fun ProfileScreen(
                         // Visual-only layer: preserves every existing profile position/size.
                         // It softly carries the current cover's ambience below the banner.
                         ProfileCoverAmbientReflection(
-                            coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
+                            frame = reflectionFrame,
                             modifier = Modifier
+                                .padding(top = coverHeight)
                                 .fillMaxWidth()
-                                .height(coverHeight + if (compactPhone) 260.dp else 300.dp),
+                                .height(if (compactPhone) 260.dp else 300.dp),
                         )
                         ProfileCoverHeader(
                             coverUrl = profile?.takeIf { it.id == profileUserId }?.coverUrl,
@@ -425,6 +438,7 @@ fun ProfileScreen(
                             active = pendingCover == null && socialList == null && !editing && !menuExpanded,
                             claimFirstAudio = { profileUserId?.let { viewModel.claimProfileCoverAudio(it) } ?: false },
                             isOwn = isOwn,
+                            onReflectionFrame = { reflectionFrame = it },
                             modifier = Modifier.fillMaxWidth().height(coverHeight),
                             actions = {
                                 ProfileHeaderActions(
@@ -917,24 +931,44 @@ internal fun ProfileCoverHeader(
     isOwn: Boolean,
     modifier: Modifier,
     actions: @Composable () -> Unit,
+    onReflectionFrame: ((Bitmap?) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val hostView = LocalView.current
+    val reflect by rememberUpdatedState(onReflectionFrame)
+    var reflectionDrawable by remember(coverUrl) { mutableStateOf<Drawable?>(null) }
     var imageFailed by remember(coverUrl) { mutableStateOf(false) }
     var inViewport by remember(coverUrl) { mutableStateOf(false) }
+    LaunchedEffect(coverUrl, reflectionDrawable, active, inViewport, lifecycle) {
+        if (reflect == null || !active || !inViewport) return@LaunchedEffect
+        val drawable = reflectionDrawable ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                runCatching { sampleCoverReflection(drawable) }.onSuccess { reflect?.invoke(it) }
+                delay(500)
+            }
+        }
+    }
     Box(modifier.clipToBounds().onGloballyPositioned {
         val bounds = it.boundsInWindow()
-        inViewport = bounds.width > 1f && bounds.height > 1f
+        inViewport = bounds.width > 1f && bounds.height > 1f && bounds.bottom > 0f && bounds.top < hostView.height
     }.background(Brush.verticalGradient(listOf(Color(0xFF432109), Color.Black)))) {
         if (!coverUrl.isNullOrBlank()) {
             if (isProfileCoverVideo(coverUrl)) {
                 ProfileCoverVideo(coverUrl, ownerId, viewerId, audioEnabled, active && inViewport, claimFirstAudio,
-                    Modifier.fillMaxSize(), onError = { imageFailed = it })
+                    Modifier.fillMaxSize(), onError = { imageFailed = it; if (it) reflect?.invoke(null) },
+                    onReflectionFrame = onReflectionFrame)
             } else AsyncImage(
-                model = coverUrl,
+                model = ImageRequest.Builder(context).data(coverUrl).allowHardware(false).build(),
                 contentDescription = "Capa do perfil",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                onError = { imageFailed = true },
-                onSuccess = { imageFailed = false },
+                onError = { imageFailed = true; reflectionDrawable = null; reflect?.invoke(null) },
+                onSuccess = {
+                    imageFailed = false
+                    reflectionDrawable = it.result.image.asDrawable(context.resources)
+                },
             )
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -1470,3 +1504,4 @@ internal fun ProfileCoverNotice(
         }
     }
 }
+

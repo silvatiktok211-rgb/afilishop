@@ -1,5 +1,8 @@
 package com.afilishop.app.ui.screens
 
+import com.afilishop.app.BuildConfig
+import com.afilishop.app.model.socialInteractionAllowed
+
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.PictureInPictureParams
@@ -1182,7 +1185,7 @@ private fun VideoFeedItem(
             onTap = { paused = !paused; showTapFeedback = true },
             onDoubleTap = {
                 if (state.user != null) {
-                    if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    if (!socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin, BuildConfig.INTERNAL_ADMIN_PREVIEW)) {
                         viewModel.requestAgeVerification("curtir vídeos")
                     } else {
                         if (!liked && !likePending) {
@@ -1891,4 +1894,5 @@ private fun relativeTime(raw: String?): String {
         else -> "Agora"
     }
 }
+
 

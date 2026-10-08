@@ -136,9 +136,7 @@ fun CommunityScreen(
             launch { repository.touchLastSeen() }
 
             val initial = repository.loadConversations()
-            if (initial.isNotEmpty() || conversations.isEmpty()) {
-                conversations = initial
-            }
+            conversations = initial
             loading = false
 
             launch {
@@ -156,18 +154,14 @@ fun CommunityScreen(
                     .catch { /* fallback periódico abaixo mantém a lista consistente */ }
                     .collect {
                         val refreshed = repository.loadConversations()
-                        if (refreshed.isNotEmpty() || conversations.isEmpty()) {
-                            conversations = refreshed
-                        }
+                        conversations = refreshed
                     }
             }
 
             while (true) {
                 delay(30_000)
                 val refreshed = repository.loadConversations()
-                if (refreshed.isNotEmpty() || conversations.isEmpty()) {
-                    conversations = refreshed
-                }
+                conversations = refreshed
             }
         }
     }
@@ -648,3 +642,4 @@ internal fun CommunityFilters(
         )
     }
 }
+

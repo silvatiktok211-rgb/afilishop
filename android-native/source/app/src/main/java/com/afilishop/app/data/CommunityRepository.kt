@@ -2,6 +2,9 @@ package com.afilishop.app.data
 
 import android.content.Context
 import android.net.Uri
+import com.afilishop.app.model.AuthSession
+import kotlinx.coroutines.CancellationException
+import io.ktor.client.statement.HttpResponse
 import com.afilishop.app.BuildConfig
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
@@ -39,9 +42,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import java.time.Instant
-import java.time.OffsetDateTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -269,6 +271,8 @@ class CommunityRepository(context: Context) {
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionStore = SessionStore(appContext)
+    private val visibilityStore = ConversationVisibilityStore(appContext)
+    private val sessionRefresh = SessionRefreshCoordinator()
     private val wireJson = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
@@ -351,26 +355,40 @@ class CommunityRepository(context: Context) {
         }.getOrElse { emptyMap() }
     }
 
-    private fun parseServerInstant(value: String?): Instant? {
-        if (value.isNullOrBlank()) return null
-        return runCatching { Instant.parse(value) }.getOrNull()
-            ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
-    }
+    private fun isHiddenForViewer(row: CommunityConversationRow, state: ConversationUserStateRow?, userId: String): Boolean =
+        conversationHiddenAt(state?.hiddenAt, row.lastMessageAt) ||
+            conversationHiddenAt(visibilityStore.hiddenAt(userId, row.id), row.lastMessageAt)
 
-    private fun isHiddenForViewer(
-        row: CommunityConversationRow,
-        state: ConversationUserStateRow?,
-    ): Boolean {
-        val hiddenAt = parseServerInstant(state?.hiddenAt) ?: return false
-        val lastMessageAt = parseServerInstant(row.lastMessageAt)
-        return lastMessageAt == null || !lastMessageAt.isAfter(hiddenAt)
+    private suspend fun authorizedRequest(request: suspend (String?) -> HttpResponse): HttpResponse {
+        val session = sessionStore.read() ?: error("Entre novamente para continuar.")
+        return requestWithSessionRefresh(session.accessToken, request) { stale ->
+            sessionRefresh.refresh(stale, { sessionStore.read() }) {
+                runCatching {
+                    val stored = sessionStore.read() ?: error("Entre novamente para continuar.")
+                    val refreshToken = stored.refreshToken?.takeIf(String::isNotBlank)
+                        ?: error("Entre novamente para continuar.")
+                    val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+                        header("apikey", anonKey)
+                        header("Content-Type", "application/json")
+                        setBody(mapOf("refresh_token" to refreshToken))
+                    }
+                    if (response.status.value !in 200..299) {
+                        throw BackendFailure.http(response.status.value, "sessão", response.bodyAsText())
+                    }
+                    response.body<AuthSession>().also { sessionStore.write(it) }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+        }
     }
 
     private fun mapConversations(
         rows: List<CommunityConversationRow>,
         profiles: Map<String, CommunityProfile>,
         userId: String,
-    ): List<CommunityConversation> = rows.map { row ->
+    ): List<CommunityConversation> = rows.filter { row ->
+        (row.userA == userId || row.userB == userId) &&
+            !conversationHiddenAt(visibilityStore.hiddenAt(userId, row.id), row.lastMessageAt)
+    }.map { row ->
         val isA = row.userA == userId
         val otherId = if (isA) row.userB else row.userA
         CommunityConversation(
@@ -483,6 +501,7 @@ class CommunityRepository(context: Context) {
         val userId = session.user?.id ?: return emptyList()
         val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
 
+        var loadedDirectly = false
         val rows = if (configured) {
             runCatching {
                 val response = client.get("$supabaseUrl/rest/v1/conversations") {
@@ -493,7 +512,7 @@ class CommunityRepository(context: Context) {
                     url.parameters.append("limit", "100")
                 }
                 if (response.status.value in 200..299) {
-                    response.body<List<CommunityConversationRow>>()
+                    response.body<List<CommunityConversationRow>>().also { loadedDirectly = true }
                 } else {
                     emptyList()
                 }
@@ -502,9 +521,9 @@ class CommunityRepository(context: Context) {
             emptyList()
         }
 
-        if (rows.isNotEmpty()) {
+        if (loadedDirectly) {
             val states = loadConversationStates(userId, rows.map { it.id }, session.accessToken)
-            val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id]) }
+            val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id], userId) }
             val otherIds = visibleRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
             val profiles = loadChatProfiles(otherIds, session.accessToken, userId).associateBy { it.id }
             return mapConversations(visibleRows, profiles, userId)
@@ -516,7 +535,9 @@ class CommunityRepository(context: Context) {
             return mapConversations(bridge.conversations, profiles, userId)
         }
 
-        return cachedConversations(userId)
+        return cachedConversations(userId).filterNot {
+            conversationHiddenAt(visibilityStore.hiddenAt(userId, it.id), it.lastMessageAt)
+        }
     }
 
     suspend fun loadConversation(conversationId: String): CommunityConversation? {
@@ -546,7 +567,7 @@ class CommunityRepository(context: Context) {
         if (row != null) {
             if (row.userA != userId && row.userB != userId) return null
             val state = loadConversationStates(userId, listOf(row.id), session.accessToken)[row.id]
-            if (isHiddenForViewer(row, state)) {
+            if (isHiddenForViewer(row, state, userId)) {
                 removeConversation(userId, row.id)
                 return null
             }
@@ -608,20 +629,34 @@ class CommunityRepository(context: Context) {
 
     private suspend fun setConversationHidden(conversationId: String, hidden: Boolean): Boolean {
         if (conversationId.isBlank()) return false
-        val session = sessionStore.read() ?: return false
-        val userId = session.user?.id ?: return false
-        val response = runCatching {
-            client.post("$supabaseUrl/rest/v1/rpc/set_conversation_hidden") {
-                commonHeaders(session.accessToken)
-                header("Content-Type", "application/json")
-                setBody(SetConversationHiddenRequest(conversationId, hidden))
+        val userId = sessionStore.read()?.user?.id ?: return false
+        val conversation = cachedConversation(userId, conversationId) ?: loadConversation(conversationId)
+        if (hidden && (conversation == null ||
+            (conversation.userA != userId && conversation.userB != userId))) return false
+        return try {
+            val response = authorizedRequest { token ->
+                client.post("$supabaseUrl/rest/v1/rpc/set_conversation_hidden") {
+                    commonHeaders(requireNotNull(token))
+                    header("Content-Type", "application/json")
+                    setBody(SetConversationHiddenRequest(conversationId, hidden))
+                }
             }
-        }.getOrNull() ?: return false
-
-        if (response.status.value !in 200..299) return false
-        val saved = runCatching { response.body<Boolean>() }.getOrDefault(false)
-        if (saved && hidden) removeConversation(userId, conversationId)
-        return saved
+            val saved = if (response.status.value in 200..299) {
+                response.body<Boolean>()
+            } else {
+                val failure = BackendFailure.http(response.status.value, "conversa", response.bodyAsText())
+                if (failure.kind != BackendFailureKind.SCHEMA) throw failure
+                // Older Lovable deployments do not have this additive inbox RPC/table yet.
+                // Personal visibility is saved on this device, without deleting shared messages.
+                true
+            }
+            if (saved) {
+                check(visibilityStore.setHidden(userId, conversationId, hidden))
+                if (hidden) removeConversation(userId, conversationId)
+            }
+            saved
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
     }
 
     suspend fun startConversation(targetUserId: String): Result<String> = runCatching {
@@ -983,13 +1018,16 @@ class CommunityRepository(context: Context) {
     }
 
     private suspend inline fun <reified T> interactionRpc(name: String, payload: kotlinx.serialization.json.JsonObject): T {
-        val session = sessionStore.read() ?: error("Entre novamente para interagir.")
-        val response = client.post("$supabaseUrl/rest/v1/rpc/$name") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            setBody(payload)
+        val response = authorizedRequest { token ->
+            client.post("$supabaseUrl/rest/v1/rpc/$name") {
+                commonHeaders(requireNotNull(token))
+                header("Content-Type", "application/json")
+                setBody(payload)
+            }
         }
-        check(response.status.value in 200..299) { "Não foi possível salvar a interação. Tente novamente." }
+        if (response.status.value !in 200..299) {
+            throw BackendFailure.http(response.status.value, "interação", response.bodyAsText())
+        }
         return response.body()
     }
 
@@ -999,12 +1037,31 @@ class CommunityRepository(context: Context) {
 
     suspend fun deleteOwnMessage(id: String): Boolean {
         if (id.isBlank()) return false
-        val deleted = interactionRpc<Boolean>(
-            "delete_own_message",
-            kotlinx.serialization.json.JsonObject(
-                mapOf("_message_id" to kotlinx.serialization.json.JsonPrimitive(id)),
-            ),
-        )
+        val userId = currentUserId() ?: return false
+        val deleted = try {
+            interactionRpc<Boolean>(
+                "delete_own_message",
+                kotlinx.serialization.json.JsonObject(mapOf("_message_id" to kotlinx.serialization.json.JsonPrimitive(id))),
+            )
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: BackendFailure) {
+            if (failure.kind != BackendFailureKind.SCHEMA) throw failure
+            // Legacy deployments use owner-scoped DELETE until the soft-delete RPC is installed.
+            val response = authorizedRequest { token ->
+                client.delete("$supabaseUrl/rest/v1/messages") {
+                    commonHeaders(requireNotNull(token))
+                    header("Prefer", "return=representation")
+                    url.parameters.append("id", "eq.$id")
+                    url.parameters.append("sender_id", "eq.$userId")
+                    url.parameters.append("select", "id")
+                }
+            }
+            if (response.status.value !in 200..299) {
+                throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
+            }
+            val rows = Json.parseToJsonElement(response.bodyAsText()).jsonArray
+            rows.any { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull == id }
+        }
         if (deleted) {
             val viewerId = currentUserId()
             if (viewerId != null) {
@@ -1121,3 +1178,4 @@ class CommunityRepository(context: Context) {
         bearerAuth(token)
     }
 }
+

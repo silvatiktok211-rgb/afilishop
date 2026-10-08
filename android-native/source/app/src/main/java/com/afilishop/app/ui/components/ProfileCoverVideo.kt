@@ -1,6 +1,9 @@
 package com.afilishop.app.ui.components
 
 import android.view.LayoutInflater
+import android.view.TextureView
+import android.graphics.Bitmap
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,12 +58,15 @@ internal fun ProfileCoverVideo(
     modifier: Modifier = Modifier,
     onError: (Boolean) -> Unit = {},
     onPlayerCreated: (ExoPlayer) -> Unit = {},
+    onReflectionFrame: ((Bitmap?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val claim by rememberUpdatedState(claimFirstAudio)
     val reportError by rememberUpdatedState(onError)
     val playerCreated by rememberUpdatedState(onPlayerCreated)
+    val reflect by rememberUpdatedState(onReflectionFrame)
+    var playerView by remember(url, ownerId, viewerId) { mutableStateOf<AfiliVideoPlayerView?>(null) }
     val canPlayAudio = profileCoverAudioAllowed(ownerId, serverAudioEnabled) && ownerId != viewerId
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var ready by remember(url, viewerId) { mutableStateOf(false) }
@@ -127,6 +133,22 @@ internal fun ProfileCoverVideo(
             }
         }
     }
+    // Sample the existing TextureView, never create a second player or audio stream.
+    LaunchedEffect(player, playerView, visible, resumed, ready) {
+        if (reflect == null || !visible || !resumed || !ready) return@LaunchedEffect
+        val texture = playerView?.videoSurfaceView as? TextureView ?: return@LaunchedEffect
+        while (true) {
+            if (texture.isAvailable) {
+                runCatching {
+                    texture.getBitmap(16, 6)?.let { sample ->
+                        try { Bitmap.createScaledBitmap(sample, 128, 48, true) }
+                        finally { sample.recycle() }
+                    }
+                }.getOrNull()?.let { reflect?.invoke(it) }
+            }
+            delay(500)
+        }
+    }
     Box(modifier.clipToBounds()) {
         AndroidView(
             factory = { (LayoutInflater.from(it).inflate(R.layout.afilishop_profile_cover_player, null, false) as AfiliVideoPlayerView).apply {
@@ -134,6 +156,7 @@ internal fun ProfileCoverVideo(
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 clipChildren = true
                 clipToPadding = true
+                playerView = this
             } },
             update = { it.player = player },
             modifier = Modifier.fillMaxSize(),
@@ -150,3 +173,4 @@ internal fun ProfileCoverVideo(
         }
     }
 }
+
