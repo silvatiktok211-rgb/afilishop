@@ -84,7 +84,7 @@ export function createHandler(config: BackendConfig, background: (promise: Promi
         if (!allowed.ok || await allowed.text() !== "true") {
           return Response.json({error:"asset_not_authorized"}, {status:403});
         }
-        return Response.json({uploadUrl:await presignStagePut(config.r2,body.path)}, {status:200});
+        return Response.json({uploadUrl:await presignStagePut(config.r2,body.path,body.contentType as "image/jpeg" | "video/mp4")}, {status:200});
       }
       const status = await fetcher(`${config.url}/rest/v1/rpc/media_upload_status`, {
         method:"POST",headers:{apikey:config.serviceKey,Authorization:authorization,"Content-Type":"application/json"},
