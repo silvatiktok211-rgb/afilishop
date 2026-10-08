@@ -1,138 +1,71 @@
-# Moderação de fotos e vídeos antes de publicar
+# Moderação de fotos e vídeos antes da publicação — R2
 
-**08/10/2026: revisão corrigiu o destino da mídia; ativação bloqueada.** Não executar migração/deploy/ativação agora, não iniciar Codemagic nem gerar APK. Os 5 créditos Lovable continuam reservados para o problema da tabela de proteção de menores. Esta integração é independente daquela correção.
+**Status: código preparado na branch `feat/nsfw-r2-private-staging-2026-10-08`, sem ativação em produção, sem migration aplicada e sem APK gerado.**
 
-## Correção após revisão do fluxo R2
+## Decisão de arquitetura
 
-O usuário confirmou que o R2 deve continuar recebendo e servindo os vídeos. O fluxo existente no Android é `r2-upload-url` → URL assinada → PUT direto no R2 → `playbackUrl` → registro do post no banco Lovable. A função de URLs assinadas está no projeto `yizrvkcocqvpjjtuqqms`; seu código não está na árvore Git desta branch.
+- O **Cloudflare R2 continua recebendo e servindo todos os vídeos**. Nada é migrado para outro backend ou para um bucket público da Lovable.
+- O Supabase/Lovable existente continua guardando posts, usuários, tarefas de análise e histórico de decisões.
+- Novos uploads moderados entram em um **bucket R2 PRIVADO e SEPARADO**, sem domínio público nem acesso anônimo.
+- Somente objetos aprovados são copiados, pelo servidor, para o **bucket público R2 existente**, preservando o endereço de reprodução.
+- O upload legado pelo `r2-upload-url` e publicações antigas não foram alterados. **Não ativar o novo fluxo até o antigo endpoint externo e os outros publicadores serem protegidos contra bypass**. O código desse endpoint está fora do repositório.
+- As regras de idade não fazem parte desta entrega.
 
-A proposta anterior alterava esse fluxo: `media-pending` no Storage Lovable → análise → cópia para o bucket público `videos` no mesmo Storage. Isso foi uma mudança de arquitetura indevida. O adaptador `backend.ts` e a migração abaixo ainda representam essa proposta, **não uma integração revisada com o R2**. Os testes descritos validam a proposta anterior e não certificam moderação no R2.
+## Fluxo implementado
 
-O destino aprovado para a revisão é: upload temporário privado no próprio R2 → análise no servidor → liberação da mídia aprovada no R2 → registro/status no banco existente. O banco Lovable continua com os metadados e as regras de publicação; o R2 continua com os arquivos. Logo, visual, login e navegação não participam dessa mudança.
+1. Android autenticado chama `media_moderation_enabled`. Enquanto a flag estiver desligada, preserva o fluxo antigo.
+2. Após a futura ativação, `begin_media_upload` cria um manifesto privado de JPEGs (até 35) e MP4; o banco devolve URL futura do R2 público sem expor o objeto.
+3. Para **cada** arquivo, Android solicita `POST /functions/v1/media-moderation` com `action: "upload-url"`, `id`, `path`, `contentType` e `sizeBytes`.
+4. A Edge Function valida JWT de usuário, consulta o RPC `media_asset_upload_authorized` (dono, manifest, MIME, tamanho, prazo e estado `draft`) e assina PUT com validade de **10 minutos** exclusivamente para o bucket R2 privado. Credenciais R2 não vão para o APK.
+5. Android realiza PUT direto no R2 privado; nunca usa um URL público de staging.
+6. `submit_media_upload` grava o post com `is_active=false` e estado `pending`. Arquivos ausentes não são aprovados; nenhum arquivo é declarado analisado apenas pela presença no banco.
+7. Worker baixa os objetos do R2 privado, confere tamanho/assinatura/sha256 e analisa **cada JPEG e o MP4 de compatibilidade** em `nsfw-categorize.it`. Processa no máximo dois por invocação; retry/cron preserva o estado.
+8. Qualquer resultado positivo `nsfw` ou `porn` é `rejected`, não publica post. Erro, resposta desconhecida, timeout ou falta de cota ficam `pending`, sem aprovação por padrão.
+9. Só após **todos** os arquivos aprovados o worker faz PUT condicional dos mesmos caminhos no bucket público R2. Um conflito só é aceito se os bytes já existentes tiverem o SHA-256 correto. O último arquivo confirmado ativa o post.
+10. Worker apaga **somente arquivos do bucket privado** após aprovação; drafts sem envio completo são elegíveis após 24 horas, rejeitados após 7 dias. Nenhuma limpeza deve excluir vídeos existentes do bucket público.
 
-Não desligar `r2-upload-url` nem mudar vídeos já publicados como etapa genérica de implantação. É necessário inspecionar e adaptar o endpoint existente para a moderação e garantir que novos envios não escapem dela quando for ativada. Enquanto a integração está adiada, o fluxo existente continua funcionando.
+## Arquivos principais
 
-O script de ativação foi bloqueado explicitamente para impedir o acionamento acidental do destino errado. Só remover esse bloqueio depois de adaptar e testar o upload, a análise, a promoção e a limpeza no R2. O adaptador de classificação `provider.ts` pode ser reutilizado; a publicação via Storage Lovable precisa ser substituída.
+- `supabase/functions/media-moderation/r2.ts`: assinatura S3 SigV4, presign privado, GET, PUT condicional, DELETE limitado ao privado.
+- `supabase/functions/media-moderation/backend.ts`: verificação de propriedade, emissão de URL assinada, worker e limpeza.
+- `supabase/functions/media-moderation/index.ts`: configuração R2 exigida exclusivamente no servidor.
+- `supabase/migrations/20261008230000_media_moderation.sql`: tabelas, post guard, manifesto, aprovação, fila, RPC de autorização e URLs do R2. A flag começa **false**. Não cria `media-pending` no Storage Lovable.
+- `android-native/source/app/src/main/java/com/afilishop/app/data/AfiliShopRepository.kt`: upload privado autenticado, sem credenciais administrativas.
+- `android-native/source/app/src/main/java/com/afilishop/app/ui/AfiliShopViewModel.kt`: fotos e vídeos usam novo caminho somente quando o servidor informar ativação.
+- `supabase/tests/media_moderation_r2.mjs`: testes de signing, isolamento dos buckets e limpeza.
+- `supabase/sql/activate_media_moderation.sql`: contém **bloqueio explícito** para evitar ativação acidental.
 
-## Diagnóstico e escopo
+## Configuração necessária antes de uma futura ativação
 
-Antes, o Android enviava vídeos para o uploader público R2 e fotos para o Storage público, e inseria diretamente em `social_videos`. Não havia análise de mídia antes da publicação. Apenas esconder a linha do post não protegeria um arquivo com URL pública.
+Variáveis privadas da Edge Function:
 
-O fluxo novo usa o backend Supabase/Lovable existente, uma Edge Function TypeScript/Deno, PostgreSQL e `fetch` nativo. Não adiciona SDK, login, navegação ou serviço de banco. Não muda o ranking local do feed nem chama modelos no caminho do feed.
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_PRIVATE_STAGING_BUCKET` — **bucket privado dedicado**; jamais usar o atual bucket público
+- `R2_PUBLIC_BUCKET` — bucket público R2 já utilizado no AfiliShop
+- `R2_PUBLIC_BASE_URL` — o mesmo prefixo de `playbackUrl` que a ponte existente devolve
+- `MEDIA_MODERATION_WORKER_SECRET` — segredo interno aleatório (32+ caracteres)
+- `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` do **mesmo backend existente**, apenas no servidor
 
-## 1. Dados
+No banco, configurar `private.media_moderation_config.r2_public_base_url` exatamente com o valor de `R2_PUBLIC_BASE_URL`. O `project_url` continua sendo a URL do backend para cron/worker, **não** o URL de reprodução. Não gravar segredos R2 em tabelas públicas ou arquivos versionados.
 
-Migração: `supabase/migrations/20261008230000_media_moderation.sql`.
+**Antes de remover o bloqueio de ativação:**
 
-| Estrutura | Campos / finalidade |
-|---|---|
-| `social_videos` | `moderation_status`: pending/approved/rejected; `moderation_result`: JSON com decisão por arquivo; `is_nsfw`: boolean |
-| `private.media_jobs` | Autor, diretório, quantidade de fotos, estado, lease, tentativas, próxima tentativa, motivo, confirmação de limpeza |
-| `private.media_assets` | Caminho, ordem, MIME, decisão, resultado, SHA-256 dos bytes analisados, confirmação de cópia pública |
-| `private.media_moderation_logs` | Submissão, decisões por arquivo, falhas/tentativas, publicação; acesso restrito ao servidor |
-| `private.media_moderation_config` | Flag inicialmente **false**, URL do projeto configurada no momento da ativação |
-| bucket `media-pending` | **Privado**, limite por arquivo 40 MB; JPEG e MP4 produzidos pelo publicador nativo |
+1. Verificar no Cloudflare que staging não permite acesso público; testar leitura anônima negativa inclusive via domínio customizado e `r2.dev`.
+2. Testar R2 S3 credentials, CORS/PUT assinado no Android, cópia condicional, CDN, mime e limpeza sem apagar o bucket público.
+3. Revisar e endurecer o endpoint externo `r2-upload-url` e demais clientes/rotas do site: quando a moderação for ativada, nenhum deles pode gerar URL pública ou inserir post por fora da análise. Isso **ainda não foi feito** nesta branch, porque o código da ponte está em outro projeto.
+4. Aplicar e testar migration e Edge Function em ambiente controlado no backend compartilhado; executar testes com conteúdo seguro e conteúdo de teste rejeitado, falha de API, quota, vídeos grandes, carrossel e app fechado. Coordenar site e APKs antigos.
+5. Só depois, planejar publicação do Android e habilitar a flag por transação segura. Não iniciar Codemagic ou ativação a partir deste arquivo.
 
-Posts antigos são marcados `approved` com `source: legacy_unscanned`, exclusivamente para compatibilidade. Isso **não significa que foram analisados**. Novas publicações passam obrigatoriamente pela fila quando a flag estiver ativada.
+## Verificações
 
-## 2. Envio para a API
-
-Função executável: `categorize()` em `supabase/functions/media-moderation/provider.ts`.
-
-```ts
-const form = new FormData();
-form.append("image", file, name);
-const response = await fetch("https://nsfw-categorize.it/api/upload", {
-  method: "POST", body: form, signal: AbortSignal.timeout(25_000),
-});
-```
-
-Não definir `Content-Type` manualmente: o `FormData` gera o boundary. Não há API key para essa integração gratuita. O backend baixa exclusivamente os objetos registrados no manifesto; não busca URLs arbitrárias fornecidas pelo cliente.
-
-O provedor documenta imagens e vídeo inteiro no mesmo campo, com análise interna de frames. Escolhi enviar o MP4 inteiro, uma das alternativas do pedido. A documentação não garante uma quantidade específica de frames; este código não afirma que extrai exatamente 3–5 frames. O carrossel analisa **cada JPEG na ordem original e também seu MP4 de compatibilidade**. Aprovar só as fotos deixaria o MP4 sem verificação.
-
-O Android já converte a seleção aceita pelo aparelho para JPEG/MP4 antes do envio; a seleção/preview e a ordem não mudam.
-
-## 3. Decisão
-
-`decide()` aplica:
-
-```text
-status OK e nsfw=true OU porn=true OU classification nsfw/porn → rejected
-status OK, classification neutral, nsfw=false e porn=false → approved
-qualquer outra resposta, timeout, erro HTTP/JSON ou NOQUOTA → pending
-```
-
-Flags positivas vencem um rótulo contraditório. Respostas incompletas/desconhecidas nunca aprovam. Não foram inventados limiares de confiança ou punições de conta.
-
-## 4. Atualização automática
-
-```text
-Android → begin_media_upload(contagem de fotos)
-  servidor verifica as permissões existentes e cria UUID/manifesto/caminhos
-Android → upload em media-pending, com x-upsert=false
-Android → submit_media_upload(id, descrição/produto/categoria)
-  servidor valida todos os objetos, sela o manifesto e cria post pending/is_active=false
-Android → solicita início da Edge Function; cron cobre falhas/fechamento do app
-worker → claim_media_job: lease exclusivo e recuperável após expiração
-worker → baixa e valida assinatura/tamanho dos arquivos; calcula SHA-256; categoriza
-worker → record_media_asset: salva decisão e log
-  qualquer rejeição → post rejected/is_nsfw=true/is_active=false
-  tudo limpo → approved/is_active=false; começa promoção
-worker → verifica SHA-256 e copia cada arquivo para o bucket público videos
-worker → mark_media_published
-  somente a última cópia confirmada ativa o post
-```
-
-São processados dois arquivos por invocação. Progresso fica no banco, sem reanalisar arquivos já aprovados. Continuações aceleram a fila; o cron retoma se a função morrer ou atingir limites da plataforma. Erros aguardam 5 minutos; `NOQUOTA` aguarda 24 horas. A fila continua sem o aplicativo aberto.
-
-RLS e triggers impedem inserir um post aprovado diretamente, falsificar os campos de análise, trocar a URL de mídia aprovada ou ativar uma promoção incompleta. Objetos privados ficam imutáveis após submissão. As funções que registram aprovação e promovem arquivos são exclusivas da `service_role`; credenciais de serviço nunca entram no APK.
-
-Arquivos temporários aprovados são removidos pela API de Storage após publicação. Rascunhos abandonados expiram em 24 horas; arquivos rejeitados expiram após 7 dias. Resultados/logs permanecem no banco. Falhas de limpeza são retomadas pelo cron. Posts que aguardam a API permanecem privados.
-
-Feed e perfil atuais já consultam `is_active=true`; a política adicional só permite leitura de posts aprovados. O autor consulta andamento pelo RPC `media_upload_status`, não por uma URL pública do arquivo pendente.
-
-## 5. Feedback no Android
-
-| Situação | Mensagem |
-|---|---|
-| Pendente | Sua publicação está em análise. Ela ficará disponível após a aprovação. |
-| Sem cota | A análise está sem cota no momento. Sua publicação continua pendente e será tentada novamente. |
-| Rejeitado | Esta mídia foi bloqueada por conteúdo impróprio. Ela não foi publicada. |
-| Aprovado e todos os arquivos copiados | Publicação criada. |
-
-O aplicativo salva o ID antes da submissão para recuperar uma resposta perdida. Ao reabrir o publicador, consulta a última submissão dessa conta. Durante o envio atual, acompanha o resultado por até um minuto; continuar o processamento não depende dessa consulta. Uma publicação antiga aprovada não fecha nem apaga um novo rascunho.
-
-Arquivos Android alterados: `data/MediaModeration.kt`, `data/AfiliShopRepository.kt`, `ui/AfiliShopViewModel.kt`, `ui/screens/UploadScreen.kt`. Também foi corrigido o roteamento do MP4 de carrossel para manter todas as páginas no mesmo Storage; o uploader R2 permanece para vídeos avulsos do fluxo antigo enquanto a ativação está adiada.
-
-## 6. Testes e implantação futura
-
-Comandos de testes sem conexão de produção:
-
+Testes isolados propostos:
 ```sh
+node --experimental-strip-types --test supabase/tests/media_moderation_r2.mjs
 node --test supabase/tests/media_moderation_provider.mjs
 PGLITE_MODULE=/caminho/pglite/dist/index.js node supabase/tests/media_moderation_database.mjs
-cd android-native/source
-./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin
+cd android-native/source && ./gradlew testDebugUnitTest lintDebug
 ```
 
-Resultados: 12 testes do adaptador/worker/endpoint; 34 verificações PostgreSQL, incluindo RLS, acesso VIP/admin existente, idempotência, lease, quota, carrossel completo, promoção, proteção contra adulteração, limpeza e bloqueio da ativação durante a revisão R2. Android: 202 testes, 201 passaram e 1 snapshot opcional foi ignorado; lint sem erros (91 avisos e 6 hints), testes de interface compilados. TypeScript do adaptador, worker e backend validado em modo estrito; `deno check index.ts` passou com Deno 2.9.6. A compilação dos testes de interface não equivale a executá-los em aparelho.
-
-Teste real do provedor: uma imagem JPEG cinza 32×32 e um MP4 cinza sintético de 1 segundo receberam HTTP 200, `OK`, `neutral`, `nsfw=false`, `porn=false`. Nenhuma foto/vídeo de usuário foi enviada durante esses testes. Isso verifica o contrato em arquivos pequenos, não a precisão do classificador nem o processamento de uploads grandes no ambiente hospedado.
-
-Sequência anterior de implantação, **suspensa pela revisão R2 acima**. Não executar enquanto o adaptador ainda publicar no Storage Lovable:
-
-1. Conferir as políticas efetivas do projeto hospedado, aplicar a migração e implantar `media-moderation` com `--no-verify-jwt`. A função valida JWT/autor pelo servidor de autenticação e RPC; o worker usa segredo próprio, longo e privado.
-2. Configurar `MEDIA_MODERATION_WORKER_SECRET` na função, e os segredos `media_project_url` / `media_worker_secret` no Vault. As URLs e o segredo do worker precisam coincidir. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` ficam exclusivamente no servidor.
-3. Habilitar as extensões existentes de cron/pg_net/Vault e conferir capacidade do bucket `videos` para os MP4 até 40 MB. Não há dependência nova em JavaScript.
-4. Inspecionar o código de `r2-upload-url` e preservar o recebimento e a reprodução de vídeos no R2. Adaptar a moderação nesse fluxo e atualizar os publicadores compatíveis antes da ativação. Seu código não está neste repositório. Não executar a proposta anterior que desviava os vídeos para o Storage Lovable; a integração R2 ainda precisa ser implementada e certificada de ponta a ponta.
-5. Publicar uma versão Android compatível; o rollout de texto anterior também depende de seus RPCs/migração separados. Não gerar APK agora.
-6. Rodar `supabase/sql/activate_media_moderation.sql` somente após verificar função, segredo, scheduler, URLs e uploads num ambiente controlado. Ele agenda retomadas/limpeza e liga a flag. Validar com o app fechado, indisponibilidade da API e leitura anônima dos arquivos pendentes.
-
-Antes da ativação, apenas a ausência específica do novo RPC (`404/PGRST202`) permite compatibilidade com o fluxo antigo. Erros de rede/permissão não desligam o filtro. Uma instalação que já observou o filtro ativo também não interpreta RPC ausente como permissão para publicar sem análise.
-
-A página do provedor informa cotas gratuitas contraditórias (200 e 10 chamadas/dia por IP); os dois testes pequenos retornaram quota 199 e 198. Não presumir cota ilimitada, capacidade de produção ou um SLA. Uso via servidor concentra chamadas no IP de saída. Falta de cota deve continuar retendo publicação pendente.
-
-Este classificador NSFW não verifica idade nem substitui a proteção de menores, cuja correção segue reservada para os 5 créditos Lovable.
-
-Fontes verificadas em 08/10/2026: https://nsfw-categorize.it/ ; https://supabase.com/docs/guides/functions/limits ; https://supabase.com/docs/guides/functions/background-tasks ; https://supabase.com/docs/guides/functions/schedule-functions .
+A implementação anterior de Lovable Storage tinha testes locais documentados, mas **aqueles resultados não comprovam esta integração nova com o R2**. O envio real R2, o cron e o funcionamento em aparelho ainda exigem validação. O provedor NSFW é externo, gratuito e com limite de chamadas; classificação automática não garante detecção de 100% dos materiais impróprios.
