@@ -6,6 +6,10 @@ import {decide, categorize} from '../functions/media-moderation/provider.ts';
 import {runJob, digest} from '../functions/media-moderation/worker.ts';
 import {createHandler, createBackend} from '../functions/media-moderation/backend.ts';
 const clean={status:'OK',data:{classification:'neutral',nsfw:false,porn:false,confidence:99}};
+const r2={accountId:'0123456789abcdef0123456789abcdef',accessKeyId:'test-access',
+ secretAccessKey:'test-secret',stagingBucket:'private-pending',publicBucket:'videos',
+ publicBaseUrl:'https://videos.example.com'};
+const config={url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32),r2};
 const jpeg=new Blob([new Uint8Array([255,216,255,...Array(20).fill(0)])],{type:'image/jpeg'});
 const asset=(n,status='pending')=>({path:`owner/posts/photos-v1-3-job/${n}.jpg`,ordinal:n,mime:'image/jpeg',status,sha256:null,published:false});
 const job=(state='pending')=>({id:'job',lease:'lease',state,assets:[asset(1),asset(2),asset(3)]});
@@ -65,18 +69,23 @@ test('changed or invalid media remains hidden and is logged for retry',async()=>
   assert.equal(released._delay,300);assert.ok(['invalid_media','asset_changed'].includes(released._reason));
  }
 });
-test('duplicate storage upload is reused only after exact SHA-256 comparison',async()=>{
- const calls=[];const backend=createBackend({url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32)},async(url,init)=>{
-  calls.push(url);
-  if(url.includes('claim_media_job'))return Response.json({...job('promoting'),assets:[{...asset(1,'approved'),sha256:await digest(jpeg)}]});
-  if(url.includes('/object/media-pending/'))return new Response(jpeg);
-  if(url.includes('/object/videos/'))return init.method==='POST'?new Response('exists',{status:409}):new Response(jpeg);
+test('public R2 collision is accepted only after exact content hash comparison',async()=>{
+ const calls=[];const file={...asset(1,'approved'),sha256:await digest(jpeg)};
+ const backend=createBackend(config,async(url,init)=>{
+  calls.push([url,init?.method]);
+  if(url.includes('claim_media_job'))return Response.json({...job('promoting'),assets:[file]});
+  if(url.includes('media_cleanup_candidate'))return Response.json(null);
+  if(url.includes('private-pending/') && init.method==='GET')return new Response(jpeg);
+  if(url.includes('/videos/') && init.method==='PUT')return new Response('exists',{status:412});
+  if(url.includes('/videos/') && init.method==='GET')return new Response(jpeg);
   if(url.includes('/rest/v1/rpc/'))return Response.json(null);
   return Response.json({status:'pending'},{status:202});
- });await backend.work('job');assert.equal(calls.filter(u=>u.includes('/object/videos/')).length,2);
+ });
+ await backend.work('job');
+ assert.deepEqual(calls.filter(([url])=>url.includes('/videos/')).map(([,method])=>method),['PUT','GET']);
+ assert.ok(calls.every(([url])=>!url.includes('/storage/v1/object/')));
 });
 test('endpoint rejects anonymous/invalid requests and checks owner before background work',async()=>{
- const config={url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32)};
  let backgroundCalls=0;let fetches=0;
  const handler=createHandler(config,()=>backgroundCalls++,async()=>{fetches++;return new Response('{}',{status:403})});
  const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -91,11 +100,19 @@ test('endpoint rejects anonymous/invalid requests and checks owner before backgr
  assert.equal((await otherOwner(new Request('https://worker',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify({id})}))).status,403);
  assert.equal(backgroundCalls,0);
 });
-test('temporary cleanup uses Storage API and marks completion only after success',async()=>{
+test('cleanup deletes only from private R2 and only then marks done',async()=>{
  const calls=[];const paths=['owner/posts/media-v1-job/video.mp4'];
- const backend=createBackend({url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32)},async(url,init)=>{
+ const backend=createBackend(config,async(url,init)=>{
   if(url.includes('claim_media_job'))return Response.json(null);
   if(url.includes('media_cleanup_candidate'))return Response.json({id:'job',paths});
+  if(url.includes('/private-pending/') && init.method==='DELETE'){
+   calls.push('delete-private');return new Response(null,{status:204});
+  }
+  if(url.includes('mark_media_cleanup_done')){calls.push('mark-cleaned');return Response.json(null)}
+  assert.fail(`Unexpected URL ${url}`);
+ });await backend.work(null);
+ assert.deepEqual(calls,['delete-private','mark-cleaned']);
+});
   if(url.endsWith('/object/media-pending')){
    assert.equal(init.method,'DELETE');assert.deepEqual(JSON.parse(init.body),{prefixes:paths});calls.push('delete-private');
    return Response.json([]);
