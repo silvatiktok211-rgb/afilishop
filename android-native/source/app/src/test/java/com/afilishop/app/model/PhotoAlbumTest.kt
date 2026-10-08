@@ -22,6 +22,18 @@ class PhotoAlbumTest {
         }
     }
 
+    @Test fun r2ApprovedAlbumKeepsManualPageOrderAndExistingId() {
+        val directory = PhotoAlbum.storageDirectory(user, 12, id)
+        for (publicRoot in listOf("https://videos.example.com", "https://videos.example.com/filmes")) {
+            val album = requireNotNull(PhotoAlbum.fromVideoUrl("$publicRoot/$directory/video.mp4"))
+            assertEquals(12, album.count)
+            assertEquals(id.toString(), album.publicationId)
+            assertEquals(directory, album.storageDirectory)
+            assertEquals("$publicRoot/$directory/1.jpg", album.imageUrls.first())
+            assertEquals("$publicRoot/$directory/12.jpg", album.imageUrls.last())
+        }
+    }
+
     @Test fun unsupportedCountsAreRejectedBeforeAnyUpload() {
         assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 0, id) }
         assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 36, id) }
