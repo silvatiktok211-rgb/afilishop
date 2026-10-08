@@ -42,7 +42,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -1037,31 +1036,11 @@ class CommunityRepository(context: Context) {
 
     suspend fun deleteOwnMessage(id: String): Boolean {
         if (id.isBlank()) return false
-        val userId = currentUserId() ?: return false
-        val deleted = try {
-            interactionRpc<Boolean>(
-                "delete_own_message",
-                kotlinx.serialization.json.JsonObject(mapOf("_message_id" to kotlinx.serialization.json.JsonPrimitive(id))),
-            )
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: BackendFailure) {
-            if (failure.kind != BackendFailureKind.SCHEMA) throw failure
-            // Legacy deployments use owner-scoped DELETE until the soft-delete RPC is installed.
-            val response = authorizedRequest { token ->
-                client.delete("$supabaseUrl/rest/v1/messages") {
-                    commonHeaders(requireNotNull(token))
-                    header("Prefer", "return=representation")
-                    url.parameters.append("id", "eq.$id")
-                    url.parameters.append("sender_id", "eq.$userId")
-                    url.parameters.append("select", "id")
-                }
-            }
-            if (response.status.value !in 200..299) {
-                throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
-            }
-            val rows = Json.parseToJsonElement(response.bodyAsText()).jsonArray
-            rows.any { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull == id }
-        }
+        currentUserId() ?: return false
+        val deleted = interactionRpc<Boolean>(
+            "delete_own_message",
+            kotlinx.serialization.json.JsonObject(mapOf("_message_id" to kotlinx.serialization.json.JsonPrimitive(id))),
+        )
         if (deleted) {
             val viewerId = currentUserId()
             if (viewerId != null) {
