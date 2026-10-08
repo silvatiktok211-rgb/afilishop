@@ -643,6 +643,12 @@ fun UploadScreen(
         }
     }
 
+    LaunchedEffect(state.user?.id) { viewModel.resumeMediaPublication() }
+
+    LaunchedEffect(state.mediaPublication) {
+        if (state.mediaPublication?.status in listOf("pending", "rejected")) publishingPost = false
+    }
+
     LaunchedEffect(state.publishMessage) {
         if (state.publishMessage == "Não foi possível criar a publicação.") publishingPost = false
         if (state.publishMessage == "Publicação criada.") {

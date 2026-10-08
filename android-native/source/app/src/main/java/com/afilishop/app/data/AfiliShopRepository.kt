@@ -122,6 +122,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -1603,6 +1604,61 @@ class AfiliShopRepository(context: Context) {
         )
     }
 
+    private val mediaModerationPreferences by lazy {
+        appContext.getSharedPreferences("afilishop_media_moderation", Context.MODE_PRIVATE)
+    }
+
+    suspend fun beginModeratedMedia(photoCount: Int): MediaUploadDraft? {
+        val enabled = try {
+            socialRpc<Boolean>("media_moderation_enabled", JsonObject(emptyMap()))
+        } catch (error: BackendFailure) {
+            // Compatibility during the explicitly deferred rollout only. An outage,
+            // permission error or a missing RPC after activation never enables bypass.
+            if (missingMediaRollout(error, mediaModerationPreferences.getBoolean("activated", false))) false
+            else throw error
+        }
+        if (!enabled) return null
+        mediaModerationPreferences.edit().putBoolean("activated", true).apply()
+        return socialRpc("begin_media_upload", JsonObject(mapOf("_photo_count" to JsonPrimitive(photoCount))))
+    }
+
+    suspend fun submitModeratedMedia(draft: MediaUploadDraft, request: SocialVideoInsert): MediaPublicationReceipt {
+        val owner = session?.user?.id ?: error("Entre novamente para publicar.")
+        // Save before submitting: a lost HTTP response can still have committed.
+        mediaModerationPreferences.edit().putString("pending_$owner", draft.id).apply()
+        val receipt = socialRpc<MediaPublicationReceipt>("submit_media_upload", JsonObject(mapOf(
+            "_id" to JsonPrimitive(draft.id), "_post" to wireJson.encodeToJsonElement(request),
+        )))
+        kickMediaModeration(draft.id)
+        return receipt
+    }
+
+    fun lastModeratedPublicationId(): String? = session?.user?.id?.let {
+        mediaModerationPreferences.getString("pending_$it", null)
+    }
+
+    suspend fun mediaPublicationStatus(id: String): MediaPublicationReceipt {
+        val receipt = socialRpc<MediaPublicationReceipt>("media_upload_status", JsonObject(mapOf("_id" to JsonPrimitive(id))))
+        if (receipt.status == "approved") publicContentCache.invalidateVideos()
+        if (receipt.status != "pending") session?.user?.id?.let { owner ->
+            if (mediaModerationPreferences.getString("pending_$owner", null) == id)
+                mediaModerationPreferences.edit().remove("pending_$owner").apply()
+        }
+        return receipt
+    }
+
+    private suspend fun kickMediaModeration(id: String) {
+        try {
+            client.post("$supabaseUrl/functions/v1/media-moderation") {
+                header("apikey", anonKey)
+                session?.accessToken?.let { bearerAuth(it) }
+                header("Content-Type", "application/json")
+                setBody(JsonObject(mapOf("id" to JsonPrimitive(id))))
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* The persisted queue and scheduler retry without the app. */ }
+    }
+
     suspend fun publishVideo(request: SocialVideoInsert): Result<Boolean> = runCatching {
         require(!publicationCategoryRequired(request.productId, request.productExternalUrl) || !request.categoryId.isNullOrBlank()) {
             "Escolha uma categoria para o produto."
@@ -2657,9 +2713,9 @@ class AfiliShopRepository(context: Context) {
     ): String? {
         if (!configured || bucket.isBlank() || path.isBlank()) return null
 
-        // Vídeos publicados usam Cloudflare R2. Fotos, capas, avatar e demais
-        // mídias continuam no Supabase Storage para preservar os fluxos atuais.
-        if (bucket == "videos" && contentType.lowercase().startsWith("video/")) {
+        // Photo bundles and approved moderation bundles keep every asset on the
+        // same Storage origin. Legacy standalone videos still use the R2 bridge.
+        if (bucket == "videos" && contentType.lowercase().startsWith("video/") && !usesSupabaseVideoPath(path)) {
             return uploadVideoToR2(path, contentUri, contentType, onProgress)
         }
 
@@ -2791,6 +2847,7 @@ class AfiliShopRepository(context: Context) {
         val extension = path.substringAfterLast('.', "").lowercase()
         val isR2Video = bucket == "videos" &&
             "/posts/" in path &&
+            !usesSupabaseVideoPath(path) &&
             extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "3g2", "ts", "mts", "m2ts")
         if (isR2Video) {
             return deleteR2Video(path)

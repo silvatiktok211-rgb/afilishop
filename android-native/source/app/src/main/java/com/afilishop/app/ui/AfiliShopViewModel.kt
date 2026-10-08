@@ -9,6 +9,8 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.afilishop.app.data.AfiliShopRepository
+import com.afilishop.app.data.MediaUploadDraft
+import com.afilishop.app.data.MediaPublicationReceipt
 import com.afilishop.app.data.RefreshPolicy
 import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
@@ -169,6 +171,7 @@ data class AfiliShopUiState(
     val adminPricingMessage: String? = null,
     val accountMessage: String? = null,
     val publishMessage: String? = null,
+    val mediaPublication: MediaPublicationReceipt? = null,
     val moderationMessage: String? = null,
 )
 
@@ -185,6 +188,9 @@ class AfiliShopViewModel(
     private var selectedProductRequestVersion = 0L
     private var productFilterActive = false
     private var mediaUploadJob: Job? = null
+    private var mediaStatusJob: Job? = null
+    private var activeModerationDraft: MediaUploadDraft? = null
+    private val submittedMediaDrafts = mutableSetOf<String>()
     private val attemptedPhotoPublications = mutableSetOf<String>()
     private var socialProfileLoadJob: Job? = null
     private var profileCoverRevision = 0L
@@ -2785,6 +2791,7 @@ class AfiliShopViewModel(
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
         val thumbnailUrl = _uiState.value.uploadedImageUrl
         val photoAlbum = PhotoAlbum.fromVideoUrl(videoUrl)
+        val moderationDraft = activeModerationDraft
         viewModelScope.launch {
             val request = SocialVideoInsert(
                 userId = userId,
@@ -2798,6 +2805,18 @@ class AfiliShopViewModel(
                 productImage = product?.imageUrl,
                 thumbnailUrl = thumbnailUrl,
             )
+            if (moderationDraft != null) {
+                submittedMediaDrafts += moderationDraft.id
+                try {
+                    val receipt = repository.submitModeratedMedia(moderationDraft, request)
+                    _uiState.update { it.copy(mediaPublication = receipt, publishMessage = receipt.message) }
+                    observeMediaPublication(receipt.id)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    _uiState.update { it.copy(publishMessage = "Não foi possível criar a publicação.") }
+                }
+                return@launch
+            }
             val ok = if (photoAlbum == null) repository.publishVideo(request) else {
                 attemptedPhotoPublications += photoAlbum.storageDirectory
                 repository.publishPhotoAlbum(request)
@@ -2814,6 +2833,41 @@ class AfiliShopViewModel(
             }
             if (ok.getOrDefault(false)) refresh(showLoading = false, forceRefresh = true)
             if (ok.getOrDefault(false)) loadSocialProfile(userId)
+        }
+    }
+
+    fun resumeMediaPublication() {
+        if (mediaStatusJob?.isActive == true || activeModerationDraft != null || _uiState.value.isUploading) return
+        repository.lastModeratedPublicationId()?.let(::observeMediaPublication)
+    }
+
+    private fun observeMediaPublication(id: String) {
+        mediaStatusJob?.cancel()
+        val owner = _uiState.value.user?.id ?: return
+        val currentDraft = activeModerationDraft?.id == id
+        mediaStatusJob = viewModelScope.launch {
+            repeat(24) {
+                if (_uiState.value.user?.id != owner) return@launch
+                val receipt = try { repository.mediaPublicationStatus(id) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { delay(2_500); return@repeat }
+                val message = if (!currentDraft && receipt.status == "approved")
+                    "Sua publicação anterior foi aprovada." else receipt.message
+                _uiState.update { it.copy(mediaPublication = receipt, publishMessage = message) }
+                if (receipt.status != "pending") {
+                    if (receipt.status == "approved") {
+                        if (currentDraft) {
+                            activeModerationDraft = null
+                            _uiState.update { it.copy(uploadedVideoUrl = null, uploadedVideoPath = null,
+                                uploadedImageUrl = null, uploadedImagePath = null, uploadUrl = null) }
+                        }
+                        refresh(showLoading = false, forceRefresh = true)
+                        loadSocialProfile(owner)
+                    }
+                    return@launch
+                }
+                delay(2_500)
+            }
         }
     }
 
@@ -2841,13 +2895,21 @@ class AfiliShopViewModel(
                 )
             }
             try {
-                val url = repository.uploadObject(bucket, path, uri, contentType) { progress ->
+                mediaStatusJob?.cancel()
+                activeModerationDraft = if (mediaType == "video" && bucket == "videos") repository.beginModeratedMedia(0) else null
+                val draft = activeModerationDraft
+                val uploadBucket = if (draft != null) "media-pending" else bucket
+                val uploadPath = draft?.let { "${it.directory}/video.mp4" } ?: path
+                activeUploadTarget = uploadBucket to uploadPath
+                _uiState.update { it.copy(mediaPublication = null) }
+                val uploaded = repository.uploadObject(uploadBucket, uploadPath, uri, contentType) { progress ->
                     if (mediaUploadJob === thisJob) {
                         _uiState.update { state ->
                             state.copy(uploadProgress = progress.coerceIn(0, 100))
                         }
                     }
                 }
+                val url = if (uploaded != null) draft?.videoUrl ?: uploaded else null
                 if (mediaUploadJob === thisJob) {
                     _uiState.update {
                         it.copy(
@@ -2855,7 +2917,7 @@ class AfiliShopViewModel(
                             uploadProgress = if (url != null) 100 else 0,
                             uploadUrl = url,
                             uploadedVideoUrl = if (mediaType == "video" && url != null) url else it.uploadedVideoUrl,
-                            uploadedVideoPath = if (mediaType == "video" && url != null) path else it.uploadedVideoPath,
+                            uploadedVideoPath = if (mediaType == "video" && url != null) uploadPath else it.uploadedVideoPath,
                             uploadedImageUrl = if (mediaType == "image" && url != null) url else it.uploadedImageUrl,
                             uploadedImagePath = if (mediaType == "image" && url != null) path else it.uploadedImagePath,
                             publishMessage = if (url == null) "Não foi possível enviar esta mídia." else null,
@@ -2902,34 +2964,41 @@ class AfiliShopViewModel(
         val orderedFrames = frames.toList()
         mediaUploadJob?.cancel()
         activeUploadTarget = null
-        val directory = PhotoAlbum.storageDirectory(userId, orderedFrames.size)
-        val imagePaths = PhotoAlbum.imagePaths(directory, orderedFrames.size)
         mediaUploadJob = viewModelScope.launch {
+            var uploadBucket = "videos"
             val attemptedPaths = mutableListOf<String>()
             var completed = false
             val thisJob = coroutineContext[Job]
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
+                mediaStatusJob?.cancel()
+                activeModerationDraft = repository.beginModeratedMedia(orderedFrames.size)
+                val draft = activeModerationDraft
+                uploadBucket = if (draft != null) "media-pending" else "videos"
+                val directory = draft?.directory ?: PhotoAlbum.storageDirectory(userId, orderedFrames.size)
+                val imagePaths = PhotoAlbum.imagePaths(directory, orderedFrames.size)
+                _uiState.update { it.copy(mediaPublication = null) }
                 val images = orderedFrames.mapIndexed { index, uri ->
                     ensureActive()
                     check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
                     val path = imagePaths[index]
                     attemptedPaths += path
                     _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${orderedFrames.size}…") }
-                    repository.uploadObject("videos", path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
+                    repository.uploadObject(uploadBucket, path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
                 }
                 ensureActive()
                 val path = "$directory/video.mp4"
                 attemptedPaths += path
                 _uiState.update { it.copy(publishMessage = "Finalizando envio das fotos…") }
-                val videoUrl = repository.uploadObject("videos", path, fallbackVideo, "video/mp4")
+                val uploaded = repository.uploadObject(uploadBucket, path, fallbackVideo, "video/mp4")
                     ?: error("Não foi possível concluir o envio.")
+                val videoUrl = draft?.videoUrl ?: uploaded
                 ensureActive()
                 check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
                 completed = true
                 _uiState.update {
                     it.copy(isUploading = false, uploadUrl = videoUrl, uploadedVideoUrl = videoUrl,
-                        uploadedVideoPath = path, uploadedImageUrl = images.first(),
+                        uploadedVideoPath = path, uploadedImageUrl = draft?.thumbnailUrl ?: images.first(),
                         uploadedImagePath = "$directory/1.jpg", publishMessage = null)
                 }
             } catch (cancelled: CancellationException) {
@@ -2939,7 +3008,7 @@ class AfiliShopViewModel(
                 _uiState.update { it.copy(isUploading = false, publishMessage = "Não foi possível enviar as fotos. Tente novamente.") }
             } finally {
                 if (!completed) withContext(NonCancellable) {
-                    withTimeoutOrNull(12_000L) { attemptedPaths.forEach { repository.deleteStorageObject("videos", it) } }
+                    withTimeoutOrNull(12_000L) { attemptedPaths.forEach { repository.deleteStorageObject(uploadBucket, it) } }
                 }
                 deleteTransientPublishFile(fallbackVideo)
                 if (mediaUploadJob === thisJob) mediaUploadJob = null
@@ -2967,6 +3036,16 @@ class AfiliShopViewModel(
     }
 
     fun removeDraftVideo() {
+        mediaStatusJob?.cancel()
+        activeModerationDraft?.let { draft ->
+            activeModerationDraft = null
+            _uiState.update { it.copy(uploadedVideoUrl = null, uploadedVideoPath = null, uploadUrl = null,
+                uploadedImageUrl = null, uploadedImagePath = null, mediaPublication = null, publishMessage = "Vídeo removido da publicação.") }
+            if (draft.id !in submittedMediaDrafts) viewModelScope.launch {
+                draft.paths.forEach { repository.deleteStorageObject("media-pending", it) }
+            }
+            return
+        }
         val path = _uiState.value.uploadedVideoPath
         val album = _uiState.value.uploadedVideoUrl?.let { PhotoAlbum.fromVideoUrl(it) }
         _uiState.update {
