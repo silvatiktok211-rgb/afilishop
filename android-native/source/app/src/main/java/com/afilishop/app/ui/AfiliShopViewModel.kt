@@ -2889,21 +2889,23 @@ class AfiliShopViewModel(
     fun uploadPhotoAlbum(frames: List<Uri>, fallbackVideo: Uri) {
         val userId = _uiState.value.user?.id ?: return
         require(frames.size in 1..PhotoAlbum.MAX_PHOTOS)
+        val orderedFrames = frames.toList()
         mediaUploadJob?.cancel()
         activeUploadTarget = null
-        val directory = PhotoAlbum.storageDirectory(userId, frames.size)
+        val directory = PhotoAlbum.storageDirectory(userId, orderedFrames.size)
+        val imagePaths = PhotoAlbum.imagePaths(directory, orderedFrames.size)
         mediaUploadJob = viewModelScope.launch {
             val attemptedPaths = mutableListOf<String>()
             var completed = false
             val thisJob = coroutineContext[Job]
             _uiState.update { it.copy(isUploading = true, uploadUrl = null, publishMessage = null) }
             try {
-                val images = frames.mapIndexed { index, uri ->
+                val images = orderedFrames.mapIndexed { index, uri ->
                     ensureActive()
                     check(_uiState.value.user?.id == userId) { "Entre novamente para publicar." }
-                    val path = "$directory/${index + 1}.jpg"
+                    val path = imagePaths[index]
                     attemptedPaths += path
-                    _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${frames.size}…") }
+                    _uiState.update { it.copy(publishMessage = "Enviando foto ${index + 1} de ${orderedFrames.size}…") }
                     repository.uploadObject("videos", path, uri, "image/jpeg") ?: error("Não foi possível enviar uma das fotos.")
                 }
                 ensureActive()

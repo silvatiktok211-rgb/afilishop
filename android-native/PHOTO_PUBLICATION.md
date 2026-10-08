@@ -1,4 +1,7 @@
-# Publicações de até cinco fotos e recorte
+# Histórico: publicações de até cinco fotos e recorte
+
+Este documento registra a implementação anterior. O fluxo atual, com até 35 fotos,
+preview limpo e seleção ordenada, está em [PHOTO_CAROUSEL_FLOW.md](PHOTO_CAROUSEL_FLOW.md).
 
 Branch de teste: `feat/smart-app-safe-2026-09-19`.
 

@@ -24,7 +24,8 @@ import kotlin.math.roundToInt
  * Prepara a mídia final antes do upload.
  *
  * - Todo vídeo publicado é normalizado para H.264/AAC antes do upload.
- * - Fotos: sequência vertical de até cinco quadros, com 6s por foto.
+ * - Fotos: fallback compatível para até 35 quadros, com 6s por foto.
+ *   O Android mostra os JPEGs em carrossel manual, independente deste MP4.
  * - Som reutilizado: usa a faixa de áudio de outro vídeo e remove o áudio original,
  *   produzindo um novo MP4 local antes do upload.
  *
@@ -35,6 +36,9 @@ import kotlin.math.roundToInt
 object PublishMediaComposer {
     private const val COMPRESSION_TRIGGER_BYTES = 20L * 1024L * 1024L
     private const val TARGET_VIDEO_BITRATE = 3_000_000
+    // Native pages retain JPEG quality. This compatibility-only MP4 must fit
+    // the existing 40 MB upload ceiling even for a 35-photo / 210s album.
+    private const val PHOTO_COMPATIBILITY_BITRATE = 1_000_000
     private const val TARGET_SHORT_SIDE = 720
     fun prepare(
         context: Context,
@@ -82,12 +86,12 @@ object PublishMediaComposer {
         val transformerBuilder = Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
-        if (shouldCompress) {
+        if (shouldCompress || isImage) {
             transformerBuilder.setEncoderFactory(
                 DefaultEncoderFactory.Builder(context)
                     .setRequestedVideoEncoderSettings(
                         VideoEncoderSettings.Builder()
-                            .setBitrate(TARGET_VIDEO_BITRATE)
+                            .setBitrate(if (isImage) PHOTO_COMPATIBILITY_BITRATE else TARGET_VIDEO_BITRATE)
                             .build(),
                     )
                     .build(),

@@ -9,7 +9,6 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -25,18 +24,42 @@ import kotlinx.coroutines.withContext
 object PhotoProcessor {
     const val FRAME_WIDTH = 1080
     const val FRAME_HEIGHT = 1920
+    private data class DecodedPhoto(val bitmap: Bitmap, val mimeType: String?)
+    private val heifMimeTypes = setOf("image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence")
 
-    suspend fun loadUpright(context: Context, uri: Uri, maxEdge: Int = 2048): Bitmap = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                val scale = min(1f, maxEdge.toFloat() / max(info.size.width, info.size.height))
-                decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    suspend fun loadUpright(context: Context, uri: Uri, maxEdge: Int = 2048): Bitmap =
+        decodeUpright(context, uri, maxEdge).bitmap
+
+    private suspend fun decodeUpright(context: Context, uri: Uri, maxEdge: Int = 2048): DecodedPhoto = withContext(Dispatchers.IO) {
+        require(maxEdge > 0)
+        val mime = context.contentResolver.getType(uri)?.substringBefore(';')?.lowercase()
+        // HEIF decoding starts on API 28; the capability-query API starts on 29.
+        // Android 9 tries its decoder, so a supported device is not rejected.
+        if (mime in heifMimeTypes && (Build.VERSION.SDK_INT < 28 ||
+                (Build.VERSION.SDK_INT >= 29 && !ImageDecoder.isMimeTypeSupported("image/heif")))) {
+            throw PhotoPreparationException("Este aparelho não consegue abrir HEIC/HEIF. Escolha uma foto JPEG, PNG ou WebP.")
+        }
+        var detectedMime: String? = mime
+        val decoded = if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                    detectedMime = info.mimeType
+                    val scale = min(1f, maxEdge.toFloat() / max(info.size.width, info.size.height))
+                    decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                if (mime in heifMimeTypes || detectedMime in heifMimeTypes) {
+                    throw PhotoPreparationException("Não foi possível abrir esta foto HEIC/HEIF neste aparelho. Escolha JPEG, PNG ou WebP.")
+                }
+                throw failure
             }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Não foi possível abrir esta foto." }
+            detectedMime = bounds.outMimeType
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / sample > maxEdge) sample *= 2
             val bitmap = context.contentResolver.openInputStream(uri)?.use {
@@ -62,14 +85,15 @@ object PhotoProcessor {
                 if (it !== bitmap) bitmap.recycle()
             }
         }
+        DecodedPhoto(decoded, detectedMime)
     }
 
     suspend fun prepare(context: Context, uri: Uri, crop: PhotoCrop = PhotoCrop(), id: String = UUID.randomUUID().toString()): PhotoDraft =
         withContext(Dispatchers.IO) {
-            val source = loadUpright(context, uri)
+            val decoded = decodeUpright(context, uri)
+            val source = decoded.bitmap
             val output = File(context.cacheDir, "afilishop_photo_frame_${UUID.randomUUID()}.jpg")
             var frame: Bitmap? = null
-            var backdrop: Bitmap? = null
             try {
                 ensureActive()
                 val rect = Rect(
@@ -80,34 +104,30 @@ object PhotoProcessor {
                 )
                 rect.right = max(rect.left + 1, rect.right)
                 rect.bottom = max(rect.top + 1, rect.bottom)
-                val canvasBitmap = Bitmap.createBitmap(FRAME_WIDTH, FRAME_HEIGHT, Bitmap.Config.ARGB_8888)
+                val size = fittedPhotoSize(rect.width(), rect.height(), FRAME_WIDTH, FRAME_HEIGHT)
+                val canvasBitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
                 frame = canvasBitmap
                 val canvas = Canvas(canvasBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                // Only the selected crop contributes to the soft background. Pixels outside
-                // a crop must never reappear in a published image, even as a blurred backdrop.
-                val background = Bitmap.createBitmap(24, 42, Bitmap.Config.ARGB_8888)
-                backdrop = background
-                Canvas(background).drawBitmap(source, rect, Rect(0, 0, 24, 42), paint)
+                // Alpha is composited on the app's black background. All other
+                // pixels keep their color; no filter or automatic crop is applied.
                 canvas.drawColor(Color.BLACK)
-                canvas.drawBitmap(background, null, Rect(0, 0, FRAME_WIDTH, FRAME_HEIGHT), paint)
-                canvas.drawColor(0x66000000)
-                val scale = min(FRAME_WIDTH.toFloat() / rect.width(), FRAME_HEIGHT.toFloat() / rect.height())
-                val width = rect.width() * scale
-                val height = rect.height() * scale
-                val left = (FRAME_WIDTH - width) / 2f
-                val top = (FRAME_HEIGHT - height) / 2f
-                canvas.drawBitmap(source, rect, RectF(left, top, left + width, top + height), paint)
+                canvas.drawBitmap(source, rect, Rect(0, 0, size.width, size.height), paint)
                 output.outputStream().use { check(canvasBitmap.compress(Bitmap.CompressFormat.JPEG, 93, it)) }
                 ensureActive()
-                PhotoDraft(id, uri.toString(), Uri.fromFile(output).toString(), crop)
+                PhotoDraft(
+                    id, uri.toString(), Uri.fromFile(output).toString(), crop,
+                    width = size.width, height = size.height,
+                    sourceMimeType = decoded.mimeType,
+                )
             } catch (failure: Throwable) {
                 output.delete()
                 throw failure
             } finally {
-                backdrop?.recycle()
                 frame?.recycle()
                 source.recycle()
             }
         }
 }
+
+class PhotoPreparationException(message: String) : Exception(message)

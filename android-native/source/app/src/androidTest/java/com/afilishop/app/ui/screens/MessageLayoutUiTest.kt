@@ -83,9 +83,10 @@ class MessageLayoutUiTest {
                                     Column(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
                                         ConversationTimeline(messages, "me", rememberLazyListState(),
                                             Modifier.weight(1f).fillMaxWidth()) { item, own ->
-                                            MessageBubble(item, own, repository, {}, {})
+                                            MessageBubble(item, own, repository, {}, {}, onDeleted = {})
                                         }
                                         ChatComposer(draft, { draft = it }, true, false, false, false,
+                                            recording = false,
                                             onSend = { sent++; draft = "" },
                                             onAudioAction = { audio++ },
                                             onPickMedia = { media++ },

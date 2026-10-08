@@ -65,4 +65,7 @@ data class PhotoDraft(
     val sourceUri: String,
     val frameUri: String,
     val crop: PhotoCrop = PhotoCrop(),
+    val width: Int = 0,
+    val height: Int = 0,
+    val sourceMimeType: String? = null,
 )

@@ -113,6 +113,9 @@ import com.afilishop.app.media.NativeCameraSession
 import com.afilishop.app.media.openNativeCamera
 import com.afilishop.app.media.awaitCameraResult
 import com.afilishop.app.media.PhotoDraft
+import com.afilishop.app.media.PhotoPreparationException
+import com.afilishop.app.media.movePhoto
+import com.afilishop.app.media.orderedNewPhotoSources
 import com.afilishop.app.media.PhotoProcessor
 import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.ui.components.PhotoCropEditor
@@ -126,6 +129,8 @@ import java.util.UUID
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -177,6 +182,7 @@ fun UploadScreen(
     )) { mutableStateOf(emptyList()) }
     var editingPhotoId by remember { mutableStateOf<String?>(null) }
     var processingPhotos by remember { mutableStateOf(false) }
+    var photoPreparationLabel by remember { mutableStateOf("Preparando fotos…") }
     var photoOperation by remember { mutableStateOf<Job?>(null) }
     var cropError by remember { mutableStateOf<String?>(null) }
     var cancelPreparation by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -288,9 +294,10 @@ fun UploadScreen(
     fun importPhotos(uris: List<Uri>, append: Boolean) {
         if (processingPhotos || uris.isEmpty()) return
         val existing = if (append) photos else emptyList()
-        val incoming = uris.distinct().filter { uri -> existing.none { it.sourceUri == uri.toString() } }
-        if (existing.size + incoming.size > PhotoAlbum.MAX_PHOTOS) {
-            localMessage = "Você pode publicar até cinco fotos. Selecione no máximo ${PhotoAlbum.MAX_PHOTOS - existing.size} agora."
+        val incoming = try {
+            orderedNewPhotoSources(existing, uris.map(Uri::toString), PhotoAlbum.MAX_PHOTOS).map(Uri::parse)
+        } catch (_: IllegalArgumentException) {
+            localMessage = "Você pode publicar até ${PhotoAlbum.MAX_PHOTOS} fotos. Adicione no máximo ${PhotoAlbum.MAX_PHOTOS - existing.size} agora."
             return
         }
         if (incoming.isEmpty()) return
@@ -300,9 +307,12 @@ fun UploadScreen(
             val prepared = mutableListOf<PhotoDraft>()
             var applied = false
             try {
-                incoming.forEach { uri ->
-                    runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    prepared += PhotoProcessor.prepare(context, uri)
+                incoming.forEachIndexed { index, uri ->
+                    photoPreparationLabel = "Preparando foto ${index + 1} de ${incoming.size}…"
+                    prepared += withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        PhotoProcessor.prepare(context, uri)
+                    }
                 }
                 if (!append) {
                     photos.forEach { deleteOwnedDraftFile(Uri.parse(it.sourceUri)); deleteOwnedDraftFile(Uri.parse(it.frameUri)) }
@@ -318,8 +328,9 @@ fun UploadScreen(
                 applied = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                localMessage = "Não foi possível abrir uma das fotos. Escolha outra imagem e tente novamente."
+            } catch (failure: Exception) {
+                localMessage = (failure as? PhotoPreparationException)?.message
+                    ?: "Não foi possível abrir uma das fotos. Escolha outra imagem e tente novamente."
             } finally {
                 if (!applied) prepared.forEach { deleteOwnedDraftFile(Uri.parse(it.frameUri)) }
                 processingPhotos = false
@@ -374,6 +385,49 @@ fun UploadScreen(
         }
     }
 
+    fun handleGallerySelection(uris: List<Uri>, append: Boolean) {
+        if (processingPhotos || uris.isEmpty()) return
+        if (uris.size > PhotoAlbum.MAX_PHOTOS) {
+            localMessage = "Selecione até ${PhotoAlbum.MAX_PHOTOS} fotos."
+            return
+        }
+        processingPhotos = true
+        photoPreparationLabel = "Abrindo seleção…"
+        photoOperation = scope.launch {
+            val thisJob = coroutineContext[Job]
+            try {
+                // Document/cloud providers may block on metadata; keep them off
+                // the UI thread, just like decoding and writing the JPEGs.
+                val types = withContext(Dispatchers.IO) {
+                    uris.map { resolvePickedMediaType(context.contentResolver, it) }
+                }
+                val videoError = if (!append && uris.size == 1 && types.single().startsWith("video/")) {
+                    withContext(Dispatchers.IO) { validateSourceVideo(context.contentResolver, uris.single()) }
+                } else null
+                processingPhotos = false
+                when {
+                    types.all { it.startsWith("image/") } -> importPhotos(uris, append)
+                    !append && uris.size == 1 && types.single().startsWith("video/") -> {
+                        if (videoError == null) useDraft(uris.single(), types.single())
+                        else localMessage = videoError
+                    }
+                    append -> localMessage = "Escolha somente fotos para adicionar à sequência."
+                    else -> localMessage = "Escolha até ${PhotoAlbum.MAX_PHOTOS} fotos ou um único vídeo para esta publicação."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                localMessage = "Não foi possível abrir a seleção. Tente novamente."
+            } finally {
+                // importPhotos may have taken over this slot with its own job.
+                if (photoOperation === thisJob) {
+                    processingPhotos = false
+                    photoOperation = null
+                }
+            }
+        }
+    }
+
     val devicePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) {
         finishExternalCapture(it, "image/jpeg")
     }
@@ -383,30 +437,20 @@ fun UploadScreen(
 
     val galleryPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PhotoAlbum.MAX_PHOTOS),
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            val types = uris.map { resolvePickedMediaType(context.contentResolver, it) }
-            when {
-                uris.size > PhotoAlbum.MAX_PHOTOS -> localMessage = "Selecione até cinco fotos."
-                types.all { it.startsWith("image/") } -> importPhotos(uris, append = false)
-                uris.size == 1 && types.first().startsWith("video/") -> {
-                    val uri = uris.first()
-                    val error = validateSourceVideo(context.contentResolver, uri)
-                    if (error == null) useDraft(uri, types.first())
-                    else localMessage = error
-                }
-                else -> localMessage =
-                    "Escolha até cinco fotos ou um único vídeo para esta publicação."
-            }
-        }
-    }
+    ) { uris -> handleGallerySelection(uris, append = false) }
 
     val addPhotoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PhotoAlbum.MAX_PHOTOS),
-    ) { uris ->
-        if (uris.all { resolvePickedMediaType(context.contentResolver, it).startsWith("image/") }) {
-            importPhotos(uris, append = true)
-        } else localMessage = "Escolha somente fotos para adicionar à sequência."
+    ) { uris -> handleGallerySelection(uris, append = true) }
+
+    // ACTION_OPEN_DOCUMENT does not promise multi-selection tap order. Devices
+    // without a Photo Picker add one photo at a time instead of silently sorting
+    // a batch; the preview's + action builds the same ordered carousel.
+    val singleGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { handleGallerySelection(listOf(it), append = false) }
+    }
+    val singleAddPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { handleGallerySelection(listOf(it), append = true) }
     }
 
     val permissions = rememberLauncherForActivityResult(
@@ -713,9 +757,12 @@ fun UploadScreen(
             },
             onGallery = {
                 if (!isRecording && !captureBusy) {
-                    galleryPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                    )
+                    val request = PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        .setOrderedSelection(true)
+                        .build()
+                    if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) galleryPicker.launch(request)
+                    else singleGalleryPicker.launch(request)
                 }
             },
             onCapture = {
@@ -726,7 +773,7 @@ fun UploadScreen(
                 }
                 if (captureMode == CaptureMode.PHOTO) {
                     if (photos.size >= PhotoAlbum.MAX_PHOTOS) {
-                        localMessage = "Você já selecionou cinco fotos. Remova uma para acrescentar outra."
+                        localMessage = "Você já selecionou ${PhotoAlbum.MAX_PHOTOS} fotos. Remova uma para acrescentar outra."
                         stage = PublishStage.PREVIEW
                         return@CaptureStage
                     }
@@ -822,15 +869,25 @@ fun UploadScreen(
                     if (photos.isEmpty()) clearLocalDraft()
                     else selectedUri = Uri.parse(photos.first().frameUri)
                 },
-                onMovePhoto = { from, to ->
-                    if (from in photos.indices && to in photos.indices) {
+                onMovePhoto = { id, offset ->
+                    val reordered = photos.movePhoto(id, offset)
+                    if (reordered !== photos) {
                         viewModel.removeDraftVideo()
                         viewModel.removeDraftCover()
-                        photos = photos.toMutableList().apply { add(to, removeAt(from)) }
+                        photos = reordered
                         selectedUri = Uri.parse(photos.first().frameUri)
                     }
                 },
-                onAddPhotos = { addPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onAddPhotos = {
+                    val request = PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        .setMaxItems((PhotoAlbum.MAX_PHOTOS - photos.size).coerceAtLeast(2))
+                        .setOrderedSelection(true)
+                        .build()
+                    if (PhotoAlbum.MAX_PHOTOS - photos.size == 1 ||
+                        !ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) singleAddPhotoPicker.launch(request)
+                    else addPhotoPicker.launch(request)
+                },
                 selectedSound = selectedSound,
                 selectedProduct = selectedProduct,
                 sounds = availableSounds,
@@ -913,8 +970,8 @@ fun UploadScreen(
                     processingMedia = true
                     val photoFrames = photos.map { Uri.parse(it.frameUri) }
                     localMessage = when {
-                        selectedSound != null -> "Preparando vídeo com o som escolhido…"
                         selectedMimeType.startsWith("image/") -> "Preparando ${photos.size} foto(s)…"
+                        selectedSound != null -> "Preparando vídeo com o som escolhido…"
                         else -> "Preparando publicação…"
                     }
 
@@ -936,7 +993,7 @@ fun UploadScreen(
                             )
                             if (uploadError == null) {
                                 waitingForVideoUpload = true
-                                localMessage = "Estamos recebendo seu vídeo…"
+                                localMessage = if (photoFrames.isNotEmpty()) null else "Estamos recebendo seu vídeo…"
                             } else {
                                 deleteOwnedDraftFile(finalUri)
                                 localMessage = uploadError
@@ -986,7 +1043,7 @@ fun UploadScreen(
             Surface(shape = RoundedCornerShape(20.dp), color = PublishSurface) {
                 Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = PublishOrange)
-                    Text("Preparando fotos…", color = Color.White, modifier = Modifier.padding(top = 16.dp))
+                    Text(photoPreparationLabel, color = Color.White, modifier = Modifier.padding(top = 16.dp))
                     TextButton(onClick = { photoOperation?.cancel() }) { Text("Cancelar") }
                 }
             }
@@ -1352,7 +1409,7 @@ private fun PreviewStage(
     message: String?,
     onCropPhoto: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
-    onMovePhoto: (Int, Int) -> Unit,
+    onMovePhoto: (String, Int) -> Unit,
     onAddPhotos: () -> Unit,
     selectedSound: SocialVideo?,
     selectedProduct: Product?,
@@ -1573,7 +1630,7 @@ private fun DetailsStage(
                     color = Color.White,
                 )
                 IconButton(onClick = onRemove, enabled = !busy) {
-                    Icon(Icons.Default.DeleteOutline, "Remover vídeo", tint = Color.White)
+                    Icon(Icons.Default.DeleteOutline, if (photos.isNotEmpty()) "Descartar fotos" else "Remover vídeo", tint = Color.White)
                 }
             }
 
@@ -1650,7 +1707,7 @@ private fun DetailsStage(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Descrição (opcional)") },
                 placeholder = { Text("Conte algo sobre esta publicação…") },
-                supportingText = { Text("A descrição ajuda seu vídeo a chegar a pessoas interessadas • ${description.length}/500") },
+                supportingText = { Text("A descrição ajuda sua publicação a chegar a pessoas interessadas • ${description.length}/500") },
                 maxLines = 3,
                 enabled = !busy,
                 shape = RoundedCornerShape(18.dp),

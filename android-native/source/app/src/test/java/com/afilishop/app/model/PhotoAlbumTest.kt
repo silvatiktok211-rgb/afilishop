@@ -12,7 +12,7 @@ class PhotoAlbumTest {
     private val root = "https://example.supabase.co/storage/v1/object/public/videos"
 
     @Test fun everySupportedAlbumSizeRoundTripsWithoutExtraMetadataRequests() {
-        for (count in 1..5) {
+        for (count in 1..PhotoAlbum.MAX_PHOTOS) {
             val directory = PhotoAlbum.storageDirectory(user, count, id)
             val album = requireNotNull(PhotoAlbum.fromVideoUrl("$root/$directory/video.mp4"))
             assertEquals(count, album.count)
@@ -24,8 +24,9 @@ class PhotoAlbumTest {
 
     @Test fun unsupportedCountsAreRejectedBeforeAnyUpload() {
         assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 0, id) }
-        assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 6, id) }
-        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v1-6-$id/video.mp4"))
+        assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 36, id) }
+        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v1-36-$id/video.mp4"))
+        assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v1-05-$id/video.mp4"))
     }
 
     @Test fun ordinaryAndUnrecognizedVideosRemainVideos() {
@@ -33,6 +34,16 @@ class PhotoAlbumTest {
         assertNull(PhotoAlbum.fromVideoUrl("$root/$user/posts/photos-v2-5-$id/video.mp4"))
         assertNull(PhotoAlbum.fromVideoUrl("https://example.org/photos-v1-5-$id/video.mp4"))
         assertNull(PhotoAlbum.fromVideoUrl("not a URL"))
+    }
+
+    @Test fun twoDigitPageNamesStayInNumericPublicationOrder() {
+        val directory = PhotoAlbum.storageDirectory(user, 35, id)
+        val paths = PhotoAlbum.imagePaths(directory, 35)
+        assertEquals("$directory/9.jpg", paths[8])
+        assertEquals("$directory/10.jpg", paths[9])
+        assertEquals("$directory/35.jpg", paths.last())
+        val album = requireNotNull(PhotoAlbum.fromVideoUrl("$root/$directory/video.mp4"))
+        assertEquals(paths.map { "$root/$it" }, album.imageUrls)
     }
 
     @Test fun decoratedOrUntrustedPathsDoNotBecomePhotoAlbums() {

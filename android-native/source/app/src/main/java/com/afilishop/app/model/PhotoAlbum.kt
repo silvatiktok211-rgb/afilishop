@@ -8,12 +8,17 @@ data class PhotoAlbum private constructor(val directoryUrl: String, val count: I
     val publicationId: String get() = directoryUrl.substringAfterLast('/').removePrefix("photos-v1-$count-")
     val imageUrls: List<String> get() = (1..count).map { "$directoryUrl/$it.jpg" }
     val storageDirectory: String get() = URI(directoryUrl).rawPath.substringAfter("/storage/v1/object/public/videos/")
-    val storagePaths: List<String> get() = (1..count).map { "$storageDirectory/$it.jpg" } + "$storageDirectory/video.mp4"
+    val storagePaths: List<String> get() = imagePaths(storageDirectory, count) + "$storageDirectory/video.mp4"
 
     companion object {
-        const val MAX_PHOTOS = 5
+        const val MAX_PHOTOS = 35
         const val PHOTO_DURATION_MS = 6_000L
-        private val directoryPattern = Regex("photos-v1-([1-5])-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+        private val directoryPattern = Regex("photos-v1-([1-9]|[12][0-9]|3[0-5])-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+
+        fun imagePaths(directory: String, count: Int): List<String> {
+            require(count in 1..MAX_PHOTOS)
+            return (1..count).map { "$directory/$it.jpg" }
+        }
 
         fun storageDirectory(userId: String, count: Int, id: UUID = UUID.randomUUID()): String {
             require(count in 1..MAX_PHOTOS)
