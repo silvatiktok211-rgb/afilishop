@@ -76,6 +76,7 @@ export async function presignStagePut(config: R2Config, path: string, mime: "ima
   const credential = `${config.accessKeyId}/${date}/auto/s3/aws4_request`;
   const entries: [string,string][] = [
     ["X-Amz-Algorithm","AWS4-HMAC-SHA256"],
+    ["X-Amz-Content-Sha256","UNSIGNED-PAYLOAD"],
     ["X-Amz-Credential",credential],
     ["X-Amz-Date",timestamp],
     ["X-Amz-Expires","600"],
