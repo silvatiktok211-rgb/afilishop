@@ -101,17 +101,13 @@ assert.equal((await sql('SELECT public.media_cleanup_candidate() AS r'))[0].r.id
 await root();await sql('UPDATE private.media_jobs SET created_at=now() WHERE id=$1',[bad.id]);
 await actor(owner);for(let n=0;n<18;n++)await begin();await assert.rejects(()=>begin());pass('per-owner serialized daily limit rejects the 21st draft');
 await root();assert.equal((await sql("SELECT public AS visible FROM storage.buckets WHERE id='media-pending'"))[0].visible,false);pass('staging bucket is private independently of post visibility');
-// Exercise the deployment SQL with LOCAL extension stubs, never a hosted scheduler.
-await db.exec(`CREATE SCHEMA vault;CREATE SCHEMA net;CREATE SCHEMA cron;
- CREATE TABLE vault.decrypted_secrets(name text,decrypted_secret text);
- INSERT INTO vault.decrypted_secrets VALUES('media_project_url','https://project.example'),('media_worker_secret',repeat('x',32));
- CREATE TABLE private.test_dispatch(url text,body jsonb);
- CREATE FUNCTION net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) RETURNS bigint LANGUAGE plpgsql AS $$BEGIN INSERT INTO private.test_dispatch VALUES(url,body);RETURN 1;END$$;
- CREATE FUNCTION cron.schedule(text,text,text) RETURNS bigint LANGUAGE sql AS $$SELECT 1::bigint$$;
- UPDATE private.media_moderation_config SET enabled=false;
-`);
-await db.exec(await readFile(new URL('../sql/activate_media_moderation.sql',import.meta.url),'utf8'));
-await actor(other);const queued=await begin();await sql("INSERT INTO storage.objects(bucket_id,name) VALUES('media-pending',$1)",[queued.directory+'/video.mp4']);await submit(queued);
-await root();await db.exec('SELECT private.dispatch_media_moderation()');
-assert.equal((await sql('SELECT body FROM private.test_dispatch'))[0].body.id,queued.id);pass('activation SQL dispatches persisted pending jobs using the protected worker path');
+// The R2 architecture review deliberately blocks the previous Storage deployment.
+await db.exec('UPDATE private.media_moderation_config SET enabled=false');
+const activation=await readFile(new URL('../sql/activate_media_moderation.sql',import.meta.url),'utf8');
+await assert.rejects(()=>db.exec(activation),/R2_FLOW_REVIEW_REQUIRED/);
+await db.exec('ROLLBACK');
+assert.equal((await sql('SELECT public.media_moderation_enabled() AS enabled'))[0].enabled,false);
+assert.equal((await sql("SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname='private' AND p.proname='dispatch_media_moderation'"))[0].n,0);
+pass('R2 review blocks activation before scheduling or enabling the incorrect Storage flow');
+
 console.log(`${passed} database checks passed`);await db.close();

@@ -1,6 +1,18 @@
 # Moderação de fotos e vídeos antes de publicar
 
-**08/10/2026: código preparado, ativação adiada.** Não executar migração/deploy/ativação agora, não iniciar Codemagic nem gerar APK. Os 5 créditos Lovable continuam reservados para o problema da tabela de proteção de menores. Esta integração é independente daquela correção.
+**08/10/2026: revisão corrigiu o destino da mídia; ativação bloqueada.** Não executar migração/deploy/ativação agora, não iniciar Codemagic nem gerar APK. Os 5 créditos Lovable continuam reservados para o problema da tabela de proteção de menores. Esta integração é independente daquela correção.
+
+## Correção após revisão do fluxo R2
+
+O usuário confirmou que o R2 deve continuar recebendo e servindo os vídeos. O fluxo existente no Android é `r2-upload-url` → URL assinada → PUT direto no R2 → `playbackUrl` → registro do post no banco Lovable. A função de URLs assinadas está no projeto `yizrvkcocqvpjjtuqqms`; seu código não está na árvore Git desta branch.
+
+A proposta anterior alterava esse fluxo: `media-pending` no Storage Lovable → análise → cópia para o bucket público `videos` no mesmo Storage. Isso foi uma mudança de arquitetura indevida. O adaptador `backend.ts` e a migração abaixo ainda representam essa proposta, **não uma integração revisada com o R2**. Os testes descritos validam a proposta anterior e não certificam moderação no R2.
+
+O destino aprovado para a revisão é: upload temporário privado no próprio R2 → análise no servidor → liberação da mídia aprovada no R2 → registro/status no banco existente. O banco Lovable continua com os metadados e as regras de publicação; o R2 continua com os arquivos. Logo, visual, login e navegação não participam dessa mudança.
+
+Não desligar `r2-upload-url` nem mudar vídeos já publicados como etapa genérica de implantação. É necessário inspecionar e adaptar o endpoint existente para a moderação e garantir que novos envios não escapem dela quando for ativada. Enquanto a integração está adiada, o fluxo existente continua funcionando.
+
+O script de ativação foi bloqueado explicitamente para impedir o acionamento acidental do destino errado. Só remover esse bloqueio depois de adaptar e testar o upload, a análise, a promoção e a limpeza no R2. O adaptador de classificação `provider.ts` pode ser reutilizado; a publicação via Storage Lovable precisa ser substituída.
 
 ## Diagnóstico e escopo
 
@@ -104,16 +116,16 @@ cd android-native/source
 ./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin
 ```
 
-Resultados: 12 testes do adaptador/worker/endpoint; 34 verificações PostgreSQL, incluindo RLS, acesso VIP/admin existente, idempotência, lease, quota, carrossel completo, promoção, proteção contra adulteração, limpeza e SQL de ativação com extensões simuladas. Android: 202 testes, 201 passaram e 1 snapshot opcional foi ignorado; lint sem erros (91 avisos e 6 hints), testes de interface compilados. TypeScript do adaptador, worker e backend validado em modo estrito; `deno check index.ts` passou com Deno 2.9.6. A compilação dos testes de interface não equivale a executá-los em aparelho.
+Resultados: 12 testes do adaptador/worker/endpoint; 34 verificações PostgreSQL, incluindo RLS, acesso VIP/admin existente, idempotência, lease, quota, carrossel completo, promoção, proteção contra adulteração, limpeza e bloqueio da ativação durante a revisão R2. Android: 202 testes, 201 passaram e 1 snapshot opcional foi ignorado; lint sem erros (91 avisos e 6 hints), testes de interface compilados. TypeScript do adaptador, worker e backend validado em modo estrito; `deno check index.ts` passou com Deno 2.9.6. A compilação dos testes de interface não equivale a executá-los em aparelho.
 
 Teste real do provedor: uma imagem JPEG cinza 32×32 e um MP4 cinza sintético de 1 segundo receberam HTTP 200, `OK`, `neutral`, `nsfw=false`, `porn=false`. Nenhuma foto/vídeo de usuário foi enviada durante esses testes. Isso verifica o contrato em arquivos pequenos, não a precisão do classificador nem o processamento de uploads grandes no ambiente hospedado.
 
-Ativação **somente quando retomarmos essa pendência**:
+Sequência anterior de implantação, **suspensa pela revisão R2 acima**. Não executar enquanto o adaptador ainda publicar no Storage Lovable:
 
 1. Conferir as políticas efetivas do projeto hospedado, aplicar a migração e implantar `media-moderation` com `--no-verify-jwt`. A função valida JWT/autor pelo servidor de autenticação e RPC; o worker usa segredo próprio, longo e privado.
 2. Configurar `MEDIA_MODERATION_WORKER_SECRET` na função, e os segredos `media_project_url` / `media_worker_secret` no Vault. As URLs e o segredo do worker precisam coincidir. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` ficam exclusivamente no servidor.
 3. Habilitar as extensões existentes de cron/pg_net/Vault e conferir capacidade do bucket `videos` para os MP4 até 40 MB. Não há dependência nova em JavaScript.
-4. **Fechar o upload público legado `r2-upload-url` no servidor e adaptar qualquer outro publicador ativo antes da ativação.** Seu código não está neste repositório. O Android novo desvia do R2; clientes antigos/sites precisarão ser bloqueados ou migrados para o mesmo fluxo. A migração bloqueia inserção direta de posts e upload direto no Storage público, mas não consegue modificar um endpoint R2 externo. Portanto, a integração ainda não está certificada de ponta a ponta em produção.
+4. Inspecionar o código de `r2-upload-url` e preservar o recebimento e a reprodução de vídeos no R2. Adaptar a moderação nesse fluxo e atualizar os publicadores compatíveis antes da ativação. Seu código não está neste repositório. Não executar a proposta anterior que desviava os vídeos para o Storage Lovable; a integração R2 ainda precisa ser implementada e certificada de ponta a ponta.
 5. Publicar uma versão Android compatível; o rollout de texto anterior também depende de seus RPCs/migração separados. Não gerar APK agora.
 6. Rodar `supabase/sql/activate_media_moderation.sql` somente após verificar função, segredo, scheduler, URLs e uploads num ambiente controlado. Ele agenda retomadas/limpeza e liga a flag. Validar com o app fechado, indisponibilidade da API e leitura anônima dos arquivos pendentes.
 

@@ -1,8 +1,13 @@
 -- RUN ONLY AFTER APPROVED DEPLOYMENT, not as part of the migration.
+-- R2 REVIEW: this implementation currently promotes media to Lovable Storage.
+-- Preserve the existing R2 flow. Do not activate until the adapter is corrected.
 -- Required: pg_cron, pg_net, Vault, deployed function --no-verify-jwt (it verifies users itself).
 -- Store media_project_url and media_worker_secret in Vault through the dashboard.
 -- Use the SAME random >=32-character secret as MEDIA_MODERATION_WORKER_SECRET on the function.
 BEGIN;
+DO $$ BEGIN
+ RAISE EXCEPTION 'R2_FLOW_REVIEW_REQUIRED: activation blocked until moderation preserves R2 uploads and playback';
+END $$;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM vault.decrypted_secrets WHERE name='media_project_url') OR
  NOT EXISTS(SELECT 1 FROM vault.decrypted_secrets WHERE name='media_worker_secret' AND length(decrypted_secret)>=32) THEN
