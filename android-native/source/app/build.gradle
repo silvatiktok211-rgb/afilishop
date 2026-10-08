@@ -146,8 +146,8 @@ android {
         buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "long", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "${playIntegrityCloudProjectNumber}L"
-        // Production keeps age assurance enforced. Test APKs override this below.
-        buildConfigField "boolean", "AGE_GATE_ENFORCED", "true"
+        // Internal preview access is compiled out of the Play Store release.
+        buildConfigField "boolean", "INTERNAL_ADMIN_PREVIEW", "false"
         manifestPlaceholders = [
             appLabel: "AfiliShop",
             supabaseUrl: supabaseUrl
@@ -210,6 +210,7 @@ android {
         debug {
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
+            buildConfigField "boolean", "INTERNAL_ADMIN_PREVIEW", "true"
             buildConfigField "String", "FIREBASE_APP_ID", "\"${firebasePreviewAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
         }
         release {
@@ -225,6 +226,7 @@ android {
             initWith release
             applicationIdSuffix ".debug"
             versionNameSuffix "-preview"
+            buildConfigField "boolean", "INTERNAL_ADMIN_PREVIEW", "true"
             minifyEnabled false
             shrinkResources false
             buildConfigField "String", "FIREBASE_APP_ID", "\"${firebasePreviewAppId.replace('\\', '\\\\').replace('"', '\\"')}\""
