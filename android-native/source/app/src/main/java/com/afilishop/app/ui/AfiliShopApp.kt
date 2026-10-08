@@ -96,6 +96,8 @@ fun AfiliShopApp(
     }
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val socialFeaturesAllowedForCurrentBuild =
+        state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin)
     var ageCheckDeferred by remember(state.user?.id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
@@ -439,7 +441,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "vip"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("vip-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
                         }
@@ -459,7 +461,7 @@ fun AfiliShopApp(
                                 navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                        !state.ageAccessStatus.socialFeaturesAllowed -> {
+                        !socialFeaturesAllowedForCurrentBuild -> {
                             LaunchedEffect("vip-assistant-age-required", state.ageAccessStatus) {
                                 viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
                             }
@@ -517,7 +519,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "commercial-account"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("commercial-account-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("usar a conta comercial")
                         }
@@ -537,7 +539,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "creator-wallet"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("wallet-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("acessar a carteira")
                         }
@@ -555,7 +557,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "creator-analytics"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("analytics-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("usar as ferramentas de criador")
                         }
@@ -619,7 +621,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "favorites"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("favorites-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("acessar seus favoritos")
                         }
@@ -636,7 +638,7 @@ fun AfiliShopApp(
                     }
                 }
                 composable("points") {
-                    if (state.user != null && !state.ageAccessStatus.socialFeaturesAllowed) {
+                    if (state.user != null && !socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("points-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("acessar recursos financeiros")
                         }
@@ -650,7 +652,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "community"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("community-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("usar a comunidade")
                         }
@@ -674,7 +676,7 @@ fun AfiliShopApp(
                                 navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                        !state.ageAccessStatus.socialFeaturesAllowed -> {
+                        !socialFeaturesAllowedForCurrentBuild -> {
                             LaunchedEffect("conversation-age-required", state.ageAccessStatus) {
                                 viewModel.requestAgeVerification("enviar mensagens")
                             }
@@ -695,7 +697,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "lives"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("lives-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("usar transmissões ao vivo")
                         }
@@ -812,7 +814,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "live-entry-settings"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("live-entry-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("configurar transmissões ao vivo")
                         }
@@ -830,7 +832,7 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "upload"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!state.ageAccessStatus.socialFeaturesAllowed) {
+                    } else if (!socialFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("upload-age-required", state.ageAccessStatus) {
                             viewModel.requestAgeVerification("publicar conteúdo")
                         }
@@ -890,7 +892,7 @@ fun AfiliShopApp(
         }
 
         val shouldShowCheckingAge =
-            BuildConfig.AGE_GATE_ENFORCED &&
+            !BuildConfig.INTERNAL_ADMIN_PREVIEW &&
                 state.user != null &&
                 currentRoute !in setOf("login", "reset-password") &&
                 state.ageCheckState != com.afilishop.app.model.AgeCheckState.VERIFIED_18_PLUS &&
