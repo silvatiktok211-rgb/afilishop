@@ -19,6 +19,7 @@ test("a short-lived signed PUT only targets the private R2 bucket", async () => 
   assert.equal(signed.hostname, cfg.accountId+".r2.cloudflarestorage.com");
   assert.equal(signed.pathname, "/"+cfg.stagingBucket+"/"+asset);
   assert.equal(signed.searchParams.get("X-Amz-Expires"),"600");
+  assert.equal(signed.searchParams.get("X-Amz-Content-Sha256"),"UNSIGNED-PAYLOAD");
   assert.equal(signed.searchParams.get("X-Amz-SignedHeaders"),"content-type;host");
   assert.match(signed.searchParams.get("X-Amz-Signature")||"",/^[a-f0-9]{64}$/);
   assert.doesNotMatch(signed.toString(),/test-secret/);
