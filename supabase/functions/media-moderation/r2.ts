@@ -66,8 +66,11 @@ async function signature(config: R2Config, method: string, url: URL,
   return hex(await hmac(await signingKey(config,date), stringToSign));
 }
 
-export async function presignStagePut(config: R2Config, path: string, now = new Date()): Promise<string> {
+export async function presignStagePut(config: R2Config, path: string, mime: "image/jpeg" | "video/mp4", now = new Date()): Promise<string> {
   validate(config);
+  if ((path.endsWith(".jpg") && mime !== "image/jpeg") ||
+      (path.endsWith(".mp4") && mime !== "video/mp4") ||
+      (!path.endsWith(".jpg") && !path.endsWith(".mp4"))) throw new Error("invalid_asset_mime");
   const url = endpoint(config, config.stagingBucket, path);
   const {timestamp,date} = requestDate(now);
   const credential = `${config.accessKeyId}/${date}/auto/s3/aws4_request`;
@@ -76,10 +79,10 @@ export async function presignStagePut(config: R2Config, path: string, now = new 
     ["X-Amz-Credential",credential],
     ["X-Amz-Date",timestamp],
     ["X-Amz-Expires","600"],
-    ["X-Amz-SignedHeaders","host"],
+    ["X-Amz-SignedHeaders","content-type;host"],
   ];
   const query = canonicalParams(entries);
-  const sig = await signature(config,"PUT",url,{host:url.host},"UNSIGNED-PAYLOAD",timestamp,date,query);
+  const sig = await signature(config,"PUT",url,{"content-type":mime,host:url.host},"UNSIGNED-PAYLOAD",timestamp,date,query);
   url.search = query + "&X-Amz-Signature=" + sig;
   return url.toString();
 }
