@@ -1,6 +1,5 @@
 package com.afilishop.app.ui.screens
 
-import com.afilishop.app.BuildConfig
 import com.afilishop.app.model.socialInteractionAllowed
 
 import android.app.Activity

@@ -108,6 +108,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.media.PublishMediaComposer
+import com.afilishop.app.model.resolvePublicationCategory
 import com.afilishop.app.media.NativeCameraSession
 import com.afilishop.app.media.openNativeCamera
 import com.afilishop.app.media.awaitCameraResult
@@ -271,7 +272,8 @@ fun UploadScreen(
         selectedUri = null
         selectedMimeType = "video/mp4"
         selectedSound = null
-        selectedProduct = state.selectedProduct
+        selectedProduct = null
+        viewModel.clearSelectedProduct()
         showSounds = false
         description = ""
         selectedCategoryId = null
@@ -861,11 +863,17 @@ fun UploadScreen(
                 description = description,
                 onDescription = { description = it.take(500) },
                 categories = publishCategories,
-                selectedCategoryId = selectedCategoryId,
+                selectedCategoryId = resolvePublicationCategory(
+                    description, publishCategories, selectedProduct?.categoryId, selectedCategoryId, selectedProduct != null,
+                ),
                 onCategory = { selectedCategoryId = it },
                 products = linkableProducts,
                 selectedProduct = selectedProduct,
-                onProduct = { selectedProduct = it },
+                onProduct = {
+                    selectedCategoryId = null
+                    selectedProduct = it
+                    if (it == null) viewModel.clearSelectedProduct()
+                },
                 acceptedGuidelines = acceptedGuidelines,
                 onAcceptedGuidelines = { acceptedGuidelines = it },
                 message = localMessage ?: state.publishMessage,
@@ -890,8 +898,10 @@ fun UploadScreen(
                         localMessage = "Entre na sua conta para publicar."
                         return@DetailsStage
                     }
-                    if (selectedCategoryId.isNullOrBlank()) {
-                        localMessage = "Escolha uma categoria para publicar."
+                    if (selectedProduct != null && resolvePublicationCategory(
+                            description, publishCategories, selectedProduct?.categoryId, selectedCategoryId, true,
+                        ).isNullOrBlank()) {
+                        localMessage = "Escolha uma categoria para o produto."
                         return@DetailsStage
                     }
                     if (!state.uploadedVideoUrl.isNullOrBlank()) {
@@ -1596,34 +1606,41 @@ private fun DetailsStage(
                 }
             }
 
-            Text(
-                "Categoria *",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
-            if (categories.isEmpty()) {
+            if (selectedProduct != null) {
                 Text(
-                    "Categorias indisponíveis no momento.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
+                    "Categoria *",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
                 )
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories, key = { it.id }) { category ->
-                        val selected = selectedCategoryId == category.id
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) PublishOrange else PublishSurface,
-                            modifier = Modifier.clickable(enabled = !busy) { onCategory(category.id) },
-                        ) {
-                            Text(
-                                category.name,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                color = Color.White,
-                                fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
-                            )
+                if (categories.isEmpty()) {
+                    Text(
+                        "Categorias indisponíveis no momento.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(categories, key = { it.id }) { category ->
+                            val selected = selectedCategoryId == category.id
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) PublishOrange else PublishSurface,
+                                modifier = Modifier.clickable(enabled = !busy && selectedProduct.categoryId.isNullOrBlank()) { onCategory(category.id) },
+                            ) {
+                                Text(
+                                    category.name,
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                    color = Color.White,
+                                    fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
+                }
+
+                if (!selectedProduct.categoryId.isNullOrBlank()) {
+                    Text("Categoria definida pelo produto.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -1633,7 +1650,7 @@ private fun DetailsStage(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Descrição (opcional)") },
                 placeholder = { Text("Conte algo sobre esta publicação…") },
-                supportingText = { Text("Ajuda seu vídeo a chegar a pessoas interessadas • ${description.length}/500") },
+                supportingText = { Text("A descrição ajuda seu vídeo a chegar a pessoas interessadas • ${description.length}/500") },
                 maxLines = 3,
                 enabled = !busy,
                 shape = RoundedCornerShape(18.dp),
@@ -1761,7 +1778,8 @@ private fun DetailsStage(
             Button(
                 onClick = onPublish,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                enabled = acceptedGuidelines && !busy && !selectedCategoryId.isNullOrBlank(),
+                enabled = acceptedGuidelines && !busy &&
+                    (selectedProduct == null || !selectedCategoryId.isNullOrBlank()),
                 shape = RoundedCornerShape(18.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
             ) {

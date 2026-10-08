@@ -1,6 +1,7 @@
 package com.afilishop.app.ui
 
 import com.afilishop.app.model.socialInteractionAllowed
+import com.afilishop.app.model.resolvePublicationCategory
 
 import com.afilishop.app.BuildConfig
 import android.net.Uri
@@ -180,6 +181,8 @@ class AfiliShopViewModel(
     private val accountRefreshPolicy = RefreshPolicy(45_000L, SystemClock::elapsedRealtime)
     private val productRequests = LatestRequest()
     private var searchJob: Job? = null
+    private var selectedProductJob: Job? = null
+    private var selectedProductRequestVersion = 0L
     private var productFilterActive = false
     private var mediaUploadJob: Job? = null
     private val attemptedPhotoPublications = mutableSetOf<String>()
@@ -635,6 +638,8 @@ class AfiliShopViewModel(
     }
 
     fun selectProduct(id: String) {
+        val requestVersion = ++selectedProductRequestVersion
+        selectedProductJob?.cancel()
         val current = _uiState.value
         val cachedProduct = sequenceOf(
             current.selectedProduct?.takeIf { it.id == id },
@@ -651,8 +656,9 @@ class AfiliShopViewModel(
             )
         }
 
-        viewModelScope.launch {
+        selectedProductJob = viewModelScope.launch {
             val product = repository.getProduct(id)
+            if (requestVersion != selectedProductRequestVersion) return@launch
             if (product != null) {
                 _uiState.update { it.copy(selectedProduct = product, isLoading = false) }
             } else if (cachedProduct == null) {
@@ -661,7 +667,12 @@ class AfiliShopViewModel(
         }
     }
 
-    fun clearSelectedProduct() { _uiState.update { it.copy(selectedProduct = null) } }
+    fun clearSelectedProduct() {
+        selectedProductRequestVersion++
+        selectedProductJob?.cancel()
+        selectedProductJob = null
+        _uiState.update { it.copy(selectedProduct = null) }
+    }
 
     fun signIn(email: String, password: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
@@ -2752,8 +2763,11 @@ class AfiliShopViewModel(
     fun publishVideo(description: String, product: Product? = null, categoryId: String? = null) {
         if (!ensureSocialFeatures("publicar conteúdo")) return
         val userId = _uiState.value.user?.id ?: return
-        if (categoryId.isNullOrBlank()) {
-            _uiState.update { it.copy(publishMessage = "Escolha uma categoria para publicar.") }
+        val resolvedCategoryId = resolvePublicationCategory(
+            description, _uiState.value.home.categories, product?.categoryId, categoryId, product != null,
+        )
+        if (product != null && resolvedCategoryId.isNullOrBlank()) {
+            _uiState.update { it.copy(publishMessage = "Escolha uma categoria para o produto.") }
             return
         }
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
@@ -2764,7 +2778,7 @@ class AfiliShopViewModel(
                 userId = userId,
                 videoUrl = videoUrl,
                 description = description.ifBlank { null },
-                categoryId = categoryId?.takeIf { it.isNotBlank() },
+                categoryId = resolvedCategoryId,
                 productId = product?.id,
                 productExternalUrl = product?.affiliateUrl,
                 productTitle = product?.title,
