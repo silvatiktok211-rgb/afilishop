@@ -15,18 +15,19 @@ const cfg = {
 const asset = "ab123/posts/media-v1-00000000-0000-0000-0000-000000000001/video.mp4";
 
 test("a short-lived signed PUT only targets the private R2 bucket", async () => {
-  const signed = new URL(await presignStagePut(cfg,asset,new Date("2026-10-08T12:00:00Z")));
+  const signed = new URL(await presignStagePut(cfg,asset,"video/mp4",new Date("2026-10-08T12:00:00Z")));
   assert.equal(signed.hostname, cfg.accountId+".r2.cloudflarestorage.com");
   assert.equal(signed.pathname, "/"+cfg.stagingBucket+"/"+asset);
   assert.equal(signed.searchParams.get("X-Amz-Expires"),"600");
-  assert.equal(signed.searchParams.get("X-Amz-SignedHeaders"),"host");
+  assert.equal(signed.searchParams.get("X-Amz-SignedHeaders"),"content-type;host");
   assert.match(signed.searchParams.get("X-Amz-Signature")||"",/^[a-f0-9]{64}$/);
   assert.doesNotMatch(signed.toString(),/test-secret/);
 });
 test("never sign arbitrary paths or a staging bucket that is public", async () => {
-  await assert.rejects(presignStagePut(cfg,"../secrets"));
-  await assert.rejects(presignStagePut({...cfg,stagingBucket:cfg.publicBucket},asset));
-  await assert.rejects(presignStagePut({...cfg,publicBaseUrl:"http://insecure.example.com"},asset));
+  await assert.rejects(presignStagePut(cfg,"../secrets","video/mp4"));
+  await assert.rejects(presignStagePut(cfg,asset,"image/jpeg"));
+  await assert.rejects(presignStagePut({...cfg,stagingBucket:cfg.publicBucket},asset,"video/mp4"));
+  await assert.rejects(presignStagePut({...cfg,publicBaseUrl:"http://insecure.example.com"},asset,"video/mp4"));
 });
 test("approved playback stays on the existing public R2 URL", () => {
   assert.equal(publicMediaUrl(cfg,asset),"https://videos.example.com/"+asset);
