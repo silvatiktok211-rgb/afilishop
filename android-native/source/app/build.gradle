@@ -146,6 +146,8 @@ android {
         buildConfigField "String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "FIREBASE_SENDER_ID", "\"${firebaseSenderIdValue.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "long", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "${playIntegrityCloudProjectNumber}L"
+        // Production keeps age assurance enforced. Test APKs override this below.
+        buildConfigField "boolean", "AGE_GATE_ENFORCED", "true"
         manifestPlaceholders = [
             appLabel: "AfiliShop",
             supabaseUrl: supabaseUrl
