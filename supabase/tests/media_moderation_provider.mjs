@@ -100,6 +100,35 @@ test('endpoint rejects anonymous/invalid requests and checks owner before backgr
  assert.equal((await otherOwner(new Request('https://worker',{method:'POST',headers:{Authorization:'Bearer user'},body:JSON.stringify({id})}))).status,403);
  assert.equal(backgroundCalls,0);
 });
+test('the signed private R2 URL is denied without the owner draft authorization',async()=>{
+ const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ const body={action:'upload-url',id,path:'owner/posts/media-v1-id/video.mp4',
+  contentType:'video/mp4',sizeBytes:2048};
+ let backgroundCalls=0,allow=false;
+ const handler=createHandler(config,()=>backgroundCalls++,async (url,init)=>{
+  if(url.endsWith('/auth/v1/user'))return Response.json({id:'owner'});
+  if(url.endsWith('/rest/v1/rpc/media_asset_upload_authorized')){
+   const input=JSON.parse(init.body);
+   assert.equal(input._path,body.path);
+   return Response.json(allow);
+  }
+  assert.fail('Unexpected gateway URL '+url);
+ });
+ const req=payload=>new Request('https://worker',{
+  method:'POST',headers:{Authorization:'Bearer user','Content-Type':'application/json'},
+  body:JSON.stringify(payload),
+ });
+ assert.equal((await handler(req(body))).status,403);
+ allow=true;
+ const ok=await handler(req(body));
+ assert.equal(ok.status,200);
+ const signed=(await ok.json()).uploadUrl;
+ assert.match(signed,/private-pending/);
+ assert.doesNotMatch(signed,/videos\.example\.com/);
+ assert.equal((await handler(req({...body,sizeBytes:41943041}))).status,400);
+ assert.equal((await handler(req({...body,contentType:'application/octet-stream'}))).status,400);
+ assert.equal(backgroundCalls,0);
+});
 test('cleanup deletes only from private R2 and only then marks done',async()=>{
  const calls=[];const paths=['owner/posts/media-v1-job/video.mp4'];
  const backend=createBackend(config,async(url,init)=>{
