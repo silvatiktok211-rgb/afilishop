@@ -336,9 +336,15 @@ class AfiliShopRepository(context: Context) {
         )))
 
     suspend fun editVideoComment(id: String, content: String): Boolean =
-        socialRpc("edit_social_text", JsonObject(mapOf(
-            "_kind" to JsonPrimitive("video"), "_id" to JsonPrimitive(id),
-            "_content" to JsonPrimitive(content.trim()),
+        socialRpc<SocialModerationReceipt>("moderated_edit_social_text", socialTextEdit("video", id, content))
+            .requireAccepted().accepted
+
+    suspend fun socialSafetyViolations(): List<SocialSafetyViolation> =
+        socialRpc("admin_social_text_violations", JsonObject(mapOf("_limit" to JsonPrimitive(50))))
+
+    suspend fun reviewSocialSafety(id: String, decision: String, note: String): Boolean =
+        socialRpc("admin_review_social_text", JsonObject(mapOf(
+            "_event_id" to JsonPrimitive(id), "_decision" to JsonPrimitive(decision), "_note" to JsonPrimitive(note),
         )))
 
     suspend fun setVideoCommentLike(id: String, liked: Boolean): SocialLikeState =
@@ -1259,7 +1265,7 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun addProductComment(userId: String, productId: String, content: String, parentId: String? = null): Boolean {
         if (content.isBlank()) return false
-        return postComment("product_comments", userId, ProductCommentInsert(productId, userId, content.trim(), parentId))
+        return postComment("product", userId, productId, content, parentId)
     }
 
     suspend fun listVideoComments(videoId: String): List<VideoComment> {
@@ -1294,29 +1300,16 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun addVideoComment(userId: String, videoId: String, content: String, parentId: String? = null): Boolean {
         if (content.isBlank()) return false
-        return postComment("video_comments", userId, VideoCommentInsert(videoId, userId, content.trim(), parentId))
+        return postComment("video", userId, videoId, content, parentId)
     }
 
-    private suspend inline fun <reified T> postComment(table: String, userId: String, payload: T): Boolean {
+    private suspend fun postComment(kind: String, userId: String, targetId: String, content: String, parentId: String?): Boolean {
         require(configured) { "Supabase não configurado no aplicativo." }
         val active = session ?: restoreSession()
             ?: throw BackendFailure(BackendFailureKind.AUTHENTICATION, null, null, "Entre para comentar.")
         require(active.user?.id == userId) { "Sua sessão expirou. Entre novamente." }
-        val response = requestWithSessionRefresh(
-            active.accessToken,
-            { token ->
-                client.post("$supabaseUrl/rest/v1/$table") {
-                    header("apikey", anonKey)
-                    bearerAuth(requireNotNull(token))
-                    header("Content-Type", "application/json")
-                    header("Prefer", "return=minimal")
-                    setBody(wireJson.encodeToString(payload))
-                }
-            },
-            ::refreshAfterUnauthorized,
-        )
-        requireBackendSuccess(response, table)
-        return true
+        return socialRpc<SocialModerationReceipt>("submit_social_text", socialTextSubmission(kind, targetId, content, parentId))
+            .requireAccepted().accepted
     }
 
     suspend fun deleteOwnVideoComment(commentId: String): Boolean {
@@ -2842,7 +2835,9 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun sendMessage(conversationId: String, senderId: String, content: String): Boolean {
         if (!configured || conversationId.isBlank() || senderId.isBlank() || content.isBlank()) return false
-        return postTable("messages", ChatMessageInsert(conversationId, senderId, content))
+        require((session ?: restoreSession())?.user?.id == senderId) { "Sua sessão expirou. Entre novamente." }
+        return socialRpc<SocialModerationReceipt>("submit_social_text", socialTextSubmission("message", conversationId, content))
+            .requireAccepted().accepted
     }
 
     suspend fun listLiveRooms(): List<LiveRoom> {

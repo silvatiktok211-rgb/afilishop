@@ -882,6 +882,7 @@ fun AdminScreen(
             }
 
             if (selectedAdminSection == "Moderação") {
+            item { SocialSafetyReview(viewModel, state.user?.id) }
             item {
                 Text(
                     "Moderação de vídeos",

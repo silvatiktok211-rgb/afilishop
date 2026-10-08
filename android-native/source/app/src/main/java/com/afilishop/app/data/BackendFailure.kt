@@ -48,6 +48,7 @@ class BackendFailure(
 fun backendFailureMessage(error: Throwable, resource: String = "dados"): String {
     if (error is CancellationException) throw error
     return when (error) {
+        is SocialModerationRejected -> error.receipt.userMessage()
         is BackendFailure -> when (error.kind) {
             BackendFailureKind.AUTHENTICATION -> "Sua sessão expirou. Entre novamente para continuar."
             BackendFailureKind.PERMISSION -> "Sua conta não tem permissão para concluir esta ação."

@@ -133,6 +133,8 @@ import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
 import com.afilishop.app.data.CommunityProfile
 import com.afilishop.app.data.CommunityRepository
+import com.afilishop.app.data.SocialModerationRejected
+import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.ui.theme.conversationTypography
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
@@ -278,7 +280,7 @@ private fun ConversationContent(
         ext: String,
         cleanup: () -> Unit = {},
     ) {
-        if (uploading) return
+        if (uploading || conversation?.moderationLocked == true) return
         uploading = true
         scope.launch {
             try {
@@ -290,8 +292,12 @@ private fun ConversationContent(
                     extension = ext,
                 ).onSuccess { sentMessage ->
                     messages = mergeChatMessageFast(messages, sentMessage)
-                }.onFailure {
-                    snackbarHostState.showSnackbar("Não foi possível enviar o arquivo. Tente novamente.")
+                }.onFailure { failure ->
+                    if ((failure as? SocialModerationRejected)?.receipt?.conversationLocked == true) {
+                        conversation = conversation?.copy(moderationLocked = true)
+                        messages = emptyList()
+                    }
+                    snackbarHostState.showSnackbar(backendFailureMessage(failure, "mensagem"))
                 }
             } finally {
                 cleanup()
@@ -407,7 +413,7 @@ private fun ConversationContent(
         val senderId = currentUserId
         val outgoingRequest = conversation?.status == "pending" && conversation?.requestedBy == senderId
         val requestMessageAlreadySent = outgoingRequest && messages.any { it.senderId == senderId }
-        val canSendNow = !blocked && (
+        val canSendNow = !blocked && conversation?.moderationLocked != true && (
             conversation?.status == "accepted" ||
                 (outgoingRequest && !requestMessageAlreadySent)
             )
@@ -430,11 +436,17 @@ private fun ConversationContent(
                             sentMessage,
                         )
                     }
-                    .onFailure {
+                    .onFailure { failure ->
                         messages = messages.filterNot { message -> message.id == localId }
-                        if (content.isBlank()) content = text
+                        val rejected = failure as? SocialModerationRejected
+                        if (rejected?.receipt?.conversationLocked == true) {
+                            conversation = conversation?.copy(moderationLocked = true)
+                            messages = emptyList()
+                        }
+                        // Keep a normal network-failed draft; don't reinsert blocked text.
+                        if (rejected == null && content.isBlank()) content = text
                         snackbarHostState.showSnackbar(
-                            "Não foi possível enviar a mensagem agora. Tente novamente.",
+                            backendFailureMessage(failure, "mensagem"),
                         )
                     }
             }
@@ -526,6 +538,16 @@ private fun ConversationContent(
                     }
             }
 
+            launch {
+                repository.observeConversationSafety(conversationId)
+                    .retryWhen { _, _ -> delay(5_000); true }
+                    .collect { locked ->
+                        conversation = conversation?.copy(moderationLocked = locked)
+                        if (locked) messages = emptyList()
+                        else messages = repository.loadMessages(conversationId)
+                    }
+            }
+
             while (true) {
                 delay(30_000)
 
@@ -555,11 +577,14 @@ private fun ConversationContent(
     val requestMessageAlreadySent = outgoingPending && messages.any { it.senderId == userId }
     val waitingForRequestAcceptance = outgoingPending && requestMessageAlreadySent
     val pinned = conversation?.pinned == true
-    val canSend = !blocked && (
+    val safetyLocked = conversation?.moderationLocked == true
+    val canSend = !blocked && !safetyLocked && (
         conversation?.status == "accepted" ||
             (outgoingPending && !requestMessageAlreadySent)
         )
-    val clearedMessages = if (clearedAt <= 0L) {
+    val clearedMessages = if (safetyLocked) {
+        emptyList()
+    } else if (clearedAt <= 0L) {
         messages
     } else {
         messages.filter { messageEpochMillis(it.createdAt) > clearedAt }
@@ -572,6 +597,20 @@ private fun ConversationContent(
 
     LaunchedEffect(otherId) {
         blocked = otherId?.let { repository.isUserBlocked(it) } ?: false
+    }
+
+    LaunchedEffect(safetyLocked) {
+        if (safetyLocked) {
+            messages = emptyList()
+            content = ""
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
+            recorder = null
+            recordingFile?.delete()
+            recordingFile = null
+            recording = false
+            snackbarHostState.showSnackbar("Conversa indisponível por segurança. O caso será revisado.")
+        }
     }
 
     MessagingScaffold(
@@ -742,7 +781,7 @@ private fun ConversationContent(
                 }
             }
 
-            if (incomingPending) {
+            if (incomingPending && !safetyLocked) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -786,7 +825,8 @@ private fun ConversationContent(
 
                     visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            if (searchQuery.isBlank()) "Comece a conversa por aqui." else "Nenhuma mensagem encontrada.",
+                            if (safetyLocked) "Conversa indisponível por segurança."
+                            else if (searchQuery.isBlank()) "Comece a conversa por aqui." else "Nenhuma mensagem encontrada.",
                             color = ConversationMuted,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -818,7 +858,7 @@ private fun ConversationContent(
             ChatComposer(
                 content = content, onContentChange = { content = it },
                 canSend = canSend,
-                blocked = blocked,
+                blocked = blocked || safetyLocked,
                 waitingForRequestAcceptance = waitingForRequestAcceptance,
                 uploading = uploading,
                 recording = recording,

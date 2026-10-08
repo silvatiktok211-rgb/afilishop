@@ -93,6 +93,7 @@ private data class CommunityConversationRow(
     @SerialName("pinned_by_b") val pinnedByB: Boolean = false,
     @SerialName("unread_a") val unreadA: Int = 0,
     @SerialName("unread_b") val unreadB: Int = 0,
+    @SerialName("moderation_locked") val moderationLocked: Boolean = false,
 )
 
 data class CommunityConversation(
@@ -107,6 +108,7 @@ data class CommunityConversation(
     val pinned: Boolean,
     val unread: Int,
     val otherProfile: CommunityProfile?,
+    val moderationLocked: Boolean = false,
 ) {
     fun otherUserId(currentUserId: String): String = if (userA == currentUserId) userB else userA
 }
@@ -402,6 +404,7 @@ class CommunityRepository(context: Context) {
             pinned = if (isA) row.pinnedByA else row.pinnedByB,
             unread = if (isA) row.unreadA else row.unreadB,
             otherProfile = profiles[otherId],
+            moderationLocked = row.moderationLocked,
         )
     }.sortedWith(
         compareByDescending<CommunityConversation> { it.pinned }
@@ -483,6 +486,30 @@ class CommunityRepository(context: Context) {
         }
     }
 
+    /** The visible conversation shell carries only a generic safety flag. */
+    fun observeConversationSafety(conversationId: String): Flow<Boolean> = flow {
+        if (!configured || conversationId.isBlank()) return@flow
+        val channel = realtimeClient.channel("chat-safety-$conversationId-${UUID.randomUUID()}")
+        val changes = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "conversations"
+            filter("id", FilterOperator.EQ, conversationId)
+        }
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            changes.collect { update ->
+                update.decodeRecordOrNull<CommunityConversationRow>()?.let { row ->
+                    currentUserId()?.let { viewer ->
+                        conversationCache.computeIfPresent(cacheKey(viewer, conversationId)) { _, old ->
+                            old.copy(moderationLocked = row.moderationLocked, lastMessagePreview = row.lastMessagePreview)
+                        }
+                        if (row.moderationLocked) putMessages(viewer, conversationId, emptyList())
+                    }
+                    emit(row.moderationLocked)
+                }
+            }
+        } finally { runCatching { realtimeClient.realtime.removeChannel(channel) } }
+    }
+
     suspend fun touchLastSeen() {
         if (!configured) return
         val session = sessionStore.read() ?: return
@@ -498,7 +525,7 @@ class CommunityRepository(context: Context) {
     suspend fun loadConversations(): List<CommunityConversation> {
         val session = sessionStore.read() ?: return emptyList()
         val userId = session.user?.id ?: return emptyList()
-        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
+        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b,moderation_locked"
 
         var loadedDirectly = false
         val rows = if (configured) {
@@ -543,7 +570,7 @@ class CommunityRepository(context: Context) {
         if (conversationId.isBlank()) return null
         val session = sessionStore.read() ?: return null
         val userId = session.user?.id ?: return null
-        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b"
+        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b,moderation_locked"
 
         val row = if (configured) {
             runCatching {
@@ -771,36 +798,36 @@ class CommunityRepository(context: Context) {
         return cachedMessages(userId, conversationId)
     }
 
+    private suspend fun submitModeratedMessage(
+        conversationId: String, content: String,
+        attachmentType: String? = null, attachmentUrl: String? = null,
+    ): CommunityMessage {
+        require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
+        val receipt = interactionRpc<SocialModerationReceipt>(
+            "submit_social_text", socialTextSubmission("message", conversationId, content,
+                attachmentType = attachmentType, attachmentUrl = attachmentUrl),
+        ).requireAccepted()
+        val id = requireNotNull(receipt.id) { "A mensagem não retornou do servidor." }
+        val response = authorizedRequest { token ->
+            client.get("$supabaseUrl/rest/v1/messages") {
+                commonHeaders(requireNotNull(token))
+                url.parameters.append("select", "*")
+                url.parameters.append("id", "eq.$id")
+                url.parameters.append("conversation_id", "eq.$conversationId")
+                url.parameters.append("limit", "1")
+            }
+        }
+        if (response.status.value !in 200..299) {
+            throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
+        }
+        return response.body<List<CommunityMessage>>().firstOrNull()
+            ?: error("A mensagem não está disponível nesta conversa.")
+    }
+
     suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
-        require(conversationId.isNotBlank() && content.isNotBlank()) {
-            "Mensagem inválida."
-        }
-        val session = sessionStore.read() ?: error("Faça login para enviar mensagens.")
-        val userId = session.user?.id ?: error("Usuário inválido.")
-        val normalized = content.trim()
-
-        val direct = if (configured) {
-            runCatching {
-                val response = client.post("$supabaseUrl/rest/v1/messages") {
-                    commonHeaders(session.accessToken)
-                    header("Content-Type", "application/json")
-                    header("Prefer", "return=representation")
-                    setBody(CommunityMessageInsert(conversationId, userId, normalized))
-                }
-                if (response.status.value !in 200..299) {
-                    null
-                } else {
-                    response.body<List<CommunityMessage>>().firstOrNull()
-                }
-            }.getOrNull()
-        } else {
-            null
-        }
-
-        val message = direct ?: sendMessageBridge(conversationId, normalized)
-            ?: error("Não foi possível enviar a mensagem.")
-        appendMessage(userId, conversationId, message)
-        message
+        require(content.isNotBlank()) { "Mensagem inválida." }
+        val userId = currentUserId() ?: error("Faça login para enviar mensagens.")
+        submitModeratedMessage(conversationId, content).also { appendMessage(userId, conversationId, it) }
     }
 
     suspend fun sendAttachment(
@@ -869,30 +896,19 @@ class CommunityRepository(context: Context) {
             error(upload.bodyAsText().ifBlank { "Falha ao enviar o arquivo." })
         }
 
-        val insert = client.post("$supabaseUrl/rest/v1/messages") {
-            commonHeaders(session.accessToken)
-            header("Content-Type", "application/json")
-            header("Prefer", "return=representation")
-            setBody(
-                CommunityMessageInsert(
-                    conversationId = conversationId,
-                    senderId = userId,
-                    attachmentType = attachmentType,
-                    attachmentUrl = path,
-                ),
-            )
-        }
-        if (insert.status.value !in 200..299) {
+        try {
+            submitModeratedMessage(conversationId, "", attachmentType, path)
+                .also { appendMessage(userId, conversationId, it) }
+        } catch (rejected: SocialModerationRejected) {
+            // A definite moderation rejection did not publish a message. An
+            // uncertain network response retains the object for reconciliation.
             runCatching {
                 client.delete("$supabaseUrl/storage/v1/object/chat-media/$path") {
                     commonHeaders(session.accessToken)
                 }
             }
-            error(insert.bodyAsText().ifBlank { "Falha ao criar a mensagem com o anexo." })
+            throw rejected
         }
-        insert.body<List<CommunityMessage>>().firstOrNull()
-            ?.also { appendMessage(userId, conversationId, it) }
-            ?: error("O arquivo foi enviado, mas a mensagem não retornou do servidor.")
     }
 
     suspend fun signedMediaUrl(path: String): String? {
@@ -1030,9 +1046,9 @@ class CommunityRepository(context: Context) {
         return response.body()
     }
 
-    suspend fun editMessage(id: String, content: String): Boolean = interactionRpc("edit_social_text",
-        kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
-            "_id" to kotlinx.serialization.json.JsonPrimitive(id), "_content" to kotlinx.serialization.json.JsonPrimitive(content.trim()))))
+    suspend fun editMessage(id: String, content: String): Boolean =
+        interactionRpc<SocialModerationReceipt>("moderated_edit_social_text", socialTextEdit("message", id, content))
+            .requireAccepted().accepted
 
     suspend fun deleteOwnMessage(id: String): Boolean {
         if (id.isBlank()) return false

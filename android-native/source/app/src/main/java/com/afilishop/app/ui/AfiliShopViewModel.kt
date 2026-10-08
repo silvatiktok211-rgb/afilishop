@@ -1775,6 +1775,11 @@ class AfiliShopViewModel(
 
     suspend fun adminUserHistory(id: String) = repository.adminUserHistory(id)
 
+    suspend fun socialSafetyViolations() = repository.socialSafetyViolations()
+
+    suspend fun reviewSocialSafety(id: String, decision: String, note: String): Boolean =
+        repository.reviewSocialSafety(id, decision, note).also { if (it) loadAdminData() }
+
     fun uploadAdminBannerMedia(uri: Uri, contentType: String) {
         val current = _uiState.value
         val userId = current.user?.id
@@ -2453,7 +2458,12 @@ class AfiliShopViewModel(
         if (!ensureSocialFeatures("enviar mensagens")) return
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            if (repository.sendMessage(conversationId, userId, content)) loadConversation(conversationId)
+            try {
+                if (repository.sendMessage(conversationId, userId, content)) loadConversation(conversationId)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (_uiState.value.user?.id == userId) _uiState.update { it.copy(error = backendFailureMessage(failure, "mensagem")) }
+            }
         }
     }
 
