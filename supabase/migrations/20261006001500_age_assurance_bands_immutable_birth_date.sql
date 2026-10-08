@@ -22,7 +22,7 @@ as $$
     when _birth_date > current_date then 'unknown'
     when _birth_date < current_date - interval '125 years' then 'unknown'
     when _birth_date > current_date - interval '13 years' then 'under_13'
-    when _birth_date > current_date - interval '18 years' then 'age_13_17'
+    when _birth_date > current_date - interval '18 years' then 'teen_13_17'
     else 'adult_18_plus'
   end;
 $$;
@@ -47,7 +47,7 @@ as $$
     when _age_lower is not null and _age_lower >= 18 then 'adult_18_plus'
     when _age_upper is not null and _age_upper < 13 then 'under_13'
     when _age_lower is not null and _age_lower >= 13
-      and _age_upper is not null and _age_upper < 18 then 'age_13_17'
+      and _age_upper is not null and _age_upper < 18 then 'teen_13_17'
     -- Any range fully below 18 is restricted even if it spans both minor bands.
     when _age_upper is not null and _age_upper < 18 then 'under_18'
     else 'unknown'
@@ -115,7 +115,7 @@ begin
     new.id,
     dob,
     case
-      when band in ('under_13','age_13_17') then 'restricted_under_18'
+      when band in ('under_13','teen_13_17') then 'restricted_under_18'
       else 'age_unverified'
     end,
     now()
@@ -165,7 +165,7 @@ begin
 
     -- Same DOB is an idempotent retry. Preserve trusted status, but a declared
     -- minor can never be promoted by this client-side RPC.
-    if band in ('under_13','age_13_17') then
+    if band in ('under_13','teen_13_17') then
       update public.account_age_assurance
          set status='restricted_under_18',
              verified_at=null,
@@ -179,7 +179,7 @@ begin
   end if;
 
   next_status := case
-    when band in ('under_13','age_13_17') then 'restricted_under_18'
+    when band in ('under_13','teen_13_17') then 'restricted_under_18'
     else 'age_unverified'
   end;
 
@@ -259,7 +259,7 @@ begin
   google_band := public.play_age_band(_age_lower,_age_upper);
 
   next_status := case
-    when declared_band in ('under_13','age_13_17')
+    when declared_band in ('under_13','teen_13_17')
       then 'restricted_under_18'
     when declared_band <> 'adult_18_plus'
       then 'age_unverified'
@@ -269,7 +269,7 @@ begin
       then 'age_unverified'
     when google_band = 'adult_18_plus'
       then 'verified_18_plus'
-    when google_band in ('under_13','age_13_17','under_18')
+    when google_band in ('under_13','teen_13_17','under_18')
       then 'restricted_under_18'
     else 'age_unverified'
   end;
@@ -322,11 +322,11 @@ update public.account_age_assurance
        verified_at=null,
        updated_at=now()
  where public.age_band_from_birth_date(declared_birth_date)
-       in ('under_13','age_13_17')
+       in ('under_13','teen_13_17')
    and status <> 'restricted_under_18';
 
 comment on function public.age_band_from_birth_date(date) is
-  'Derives under_13, age_13_17, adult_18_plus or unknown from the immutable declared birth date.';
+  'Derives under_13, teen_13_17, adult_18_plus or unknown from the immutable declared birth date.';
 comment on function public.play_age_band(integer,integer) is
   'Normalizes trusted Play age bounds for access-control comparison only.';
 comment on function public.set_declared_birth_date(date) is
