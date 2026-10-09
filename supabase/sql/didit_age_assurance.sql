@@ -4,6 +4,28 @@
 
 begin;
 
+-- Every Didit session that is allowed to change AfiliShop access is created by
+-- our authenticated backend first. We deliberately do NOT store session_token.
+create table if not exists public.didit_verification_sessions (
+  session_id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workflow_id text,
+  status text not null default 'Not Started',
+  environment text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+
+alter table public.didit_verification_sessions enable row level security;
+revoke all on public.didit_verification_sessions from public, anon, authenticated;
+grant select, insert, update on public.didit_verification_sessions to service_role;
+
+create index if not exists idx_didit_verification_sessions_user
+  on public.didit_verification_sessions(user_id, created_at desc);
+
+-- Durable idempotency/audit ledger. It intentionally stores hashes and routing
+-- metadata only, not the raw identity-decision document.
 create table if not exists public.didit_webhook_events (
   event_id uuid primary key,
   webhook_type text not null,
@@ -140,6 +162,17 @@ begin
     raise exception 'Unknown user' using errcode='22023';
   end if;
 
+  -- Do not trust vendor_data by itself. Only a session created by our own
+  -- authenticated session endpoint may change this user's access state.
+  if _session_id is null or not exists(
+    select 1
+      from public.didit_verification_sessions
+     where session_id = _session_id
+       and user_id = _user_id
+  ) then
+    raise exception 'Unknown Didit session' using errcode='22023';
+  end if;
+
   select declared_birth_date
     into declared_dob
     from public.account_age_assurance
@@ -200,6 +233,17 @@ begin
     last_checked_at = excluded.last_checked_at,
     updated_at = now();
 
+  update public.didit_verification_sessions
+     set status = coalesce(nullif(_didit_status,''), status),
+         updated_at = now(),
+         completed_at = case
+           when normalized_status in ('approved','declined','expired','kyc expired','abandoned')
+             then coalesce(completed_at, now())
+           else completed_at
+         end
+   where session_id = _session_id
+     and user_id = _user_id;
+
   return next_status;
 end;
 $$;
@@ -211,10 +255,12 @@ grant execute on function public.apply_didit_age_assurance(
   uuid,text,date,uuid
 ) to service_role;
 
+comment on table public.didit_verification_sessions is
+  'Private mapping of AfiliShop users to Didit sessions created by the trusted backend; session tokens are never stored.';
 comment on table public.didit_webhook_events is
   'Private Didit delivery ledger used for idempotency and operational audit; no raw identity decision is stored.';
 comment on function public.apply_didit_age_assurance(uuid,text,date,uuid) is
-  'Applies a server-verified Didit KYC result to AfiliShop age assurance without exposing a client-side promotion path.';
+  'Applies a server-verified Didit KYC result only when session_id is already bound to that AfiliShop user.';
 
 notify pgrst,'reload schema';
 commit;
