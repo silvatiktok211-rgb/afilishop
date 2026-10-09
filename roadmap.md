@@ -1,7 +1,8 @@
 # Roadmap AfiliShop
 
 ## Em andamento
-- [ ] Preparar pacote de proposta de idade progressiva com SQL completo, SHAs, dependências e ajustes Android; não aplicar sem autorização expressa.
+- [x] Preparar pacote de proposta de idade progressiva com SQL completo, SHAs, dependências e ajustes Android; nenhuma aplicação realizada.
+- [ ] Implantar idade progressiva. BLOQUEIO: aprovação expressa da proposta e revisão da integração servidor/Android e da evidência Play antes da ativação.
 - [ ] Otimizar o Android principal 1.4.24: abertura, navegação, listas, imagens e vídeos mais responsivos, sem alterar o visual.
 - [ ] IA VIP: trazer preço/fotos/descrição automáticos. BLOQUEIO EXTERNO: o Mercado Livre responde "acesso negado" para leitura de anúncios (preço) com a conta/aplicativo conectado. Precisa liberar a permissão de leitura de anúncios no painel de desenvolvedor do Mercado Livre e reconectar.
 - [x] Conexão com o Mercado Livre renovada (o acesso estava vencido desde 05/09).
