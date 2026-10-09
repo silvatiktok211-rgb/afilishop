@@ -66,12 +66,16 @@ class VideoFeedRepository(context: Context) {
         val source = if (isGeneralFeed) {
             if (configured) {
                 if (safeOffset == 0) {
-                    publicContentCache.videos(
+                    val result = publicContentCache.videos(
                         forceRefresh = forceRefresh,
                         fallback = emptyList(),
                     ) {
                         fetchVideos(limit = limit)
-                    }.value
+                    }
+                    // Cache is a safe fallback when available. Otherwise report
+                    // the failure to the screen instead of claiming no posts exist.
+                    if (result.value.isEmpty()) result.failure?.let { throw it }
+                    result.value
                 } else {
                     // Later pages should never return the cached first page again.
                     fetchVideos(limit = limit, offset = safeOffset)
@@ -103,7 +107,9 @@ class VideoFeedRepository(context: Context) {
         suspend fun request(select: String): List<SocialVideo>? {
             val response = client.get("$supabaseUrl/rest/v1/social_videos") {
                 header("apikey", anonKey)
-                bearerAuth(anonKey)
+                // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
+                // Match AfiliShopRepository.getPublicTable so feed and profile agree.
+                if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
                 url.parameters.append("select", select)
                 url.parameters.append("is_active", "eq.true")
                 url.parameters.append("id", "in.(${ids.joinToString(",")})")
@@ -121,11 +127,13 @@ class VideoFeedRepository(context: Context) {
         creatorUserId: String? = null,
         videoId: String? = null,
         offset: Int = 0,
-    ): List<SocialVideo> = runCatching {
+    ): List<SocialVideo> {
         suspend fun request(select: String): List<SocialVideo>? {
             val response = client.get("$supabaseUrl/rest/v1/social_videos") {
                 header("apikey", anonKey)
-                bearerAuth(anonKey)
+                // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
+                // Match AfiliShopRepository.getPublicTable so feed and profile agree.
+                if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
                 url.parameters.append("select", select)
                 url.parameters.append("is_active", "eq.true")
                 videoId?.let { url.parameters.append("id", "eq.$it") }
@@ -136,7 +144,12 @@ class VideoFeedRepository(context: Context) {
                 url.parameters.append("limit", limit.coerceIn(1, 100).toString())
                 if (offset > 0) url.parameters.append("offset", offset.coerceAtLeast(0).toString())
             }
-            if (response.status.value !in 200..299) return null
+            if (response.status.value !in 200..299) {
+                // Only a missing optional column should fall back to the
+                // legacy select. 401/403/5xx must not appear as an empty feed.
+                if (select == FULL_VIDEO_SELECT && response.status.value == 400) return null
+                throw IllegalStateException("Não foi possível carregar vídeos (HTTP ${response.status.value}).")
+            }
             return response.body<List<SocialVideo>>()
         }
 
@@ -145,10 +158,12 @@ class VideoFeedRepository(context: Context) {
         // repete com o conjunto de colunas que existe desde a criação do feed.
         // Assim uma coluna opcional ausente não transforma todos os vídeos em
         // uma lista vazia.
-        val videos = request(FULL_VIDEO_SELECT) ?: request(LEGACY_VIDEO_SELECT).orEmpty()
+        val videos = request(FULL_VIDEO_SELECT) ?: requireNotNull(request(LEGACY_VIDEO_SELECT)) {
+            "O banco não respondeu à consulta de vídeos."
+        }
 
-        attachRemoteRelations(videos)
-    }.getOrElse { emptyList() }
+        return attachRemoteRelations(videos)
+    }
 
     private suspend fun blendPromotedVideos(
         organic: List<SocialVideo>,
@@ -234,7 +249,9 @@ class VideoFeedRepository(context: Context) {
         val profiles = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/profiles_public") {
                 header("apikey", anonKey)
-                bearerAuth(anonKey)
+                // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
+                // Match AfiliShopRepository.getPublicTable so feed and profile agree.
+                if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
                     "id,display_name,avatar_url,bio,verification_type,is_admin,followers_count,following_count",
@@ -258,7 +275,9 @@ class VideoFeedRepository(context: Context) {
         val products = runCatching {
             val response = client.get("$supabaseUrl/rest/v1/products") {
                 header("apikey", anonKey)
-                bearerAuth(anonKey)
+                // Publishable sb_publishable_* keys are API keys, never bearer JWTs.
+                // Match AfiliShopRepository.getPublicTable so feed and profile agree.
+                if (anonKey.startsWith("eyJ")) bearerAuth(anonKey)
                 url.parameters.append(
                     "select",
                     "*",
