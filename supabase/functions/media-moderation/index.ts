@@ -1,8 +1,11 @@
 import {createHandler} from "./backend.ts";
 declare const EdgeRuntime: {waitUntil(promise: Promise<unknown>): void};
 
-const url = Deno.env.get("SUPABASE_URL")!.replace(/\/$/, "");
-const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// This function runs on the separate R2 bridge project but must query the
+// original Lovable Cloud database and validate its users' JWTs.
+// Never fall back to the bridge project's automatically injected credentials.
+const url = (Deno.env.get("LOVABLE_SUPABASE_URL") ?? "").replace(/\/$/, "");
+const serviceKey = Deno.env.get("LOVABLE_SERVICE_ROLE_KEY") ?? "";
 const workerSecret = Deno.env.get("MEDIA_MODERATION_WORKER_SECRET") ?? "";
 const r2 = {
   accountId: Deno.env.get("MEDIA_R2_ACCOUNT_ID") ?? "",
