@@ -39,16 +39,16 @@
 
 Variáveis privadas da Edge Function:
 
-- `R2_ACCOUNT_ID`
-- `R2_ACCESS_KEY_ID`
-- `R2_SECRET_ACCESS_KEY`
-- `R2_PRIVATE_STAGING_BUCKET` — **bucket privado dedicado**; jamais usar o atual bucket público
-- `R2_PUBLIC_BUCKET` — bucket R2 de produção já utilizado no AfiliShop
-- `R2_PUBLIC_BASE_URL` — prefixo EXATO do playback existente: `https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos` (sem barra final). Não configurar CDN direta. O worker grava no bucket R2 de produção sob a chave `videos/<userId>/posts/...` e o endpoint `r2-video` fornece a reprodução com GET assinado.
+- `MEDIA_R2_ACCOUNT_ID`
+- `MEDIA_R2_ACCESS_KEY_ID`
+- `MEDIA_R2_SECRET_ACCESS_KEY`
+- `MEDIA_R2_PRIVATE_STAGING_BUCKET` — **bucket privado dedicado**; jamais usar o atual bucket público
+- `MEDIA_R2_PUBLIC_BUCKET` — bucket R2 de produção já utilizado no AfiliShop
+- `MEDIA_R2_PUBLIC_BASE_URL` — prefixo EXATO do playback existente: `https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos` (sem barra final). Não configurar CDN direta. O worker grava no bucket R2 de produção sob a chave `videos/<userId>/posts/...` e o endpoint `r2-video` fornece a reprodução com GET assinado.
 - `MEDIA_MODERATION_WORKER_SECRET` — segredo interno aleatório (32+ caracteres)
 - `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` do **mesmo backend existente**, apenas no servidor
 
-No banco, configurar `private.media_moderation_config.r2_public_base_url` exatamente com o valor de `R2_PUBLIC_BASE_URL`. O `project_url` continua sendo a URL do backend para cron/worker, **não** o URL de reprodução. Não gravar segredos R2 em tabelas públicas ou arquivos versionados.
+No banco, configurar `private.media_moderation_config.r2_public_base_url` exatamente com o valor de `MEDIA_R2_PUBLIC_BASE_URL`. O `project_url` continua sendo a URL do backend para cron/worker, **não** o URL de reprodução. Não gravar segredos R2 em tabelas públicas ou arquivos versionados.
 
 **Antes de remover o bloqueio de ativação:**
 
