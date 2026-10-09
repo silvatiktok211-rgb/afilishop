@@ -2,7 +2,7 @@ import {runJob, type Job, type WorkerIO} from "./worker.ts";
 import {type R2Config, deleteStage, downloadStage, presignStagePut, promoteToPublic} from "./r2.ts";
 import {categorize} from "./provider.ts";
 
-export type BackendConfig = {url: string; serviceKey: string; workerSecret: string; r2: R2Config};
+export type BackendConfig = {url: string; serviceKey: string; workerSecret: string; functionUrl: string; r2: R2Config};
 export function createBackend(config: BackendConfig, fetcher: typeof fetch = fetch) {
   const headers = {apikey: config.serviceKey, Authorization: `Bearer ${config.serviceKey}`};
   async function rpc(name: string, args: Record<string, unknown>) {
@@ -37,7 +37,7 @@ export function createBackend(config: BackendConfig, fetcher: typeof fetch = fet
     } catch { console.error("media_staging_cleanup_pending"); } // Scheduler retries; scan logs remain.
     if (job && continueJob) {
       // The scheduler is the durable fallback if this continuation fails.
-      await fetcher(`${config.url}/functions/v1/media-moderation`, {method: "POST",
+      await fetcher(config.functionUrl, {method: "POST",
         headers: {"Content-Type": "application/json", "x-media-worker-secret": config.workerSecret},
         body: JSON.stringify({id: job.id}), signal: AbortSignal.timeout(10_000)});
     }
