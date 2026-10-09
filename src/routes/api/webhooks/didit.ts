@@ -248,10 +248,43 @@ export const Route = createFileRoute("/api/webhooks/didit")({
           typeof payload.session_id === "string" && UUID_RE.test(payload.session_id)
             ? payload.session_id
             : null;
-        const userId =
-          typeof payload.vendor_data === "string" && UUID_RE.test(payload.vendor_data)
-            ? payload.vendor_data
-            : null;
+
+        let userId: string | null = null;
+        if (SESSION_EVENTS.has(payload.webhook_type ?? "") && payload.session_kind !== "business") {
+          if (!sessionId) {
+            return response({ error: "invalid_session_id" }, 400);
+          }
+
+          const { data: mapping, error: mappingError } = await (supabaseAdmin as any)
+            .from("didit_verification_sessions")
+            .select("user_id")
+            .eq("session_id", sessionId)
+            .maybeSingle();
+
+          // A webhook can race the backend by a few milliseconds after Didit
+          // creates the session. Ask Didit to retry instead of dropping it.
+          if (mappingError || !mapping?.user_id) {
+            console.warn("[didit-webhook] session mapping not ready", {
+              event_id: eventId,
+              session_id: sessionId,
+            });
+            return response({ error: "session_mapping_unavailable" }, 503);
+          }
+
+          userId = String(mapping.user_id);
+          const signedVendorData =
+            typeof payload.vendor_data === "string" && UUID_RE.test(payload.vendor_data)
+              ? payload.vendor_data
+              : null;
+
+          if (signedVendorData && signedVendorData !== userId) {
+            console.error("[didit-webhook] vendor/session user mismatch", {
+              event_id: eventId,
+              session_id: sessionId,
+            });
+            return response({ error: "session_user_mismatch" }, 409);
+          }
+        }
 
         let decision: DiditDecision | undefined = payload.decision;
 
@@ -312,11 +345,15 @@ export const Route = createFileRoute("/api/webhooks/didit")({
             if (payload.status === "Approved") {
               verifiedDob = approvedBirthDate(decision);
 
-              // If a fully signed Approved delivery is unexpectedly missing
-              // ID data, reconcile from Didit's API when a key is available.
+              // status.updated can arrive without the full decision body. Reconcile
+              // from Didit's authoritative session API before granting 18+ access.
               if (!verifiedDob && sessionId) {
                 const fetched = await fetchDecision(sessionId);
                 verifiedDob = approvedBirthDate(fetched ?? undefined);
+              }
+
+              if (!verifiedDob) {
+                throw new Error("approved_decision_missing_birth_date");
               }
             }
 
