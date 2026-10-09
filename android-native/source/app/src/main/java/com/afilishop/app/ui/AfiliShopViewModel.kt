@@ -2148,7 +2148,7 @@ class AfiliShopViewModel(
             AgeCheckState.NEEDS_BIRTH_DATE ->
                 "Informe sua data de nascimento para $action."
             AgeCheckState.VERIFICATION_REQUIRED ->
-                "Conclua a confirmação de idade da sua conta no Google Play para $action."
+                "Conclua a verificação de identidade da sua conta para $action."
             AgeCheckState.NEEDS_PLAY_VERIFICATION,
             AgeCheckState.CHECKING ->
                 "Confirme sua idade para $action."
@@ -2237,7 +2237,7 @@ class AfiliShopViewModel(
                                 AgeCheckState.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais estão disponíveis apenas para pessoas com 18 anos ou mais."
                                 AgeCheckState.NEEDS_PLAY_VERIFICATION ->
-                                    "Data registrada. Agora confirme sua faixa etária pelo Google Play."
+                                    "Data registrada. Agora conclua a verificação segura de identidade."
                                 else -> null
                             },
                         )
@@ -2261,6 +2261,153 @@ class AfiliShopViewModel(
                     }
                     onResult(false)
                 }
+        }
+    }
+
+    fun createDiditVerificationSession(
+        onReady: (String) -> Unit = {},
+    ) {
+        val userId = _uiState.value.user?.id
+        if (userId.isNullOrBlank()) {
+            reportAgeVerificationError("Sua sessão expirou. Entre novamente.")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = true,
+                    ageCheckState = AgeCheckState.CHECKING,
+                    ageGateMessage = "Preparando a verificação segura de identidade…",
+                )
+            }
+
+            repository.createDiditVerificationSession()
+                .onSuccess { response ->
+                    if (response.alreadyVerified || response.status == "verified_18_plus") {
+                        val assurance = repository.loadAgeAssurance(userId)
+                        _uiState.update {
+                            it.copy(
+                                isAgeChecking = false,
+                                ageAccessStatus = assurance?.accessStatus
+                                    ?: AgeAccessStatus.VERIFIED_18_PLUS,
+                                ageBand = assurance?.ageBand ?: it.ageBand,
+                                hasDeclaredBirthDate =
+                                    !assurance?.declaredBirthDate.isNullOrBlank() ||
+                                        it.hasDeclaredBirthDate,
+                                ageCheckState = assurance?.let(AgeCheckState::from)
+                                    ?: AgeCheckState.VERIFIED_18_PLUS,
+                                ageGateMessage = "Idade confirmada. Recursos sociais liberados.",
+                            )
+                        }
+                        return@onSuccess
+                    }
+
+                    val token = response.sessionToken
+                    if (token.isNullOrBlank()) {
+                        reportAgeVerificationError(
+                            "Não foi possível iniciar a verificação de identidade agora.",
+                        )
+                        return@onSuccess
+                    }
+
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = true,
+                            ageCheckState = AgeCheckState.CHECKING,
+                            ageGateMessage = "Abrindo a verificação segura…",
+                        )
+                    }
+                    onReady(token)
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isAgeChecking = false,
+                            ageCheckState = if (it.hasDeclaredBirthDate) {
+                                AgeCheckState.NEEDS_PLAY_VERIFICATION
+                            } else {
+                                AgeCheckState.NEEDS_BIRTH_DATE
+                            },
+                            ageGateMessage =
+                                "Não foi possível iniciar a verificação de identidade agora. Tente novamente.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onDiditVerificationCompleted() {
+        val userId = _uiState.value.user?.id ?: return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = true,
+                    ageCheckState = AgeCheckState.CHECKING,
+                    ageGateMessage = "Confirmando o resultado da verificação…",
+                )
+            }
+
+            var assurance: AgeAssuranceRow? = null
+            for (attempt in 0 until 7) {
+                assurance = repository.loadAgeAssurance(userId)
+                val diditReachedBackend =
+                    assurance?.verificationProvider?.startsWith("didit:", ignoreCase = true) == true
+                val finalAccess =
+                    assurance?.accessStatus == AgeAccessStatus.VERIFIED_18_PLUS ||
+                        assurance?.accessStatus == AgeAccessStatus.RESTRICTED_UNDER_18
+
+                if (diditReachedBackend || finalAccess) break
+                if (attempt < 6) delay(1_000L)
+            }
+
+            val nextState = AgeCheckState.from(assurance)
+            val nextMessage = when (nextState) {
+                AgeCheckState.VERIFIED_18_PLUS ->
+                    "Identidade e idade confirmadas. Recursos sociais liberados."
+                AgeCheckState.RESTRICTED_UNDER_13 ->
+                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                AgeCheckState.RESTRICTED_13_17,
+                AgeCheckState.RESTRICTED_UNDER_18 ->
+                    "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
+                AgeCheckState.VERIFICATION_REQUIRED ->
+                    "A verificação de identidade está em análise ou precisa de revisão."
+                AgeCheckState.NEEDS_BIRTH_DATE ->
+                    "Informe sua data de nascimento para continuar."
+                AgeCheckState.NEEDS_PLAY_VERIFICATION,
+                AgeCheckState.CHECKING ->
+                    "A verificação foi enviada. Aguarde a confirmação segura e tente novamente em instantes."
+            }
+
+            _uiState.update {
+                it.copy(
+                    isAgeChecking = false,
+                    ageAccessStatus =
+                        assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
+                    ageBand = assurance?.ageBand ?: it.ageBand,
+                    hasDeclaredBirthDate =
+                        !assurance?.declaredBirthDate.isNullOrBlank() ||
+                            it.hasDeclaredBirthDate,
+                    ageCheckState = nextState,
+                    ageGateMessage = nextMessage,
+                )
+            }
+        }
+    }
+
+    fun onDiditVerificationCancelled() {
+        _uiState.update {
+            it.copy(
+                isAgeChecking = false,
+                ageCheckState = if (it.hasDeclaredBirthDate) {
+                    AgeCheckState.NEEDS_PLAY_VERIFICATION
+                } else {
+                    AgeCheckState.NEEDS_BIRTH_DATE
+                },
+                ageGateMessage =
+                    "Verificação cancelada. Você pode tentar novamente quando quiser.",
+            )
         }
     }
 
@@ -2340,7 +2487,7 @@ class AfiliShopViewModel(
             it.copy(
                 isAgeChecking = false,
                 ageGateMessage = message?.takeIf(String::isNotBlank)
-                    ?: "Não foi possível confirmar sua idade pelo Google Play agora.",
+                    ?: "Não foi possível concluir a verificação de identidade agora.",
             )
         }
     }
