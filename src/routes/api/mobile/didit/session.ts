@@ -58,7 +58,7 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
         const apiKey = process.env.DIDIT_API_KEY?.trim();
         const workflowId = process.env.DIDIT_WORKFLOW_ID?.trim();
 
-        if (!apiKey || !workflowId || !UUID_RE.test(workflowId)) {
+        if (!apiKey || !workflowId) {
           console.error("[didit-session] server configuration missing");
           return Response.json(
             { ok: false, error: "verification_not_configured" },
@@ -187,10 +187,13 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             typeof didit.vendor_data === "string" ? didit.vendor_data : null;
           const returnedWorkflow =
             typeof didit.workflow_id === "string" ? didit.workflow_id : null;
+          const returnedKind =
+            typeof didit.session_kind === "string" ? didit.session_kind : null;
 
           if (
             !UUID_RE.test(sessionId) ||
             !sessionToken ||
+            returnedKind !== "user" ||
             (returnedVendor !== null && returnedVendor !== user.id) ||
             (returnedWorkflow !== null && returnedWorkflow !== workflowId)
           ) {
