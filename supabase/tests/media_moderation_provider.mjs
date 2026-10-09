@@ -8,7 +8,7 @@ import {createHandler, createBackend} from '../functions/media-moderation/backen
 const clean={status:'OK',data:{classification:'neutral',nsfw:false,porn:false,confidence:99}};
 const r2={accountId:'0123456789abcdef0123456789abcdef',accessKeyId:'test-access',
  secretAccessKey:'test-secret',stagingBucket:'private-pending',publicBucket:'videos',
- publicBaseUrl:'https://videos.example.com'};
+ publicBaseUrl:'https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos'};
 const config={url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32),r2};
 const jpeg=new Blob([new Uint8Array([255,216,255,...Array(20).fill(0)])],{type:'image/jpeg'});
 const asset=(n,status='pending')=>({path:`owner/posts/photos-v1-3-job/${n}.jpg`,ordinal:n,mime:'image/jpeg',status,sha256:null,published:false});
@@ -76,13 +76,13 @@ test('public R2 collision is accepted only after exact content hash comparison',
   if(url.includes('claim_media_job'))return Response.json({...job('promoting'),assets:[file]});
   if(url.includes('media_cleanup_candidate'))return Response.json(null);
   if(url.includes('private-pending/') && init.method==='GET')return new Response(jpeg);
-  if(url.includes('/videos/') && init.method==='PUT')return new Response('exists',{status:412});
-  if(url.includes('/videos/') && init.method==='GET')return new Response(jpeg);
+  if(url.includes('/videos/videos/') && init.method==='PUT')return new Response('exists',{status:412});
+  if(url.includes('/videos/videos/') && init.method==='GET')return new Response(jpeg);
   if(url.includes('/rest/v1/rpc/'))return Response.json(null);
   return Response.json({status:'pending'},{status:202});
  });
  await backend.work('job');
- assert.deepEqual(calls.filter(([url])=>url.includes('/videos/')).map(([,method])=>method),['PUT','GET']);
+ assert.deepEqual(calls.filter(([url])=>url.includes('/videos/videos/')).map(([,method])=>method),['PUT','GET']);
  assert.ok(calls.every(([url])=>!url.includes('/storage/v1/object/')));
 });
 test('endpoint rejects anonymous/invalid requests and checks owner before background work',async()=>{
