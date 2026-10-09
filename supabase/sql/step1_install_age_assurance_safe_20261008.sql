@@ -20,6 +20,12 @@ BEGIN
      OR to_regprocedure('public.apply_play_age_assurance(uuid,text,integer,integer,text,text)') IS NOT NULL THEN
     RAISE EXCEPTION 'Abortado: RPC de idade ja existe; revisar antes de atualizar';
   END IF;
+  IF to_regprocedure('public.social_features_allowed(uuid)') IS NOT NULL
+     OR to_regprocedure('public.play_age_band(integer,integer)') IS NOT NULL
+     OR to_regprocedure('public.initialize_age_assurance()') IS NOT NULL
+     OR to_regprocedure('public.age_band_from_birth_date(date)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Abortado: outras funcoes de idade preexistentes; revisar antes';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM pg_trigger
     WHERE tgrelid='auth.users'::regclass
