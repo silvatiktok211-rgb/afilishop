@@ -1,0 +1,34 @@
+name: NSFW R2 moderation checks
+on:
+  push:
+    branches:
+      - feat/nsfw-r2-private-staging-2026-10-08
+    paths:
+      - 'supabase/functions/media-moderation/**'
+      - 'supabase/migrations/20261008230000_media_moderation.sql'
+      - 'supabase/tests/media_moderation_*.mjs'
+      - '.github/workflows/nsfw-r2-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: R2 signing and isolation
+        run: node --experimental-strip-types --test supabase/tests/media_moderation_r2.mjs
+      - name: NSFW provider, authorization and worker
+        run: node --experimental-strip-types --test supabase/tests/media_moderation_provider.mjs
+      - name: Prepare isolated PostgreSQL WASM (no production credentials)
+        run: npm install --prefix "$RUNNER_TEMP/nsfw-db" --no-save --no-package-lock --ignore-scripts @electric-sql/pglite
+      - name: Database migration contract, fake users and release gate
+        env:
+          PGLITE_MODULE: ${{ runner.temp }}/nsfw-db/node_modules/@electric-sql/pglite/dist/index.js
+        run: node supabase/tests/media_moderation_database.mjs
