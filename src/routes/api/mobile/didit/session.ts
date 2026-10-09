@@ -56,7 +56,7 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
         }
 
         const apiKey = process.env.DIDIT_API_KEY?.trim();
-        const workflowId = process.env.DIDIT_WORKFLOW_ID?.trim();
+        const workflowId = process.env.DIDIT_WORKFLOW_ID?.trim() || "c5a6ff98-37e5-4d61-95cf-3c580b0e2e0c";
 
         if (!apiKey || !workflowId) {
           console.error("[didit-session] server configuration missing");
