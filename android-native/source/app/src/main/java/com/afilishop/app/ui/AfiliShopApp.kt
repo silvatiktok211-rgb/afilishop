@@ -891,11 +891,13 @@ fun AfiliShopApp(
             }
         }
 
+        // Preview is allowed to bypass only for an authenticated admin,
+        // never hide the age-verification UI for other preview users.
+        // The same effective permission is used by social action guards.
         val shouldShowCheckingAge =
-            !BuildConfig.INTERNAL_ADMIN_PREVIEW &&
-                state.user != null &&
+            state.user != null &&
+                !socialFeaturesAllowedForCurrentBuild &&
                 currentRoute !in setOf("login", "reset-password") &&
-                state.ageCheckState != com.afilishop.app.model.AgeCheckState.VERIFIED_18_PLUS &&
                 (
                     !ageCheckDeferred ||
                         !state.ageGateMessage.isNullOrBlank()
