@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.afilishop.app.R
 import com.afilishop.app.model.AgeCheckState
+import com.afilishop.app.model.formatAgeBirthDateInput
+import com.afilishop.app.model.ageBirthDateForSubmission
 
 private val AgeOrange = Color(0xFFFF7900)
 private val AgeInk = Color(0xFF18171D)
@@ -222,20 +225,33 @@ fun CheckingAgeScreen(
                         OutlinedTextField(
                             value = birthDate,
                             onValueChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(8)
-                                birthDate = buildString {
-                                    digits.forEachIndexed { index, ch ->
-                                        if (index == 2 || index == 4) append('/')
-                                        append(ch)
-                                    }
-                                }
+                                birthDate = formatAgeBirthDateInput(raw)
                             },
                             enabled = !isChecking,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = AgeFont),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = AgeFont, fontWeight = FontWeight.Normal, color = AgeInk,
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = AgeInk,
+                                unfocusedTextColor = AgeInk,
+                                disabledTextColor = AgeInk.copy(alpha = 0.65f),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                disabledContainerColor = Color.White,
+                                focusedLabelColor = AgeOrange,
+                                unfocusedLabelColor = AgeMuted,
+                                focusedPlaceholderColor = AgeMuted,
+                                unfocusedPlaceholderColor = AgeMuted,
+                                focusedSupportingTextColor = AgeMuted,
+                                unfocusedSupportingTextColor = AgeMuted,
+                                cursorColor = AgeOrange,
+                                focusedBorderColor = AgeOrange,
+                                unfocusedBorderColor = AgeBorder,
+                            ),
                             label = { Text("Data de nascimento", fontFamily = AgeFont) },
-                            placeholder = { Text("DD / MM / AAAA", fontFamily = AgeFont) },
+                            placeholder = { Text("15/08/1997", fontFamily = AgeFont) },
                             leadingIcon = {
                                 Icon(Icons.Outlined.DateRange, contentDescription = null, tint = AgeOrange)
                             },
@@ -251,12 +267,9 @@ fun CheckingAgeScreen(
                         Spacer(Modifier.height(16.dp))
                         AgePrimaryButton(
                             label = if (isChecking) "Salvando…" else "Continuar",
-                            enabled = !isChecking && Regex("\\d{2}/\\d{2}/\\d{4}").matches(birthDate),
+                            enabled = !isChecking && ageBirthDateForSubmission(birthDate) != null,
                             onClick = {
-                                val parts = birthDate.split("/")
-                                if (parts.size == 3) {
-                                    onSubmitBirthDate("${parts[2]}-${parts[1]}-${parts[0]}")
-                                }
+                                ageBirthDateForSubmission(birthDate)?.let(onSubmitBirthDate)
                             },
                         )
                     }
