@@ -1,31 +1,38 @@
 package com.afilishop.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -38,12 +45,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.afilishop.app.R
 import com.afilishop.app.model.AgeCheckState
+
+private val AgeOrange = Color(0xFFFF7900)
+private val AgeInk = Color(0xFF18171D)
+private val AgeMuted = Color(0xFF67656D)
+private val AgeCream = Color(0xFFFFF4E9)
+private val AgeBorder = Color(0xFFFFD5B1)
+private val AgeFont = FontFamily(
+    Font(R.font.tiktok_sans_regular, FontWeight.Normal),
+    Font(R.font.tiktok_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.tiktok_sans_extrabold, FontWeight.ExtraBold),
+)
 
 @Composable
 fun CheckingAgeScreen(
@@ -55,161 +88,287 @@ fun CheckingAgeScreen(
     onContinueReadOnly: () -> Unit,
 ) {
     var birthDate by remember { mutableStateOf("") }
-    val orange = Color(0xFFFF7900)
-    val ink = Color(0xFF18171D)
+    val needsIdentity = state == AgeCheckState.NEEDS_PLAY_VERIFICATION ||
+        state == AgeCheckState.VERIFICATION_REQUIRED
+    val description = when (state) {
+        AgeCheckState.CHECKING ->
+            "Estamos verificando o estado de idade desta conta."
+        AgeCheckState.NEEDS_BIRTH_DATE ->
+            "Informe sua data de nascimento para continuar. Depois de confirmada, ela não poderá ser alterada pelo aplicativo."
+        AgeCheckState.NEEDS_PLAY_VERIFICATION,
+        AgeCheckState.VERIFICATION_REQUIRED ->
+            "Para usar os recursos sociais, confirme que você tem 18 anos ou mais."
+        AgeCheckState.RESTRICTED_UNDER_13 ->
+            "Esta conta está na faixa de idade abaixo de 13 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
+        AgeCheckState.RESTRICTED_13_17,
+        AgeCheckState.RESTRICTED_UNDER_18 ->
+            "Esta conta está abaixo de 18 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
+        AgeCheckState.VERIFIED_18_PLUS -> "Idade confirmada."
+    }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFFFFF4E9),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 30.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+    Surface(modifier = Modifier.fillMaxSize(), color = AgeCream) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Box(
-                modifier = Modifier.size(100.dp).background(Color(0xFFFFD6A5), RoundedCornerShape(50.dp)),
-                contentAlignment = Alignment.Center,
+            val mascotSize = if (maxHeight < 640.dp) 128.dp else 164.dp
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("🧑‍🚀", fontSize = 56.sp)
-            }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "Confirmação de idade",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Black,
-                color = ink,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(10.dp))
-
-            val description = when (state) {
-                AgeCheckState.CHECKING ->
-                    "Estamos verificando o estado de idade desta conta."
-                AgeCheckState.NEEDS_BIRTH_DATE ->
-                    "Informe sua data de nascimento. Depois de confirmada, ela não poderá ser alterada pelo aplicativo."
-                AgeCheckState.NEEDS_PLAY_VERIFICATION ->
-                    "Sua data foi registrada. Agora conclua a verificação segura de identidade para liberar os recursos 18+."
-                AgeCheckState.VERIFICATION_REQUIRED ->
-                    "Conclua a verificação de identidade para liberar os recursos sociais e demais recursos 18+."
-                AgeCheckState.RESTRICTED_UNDER_13 ->
-                    "Esta conta está na faixa de idade abaixo de 13 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
-                AgeCheckState.RESTRICTED_13_17,
-                AgeCheckState.RESTRICTED_UNDER_18 ->
-                    "Esta conta está abaixo de 18 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
-                AgeCheckState.VERIFIED_18_PLUS ->
-                    "Idade confirmada."
-            }
-            Text(
-                message?.takeIf { it.isNotBlank() } ?: description,
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color(0xFF67656D),
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            when (state) {
-                AgeCheckState.CHECKING -> {
-                    CircularProgressIndicator()
-                }
-
-                AgeCheckState.NEEDS_BIRTH_DATE -> {
-                    OutlinedTextField(
-                        value = birthDate,
-                        onValueChange = { raw ->
-                            val digits = raw.filter(Char::isDigit).take(8)
-                            birthDate = buildString {
-                                digits.forEachIndexed { index, ch ->
-                                    if (index == 2 || index == 4) append('/')
-                                    append(ch)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFFFD5B1), RoundedCornerShape(18.dp)),
-                        shape = RoundedCornerShape(18.dp),
-                        label = { Text("Data de nascimento") },
-                        placeholder = { Text("DD / MM / AAAA") },
-                        leadingIcon = {
-                            androidx.compose.material3.Icon(
-                                Icons.Default.DateRange,
-                                contentDescription = null,
-                                tint = orange,
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Done,
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = AgeInk)) { append("Afili") }
+                        withStyle(SpanStyle(color = AgeOrange)) { append("shop") }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    fontSize = 26.sp,
+                    fontFamily = AgeFont,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.7).sp,
+                )
+                Spacer(Modifier.height(18.dp))
+                HorizontalDivider(color = AgeBorder.copy(alpha = 0.65f))
+                Spacer(Modifier.height(26.dp))
+                Box(
+                    modifier = Modifier
+                        .size(mascotSize + 24.dp)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(AgeOrange.copy(alpha = 0.22f), AgeOrange.copy(alpha = 0f)),
+                            ),
+                            CircleShape,
                         ),
-                        supportingText = {
-                            Text("Usada somente para segurança e controle de acesso por idade.")
-                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = R.drawable.afilishop_age_astronaut,
+                        contentDescription = null,
+                        modifier = Modifier.size(mascotSize).clip(CircleShape),
+                        contentScale = ContentScale.Fit,
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = {
-                            val parts = birthDate.split("/")
-                            if (parts.size == 3) onSubmitBirthDate("${parts[2]}-${parts[1]}-${parts[0]}")
-                        },
-                        enabled = !isChecking && Regex("\\d{2}/\\d{2}/\\d{4}").matches(birthDate),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                    ) {
-                        Text(if (isChecking) "Salvando…" else "Continuar", fontWeight = FontWeight.Bold)
-                    }
                 }
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    buildAnnotatedString {
+                        if (state == AgeCheckState.VERIFIED_18_PLUS) {
+                            append("Idade confirmada")
+                        } else {
+                            append("Confirme sua ")
+                            withStyle(
+                                SpanStyle(
+                                    color = AgeOrange,
+                                    shadow = Shadow(
+                                        color = AgeOrange.copy(alpha = 0.25f),
+                                        offset = Offset(0f, 3f),
+                                        blurRadius = 8f,
+                                    ),
+                                ),
+                            ) { append("idade") }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = AgeInk,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontFamily = AgeFont,
+                    fontSize = 32.sp,
+                    lineHeight = 39.sp,
+                    letterSpacing = (-0.6).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    description,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = AgeMuted,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontFamily = AgeFont,
+                    lineHeight = 24.sp,
+                )
 
-                AgeCheckState.NEEDS_PLAY_VERIFICATION,
-                AgeCheckState.VERIFICATION_REQUIRED -> {
-                    Button(
-                        onClick = onVerifyIdentity,
-                        enabled = !isChecking,
+                // Keep backend errors and progress visible, without replacing
+                // the stable introduction or hiding a failed verification.
+                message?.takeIf { it.isNotBlank() && it != description }?.let { notice ->
+                    Spacer(Modifier.height(16.dp))
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
+                        color = Color.White.copy(alpha = 0.65f),
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AgeBorder),
                     ) {
-                        Text(if (isChecking) "Abrindo verificação…" else "Verificar documento e idade")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(
-                        onClick = onContinueReadOnly,
-                        enabled = !isChecking,
-                    ) {
-                        Text("Continuar somente leitura")
+                        Text(
+                            notice,
+                            modifier = Modifier.padding(14.dp),
+                            color = AgeMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = AgeFont,
+                        )
                     }
                 }
+                Spacer(Modifier.height(22.dp))
 
-                AgeCheckState.RESTRICTED_UNDER_13,
-                AgeCheckState.RESTRICTED_13_17,
-                AgeCheckState.RESTRICTED_UNDER_18 -> {
-                    Button(
-                        onClick = onContinueReadOnly,
-                        enabled = !isChecking,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                when (state) {
+                    AgeCheckState.CHECKING -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.padding(vertical = 16.dp),
+                            color = AgeOrange,
+                        )
+                    }
+                    AgeCheckState.NEEDS_BIRTH_DATE -> {
+                        OutlinedTextField(
+                            value = birthDate,
+                            onValueChange = { raw ->
+                                val digits = raw.filter(Char::isDigit).take(8)
+                                birthDate = buildString {
+                                    digits.forEachIndexed { index, ch ->
+                                        if (index == 2 || index == 4) append('/')
+                                        append(ch)
+                                    }
+                                }
+                            },
+                            enabled = !isChecking,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = AgeFont),
+                            label = { Text("Data de nascimento", fontFamily = AgeFont) },
+                            placeholder = { Text("DD / MM / AAAA", fontFamily = AgeFont) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.DateRange, contentDescription = null, tint = AgeOrange)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done,
+                            ),
+                            supportingText = {
+                                Text("Usada somente para segurança e controle de acesso por idade.", fontFamily = AgeFont)
+                            },
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        AgePrimaryButton(
+                            label = if (isChecking) "Salvando…" else "Continuar",
+                            enabled = !isChecking && Regex("\\d{2}/\\d{2}/\\d{4}").matches(birthDate),
+                            onClick = {
+                                val parts = birthDate.split("/")
+                                if (parts.size == 3) {
+                                    onSubmitBirthDate("${parts[2]}-${parts[1]}-${parts[0]}")
+                                }
+                            },
+                        )
+                    }
+                    AgeCheckState.NEEDS_PLAY_VERIFICATION,
+                    AgeCheckState.VERIFICATION_REQUIRED -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color.White.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, AgeBorder),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                AgeInfoRow(Icons.Outlined.Badge, "Documento e selfie", AgeOrange)
+                                AgeInfoRow(Icons.Outlined.VerifiedUser, "Verificação protegida", AgeInk)
+                            }
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        AgePrimaryButton(
+                            label = if (isChecking) "Abrindo verificação…" else "Verificar documento e idade",
+                            enabled = !isChecking,
+                            onClick = onVerifyIdentity,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(
+                            onClick = onContinueReadOnly,
+                            enabled = !isChecking,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = AgeOrange),
+                        ) {
+                            Text("Continuar somente leitura", textAlign = TextAlign.Center, fontFamily = AgeFont)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Você pode verificar quando quiser.",
+                            color = AgeMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = AgeFont,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    AgeCheckState.RESTRICTED_UNDER_13,
+                    AgeCheckState.RESTRICTED_13_17,
+                    AgeCheckState.RESTRICTED_UNDER_18 -> {
+                        AgePrimaryButton(
+                            label = "Continuar somente leitura",
+                            enabled = !isChecking,
+                            onClick = onContinueReadOnly,
+                        )
+                    }
+                    AgeCheckState.VERIFIED_18_PLUS -> Unit
+                }
+                if (needsIdentity) {
+                    Spacer(Modifier.height(30.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Continuar somente leitura")
+                        Icon(
+                            Icons.Outlined.VerifiedUser,
+                            contentDescription = null,
+                            tint = AgeMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("Verificação por Didit", color = AgeMuted, style = MaterialTheme.typography.bodySmall, fontFamily = AgeFont)
                     }
                 }
-
-                AgeCheckState.VERIFIED_18_PLUS -> Unit
-            }
-            Spacer(Modifier.height(30.dp))
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                listOf("🛡️" to "Seguro", "⚡" to "Rápido", "😊" to "Simples").forEach { (symbol, label) ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(symbol, fontSize = 26.sp)
-                        Spacer(Modifier.height(5.dp))
-                        Text(label, color = ink, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Spacer(Modifier.height(12.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun AgeInfoRow(icon: ImageVector, label: String, tint: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
+        Text(label, color = AgeInk, style = MaterialTheme.typography.bodyMedium, fontFamily = AgeFont, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun AgePrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AgeOrange,
+            contentColor = Color.White,
+            disabledContainerColor = AgeOrange.copy(alpha = 0.45f),
+            disabledContentColor = Color.White,
+        ),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = AgeFont,
+            textAlign = TextAlign.Center,
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            modifier = Modifier.padding(start = 10.dp).size(20.dp),
+        )
     }
 }
