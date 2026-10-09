@@ -37,8 +37,7 @@ function validate(config: R2Config) {
   if (!config.accessKeyId || !config.secretAccessKey ||
       !config.stagingBucket || !config.publicBucket ||
       config.stagingBucket === config.publicBucket ||
-      !/^https:\/\/[^/]+(?:\/[^?#]*)?$/.test(config.publicBaseUrl) ||
-      !config.publicBaseUrl.startsWith("https://")) throw new Error("invalid_r2_config");
+      !/^https:\/\/[^/?#]+\/functions\/v1\/r2-video\?key=videos$/.test(config.publicBaseUrl)) throw new Error("invalid_r2_config");
 }
 async function signingKey(config: R2Config, date: string): Promise<Uint8Array> {
   const a = await hmac(utf8("AWS4" + config.secretAccessKey), date);
@@ -121,12 +120,14 @@ export async function downloadStage(config: R2Config, path: string, fetcher: typ
 }
 export async function promoteToPublic(config: R2Config, path: string, data: Blob,
   expectedHash: string, fetcher: typeof fetch = fetch): Promise<void> {
-  const response = await request(config,config.publicBucket,path,"PUT",data,
+  // Preserve the legacy R2 object-key namespace used by r2-video and r2-delete.
+  const publicKey = "videos/" + path;
+  const response = await request(config,config.publicBucket,publicKey,"PUT",data,
     {"if-none-match":"*", "content-type":data.type || "application/octet-stream"},fetcher);
   if (response.ok) return;
   if (![409,412].includes(response.status)) throw new Error("public_r2_unavailable");
   // A retry after an already-completed upload must have identical bytes.
-  const existing = await request(config,config.publicBucket,path,"GET",undefined,{},fetcher);
+  const existing = await request(config,config.publicBucket,publicKey,"GET",undefined,{},fetcher);
   if (!existing.ok || await sha256(new Uint8Array(await existing.arrayBuffer())) !== expectedHash) {
     throw new Error("asset_changed");
   }
