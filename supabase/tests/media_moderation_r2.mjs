@@ -10,7 +10,7 @@ const cfg = {
   secretAccessKey:"test-secret",
   stagingBucket:"afilishop-private-review",
   publicBucket:"afilishop-videos",
-  publicBaseUrl:"https://videos.example.com",
+  publicBaseUrl:"https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos",
 };
 const asset = "ab123/posts/media-v1-00000000-0000-0000-0000-000000000001/video.mp4";
 
@@ -31,7 +31,7 @@ test("never sign arbitrary paths or a staging bucket that is public", async () =
   await assert.rejects(presignStagePut({...cfg,publicBaseUrl:"http://insecure.example.com"},asset,"video/mp4"));
 });
 test("approved playback stays on the existing public R2 URL", () => {
-  assert.equal(publicMediaUrl(cfg,asset),"https://videos.example.com/"+asset);
+  assert.equal(publicMediaUrl(cfg,asset),"https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos/"+asset);
 });
 test("staging downloads read only from private R2 and enforce 40 MB", async () => {
   let requested="";
@@ -57,7 +57,8 @@ test("promotion uses conditional PUT and does not overwrite an existing object",
   assert.equal(operations.length,1);
   assert.equal(operations[0].method,"PUT");
   assert.equal(operations[0].condition,"*");
-  assert.match(operations[0].url,/\/afilishop-videos\//);
+  assert.match(operations[0].url,/\/afilishop-videos\/videos\//);
+  assert.equal(new URL(operations[0].url).pathname,"/afilishop-videos/videos/id/posts/safe.jpg");
 });
 test("staging cleanup cannot delete public videos", async () => {
   const deleted=[];
