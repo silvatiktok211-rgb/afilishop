@@ -4,6 +4,10 @@ workflows:
     max_build_duration: 120
     environment:
       java: 17
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
     scripts:
       - name: Configurar Android SDK
         script: |
@@ -17,21 +21,21 @@ workflows:
           cd android-native/source
           grep -q 'https://mdfmqslxlpwjczleyfjn.supabase.co' app/build.gradle
           grep -q 'versionName "1.4.24"' app/build.gradle
+      - name: Pré-compilar debug e preview
+        script: |
+          set -euo pipefail
+          cd android-native/source
+          ./gradlew :app:compileDebugKotlin :app:compilePreviewKotlin --stacktrace
       - name: Testes unitários e lint
         script: |
           set -euo pipefail
           cd android-native/source
-          ./gradlew testDebugUnitTest lintDebug --stacktrace
-      - name: Gerar APK de teste local
+          ./gradlew testDebugUnitTest lintDebug --continue --stacktrace
+      - name: Gerar APKs debug e preview 1.4.24
         script: |
           set -euo pipefail
           cd android-native/source
-          ./gradlew assembleDebug --stacktrace
-      - name: Gerar APK preview 1.4.24
-        script: |
-          set -euo pipefail
-          cd android-native/source
-          ./gradlew assemblePreview --stacktrace
+          ./gradlew assembleDebug assemblePreview --stacktrace
     artifacts:
       - android-native/source/app/build/outputs/apk/debug/*.apk
       - android-native/source/app/build/outputs/apk/preview/*.apk
