@@ -13,6 +13,10 @@ BEGIN
   IF to_regclass('public.social_videos') IS NULL THEN
     RAISE EXCEPTION 'Abortado: social_videos nao existe (projeto incorreto)';
   END IF;
+  IF to_regclass('public.products') IS NULL
+     OR to_regclass('public.categories') IS NULL THEN
+    RAISE EXCEPTION 'Abortado: banco nao possui catalogo AfiliShop (products/categories)';
+  END IF;
   IF to_regclass('public.account_age_assurance') IS NOT NULL THEN
     RAISE EXCEPTION 'Abortado: account_age_assurance ja existe; revisar antes de atualizar';
   END IF;
