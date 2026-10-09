@@ -1,5 +1,9 @@
 package com.afilishop.app.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
@@ -42,22 +55,33 @@ fun CheckingAgeScreen(
     onContinueReadOnly: () -> Unit,
 ) {
     var birthDate by remember { mutableStateOf("") }
+    val orange = Color(0xFFFF7900)
+    val ink = Color(0xFF18171D)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = Color(0xFFFFF4E9),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 36.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 30.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Box(
+                modifier = Modifier.size(100.dp).background(Color(0xFFFFD6A5), RoundedCornerShape(50.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("🧑‍🚀", fontSize = 56.sp)
+            }
+            Spacer(Modifier.height(20.dp))
             Text(
                 "Confirmação de idade",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Black,
+                color = ink,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(10.dp))
@@ -82,7 +106,7 @@ fun CheckingAgeScreen(
             Text(
                 message?.takeIf { it.isNotBlank() } ?: description,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF67656D),
                 textAlign = TextAlign.Center,
             )
 
@@ -100,18 +124,20 @@ fun CheckingAgeScreen(
                             val digits = raw.filter(Char::isDigit).take(8)
                             birthDate = buildString {
                                 digits.forEachIndexed { index, ch ->
-                                    if (index == 4 || index == 6) append('-')
+                                    if (index == 2 || index == 4) append('/')
                                     append(ch)
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFFFFD5B1), RoundedCornerShape(18.dp)),
+                        shape = RoundedCornerShape(18.dp),
                         label = { Text("Data de nascimento") },
-                        placeholder = { Text("AAAA-MM-DD") },
+                        placeholder = { Text("DD / MM / AAAA") },
                         leadingIcon = {
                             androidx.compose.material3.Icon(
                                 Icons.Default.DateRange,
                                 contentDescription = null,
+                                tint = orange,
                             )
                         },
                         singleLine = true,
@@ -125,12 +151,15 @@ fun CheckingAgeScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = { onSubmitBirthDate(birthDate) },
-                        enabled = !isChecking && Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate),
+                        onClick = {
+                            val parts = birthDate.split("/")
+                            if (parts.size == 3) onSubmitBirthDate("${parts[2]}-${parts[1]}-${parts[0]}")
+                        },
+                        enabled = !isChecking && Regex("\\d{2}/\\d{2}/\\d{4}").matches(birthDate),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(18.dp),
                     ) {
-                        Text(if (isChecking) "Salvando…" else "Continuar")
+                        Text(if (isChecking) "Salvando…" else "Continuar", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -167,6 +196,19 @@ fun CheckingAgeScreen(
                 }
 
                 AgeCheckState.VERIFIED_18_PLUS -> Unit
+            }
+            Spacer(Modifier.height(30.dp))
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                listOf("🛡️" to "Seguro", "⚡" to "Rápido", "😊" to "Simples").forEach { (symbol, label) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(symbol, fontSize = 26.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(label, color = ink, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
