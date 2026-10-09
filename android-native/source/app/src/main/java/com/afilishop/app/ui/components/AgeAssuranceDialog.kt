@@ -32,9 +32,9 @@ fun AgeAssuranceDialog(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         if (status == AgeAccessStatus.VERIFICATION_REQUIRED) {
-                            "Abra o Google Play, conclua a confirmação da sua conta e volte ao AfiliShop para tentar novamente."
+                            "Conclua a verificação segura de identidade e volte ao AfiliShop para confirmar o resultado."
                         } else {
-                            "A confirmação é feita pela sua conta do Google Play. O AfiliShop não pede sua data de nascimento nesta tela."
+                            "A confirmação é feita pelo fluxo seguro de identidade. O AfiliShop não recebe suas fotos de documento no aplicativo."
                         },
                     )
                 }
@@ -52,7 +52,7 @@ fun AgeAssuranceDialog(
                         Text(
                             if (isChecking) "Verificando…"
                             else if (status == AgeAccessStatus.VERIFICATION_REQUIRED) "Tentar novamente"
-                            else "Confirmar com Google Play",
+                            else "Verificar identidade",
                         )
                     }
                 }
