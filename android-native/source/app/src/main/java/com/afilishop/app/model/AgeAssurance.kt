@@ -101,3 +101,14 @@ data class AgeAssuranceApiResponse(
     val message: String? = null,
     val ageBand: String? = null,
 )
+
+
+@Serializable
+data class DiditSessionResponse(
+    val ok: Boolean = false,
+    @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("session_token") val sessionToken: String? = null,
+    val status: String? = null,
+    @SerialName("already_verified") val alreadyVerified: Boolean = false,
+    val error: String? = null,
+)
