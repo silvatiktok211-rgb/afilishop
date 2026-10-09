@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { verifiedIdentityHmac } from "@/lib/srv/age-identity.server";
 
 type Json =
   | null
@@ -346,6 +347,7 @@ export const Route = createFileRoute("/api/webhooks/didit")({
               // from Didit's authoritative session API before granting 18+ access.
               if (!verifiedDob && sessionId) {
                 const fetched = await fetchDecision(sessionId);
+                decision = fetched ?? undefined;
                 verifiedDob = approvedBirthDate(fetched ?? undefined);
               }
 
@@ -368,6 +370,17 @@ export const Route = createFileRoute("/api/webhooks/didit")({
               throw new Error(
                 `didit_age_assurance_${assuranceError.code || "rpc_error"}`,
               );
+            }
+            if (payload.status === "Approved") {
+              const identity = verifiedIdentityHmac(decision, process.env.AGE_IDENTITY_HMAC_SECRET);
+              if (identity) {
+                const {error: identityError} = await (supabaseAdmin as any).rpc("register_verified_age_identity", {
+                  _user:userId,_session:sessionId,_identity_hmac:identity,
+                });
+                if (identityError && !["PGRST202","42883"].includes(identityError.code)) {
+                  throw new Error("verified_identity_registration_failed");
+                }
+              }
             }
           } else if (
             SESSION_EVENTS.has(payload.webhook_type ?? "") &&
@@ -399,3 +412,4 @@ export const Route = createFileRoute("/api/webhooks/didit")({
     },
   },
 });
+

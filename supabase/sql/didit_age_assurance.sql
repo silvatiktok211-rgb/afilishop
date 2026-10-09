@@ -4,6 +4,17 @@
 
 begin;
 
+-- Fail before changing anything if the existing age-assurance installation
+-- is incomplete. This script never creates a replacement account database.
+do $$
+begin
+  if to_regclass('public.account_age_assurance') is null or
+     to_regprocedure('public.age_band_from_birth_date(date)') is null then
+    raise exception 'Install the existing AfiliShop age-assurance prerequisites first.';
+  end if;
+end;
+$$;
+
 -- Every Didit session that is allowed to change AfiliShop access is created by
 -- our authenticated backend first. We deliberately do NOT store session_token.
 create table if not exists public.didit_verification_sessions (
@@ -184,13 +195,13 @@ begin
 
   next_status := case
     when normalized_status = 'approved'
-         and verified_band in ('under_13','age_13_17')
+         and verified_band in ('under_13','teen_13_17','age_13_17')
       then 'restricted_under_18'
 
     -- Preserve the existing safety rule: a previously declared minor cannot
     -- be promoted by a later external signal without a manual review.
     when normalized_status = 'approved'
-         and declared_band in ('under_13','age_13_17')
+         and declared_band in ('under_13','teen_13_17','age_13_17')
       then 'restricted_under_18'
 
     when normalized_status = 'approved'
@@ -263,4 +274,10 @@ comment on function public.apply_didit_age_assurance(uuid,text,date,uuid) is
   'Applies a server-verified Didit KYC result only when session_id is already bound to that AfiliShop user.';
 
 notify pgrst,'reload schema';
+select
+  to_regclass('public.didit_verification_sessions') is not null as sessions_ready,
+  to_regclass('public.didit_webhook_events') is not null as events_ready,
+  to_regprocedure('public.claim_didit_webhook_event(uuid,text,uuid,uuid,text,text,text,text)') is not null as webhook_ready,
+  to_regprocedure('public.apply_didit_age_assurance(uuid,text,date,uuid)') is not null as age_result_ready;
 commit;
+

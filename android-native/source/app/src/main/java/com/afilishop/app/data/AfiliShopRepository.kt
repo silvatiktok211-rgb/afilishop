@@ -289,6 +289,7 @@ class AfiliShopRepository(context: Context) {
     private val configured = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
     private val sessionRefreshCoordinator = SessionRefreshCoordinator()
     private val sessionStore = SessionStore(appContext)
+    private val agePolicyPreferences = appContext.getSharedPreferences("afilishop_age_policy", Context.MODE_PRIVATE)
     private val recordedProfileVisits = ConcurrentHashMap.newKeySet<String>()
     private val realtimeClientHolder = lazy {
         createSupabaseClient(supabaseUrl, anonKey) {
@@ -1559,6 +1560,23 @@ class AfiliShopRepository(context: Context) {
 
     suspend fun loadAgeAssurance(userId: String): AgeAssuranceRow? {
         if (!configured || userId.isBlank() || session?.user?.id != userId) return null
+        try {
+            val snapshot = socialRpc<AgeAssuranceRow>("progressive_age_snapshot", JsonObject(emptyMap()))
+            if (session?.user?.id != userId || snapshot.userId != userId || snapshot.contractVersion != 1) {
+                error("age_snapshot_account_mismatch")
+            }
+            if (snapshot.progressiveEnabled) agePolicyPreferences.edit().putBoolean("enabled_seen", true).apply()
+            return snapshot
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val missing = (failure as? BackendFailure)?.code in setOf("PGRST202", "42883")
+            if (!missing || agePolicyPreferences.getBoolean("enabled_seen", false)) {
+                // An outage never silently grants access from an old legacy status.
+                return AgeAssuranceRow(userId = userId, progressiveEnabled = true,
+                    ageVerificationStatus = "pending_birth_date", loadError = true)
+            }
+        }
         return runCatching {
             getTable<AgeAssuranceRow>(
                 "account_age_assurance",
@@ -1582,11 +1600,23 @@ class AfiliShopRepository(context: Context) {
             error("A data de nascimento já foi confirmada para esta conta.")
         }
 
-        socialRpc<String>(
-            "set_declared_birth_date",
-            JsonObject(mapOf("_birth_date" to JsonPrimitive(normalized))),
-        )
+        if (current?.progressiveEnabled == true || current?.contractVersion == 1) {
+            val saved = socialRpc<AgeAssuranceRow>("progressive_declare_birth_date",
+                JsonObject(mapOf("_birth_date" to JsonPrimitive(normalized))))
+            check(saved.userId == userId && session?.user?.id == userId)
+            return@runCatching saved
+        }
+        socialRpc<String>("set_declared_birth_date", JsonObject(mapOf("_birth_date" to JsonPrimitive(normalized))))
         loadAgeAssurance(userId)
+    }
+
+    suspend fun appealAgeDecision(explanation: String): Result<String> = runCatching {
+        socialRpc<String>("appeal_age_decision", JsonObject(mapOf("_explanation" to JsonPrimitive(explanation))))
+    }
+
+    suspend fun cancelProgressiveAgeAttempt(reviewId: String): Result<Unit> = runCatching {
+        socialRpc<JsonElement>("cancel_progressive_age_attempt", JsonObject(mapOf("_review" to JsonPrimitive(reviewId))))
+        Unit
     }
 
     suspend fun submitPlayAgeSignal(signal: PlayAgeSignalSubmission): Result<AgeAssuranceApiResponse> = runCatching {
@@ -3392,4 +3422,5 @@ class AfiliShopRepository(context: Context) {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
+
 

@@ -90,6 +90,9 @@ data class AfiliShopUiState(
     val isSessionRestoring: Boolean = true,
     val ageAccessStatus: AgeAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
     val ageBand: AgeBand = AgeBand.UNKNOWN,
+    val progressiveAgeEnabled: Boolean = false,
+    val adultFeaturesAllowed: Boolean = false,
+    val ageReadAllowed: Boolean = false,
     val ageCheckState: AgeCheckState = AgeCheckState.CHECKING,
     val hasDeclaredBirthDate: Boolean = false,
     val isAgeChecking: Boolean = false,
@@ -354,6 +357,9 @@ class AfiliShopViewModel(
                         authMessage = "Link de recuperação validado.",
                         ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                         ageBand = AgeBand.UNKNOWN,
+                        progressiveAgeEnabled = false,
+                        adultFeaturesAllowed = false,
+                        ageReadAllowed = false,
                         hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
@@ -384,6 +390,9 @@ class AfiliShopViewModel(
                         authMessage = "Login com Google realizado.",
                         ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                         ageBand = AgeBand.UNKNOWN,
+                        progressiveAgeEnabled = false,
+                        adultFeaturesAllowed = false,
+                        ageReadAllowed = false,
                         hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
@@ -693,6 +702,9 @@ class AfiliShopViewModel(
                         authMessage = "Login realizado",
                         ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                         ageBand = AgeBand.UNKNOWN,
+                        progressiveAgeEnabled = false,
+                        adultFeaturesAllowed = false,
+                        ageReadAllowed = false,
                         hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
@@ -745,6 +757,9 @@ class AfiliShopViewModel(
                             authMessage = "Conta criada e login realizado.",
                             ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                             ageBand = AgeBand.UNKNOWN,
+                            progressiveAgeEnabled = false,
+                            adultFeaturesAllowed = false,
+                            ageReadAllowed = false,
                             hasDeclaredBirthDate = false,
                             ageCheckState = AgeCheckState.CHECKING,
                             isAgeChecking = true,
@@ -2116,6 +2131,9 @@ class AfiliShopViewModel(
                             pointTransactions = account.pointTransactions,
                             ageAccessStatus = account.ageAssurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
                             ageBand = account.ageAssurance?.ageBand ?: AgeBand.UNKNOWN,
+                            progressiveAgeEnabled = account.ageAssurance?.progressiveEnabled == true,
+                            adultFeaturesAllowed = account.ageAssurance?.adultFeaturesAllowed == true,
+                            ageReadAllowed = account.ageAssurance?.readAllowed == true,
                             hasDeclaredBirthDate = !account.ageAssurance?.declaredBirthDate.isNullOrBlank(),
                             ageCheckState = AgeCheckState.from(account.ageAssurance),
                             isAgeChecking = false,
@@ -2137,9 +2155,33 @@ class AfiliShopViewModel(
         }
     }
 
+    private var activeDiditReviewId: String? = null
+
+    private fun ensureAdultFeatures(action: String): Boolean {
+        val state = _uiState.value
+        if (!ensureSocialFeatures(action)) return false
+        if (state.adultFeaturesAllowed || (!state.progressiveAgeEnabled && BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin)) return true
+        _uiState.update { it.copy(error = "Este recurso está disponível apenas para pessoas com 18 anos ou mais.") }
+        return false
+    }
+
+    fun requestAdultFeature(action: String): Boolean = ensureAdultFeatures(action)
+
+    fun submitAgeAppeal(explanation: String) {
+        val userId = _uiState.value.user?.id ?: return
+        viewModelScope.launch {
+            repository.appealAgeDecision(explanation).onSuccess {
+                if (_uiState.value.user?.id == userId) _uiState.update { it.copy(ageGateMessage = "Solicitação enviada. Nossa equipe analisará o caso.") }
+            }.onFailure {
+                if (_uiState.value.user?.id == userId) _uiState.update { it.copy(ageGateMessage = "Não foi possível enviar a solicitação. Tente novamente.") }
+            }
+        }
+    }
+
     private fun ensureSocialFeatures(action: String): Boolean {
         val state = _uiState.value
         if (state.user == null) return false
+        if (state.progressiveAgeEnabled && (!state.hasDeclaredBirthDate || state.ageAccessStatus == AgeAccessStatus.BANNED_UNDERAGE)) return false
         if (socialInteractionAllowed(state.ageAccessStatus.socialFeaturesAllowed, state.isAdmin, BuildConfig.INTERNAL_ADMIN_PREVIEW)) return true
         val message = when (state.ageCheckState) {
             AgeCheckState.RESTRICTED_UNDER_13 ->
@@ -2154,7 +2196,8 @@ class AfiliShopViewModel(
             AgeCheckState.NEEDS_PLAY_VERIFICATION,
             AgeCheckState.CHECKING ->
                 "Confirme sua idade para $action."
-            AgeCheckState.VERIFIED_18_PLUS -> null
+            AgeCheckState.VERIFIED_18_PLUS,
+            AgeCheckState.NORMAL_ACCESS -> null
         }
         _uiState.update {
             it.copy(
@@ -2179,11 +2222,15 @@ class AfiliShopViewModel(
                 )
             }
             val assurance = repository.loadAgeAssurance(userId)
+            if (_uiState.value.user?.id != userId) return@launch
             _uiState.update {
                 it.copy(
                     isAgeChecking = false,
                     ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
                     ageBand = assurance?.ageBand ?: AgeBand.UNKNOWN,
+                    progressiveAgeEnabled = assurance?.progressiveEnabled == true,
+                    adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
+                    ageReadAllowed = assurance?.readAllowed == true,
                     hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
                     ageCheckState = AgeCheckState.from(assurance),
                 )
@@ -2225,16 +2272,20 @@ class AfiliShopViewModel(
             }
             repository.setDeclaredBirthDate(parsed.toString())
                 .onSuccess { assurance ->
+                    if (_uiState.value.user?.id != userId) return@onSuccess
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
                             ageAccessStatus = assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
                             ageBand = assurance?.ageBand ?: AgeBand.UNKNOWN,
+                            progressiveAgeEnabled = assurance?.progressiveEnabled == true,
+                            adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
+                            ageReadAllowed = assurance?.readAllowed == true,
                             hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
                             ageCheckState = AgeCheckState.from(assurance),
                             ageGateMessage = when (AgeCheckState.from(assurance)) {
                                 AgeCheckState.RESTRICTED_UNDER_13 ->
-                                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                                    "O Afilishop exige pelo menos 13 anos. Esta conta não pode usar o aplicativo. Se houver um erro, solicite uma revisão."
                                 AgeCheckState.RESTRICTED_13_17,
                                 AgeCheckState.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais estão disponíveis apenas para pessoas com 18 anos ou mais."
@@ -2296,15 +2347,18 @@ class AfiliShopViewModel(
                             it.copy(
                                 isAgeChecking = false,
                                 ageAccessStatus = assurance?.accessStatus
-                                    ?: AgeAccessStatus.VERIFIED_18_PLUS,
+                                    ?: AgeAccessStatus.AGE_UNVERIFIED,
                                 ageBand = assurance?.ageBand ?: it.ageBand,
+                                progressiveAgeEnabled = assurance?.progressiveEnabled == true,
+                                adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
+                                ageReadAllowed = assurance?.readAllowed == true,
                                 hasDeclaredBirthDate =
                                     !assurance?.declaredBirthDate.isNullOrBlank() ||
                                         it.hasDeclaredBirthDate,
                                 ageCheckState = if (assurance != null) {
                                     AgeCheckState.from(assurance)
                                 } else {
-                                    AgeCheckState.VERIFIED_18_PLUS
+                                    AgeCheckState.CHECKING
                                 },
                                 ageGateMessage = "Idade confirmada. Recursos sociais liberados.",
                             )
@@ -2312,6 +2366,7 @@ class AfiliShopViewModel(
                         return@onSuccess
                     }
 
+                    activeDiditReviewId = response.reviewId
                     val token = response.sessionToken
                     if (token.isNullOrBlank()) {
                         reportAgeVerificationError(
@@ -2334,7 +2389,9 @@ class AfiliShopViewModel(
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
-                            ageCheckState = if (it.hasDeclaredBirthDate) {
+                            ageCheckState = if (it.progressiveAgeEnabled && it.hasDeclaredBirthDate) {
+                                AgeCheckState.VERIFICATION_REQUIRED
+                            } else if (it.hasDeclaredBirthDate) {
                                 AgeCheckState.NEEDS_PLAY_VERIFICATION
                             } else {
                                 AgeCheckState.NEEDS_BIRTH_DATE
@@ -2368,16 +2425,22 @@ class AfiliShopViewModel(
                     assurance?.accessStatus == AgeAccessStatus.VERIFIED_18_PLUS ||
                         assurance?.accessStatus == AgeAccessStatus.RESTRICTED_UNDER_18
 
-                if (diditReachedBackend || finalAccess) break
+                if (_uiState.value.user?.id != userId) return@launch
+                if (assurance?.progressiveEnabled == true) {
+                    // An old didit: provider string cannot complete the current review.
+                    if (assurance.reviewId != activeDiditReviewId || assurance.accessStatus.socialFeaturesAllowed || assurance.accessStatus == AgeAccessStatus.BANNED_UNDERAGE) break
+                } else if (diditReachedBackend || finalAccess) break
                 if (attempt < 6) delay(1_000L)
             }
 
+            if (_uiState.value.user?.id != userId) return@launch
             val nextState = AgeCheckState.from(assurance)
             val nextMessage = when (nextState) {
+                AgeCheckState.NORMAL_ACCESS,
                 AgeCheckState.VERIFIED_18_PLUS ->
                     "Identidade e idade confirmadas. Recursos sociais liberados."
                 AgeCheckState.RESTRICTED_UNDER_13 ->
-                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                    "O Afilishop exige pelo menos 13 anos. Esta conta não pode usar o aplicativo. Se houver um erro, solicite uma revisão."
                 AgeCheckState.RESTRICTED_13_17,
                 AgeCheckState.RESTRICTED_UNDER_18 ->
                     "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
@@ -2396,6 +2459,9 @@ class AfiliShopViewModel(
                     ageAccessStatus =
                         assurance?.accessStatus ?: AgeAccessStatus.AGE_UNVERIFIED,
                     ageBand = assurance?.ageBand ?: it.ageBand,
+                    progressiveAgeEnabled = assurance?.progressiveEnabled == true,
+                    adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
+                    ageReadAllowed = assurance?.readAllowed == true,
                     hasDeclaredBirthDate =
                         !assurance?.declaredBirthDate.isNullOrBlank() ||
                             it.hasDeclaredBirthDate,
@@ -2407,10 +2473,15 @@ class AfiliShopViewModel(
     }
 
     fun onDiditVerificationCancelled() {
+        if (_uiState.value.progressiveAgeEnabled) activeDiditReviewId?.let { review ->
+            viewModelScope.launch { repository.cancelProgressiveAgeAttempt(review) }
+        }
         _uiState.update {
             it.copy(
                 isAgeChecking = false,
-                ageCheckState = if (it.hasDeclaredBirthDate) {
+                ageCheckState = if (it.progressiveAgeEnabled && it.hasDeclaredBirthDate) {
+                    AgeCheckState.VERIFICATION_REQUIRED
+                } else if (it.hasDeclaredBirthDate) {
                     AgeCheckState.NEEDS_PLAY_VERIFICATION
                 } else {
                     AgeCheckState.NEEDS_BIRTH_DATE
@@ -2453,13 +2524,17 @@ class AfiliShopViewModel(
                             isAgeChecking = false,
                             ageAccessStatus = assurance.accessStatus,
                             ageBand = assurance.ageBand,
+                            progressiveAgeEnabled = assurance?.progressiveEnabled == true,
+                            adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
+                            ageReadAllowed = assurance?.readAllowed == true,
                             hasDeclaredBirthDate = !assurance.declaredBirthDate.isNullOrBlank(),
                             ageCheckState = nextState,
                             ageGateMessage = when (nextState) {
-                                AgeCheckState.VERIFIED_18_PLUS ->
+                                AgeCheckState.NORMAL_ACCESS,
+                AgeCheckState.VERIFIED_18_PLUS ->
                                     "Idade confirmada. Recursos sociais liberados."
                                 AgeCheckState.RESTRICTED_UNDER_13 ->
-                                    "Esta conta está na faixa de idade abaixo de 13 anos e ficará em modo somente leitura."
+                                    "O Afilishop exige pelo menos 13 anos. Esta conta não pode usar o aplicativo. Se houver um erro, solicite uma revisão."
                                 AgeCheckState.RESTRICTED_13_17,
                                 AgeCheckState.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
@@ -2479,7 +2554,9 @@ class AfiliShopViewModel(
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
-                            ageCheckState = if (it.hasDeclaredBirthDate) {
+                            ageCheckState = if (it.progressiveAgeEnabled && it.hasDeclaredBirthDate) {
+                                AgeCheckState.VERIFICATION_REQUIRED
+                            } else if (it.hasDeclaredBirthDate) {
                                 AgeCheckState.NEEDS_PLAY_VERIFICATION
                             } else {
                                 AgeCheckState.NEEDS_BIRTH_DATE
@@ -2631,7 +2708,7 @@ class AfiliShopViewModel(
     }
 
     fun startLive(title: String) {
-        if (!ensureSocialFeatures("iniciar uma live")) return
+        if (!ensureAdultFeatures("iniciar uma live")) return
         viewModelScope.launch {
             repository.startLive(title)
                 .onSuccess { response ->
@@ -2648,7 +2725,7 @@ class AfiliShopViewModel(
     }
 
     fun joinLive(liveId: String) {
-        if (!ensureSocialFeatures("entrar em uma live")) return
+        if (!ensureAdultFeatures("entrar em uma live")) return
         viewModelScope.launch {
             repository.joinLive(liveId)
                 .onSuccess { response ->
@@ -2684,7 +2761,7 @@ class AfiliShopViewModel(
     }
 
     fun sendLiveGift(liveId: String, giftId: String) {
-        if (!ensureSocialFeatures("enviar presentes em lives")) return
+        if (!ensureAdultFeatures("enviar presentes em lives")) return
         viewModelScope.launch {
             repository.sendLiveGift(liveId, giftId, 1)
                 .onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }
@@ -2716,7 +2793,7 @@ class AfiliShopViewModel(
     }
 
     fun activatePlayBilling(sku: String, purchaseToken: String, acknowledge: () -> Unit) {
-        if (!ensureSocialFeatures("ativar recursos de monetização")) return
+        if (!ensureAdultFeatures("ativar recursos de monetização")) return
         viewModelScope.launch {
             _uiState.update { it.copy(billingMessage = "Validando sua compra com segurança…") }
             repository.activatePlayBilling(sku, purchaseToken).onSuccess {
@@ -2753,7 +2830,7 @@ class AfiliShopViewModel(
         contentType: String,
         sizeBytes: Long,
     ) {
-        if (!ensureSocialFeatures("usar recursos de conta comercial")) return
+        if (!ensureAdultFeatures("usar recursos de conta comercial")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -2822,7 +2899,7 @@ class AfiliShopViewModel(
         website: String?,
         segment: String,
     ) {
-        if (!ensureSocialFeatures("solicitar uma conta comercial")) return
+        if (!ensureAdultFeatures("solicitar uma conta comercial")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -2862,7 +2939,7 @@ class AfiliShopViewModel(
         purchaseToken: String,
         acknowledge: () -> Unit,
     ) {
-        if (!ensureSocialFeatures("ativar recursos comerciais")) return
+        if (!ensureAdultFeatures("ativar recursos comerciais")) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -3269,6 +3346,9 @@ class AfiliShopViewModel(
                     user = null,
                     ageAccessStatus = AgeAccessStatus.AGE_UNVERIFIED,
                     ageBand = AgeBand.UNKNOWN,
+                    progressiveAgeEnabled = false,
+                    adultFeaturesAllowed = false,
+                    ageReadAllowed = false,
                     ageCheckState = AgeCheckState.CHECKING,
                     hasDeclaredBirthDate = false,
                     isAgeChecking = false,
@@ -3436,4 +3516,5 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
+
 

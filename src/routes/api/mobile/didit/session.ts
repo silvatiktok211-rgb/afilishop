@@ -1,14 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { registerDiditSession, validateDiditSession } from "@/lib/srv/didit-session.server";
+import { reserveAgeAttempt, reservationHttpStatus } from "@/lib/srv/progressive-age.server";
 
 const headers = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };
-
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function createUserClient(accessToken: string) {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -28,16 +27,6 @@ function createUserClient(accessToken: string) {
     },
   });
 }
-
-type DiditSessionResponse = {
-  session_id?: unknown;
-  session_token?: unknown;
-  session_kind?: unknown;
-  status?: unknown;
-  workflow_id?: unknown;
-  vendor_data?: unknown;
-  environment?: unknown;
-};
 
 export const Route = createFileRoute("/api/mobile/didit/session")({
   server: {
@@ -97,7 +86,14 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
-          if (assurance?.status === "verified_18_plus") {
+          const progressive = await reserveAgeAttempt(supabaseAdmin as any, user.id,
+            process.env.PROGRESSIVE_AGE_REQUIRED === "true");
+          if (progressive.error) {
+            return Response.json({ok: false, error: progressive.error},
+              {status: reservationHttpStatus(progressive.error), headers});
+          }
+
+          if (!progressive.enabled && assurance?.status === "verified_18_plus") {
             return Response.json(
               {
                 ok: true,
@@ -108,12 +104,12 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
-          if (
+          if (!progressive.enabled && (
             assurance?.status === "restricted_under_18" ||
             assurance?.age_band === "under_13" ||
             assurance?.age_band === "teen_13_17" ||
             assurance?.age_band === "age_13_17"
-          ) {
+          )) {
             return Response.json(
               {
                 ok: false,
@@ -156,14 +152,17 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
                 expected_details: {
                   date_of_birth: assurance.declared_birth_date,
                 },
+                ...(request.headers.get("x-afilishop-platform") === "web" ? {
+                  callback: process.env.DIDIT_CALLBACK_URL || "https://afilishop.lovable.app/",
+                } : {}),
               }),
               signal: AbortSignal.timeout(8000),
             },
           );
 
-          let didit: DiditSessionResponse = {};
+          let didit: unknown = null;
           try {
-            didit = (await diditResponse.json()) as DiditSessionResponse;
+            didit = await diditResponse.json();
           } catch {
             // Keep the public response free of upstream payload details.
           }
@@ -178,25 +177,8 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
-          const sessionId =
-            typeof didit.session_id === "string" ? didit.session_id : "";
-          const sessionToken =
-            typeof didit.session_token === "string" ? didit.session_token : "";
-
-          const returnedVendor =
-            typeof didit.vendor_data === "string" ? didit.vendor_data : null;
-          const returnedWorkflow =
-            typeof didit.workflow_id === "string" ? didit.workflow_id : null;
-          const returnedKind =
-            typeof didit.session_kind === "string" ? didit.session_kind : null;
-
-          if (
-            !UUID_RE.test(sessionId) ||
-            !sessionToken ||
-            returnedKind !== "user" ||
-            (returnedVendor !== null && returnedVendor !== user.id) ||
-            (returnedWorkflow !== null && returnedWorkflow !== workflowId)
-          ) {
+          const verifiedSession = validateDiditSession(didit, user.id, workflowId);
+          if (!verifiedSession) {
             console.error("[didit-session] invalid provider response");
             return Response.json(
               { ok: false, error: "verification_provider_invalid_response" },
@@ -204,25 +186,17 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
-          const { error: mappingError } = await (supabaseAdmin as any)
-            .from("didit_verification_sessions")
-            .insert({
-              session_id: sessionId,
+          const mappingError = await registerDiditSession(
+            (supabaseAdmin as any).from("didit_verification_sessions"),
+            {
+              session_id: verifiedSession.sessionId,
               user_id: user.id,
-              workflow_id:
-                typeof didit.workflow_id === "string"
-                  ? didit.workflow_id
-                  : workflowId,
-              status:
-                typeof didit.status === "string"
-                  ? didit.status
-                  : "Not Started",
-              environment:
-                typeof didit.environment === "string"
-                  ? didit.environment
-                  : null,
+              workflow_id: workflowId,
+              status: verifiedSession.status,
+              environment: verifiedSession.environment,
               updated_at: new Date().toISOString(),
-            });
+            },
+          );
 
           if (mappingError) {
             console.error(
@@ -235,15 +209,21 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
+          if (progressive.enabled) {
+            const {error: bindingError} = await (supabaseAdmin as any).rpc("bind_progressive_age_session", {
+              _attempt: progressive.attempt_id, _session: verifiedSession.sessionId,
+            });
+            if (bindingError) throw new Error("progressive_session_binding_failed");
+          }
+
           return Response.json(
             {
               ok: true,
-              session_id: sessionId,
-              session_token: sessionToken,
-              status:
-                typeof didit.status === "string"
-                  ? didit.status
-                  : "Not Started",
+              session_id: verifiedSession.sessionId,
+              session_token: verifiedSession.sessionToken,
+              status: verifiedSession.status,
+              review_id: progressive.review_id,
+              verification_url: verifiedSession.verificationUrl,
             },
             { status: 201, headers },
           );
@@ -261,3 +241,4 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
     },
   },
 });
+

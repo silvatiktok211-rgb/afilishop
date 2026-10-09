@@ -1,3 +1,4 @@
+import { hasVerifiedAdultAccess } from "@/lib/srv/age-assurance.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { withSupabaseAuth } from "@/integrations/supabase/auth-client-middleware";
@@ -59,6 +60,7 @@ export const startLive = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
+    if (!(await hasVerifiedAdultAccess(supabase,userId))) throw new Error("Este recurso exige 18 anos ou mais.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const admin = await isAdmin(supabase, userId);
@@ -103,7 +105,8 @@ export const startLive = createServerFn({ method: "POST" })
 export const joinLive = createServerFn({ method: "POST" })
   .middleware([withSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ liveId: z.string().uuid() }).parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ context, data }) => {
+    if (!(await hasVerifiedAdultAccess(context.supabase,context.userId))) throw new Error("Este recurso exige 18 anos ou mais.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: live } = await supabaseAdmin.from("lives").select("*").eq("id", data.liveId).maybeSingle();
     if (!live || !live.is_live) throw new Error("Live não está mais no ar");
@@ -237,6 +240,7 @@ export const sendGift = createServerFn({ method: "POST" })
     z.object({ liveId: z.string().uuid(), giftId: z.string().uuid(), quantity: z.number().int().min(1).max(99).default(1) }).parse(input),
   )
   .handler(async ({ context, data }) => {
+    if (!(await hasVerifiedAdultAccess(context.supabase,context.userId))) throw new Error("Este recurso exige 18 anos ou mais.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await (supabaseAdmin as any).rpc("send_live_gift_guarded", {
       _user_id: context.userId,

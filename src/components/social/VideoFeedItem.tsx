@@ -399,6 +399,16 @@ export function VideoFeedItem({
     void runDelete(finalReason);
   };
 
+  const reportUnderage = async () => {
+    if (!user || user.id === video.user_id) return;
+    if (!window.confirm("Denunciar suspeita de conta de menor de 13 anos? A denúncia será analisada pela moderação.")) return;
+    const {error} = await (supabase as any).rpc("report_underage_account", {
+      _target:video.user_id,_explanation:`Conta de menor de 13 anos. Vídeo indicado: ${video.id}`,
+    });
+    if(error) toast.error("Não foi possível enviar a denúncia. Tente novamente mais tarde.");
+    else toast.success("Denúncia enviada para análise.");
+  };
+
   return (
     <div className="relative flex h-full w-full snap-start snap-always items-center justify-center overflow-hidden bg-black">
       <video
@@ -670,7 +680,7 @@ export function VideoFeedItem({
               @{video.profile?.display_name || "criador"}
             </Link>
 
-            {(canDelete || canModerate) && (
+            {(canDelete || canModerate || (!!user && !isOwner)) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -682,6 +692,7 @@ export function VideoFeedItem({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" sideOffset={6} className="w-52">
+                  {!!user && !isOwner && <DropdownMenuItem onSelect={()=>void reportUnderage()}>Conta de menor de 13 anos</DropdownMenuItem>}
                   {canDelete && (
                     <DropdownMenuItem
                       onSelect={() => setConfirmOpen(true)}
