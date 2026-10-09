@@ -1645,8 +1645,7 @@ class AfiliShopRepository(context: Context) {
         val bytes = appContext.contentResolver.openAssetFileDescriptor(contentUri, "r")
             ?.use { it.length.takeIf { length -> length in 12L..41943040L } }
             ?: return false
-        val signed = client.post("$supabaseUrl/functions/v1/media-moderation") {
-            header("apikey", anonKey)
+        val signed = client.post("$R2_BRIDGE_BASE_URL/media-moderation") {
             bearerAuth(activeSession.accessToken)
             header("Content-Type", "application/json")
             setBody(JsonObject(mapOf(
@@ -1710,8 +1709,7 @@ class AfiliShopRepository(context: Context) {
 
     private suspend fun kickMediaModeration(id: String) {
         try {
-            client.post("$supabaseUrl/functions/v1/media-moderation") {
-                header("apikey", anonKey)
+            client.post("$R2_BRIDGE_BASE_URL/media-moderation") {
                 session?.accessToken?.let { bearerAuth(it) }
                 header("Content-Type", "application/json")
                 setBody(JsonObject(mapOf("id" to JsonPrimitive(id))))
