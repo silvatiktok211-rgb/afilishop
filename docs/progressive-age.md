@@ -31,6 +31,8 @@ Reutilizamos `public.account_age_assurance`, vinculada a `auth.users`. Não cria
 
 A idade não fica congelada na data de cadastro. As permissões calculam os anos completos a partir da data de nascimento a cada decisão. O cache é apenas conveniência. Datas futuras, impossíveis ou mais antigas que o limite existente de 125 anos são rejeitadas. O cálculo do PostgreSQL considera o aniversário de 29/02 em 01/03 nos anos sem 29/02; os testes registram essa convenção.
 
+Contas antigas já verificadas que ainda não declararam nascimento continuam em `pending_birth_date`, com acesso suspenso até preencher a data. A data e o momento da verificação documental são preservados; ao declarar o nascimento, a aprovação documental é recuperada sem novo KYC.
+
 O campo antigo `status` continua existindo para os clientes antigos. O novo cliente só usa o contrato progressivo quando `enabled=true`. Não use o antigo `verified_18_plus` para liberar recursos após a ativação: consulte as novas capacidades.
 
 No schema privado `age_guard`:
@@ -209,7 +211,7 @@ As interfaces permitem sair, tentar novamente e contestar uma decisão. O modo s
 
 ## Validação
 
-Testes realizados: 24 verificações de comportamento no PostgreSQL via PGlite, 11 testes TypeScript e 6 testes Kotlin/JUnit. Incluem aniversário de 13, bissexto, nascimento imutável, adolescência, sinais duplicados, limite de 69 com evidência insuficiente, RLS, privilégios de serviço, aprovação/rejeição/expiração, webhook duplicado, manutenção da aprovação, denúncias, dono/admin e calibração com falsos positivos. A análise sintática dos arquivos TypeScript também passou. Isso não substitui um APK completo nem um teste real do SDK e webhook no seu projeto.
+Testes realizados: 25 verificações de comportamento no PostgreSQL via PGlite, 11 testes TypeScript e 6 testes Kotlin/JUnit. Incluem aniversário de 13, bissexto, nascimento imutável, adolescência, sinais duplicados, limite de 69 com evidência insuficiente, RLS, privilégios de serviço, aprovação/rejeição/expiração, webhook duplicado, manutenção da aprovação, denúncias, dono/admin e calibração com falsos positivos. A análise sintática dos arquivos TypeScript também passou. Isso não substitui um APK completo nem um teste real do SDK e webhook no seu projeto.
 
 No checkout completo:
 

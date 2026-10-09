@@ -176,5 +176,13 @@ await check('learning increases only after20 independent verified positives and 
  }
  assert.equal(await scalar("SELECT weight FROM age_guard.rules WHERE code='explicit_under13'"),35);
 });
+await check('legacy verified document without declared DOB still requires birth-date collection',async()=>{
+ await user(15);await snapshot();await service();
+ await sql("UPDATE public.account_age_assurance SET status='verified_18_plus',verification_provider='didit:approved',verified_at=now(),verified_birth_date='2000-01-01',age_verification_status='document_verified' WHERE user_id=$1",[uid(15)]);
+ const missing=await snapshot();assert.equal(missing.age_verification_status,'pending_birth_date');assert.equal(missing.read_allowed,false);
+ await sql("SELECT set_config('request.jwt.claim.role','authenticated',false)");
+ await sql("SELECT public.progressive_declare_birth_date('2000-01-01')");
+ const declared=await snapshot();assert.equal(declared.age_verification_status,'document_verified');assert.equal(declared.read_allowed,true);
+});
 console.log(`${passed} database behavior checks passed`);
 await db.close();

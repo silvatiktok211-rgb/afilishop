@@ -171,11 +171,13 @@ DECLARE a public.account_age_assurance; n integer; BEGIN
      WHEN n<18 THEN 'teen_13_17' ELSE 'adult_18_plus' END,
    age_verification_status=CASE
      WHEN a.age_verification_status='banned_underage' THEN 'banned_underage'
+     WHEN a.declared_birth_date IS NULL THEN 'pending_birth_date'
      WHEN n IS NULL THEN 'pending_birth_date'
      WHEN n<13 AND a.age_verification_status<>'under_review' THEN 'banned_underage'
      WHEN a.age_verification_status='pending_birth_date' THEN
-       CASE WHEN a.status='verified_18_plus' AND a.verification_provider LIKE 'didit:%'
-        AND a.verified_at IS NOT NULL THEN 'document_verified' ELSE 'self_declared' END
+       CASE WHEN (a.verified_birth_date IS NOT NULL AND a.age_verified_at IS NOT NULL)
+        OR (a.status='verified_18_plus' AND a.verification_provider LIKE 'didit:%'
+         AND a.verified_at IS NOT NULL) THEN 'document_verified' ELSE 'self_declared' END
      ELSE a.age_verification_status END,
    age_verified_at=coalesce(a.age_verified_at,CASE WHEN a.status='verified_18_plus'
     AND a.verification_provider LIKE 'didit:%' THEN a.verified_at END),
