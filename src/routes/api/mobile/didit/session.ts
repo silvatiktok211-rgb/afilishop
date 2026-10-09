@@ -183,7 +183,17 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
           const sessionToken =
             typeof didit.session_token === "string" ? didit.session_token : "";
 
-          if (!UUID_RE.test(sessionId) || !sessionToken) {
+          const returnedVendor =
+            typeof didit.vendor_data === "string" ? didit.vendor_data : null;
+          const returnedWorkflow =
+            typeof didit.workflow_id === "string" ? didit.workflow_id : null;
+
+          if (
+            !UUID_RE.test(sessionId) ||
+            !sessionToken ||
+            (returnedVendor !== null && returnedVendor !== user.id) ||
+            (returnedWorkflow !== null && returnedWorkflow !== workflowId)
+          ) {
             console.error("[didit-session] invalid provider response");
             return Response.json(
               { ok: false, error: "verification_provider_invalid_response" },
