@@ -357,6 +357,7 @@ class AfiliShopViewModel(
                         hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
+                        ageGateMessage = null,
                     )
                 }
                 loadAccountData(force = true)
@@ -386,6 +387,7 @@ class AfiliShopViewModel(
                         hasDeclaredBirthDate = false,
                         ageCheckState = AgeCheckState.CHECKING,
                         isAgeChecking = true,
+                        ageGateMessage = null,
                     )
                 }
                 loadAccountData(force = true)
@@ -2284,6 +2286,10 @@ class AfiliShopViewModel(
 
             repository.createDiditVerificationSession()
                 .onSuccess { response ->
+                    // The account may have changed while the network request was in flight.
+                    // Never open a Didit session created for a previous account.
+                    if (_uiState.value.user?.id != userId) return@onSuccess
+
                     if (response.alreadyVerified || response.status == "verified_18_plus") {
                         val assurance = repository.loadAgeAssurance(userId)
                         _uiState.update {
@@ -2324,6 +2330,7 @@ class AfiliShopViewModel(
                     onReady(token)
                 }
                 .onFailure {
+                    if (_uiState.value.user?.id != userId) return@onFailure
                     _uiState.update {
                         it.copy(
                             isAgeChecking = false,
