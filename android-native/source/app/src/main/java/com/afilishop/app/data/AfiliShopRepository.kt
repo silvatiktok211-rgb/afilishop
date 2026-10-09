@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.AgeAssuranceApiResponse
 import com.afilishop.app.model.AgeAssuranceRow
+import com.afilishop.app.model.DiditSessionResponse
 import com.afilishop.app.model.PlayAgeSignalSubmission
 import com.afilishop.app.model.ChatMessage
 import com.afilishop.app.model.ChatMessageInsert
@@ -1596,6 +1597,17 @@ class AfiliShopRepository(context: Context) {
             setBody(wireJson.encodeToString(signal))
         }
         requireBackendSuccess(response, "verificação de idade")
+        response.body()
+    }
+
+    suspend fun createDiditVerificationSession(): Result<DiditSessionResponse> = runCatching {
+        val active = synchronizeSession() ?: error("Sua sessão expirou. Entre novamente.")
+        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/didit/session") {
+            header("Authorization", "Bearer ${active.accessToken}")
+            header("Content-Type", "application/json")
+            setBody("{}")
+        }
+        requireBackendSuccess(response, "verificação de identidade")
         response.body()
     }
 
