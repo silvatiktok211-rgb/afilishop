@@ -141,7 +141,9 @@ DECLARE
   band text;
   previous_birth date;
   previous_status text;
+  previous_band text;
   next_status text;
+  next_band text;
 BEGIN
   IF me IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING errcode='42501';
@@ -152,7 +154,8 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended(me::text, 20261008));
-  SELECT declared_birth_date, status INTO previous_birth, previous_status
+  SELECT declared_birth_date, status, age_band
+  INTO previous_birth, previous_status, previous_band
   FROM public.account_age_assurance
   WHERE user_id=me FOR UPDATE;
 
@@ -164,13 +167,19 @@ BEGIN
   END IF;
 
   next_status := CASE
-    WHEN band IN ('under_13','teen_13_17') THEN 'restricted_under_18'
+    WHEN band IN ('under_13','teen_13_17')
+      OR previous_status='restricted_under_18' THEN 'restricted_under_18'
     ELSE 'age_unverified'
+  END;
+  next_band := CASE
+    WHEN previous_status='restricted_under_18'
+     AND previous_band IN ('under_13','teen_13_17') THEN previous_band
+    ELSE band
   END;
 
   INSERT INTO public.account_age_assurance(
     user_id, declared_birth_date, age_band, status, last_checked_at, updated_at
-  ) VALUES (me, _birth_date, band, next_status, now(), now())
+  ) VALUES (me, _birth_date, next_band, next_status, now(), now())
   ON CONFLICT (user_id) DO UPDATE SET
     declared_birth_date=EXCLUDED.declared_birth_date,
     age_band=EXCLUDED.age_band,
@@ -199,6 +208,8 @@ DECLARE
   play_band text;
   result_band text;
   result_status text;
+  previous_status text;
+  previous_band text;
   play_status text := lower(btrim(coalesce(_play_status,'')));
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
@@ -209,7 +220,8 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended(_user_id::text, 20261008));
-  SELECT declared_birth_date INTO dob
+  SELECT declared_birth_date, status, age_band
+  INTO dob, previous_status, previous_band
   FROM public.account_age_assurance WHERE user_id=_user_id FOR UPDATE;
   birth_band := public.age_band_from_birth_date(dob);
   play_band := public.play_age_band(_age_lower,_age_upper);
@@ -220,11 +232,15 @@ BEGIN
       THEN 'restricted_under_18'
     WHEN birth_band='adult_18_plus' AND play_status='shared'
          AND play_band='adult_18_plus' THEN 'verified_18_plus'
+    WHEN previous_status='restricted_under_18'
+      THEN 'restricted_under_18'
     WHEN play_status='verification_required' THEN 'verification_required'
     ELSE 'age_unverified'
   END;
   result_band := CASE
     WHEN birth_band IN ('under_13','teen_13_17') THEN birth_band
+    WHEN result_status='restricted_under_18'
+      AND previous_band IN ('under_13','teen_13_17') THEN previous_band
     WHEN result_status='restricted_under_18'
          AND play_band IN ('under_13','teen_13_17') THEN play_band
     ELSE birth_band
