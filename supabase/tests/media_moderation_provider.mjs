@@ -9,7 +9,7 @@ const clean={status:'OK',data:{classification:'neutral',nsfw:false,porn:false,co
 const r2={accountId:'0123456789abcdef0123456789abcdef',accessKeyId:'test-access',
  secretAccessKey:'test-secret',stagingBucket:'private-pending',publicBucket:'videos',
  publicBaseUrl:'https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos'};
-const config={url:'https://project.example',serviceKey:'server',workerSecret:'x'.repeat(32),r2};
+const config={url:'https://project.example',functionUrl:'https://bridge.example/functions/v1/media-moderation',serviceKey:'server',workerSecret:'x'.repeat(32),r2};
 const jpeg=new Blob([new Uint8Array([255,216,255,...Array(20).fill(0)])],{type:'image/jpeg'});
 const asset=(n,status='pending')=>({path:`owner/posts/photos-v1-3-job/${n}.jpg`,ordinal:n,mime:'image/jpeg',status,sha256:null,published:false});
 const job=(state='pending')=>({id:'job',lease:'lease',state,assets:[asset(1),asset(2),asset(3)]});
