@@ -2295,8 +2295,11 @@ class AfiliShopViewModel(
                                 hasDeclaredBirthDate =
                                     !assurance?.declaredBirthDate.isNullOrBlank() ||
                                         it.hasDeclaredBirthDate,
-                                ageCheckState = assurance?.let(AgeCheckState::from)
-                                    ?: AgeCheckState.VERIFIED_18_PLUS,
+                                ageCheckState = if (assurance != null) {
+                                    AgeCheckState.from(assurance)
+                                } else {
+                                    AgeCheckState.VERIFIED_18_PLUS
+                                },
                                 ageGateMessage = "Idade confirmada. Recursos sociais liberados.",
                             )
                         }
@@ -2454,11 +2457,11 @@ class AfiliShopViewModel(
                                 AgeCheckState.RESTRICTED_UNDER_18 ->
                                     "Os recursos sociais do AfiliShop estão disponíveis apenas para pessoas com 18 anos ou mais."
                                 AgeCheckState.VERIFICATION_REQUIRED ->
-                                    "Conclua a confirmação de idade da sua conta no Google Play e tente novamente."
+                                    "Conclua a verificação de identidade da sua conta e tente novamente."
                                 AgeCheckState.NEEDS_BIRTH_DATE ->
                                     "Informe sua data de nascimento para continuar."
                                 AgeCheckState.NEEDS_PLAY_VERIFICATION ->
-                                    response.message ?: "Confirme sua idade pelo Google Play para continuar."
+                                    response.message ?: "Conclua a verificação de identidade para continuar."
                                 AgeCheckState.CHECKING -> null
                             },
                         )
@@ -2474,7 +2477,7 @@ class AfiliShopViewModel(
                             } else {
                                 AgeCheckState.NEEDS_BIRTH_DATE
                             },
-                            ageGateMessage = "Não foi possível confirmar sua idade pelo Google Play agora.",
+                            ageGateMessage = "Não foi possível concluir a verificação de identidade agora.",
                         )
                     }
                     onResult(false)
