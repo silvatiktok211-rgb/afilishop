@@ -84,6 +84,8 @@ test('public R2 collision is accepted only after exact content hash comparison',
  await backend.work('job');
  assert.deepEqual(calls.filter(([url])=>url.includes('/videos/videos/')).map(([,method])=>method),['PUT','GET']);
  assert.ok(calls.every(([url])=>!url.includes('/storage/v1/object/')));
+ assert.ok(calls.some(([url])=>url===config.functionUrl),'continuations must call R2 bridge function');
+ assert.ok(calls.every(([url])=>!url.startsWith(config.url+'/functions/v1/')),'must not invoke absent Lovable function');
 });
 test('endpoint rejects anonymous/invalid requests and checks owner before background work',async()=>{
  let backgroundCalls=0;let fetches=0;
