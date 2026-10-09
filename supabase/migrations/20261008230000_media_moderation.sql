@@ -10,6 +10,9 @@ CREATE TABLE private.media_moderation_config (
 INSERT INTO private.media_moderation_config DEFAULT VALUES;
 REVOKE ALL ON private.media_moderation_config FROM PUBLIC, anon, authenticated;
 
+-- The deployed Lovable schema exports social_videos without category_id.
+-- Add the optional field before submit_media_upload references it; existing posts stay unchanged.
+ALTER TABLE public.social_videos ADD COLUMN IF NOT EXISTS category_id uuid;
 ALTER TABLE public.social_videos ADD COLUMN moderation_status text NOT NULL DEFAULT 'pending'
   CHECK(moderation_status IN ('pending','approved','rejected'));
 ALTER TABLE public.social_videos ADD COLUMN moderation_result jsonb;
