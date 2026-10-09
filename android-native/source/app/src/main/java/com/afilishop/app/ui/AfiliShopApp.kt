@@ -41,7 +41,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
-import com.afilishop.app.age.createAgeVerificationProvider
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
@@ -79,6 +78,9 @@ import com.afilishop.app.ui.screens.VipAssistantScreen
 import com.afilishop.app.ui.screens.VipScreen
 import com.afilishop.app.ui.theme.AfiliRouteDarkColors
 import com.afilishop.app.ui.theme.ThemeMode
+import me.didit.sdk.Configuration
+import me.didit.sdk.DiditSdk
+import me.didit.sdk.VerificationResult
 
 private val AppleEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
@@ -91,9 +93,6 @@ fun AfiliShopApp(
     val navController = rememberNavController()
     val context = LocalContext.current
     val activity = context as? Activity
-    val ageVerificationProvider = remember(activity) {
-        activity?.let(::createAgeVerificationProvider)
-    }
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val socialFeaturesAllowedForCurrentBuild =
@@ -913,17 +912,28 @@ fun AfiliShopApp(
                         if (saved) ageCheckDeferred = false
                     }
                 },
-                onVerifyWithPlay = {
-                    val provider = ageVerificationProvider
-                    if (provider == null) {
-                        viewModel.reportAgeVerificationError(
-                            "Não foi possível abrir a verificação de idade neste dispositivo.",
-                        )
-                    } else {
-                        provider.request(
-                            onResult = { signal -> viewModel.submitPlayAgeSignal(signal) },
-                            onError = viewModel::reportAgeVerificationError,
-                        )
+                onVerifyIdentity = {
+                    viewModel.createDiditVerificationSession { sessionToken ->
+                        runCatching {
+                            DiditSdk.startVerification(
+                                token = sessionToken,
+                                configuration = Configuration(closeOnComplete = true),
+                            ) { result ->
+                                when (result) {
+                                    is VerificationResult.Completed ->
+                                        viewModel.onDiditVerificationCompleted()
+                                    is VerificationResult.Cancelled ->
+                                        viewModel.onDiditVerificationCancelled()
+                                    is VerificationResult.Failed ->
+                                        viewModel.reportAgeVerificationError(result.error.message)
+                                }
+                            }
+                        }.onFailure { error ->
+                            viewModel.reportAgeVerificationError(
+                                error.message
+                                    ?: "Não foi possível abrir a verificação de identidade.",
+                            )
+                        }
                     }
                 },
                 onContinueReadOnly = {
