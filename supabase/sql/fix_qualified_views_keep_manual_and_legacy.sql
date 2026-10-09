@@ -8,6 +8,32 @@
 -- EXECUTAR UMA UNICA VEZ no banco Lovable; todo o bloco e transacional.
 begin;
 
+-- Fail closed if the actual hosted DB has an unrecognized counting trigger:
+-- replacing the known ones is safe; retaining another could double-count.
+DO $verify_existing_view_triggers$
+DECLARE conflicting_trigger text;
+BEGIN
+  SELECT t.tgname INTO conflicting_trigger
+  FROM pg_trigger t
+  WHERE t.tgrelid='public.video_view_events'::regclass
+    AND NOT t.tgisinternal
+    AND t.tgname NOT IN (
+      'trg_sync_video_views_count',
+      'trg_sync_video_views_incremental',
+      'trg_sync_qualified_video_views'
+    )
+    AND (
+      t.tgname ILIKE '%view%'
+      OR t.tgname ILIKE '%count%'
+      OR pg_get_triggerdef(t.oid) ILIKE '%sync_video_view%'
+    )
+  LIMIT 1;
+  IF conflicting_trigger IS NOT NULL THEN
+    RAISE EXCEPTION 'Instalacao cancelada: trigger de visualizacao desconhecido %', conflicting_trigger;
+  END IF;
+END
+$verify_existing_view_triggers$;
+
 -- Existing Lovable tables remain the source of truth. Historical/manual counts
 -- are not reset. Legacy clients retain their historical event path.
 -- The guard prevents direct client writes to views_count, not privileged
