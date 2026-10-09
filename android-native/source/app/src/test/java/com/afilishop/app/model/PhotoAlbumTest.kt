@@ -34,6 +34,21 @@ class PhotoAlbumTest {
         }
     }
 
+    @Test fun realR2BridgeQueryPlaybackProvidesSwipeablePhotoPages() {
+        val directory = PhotoAlbum.storageDirectory(user, 12, id)
+        val bridge = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos"
+        val album = requireNotNull(PhotoAlbum.fromVideoUrl("$bridge/$directory/video.mp4"))
+        assertEquals(12, album.count)
+        assertEquals(id.toString(), album.publicationId)
+        assertEquals(directory, album.storageDirectory)
+        assertEquals("$bridge/$directory/1.jpg", album.imageUrls.first())
+        assertEquals("$bridge/$directory/12.jpg", album.imageUrls.last())
+        assertEquals((1..12).map { "$directory/$it.jpg" } + "$directory/video.mp4", album.storagePaths)
+        assertNull(PhotoAlbum.fromVideoUrl("$bridge/$directory/video.mp4&unsafe=true"))
+        assertNull(PhotoAlbum.fromVideoUrl("$bridge/$directory/video.mp4#fragment"))
+        assertNull(PhotoAlbum.fromVideoUrl("https://example.org/other?key=videos/$directory/video.mp4"))
+    }
+
     @Test fun unsupportedCountsAreRejectedBeforeAnyUpload() {
         assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 0, id) }
         assertThrows(IllegalArgumentException::class.java) { PhotoAlbum.storageDirectory(user, 36, id) }
