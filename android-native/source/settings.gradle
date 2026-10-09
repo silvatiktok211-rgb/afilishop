@@ -2,7 +2,6 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url "https://raw.githubusercontent.com/didit-protocol/sdk-android/main/repository" }
         gradlePluginPortal()
     }
 }
@@ -12,6 +11,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url "https://raw.githubusercontent.com/didit-protocol/sdk-android/main/repository" }
     }
 }
 
