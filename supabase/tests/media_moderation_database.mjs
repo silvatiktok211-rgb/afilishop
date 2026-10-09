@@ -43,7 +43,7 @@ await db.exec(await readFile(new URL('../migrations/20261008230000_media_moderat
 assert.equal((await sql('SELECT moderation_status FROM public.social_videos WHERE id=$1',[legacy]))[0].moderation_status,'approved');pass('legacy rows are explicitly unscanned compatibility, not deleted');
 await actor(owner);assert.equal((await sql('SELECT public.media_moderation_enabled() AS enabled'))[0].enabled,false);pass('migration does not activate rollout');
 await assert.rejects(()=>sql('SELECT public.begin_media_upload(0)'));pass('drafts cannot start before explicit activation');
-await root();await db.exec("UPDATE private.media_moderation_config SET enabled=true,project_url='https://project.example',r2_public_base_url='https://videos.example.com'");
+await root();await db.exec("UPDATE private.media_moderation_config SET enabled=true,project_url='https://project.example',r2_public_base_url='https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos'");
 await sql('UPDATE public.profiles SET can_post=false WHERE id=$1',[other]);await actor(other);
 await assert.rejects(()=>sql('SELECT public.begin_media_upload(0)'));pass('moderated RPC preserves existing VIP/admin publishing access');
 await root();await sql('UPDATE public.profiles SET can_post=true WHERE id=$1',[other]);
@@ -51,7 +51,10 @@ await actor(owner);
 await assert.rejects(()=>sql("INSERT INTO public.social_videos(user_id,video_url,moderation_status) VALUES($1,'unsafe','approved')",[owner]));pass('client cannot bypass queue with a direct approved insert');
 const begin=async(n=0)=>(await sql('SELECT public.begin_media_upload($1) AS r',[n]))[0].r;
 const submit=async(j,p={})=>(await sql('SELECT public.submit_media_upload($1,$2::jsonb) AS r',[j.id,JSON.stringify(p)]))[0].r;
-const j=await begin(3);assert.equal(j.photo_count,3);assert.match(j.directory,/photos-v1-3-/);pass('ordered photo bundle matches existing native carousel paths');
+const j=await begin(3);assert.equal(j.photo_count,3);assert.match(j.directory,/photos-v1-3-/);
+assert.equal(j.video_url,'https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos/'+j.directory+'/video.mp4');
+assert.equal(j.thumbnail_url,'https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos/'+j.directory+'/1.jpg');
+pass('ordered photo bundle uses the real existing R2 playback function');
 const authAsset=async(path,mime='image/jpeg',size=512)=>
  (await sql('SELECT public.media_asset_upload_authorized($1,$2,$3,$4) AS ok',[j.id,path,mime,size]))[0].ok;
 assert.equal(await authAsset(j.directory+'/1.jpg'),true);
