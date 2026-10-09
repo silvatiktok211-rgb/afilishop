@@ -1,0 +1,51 @@
+name: AfiliShop Feed Fix - Debug Review
+
+on:
+  push:
+    branches:
+      - feat/nsfw-r2-private-staging-2026-10-08
+    paths:
+      - "android-native/source/**"
+      - ".github/workflows/android-feed-fix-review.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v4
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests and debug APK - no production deployment
+        working-directory: android-native/source
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Attach test APK (only if verified)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: afilishop-feed-debug-${{ github.run_id }}
+          path: android-native/source/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach diagnostic reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: afilishop-feed-debug-reports-${{ github.run_id }}
+          path: |
+            android-native/source/app/build/reports/
+            android-native/source/app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 3
