@@ -51,7 +51,7 @@ fun CheckingAgeScreen(
     message: String?,
     isChecking: Boolean,
     onSubmitBirthDate: (String) -> Unit,
-    onVerifyWithPlay: () -> Unit,
+    onVerifyIdentity: () -> Unit,
     onContinueReadOnly: () -> Unit,
 ) {
     var birthDate by remember { mutableStateOf("") }
@@ -92,9 +92,9 @@ fun CheckingAgeScreen(
                 AgeCheckState.NEEDS_BIRTH_DATE ->
                     "Informe sua data de nascimento. Depois de confirmada, ela não poderá ser alterada pelo aplicativo."
                 AgeCheckState.NEEDS_PLAY_VERIFICATION ->
-                    "Sua data foi registrada. Agora confirme sua faixa etária pela sua conta do Google Play."
+                    "Sua data foi registrada. Agora conclua a verificação segura de identidade para liberar os recursos 18+."
                 AgeCheckState.VERIFICATION_REQUIRED ->
-                    "O Google Play precisa concluir a verificação da sua conta antes de liberar os recursos sociais."
+                    "Conclua a verificação de identidade para liberar os recursos sociais e demais recursos 18+."
                 AgeCheckState.RESTRICTED_UNDER_13 ->
                     "Esta conta está na faixa de idade abaixo de 13 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
                 AgeCheckState.RESTRICTED_13_17,
@@ -166,12 +166,12 @@ fun CheckingAgeScreen(
                 AgeCheckState.NEEDS_PLAY_VERIFICATION,
                 AgeCheckState.VERIFICATION_REQUIRED -> {
                     Button(
-                        onClick = onVerifyWithPlay,
+                        onClick = onVerifyIdentity,
                         enabled = !isChecking,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text(if (isChecking) "Verificando…" else "Confirmar com Google Play")
+                        Text(if (isChecking) "Verificando…" else "Verificar identidade")
                     }
                     Spacer(Modifier.height(8.dp))
                     TextButton(
