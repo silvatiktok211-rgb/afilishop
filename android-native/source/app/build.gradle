@@ -250,8 +250,10 @@ android {
 }
 
 dependencies {
-    // Didit runs the document/liveness flow natively. API keys and webhook secrets stay server-side.
-    implementation "me.didit:didit-sdk:4.9.1"
+    // Didit runs document + liveness/face auto-capture natively. The wallet/NFC bundle is
+    // intentionally excluded: AfiliShop does not use it, and avoiding it removes Reown/WalletConnect
+    // transitive dependencies that are not required for identity verification.
+    implementation "me.didit:didit-sdk-autodetection:4.9.1"
 
     // Age assurance is access-control only. These signals must never feed ranking/ads/analytics.
     implementation "com.google.android.play:age-signals:0.0.4"
