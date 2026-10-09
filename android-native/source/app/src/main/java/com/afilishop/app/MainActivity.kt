@@ -21,6 +21,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.afilishop.app.data.AfiliShopRepository
 import com.afilishop.app.security.StartupSecurityResult
 import com.afilishop.app.security.createStartupSecurityVerifier
@@ -31,6 +32,9 @@ import com.afilishop.app.ui.theme.AfiliShopTheme
 import com.afilishop.app.ui.theme.ThemeMode
 import com.afilishop.app.ui.theme.ThemePreferences
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.didit.sdk.DiditSdk
+import me.didit.sdk.DiditSdkState
 
 class MainActivity : ComponentActivity() {
     private val repository by lazy { AfiliShopRepository(this) }
