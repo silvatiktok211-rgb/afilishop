@@ -55,6 +55,16 @@ class MainActivity : ComponentActivity() {
         val appViewModel = ViewModelProvider(this, factory)[AfiliShopViewModel::class.java]
         val startupSecurityVerifier = createStartupSecurityVerifier(this)
 
+        // Didit prepares the native verification flow asynchronously. Launch its
+        // UI only after the SDK reports that the backend-created session is ready.
+        lifecycleScope.launch {
+            DiditSdk.state.collect { state ->
+                if (state is DiditSdkState.Ready) {
+                    DiditSdk.launchVerificationUI(this@MainActivity)
+                }
+            }
+        }
+
         // Start both expensive paths together. Public Home data can warm in the
         // background, but the UI remains covered until the release integrity
         // verdict is accepted. Auth/session restoration starts only after allow.
