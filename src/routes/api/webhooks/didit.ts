@@ -46,24 +46,13 @@ function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-function compareUnicodeCodePoints(a: string, b: string) {
-  const aa = Array.from(a);
-  const bb = Array.from(b);
-  const length = Math.min(aa.length, bb.length);
-  for (let index = 0; index < length; index += 1) {
-    const ac = aa[index].codePointAt(0)!;
-    const bc = bb[index].codePointAt(0)!;
-    if (ac !== bc) return ac - bc;
-  }
-  return aa.length - bb.length;
-}
-
 function canonicalize(value: Json): Json {
   if (Array.isArray(value)) return value.map(canonicalize);
 
   if (value !== null && typeof value === "object") {
     const sorted: Record<string, Json> = {};
-    for (const key of Object.keys(value).sort(compareUnicodeCodePoints)) {
+    // Match Didit's official Node.js canonicalization exactly.
+    for (const key of Object.keys(value).sort()) {
       sorted[key] = canonicalize(value[key]);
     }
     return sorted;
@@ -237,6 +226,14 @@ export const Route = createFileRoute("/api/webhooks/didit")({
           Number.parseInt(timestampHeader, 10) !== payload.timestamp
         ) {
           return response({ error: "timestamp_mismatch" }, 401);
+        }
+
+        // Business Console "Try Webhook" deliveries are cryptographically
+        // verified above but must never mutate a real AfiliShop account.
+        if (
+          request.headers.get("x-didit-test-webhook")?.toLowerCase() === "true"
+        ) {
+          return response({ ok: true, test: true }, 200);
         }
 
         if (!payload.event_id || !UUID_RE.test(payload.event_id)) {
