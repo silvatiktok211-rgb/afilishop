@@ -46,7 +46,9 @@ Variáveis privadas da Edge Function:
 - `MEDIA_R2_PUBLIC_BUCKET` — bucket R2 de produção já utilizado no AfiliShop
 - `MEDIA_R2_PUBLIC_BASE_URL` — prefixo EXATO do playback existente: `https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1/r2-video?key=videos` (sem barra final). Não configurar CDN direta. O worker grava no bucket R2 de produção sob a chave `videos/<userId>/posts/...` e o endpoint `r2-video` fornece a reprodução com GET assinado.
 - `MEDIA_MODERATION_WORKER_SECRET` — segredo interno aleatório (32+ caracteres)
-- `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` do **mesmo backend existente**, apenas no servidor
+- `LOVABLE_SUPABASE_URL` — endpoint do **banco original Lovable Cloud**, distinto do Supabase que hospeda a ponte R2.
+- `LOVABLE_SERVICE_ROLE_KEY` — credencial administrativa do **banco Lovable Cloud**, usada exclusivamente no servidor. Nunca compartilhar em chat, GitHub ou APK; não foi cadastrada nem verificada nesta etapa.
+- `SUPABASE_URL` da Edge Function é injetado automaticamente pelo Supabase da **ponte R2** e usado somente para chamar a própria função `media-moderation` (não para as consultas à Lovable).
 
 No banco, configurar `private.media_moderation_config.r2_public_base_url` exatamente com o valor de `MEDIA_R2_PUBLIC_BASE_URL`. O `project_url` continua sendo a URL do backend para cron/worker, **não** o URL de reprodução. Não gravar segredos R2 em tabelas públicas ou arquivos versionados.
 
@@ -54,7 +56,7 @@ No banco, configurar `private.media_moderation_config.r2_public_base_url` exatam
 
 1. Verificar no Cloudflare que staging não permite acesso público; testar leitura anônima negativa inclusive via domínio customizado e `r2.dev`.
 2. Testar R2 S3 credentials, CORS/PUT assinado no Android, cópia condicional, CDN, mime e limpeza sem apagar o bucket público.
-3. A ponte externa foi localizada no Supabase `yizrvkcocqvpjjtuqqms` (organização `aafillishop`), função `r2-upload-url` versão 8, que autentica JWT contra `mdfmqslxlpwjczleyfjn`. A função antiga segue ativa **sem alteração**. Antes da ativação, bloquear emissão de PUT direto ao bucket de produção para uploads não moderados e coordenar demais clientes/rotas do site; não interromper `r2-video` nem `r2-delete`.
+3. A ponte externa foi localizada no Supabase `yizrvkcocqvpjjtuqqms` (organização `aafillishop`), função `r2-upload-url` previamente inspecionada, que autentica JWT contra `mdfmqslxlpwjczleyfjn`. A função antiga segue ativa **sem alteração**. Antes da ativação, bloquear emissão de PUT direto ao bucket de produção para uploads não moderados e coordenar demais clientes/rotas do site; não interromper `r2-video` nem `r2-delete`.
 4. Aplicar e testar migration e Edge Function em ambiente controlado no backend compartilhado; executar testes com conteúdo seguro e conteúdo de teste rejeitado, falha de API, quota, vídeos grandes, carrossel e app fechado. Coordenar site e APKs antigos.
 5. Só depois, planejar publicação do Android e habilitar a flag por transação segura. Não iniciar Codemagic ou ativação a partir deste arquivo.
 
