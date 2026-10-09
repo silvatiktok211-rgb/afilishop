@@ -12,6 +12,7 @@ import coil3.video.VideoFrameDecoder
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
+import me.didit.sdk.DiditSdk
 
 class AfiliShopApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
@@ -24,6 +25,13 @@ class AfiliShopApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+
+        runCatching {
+            DiditSdk.initialize(this)
+        }.onFailure { error ->
+            Log.e(TAG, "Didit SDK initialization failed", error)
+        }
+
         if (BuildConfig.FIREBASE_PROJECT_ID.isBlank() ||
             BuildConfig.FIREBASE_APP_ID.isBlank() ||
             BuildConfig.FIREBASE_API_KEY.isBlank()
