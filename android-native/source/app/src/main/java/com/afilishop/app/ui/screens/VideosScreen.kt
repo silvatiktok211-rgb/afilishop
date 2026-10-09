@@ -210,6 +210,8 @@ fun VideosScreen(
     var nextFeedOffset by remember(creatorUserId, state.user?.id) { mutableIntStateOf(40) }
     var loadingMore by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var refreshingFeed by remember(creatorUserId, state.user?.id) { mutableStateOf(true) }
+    var feedLoadError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
+    var feedRetryToken by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
@@ -270,15 +272,31 @@ fun VideosScreen(
         if (state.user != null) viewModel.loadVideoInteractions()
     }
 
-    LaunchedEffect(creatorUserId, startVideoId, state.user?.id) {
+    LaunchedEffect(creatorUserId, startVideoId, state.user?.id, feedRetryToken) {
         refreshingFeed = true
+        feedLoadError = null
         if (videos.isEmpty()) loading = true
         val initialLimit = if (creatorUserId == null) 40 else 100
-        var refreshedVideos = feedRepository.loadVideos(
-            limit = initialLimit,
-            creatorUserId = creatorUserId,
-            offset = 0,
-        )
+        var refreshedVideos = try {
+            feedRepository.loadVideos(
+                limit = initialLimit,
+                creatorUserId = creatorUserId,
+                forceRefresh = feedRetryToken > 0,
+                offset = 0,
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A failed API request is not evidence that nobody has published.
+            feedLoadError = "Não foi possível carregar os vídeos. Verifique a conexão e tente novamente."
+            emptyList()
+        }
+        // The home screen also fetches videos. Reuse them when a separate
+        // feed request fails instead of leaving the whole feed black.
+        if (creatorUserId == null && refreshedVideos.isEmpty() &&
+            feedLoadError != null && state.videos.isNotEmpty()) {
+            refreshedVideos = state.videos
+        }
         if (creatorUserId == null) {
             // Sponsored cards occupy visual slots but do not consume an organic
             // candidate offset. This recovers organic rows displaced on page one.
@@ -287,8 +305,13 @@ fun VideosScreen(
             loadingMore = false
         }
         if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
-            val target = feedRepository.loadVideoById(startVideoId, creatorUserId)
-                ?: videos.firstOrNull { it.id == startVideoId }
+            val target = try {
+                feedRepository.loadVideoById(startVideoId, creatorUserId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: videos.firstOrNull { it.id == startVideoId }
             if (target != null) refreshedVideos = listOf(target) + refreshedVideos
             else requestedVideoUnavailable = true
         }
@@ -301,6 +324,17 @@ fun VideosScreen(
         }
         loading = false
         refreshingFeed = false
+    }
+    // Late-arriving shared Home results must be visible even if the first
+    // feed request completed with an empty result or a network failure.
+    LaunchedEffect(state.videos, creatorUserId, startVideoId) {
+        if (creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
+            videos = withContext(Dispatchers.Default) {
+                recommendationEngine.rank(state.videos, selectedVideoId = startVideoId)
+            }
+            feedLoadError = null
+            loading = false
+        }
     }
     DisposableEffect(feedRepository) { onDispose { feedRepository.close() } }
     DisposableEffect(promotionRepository) { onDispose { promotionRepository.close() } }
@@ -321,9 +355,17 @@ fun VideosScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (requestedVideoUnavailable) "Não foi possível abrir este vídeo. Tente novamente."
-                    else "Nenhum vídeo publicado ainda.",
+                    else feedLoadError ?: "Nenhum vídeo publicado ainda.",
                     color = Color.White,
                 )
+                if (creatorUserId == null && !requestedVideoUnavailable) {
+                    TextButton(
+                        onClick = { feedRetryToken++ },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(if (feedLoadError == null) "Atualizar vídeos" else "Tentar novamente")
+                    }
+                }
                 onBack?.let { back ->
                     TextButton(onClick = back, modifier = Modifier.padding(top = 8.dp)) { Text("Voltar") }
                 }
