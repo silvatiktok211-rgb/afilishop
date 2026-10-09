@@ -14,6 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_age_assurance: {
+        Row: {
+          age_band: string
+          age_lower: number | null
+          age_upper: number | null
+          declared_birth_date: string | null
+          install_id_hash: string | null
+          last_checked_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          verification_provider: string | null
+          verified_at: string | null
+        }
+        Insert: {
+          age_band?: string
+          age_lower?: number | null
+          age_upper?: number | null
+          declared_birth_date?: string | null
+          install_id_hash?: string | null
+          last_checked_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          verification_provider?: string | null
+          verified_at?: string | null
+        }
+        Update: {
+          age_band?: string
+          age_lower?: number | null
+          age_upper?: number | null
+          declared_birth_date?: string | null
+          install_id_hash?: string | null
+          last_checked_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          verification_provider?: string | null
+          verified_at?: string | null
+        }
+        Relationships: []
+      }
       ai_agent_runs: {
         Row: {
           agent: string
@@ -3022,27 +3064,42 @@ export type Database = {
           created_at: string
           duration_seconds: number | null
           id: string
+          impression_id: string | null
           progress_pct: number
+          qualified_at: string | null
+          source: string
           user_id: string | null
           video_id: string
+          viewer_key: string | null
+          watch_time_ms: number | null
         }
         Insert: {
           completed?: boolean
           created_at?: string
           duration_seconds?: number | null
           id?: string
+          impression_id?: string | null
           progress_pct?: number
+          qualified_at?: string | null
+          source?: string
           user_id?: string | null
           video_id: string
+          viewer_key?: string | null
+          watch_time_ms?: number | null
         }
         Update: {
           completed?: boolean
           created_at?: string
           duration_seconds?: number | null
           id?: string
+          impression_id?: string | null
           progress_pct?: number
+          qualified_at?: string | null
+          source?: string
           user_id?: string | null
           video_id?: string
+          viewer_key?: string | null
+          watch_time_ms?: number | null
         }
         Relationships: [
           {
@@ -3463,7 +3520,31 @@ export type Database = {
           kind: string
         }[]
       }
+      age_band_from_birth_date: {
+        Args: { _birth_date: string }
+        Returns: string
+      }
       app_activity: { Args: never; Returns: boolean }
+      apply_play_age_assurance: {
+        Args: {
+          _age_lower?: number
+          _age_range_source?: string
+          _age_upper?: number
+          _install_id_hash?: string
+          _play_status: string
+          _user_id: string
+        }
+        Returns: string
+      }
+      begin_qualified_video_view: {
+        Args: {
+          _impression_id: string
+          _source?: string
+          _video_id: string
+          _viewer_token?: string
+        }
+        Returns: Json
+      }
       block_user: { Args: { target_user_id: string }; Returns: undefined }
       boost_product: {
         Args: { _kind?: string; _product_id: string }
@@ -3473,6 +3554,14 @@ export type Database = {
       claim_profile_cover_audio: {
         Args: { _profile_id: string }
         Returns: boolean
+      }
+      confirm_qualified_video_view: {
+        Args: {
+          _view_token: string
+          _viewer_token?: string
+          _watch_time_ms: number
+        }
+        Returns: Json
       }
       consume_feature: {
         Args: { _feature_key: string; _ref_id?: string }
@@ -3600,6 +3689,10 @@ export type Database = {
         Args: { _link: string; _viewer: string }
         Returns: boolean
       }
+      play_age_band: {
+        Args: { _age_lower: number; _age_upper: number }
+        Returns: string
+      }
       profile_cover_audio_allowed: {
         Args: { _user_id: string }
         Returns: boolean
@@ -3637,6 +3730,10 @@ export type Database = {
       }
       refresh_smart_notifications: { Args: never; Returns: boolean }
       reserve_ml_product_slot: { Args: { _user_id: string }; Returns: number }
+      set_declared_birth_date: {
+        Args: { _birth_date: string }
+        Returns: string
+      }
       set_social_follow: {
         Args: { _following: boolean; _target_user_id: string }
         Returns: boolean
@@ -3659,6 +3756,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      social_features_allowed: { Args: { _user_id: string }; Returns: boolean }
       social_likes_get: {
         Args: { _ids: string[]; _kind: string }
         Returns: {
