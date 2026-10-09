@@ -241,10 +241,18 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose true; buildConfig true }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 dependencies {
+    // Didit runs the document/liveness flow natively. API keys and webhook secrets stay server-side.
+    implementation "me.didit:didit-sdk:4.9.1"
+
     // Age assurance is access-control only. These signals must never feed ranking/ads/analytics.
     implementation "com.google.android.play:age-signals:0.0.4"
     implementation "com.google.android.play:integrity:1.6.0"
