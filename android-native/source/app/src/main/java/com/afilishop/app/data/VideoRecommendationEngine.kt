@@ -55,12 +55,21 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
             productId = video.productId,
         )
     }
-    fun rank(videos: List<SocialVideo>, preceding: List<SocialVideo> = emptyList(), selectedVideoId: String? = null): List<SocialVideo> {
+    fun rank(
+        videos: List<SocialVideo>,
+        preceding: List<SocialVideo> = emptyList(),
+        selectedVideoId: String? = null,
+        allowExhaustedCatalog: Boolean = false,
+    ): List<SocialVideo> {
         val selected = videos.firstOrNull { it.id == selectedVideoId }
         val candidates = videos.filterNot { it.id == selected?.id }
         val byId = candidates.associateBy { it.id }
         val prefix = preceding + listOfNotNull(selected)
-        val ranked = core.plan(candidates.map(::candidate), preceding = prefix.map(::candidate)).mapNotNull { byId[it.video.id] }
+        val ranked = core.plan(
+            candidates.map(::candidate),
+            preceding = prefix.map(::candidate),
+            allowExhaustedCatalog = allowExhaustedCatalog,
+        ).mapNotNull { byId[it.video.id] }
         // An explicit link/profile selection is a user-directed replay, not an
         // automatic recommendation; preserve the existing navigation target.
         return listOfNotNull(selected) + ranked
@@ -95,3 +104,4 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
         private val cores = mutableMapOf<String, LocalFeedRanker>()
     }
 }
+

@@ -252,12 +252,30 @@ class LocalFeedRanker(
     }
 
     @Synchronized
-    fun plan(catalog: List<FeedCandidate>, limit: Int = 200, preceding: List<FeedCandidate> = emptyList()): List<FeedDecision> {
+    fun plan(
+        catalog: List<FeedCandidate>,
+        limit: Int = 200,
+        preceding: List<FeedCandidate> = emptyList(),
+        allowExhaustedCatalog: Boolean = false,
+    ): List<FeedDecision> {
         expireSession()
         val now = clock()
         val mode = mode()
         val blocked = memory.recentIds.toSet()
-        val pool = catalog.distinctBy { it.id }.filter { it.id !in blocked }.take(200).toMutableList()
+        val uniqueCatalog = catalog.distinctBy { it.id }
+        val unseen = uniqueCatalog.filter { it.id !in blocked }
+        // A new feed entry must distinguish an empty catalog from an exhausted
+        // recommendation pool. Pagination and future-page reranking stay strict.
+        val entryFallbackAllowed = allowExhaustedCatalog && preceding.isEmpty()
+        val replayingExhaustedCatalog = entryFallbackAllowed && unseen.isEmpty()
+        val pool = if (replayingExhaustedCatalog) {
+            // Prefer an alternative to the most recently watched video when
+            // possible, without clearing the persisted preference/cooldown data.
+            uniqueCatalog.filterNot { it.id == memory.recentIds.lastOrNull() }
+                .ifEmpty { uniqueCatalog }.take(200).toMutableList()
+        } else {
+            unseen.take(200).toMutableList()
+        }
         val result = mutableListOf<FeedDecision>()
         val chosen = (sessionShown + preceding).takeLast(2).toMutableList()
         val totalViews = catalog.sumOf { it.views.coerceAtLeast(0).toLong() } + memory.quality.values.sumOf { it.views.toLong() }
@@ -287,7 +305,12 @@ class LocalFeedRanker(
             val previous = chosen.lastOrNull()
             val lastTwoCategory = chosen.takeLast(2).takeIf { it.size == 2 && it[0].category == it[1].category }?.first()?.category
             var eligible = pool.filter { (!rejection || it.category !in rejectionCategories) && it.category != lastTwoCategory }
-            if (eligible.isEmpty()) break // Never manufacture repeats to fill an exhausted catalog.
+            if (eligible.isEmpty()) {
+                // Diversity/recovery are recommendation preferences, not access
+                // restrictions. They cannot hide every available video on entry.
+                if (entryFallbackAllowed && result.isEmpty()) eligible = pool
+                else break
+            }
             if (mode == FeedMode.COMPARAR && result.isEmpty() && focus != null) {
                 val same = eligible.filter { it.category == focus }
                 if (same.isNotEmpty()) eligible = same
@@ -336,7 +359,12 @@ class LocalFeedRanker(
             val top = queue.sortedWith(compareByDescending<FeedScore> { it.parts.total }.thenBy { it.video.id }).first()
             val ties = near.filter { abs(it.parts.relevance - top.parts.relevance) < 0.000001 && it.parts.pricePenalty == top.parts.pricePenalty }
             val winner = ties.maxWithOrNull(compareBy<FeedScore> { it.video.commission }.thenBy { it.parts.total }.thenByDescending { it.video.id }) ?: top
-            val decision = FeedDecision(winner.video, mode, lane, winner.parts, reason(winner, mode, band, focus), winner.parts.winningTerm)
+            val explanation = if (replayingExhaustedCatalog) {
+                "Um vídeo já visto, disponível para assistir novamente"
+            } else {
+                reason(winner, mode, band, focus)
+            }
+            val decision = FeedDecision(winner.video, mode, lane, winner.parts, explanation, winner.parts.winningTerm)
             result += decision; chosen += winner.video; pool.removeAll { it.id == winner.video.id }
         }
         result.forEach { delivery[it.video.id] = it }
@@ -456,3 +484,4 @@ data class FeedScoreParts(
 data class FeedScore(val video: FeedCandidate, val parts: FeedScoreParts)
 data class FeedDecision(val video: FeedCandidate, val mode: FeedMode, val lane: FeedLane,
                         val parts: FeedScoreParts, val reason: String, val winningTerm: String)
+

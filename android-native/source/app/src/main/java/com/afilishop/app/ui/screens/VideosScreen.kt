@@ -198,7 +198,11 @@ fun VideosScreen(
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
-            creatorUserId == null -> recommendationEngine.rank(state.videos, selectedVideoId = startVideoId)
+            creatorUserId == null -> recommendationEngine.rank(
+                state.videos,
+                selectedVideoId = startVideoId,
+                allowExhaustedCatalog = true,
+            )
             state.publicProfileId == creatorUserId && state.profileVideos.isNotEmpty() -> state.profileVideos
             else -> state.videos.filter { it.userId == creatorUserId }
         }
@@ -318,7 +322,13 @@ fun VideosScreen(
         }
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
             videos = if (creatorUserId == null) {
-                withContext(Dispatchers.Default) { recommendationEngine.rank(refreshedVideos, selectedVideoId = startVideoId) }
+                withContext(Dispatchers.Default) {
+                    recommendationEngine.rank(
+                        refreshedVideos,
+                        selectedVideoId = startVideoId,
+                        allowExhaustedCatalog = true,
+                    )
+                }
             } else {
                 refreshedVideos
             }
@@ -331,7 +341,11 @@ fun VideosScreen(
     LaunchedEffect(state.videos, creatorUserId, startVideoId) {
         if (creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
             videos = withContext(Dispatchers.Default) {
-                recommendationEngine.rank(state.videos, selectedVideoId = startVideoId)
+                recommendationEngine.rank(
+                    state.videos,
+                    selectedVideoId = startVideoId,
+                    allowExhaustedCatalog = true,
+                )
             }
             feedLoadError = null
             loading = false
@@ -1991,5 +2005,6 @@ private fun relativeTime(raw: String?): String {
         else -> "Agora"
     }
 }
+
 
 
