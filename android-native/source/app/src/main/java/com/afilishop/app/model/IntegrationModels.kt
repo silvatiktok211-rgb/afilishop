@@ -297,6 +297,7 @@ data class SocialVideoInsert(
     @SerialName("video_url") val videoUrl: String,
     val description: String? = null,
     @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("made_for_kids") val madeForKids: Boolean? = null,
     @SerialName("product_id") val productId: String? = null,
     @SerialName("product_external_url") val productExternalUrl: String? = null,
     @SerialName("product_title") val productTitle: String? = null,
