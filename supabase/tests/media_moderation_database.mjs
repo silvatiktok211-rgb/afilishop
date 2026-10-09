@@ -14,7 +14,7 @@ CREATE TYPE public.app_role AS ENUM('admin','user');
 CREATE FUNCTION public.has_role(uuid,public.app_role) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT false$$;
 CREATE FUNCTION public.is_vip_user(uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$SELECT can_post FROM public.profiles WHERE id=$1$$;
 CREATE FUNCTION public.social_features_allowed(uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS $$SELECT EXISTS(SELECT 1 FROM public.profiles WHERE id=$1 AND NOT is_banned)$$;
-CREATE TABLE public.social_videos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,video_url text,thumbnail_url text,description text,category_id uuid,product_id uuid,
+CREATE TABLE public.social_videos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,video_url text,thumbnail_url text,description text,product_id uuid,
  product_external_url text,product_title text,product_price numeric,product_image text,is_active boolean DEFAULT true,views_count bigint DEFAULT 0);
 ALTER TABLE public.social_videos ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA public,auth,storage TO anon,authenticated,service_role;
@@ -40,6 +40,9 @@ const owner=randomUUID(),other=randomUUID(),legacy=randomUUID();
 await sql('INSERT INTO public.profiles(id) VALUES($1),($2)',[owner,other]);
 await sql('INSERT INTO public.social_videos(id,user_id,video_url) VALUES($1,$2,$3)',[legacy,owner,'legacy']);
 await db.exec(await readFile(new URL('../migrations/20261008230000_media_moderation.sql',import.meta.url),'utf8'));
+// Reproduce the real Lovable social_videos CSV (2026-10-08): category_id is absent.
+assert.equal((await sql("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='social_videos' AND column_name='category_id'"))[0].n,1);
+pass('migration backfills optional category_id schema field without changing legacy rows');
 assert.equal((await sql('SELECT moderation_status FROM public.social_videos WHERE id=$1',[legacy]))[0].moderation_status,'approved');pass('legacy rows are explicitly unscanned compatibility, not deleted');
 await actor(owner);assert.equal((await sql('SELECT public.media_moderation_enabled() AS enabled'))[0].enabled,false);pass('migration does not activate rollout');
 await assert.rejects(()=>sql('SELECT public.begin_media_upload(0)'));pass('drafts cannot start before explicit activation');
