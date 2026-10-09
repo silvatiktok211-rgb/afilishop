@@ -209,7 +209,7 @@ async function upsertAgeStatus(userId: string, status: "verified_18_plus" | "res
 
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method !== "POST") return json({error: "method_not_allowed"}, 405);
-  if (!bridgeUrl || !bridgeServiceKey || diditSecret.length < 16) {
+  if (!bridgeUrl || !bridgeServiceKey || !diditSecret || lovableUrl !== "https://mdfmqslxlpwjczleyfjn.supabase.co") {
     return json({error: "webhook_not_configured"}, 503);
   }
 
