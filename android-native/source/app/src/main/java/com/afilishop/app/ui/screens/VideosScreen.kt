@@ -1658,20 +1658,30 @@ private fun VideoCommentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = Color(0xFF1E1E1E),
+        contentColor = Color.White,
+        dragHandle = { Surface(color = Color(0xFF494949), shape = RoundedCornerShape(50)) { Spacer(Modifier.size(width = 34.dp, height = 4.dp)) } },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 340.dp, max = 680.dp)
+                .fillMaxHeight(0.88f)
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            Text(
-                "Comentários • ${state.videoComments.size}",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            )
+            Box(Modifier.fillMaxWidth().height(54.dp)) {
+                Text(
+                    "${state.videoComments.size} comentários",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
+                ) { Icon(Icons.Default.Close, "Fechar comentários", tint = Color.White) }
+            }
 
             when {
                 state.isCommentsLoading -> Box(
@@ -1686,15 +1696,15 @@ private fun VideoCommentsSheet(
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.videoComments, key = VideoComment::id) { item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
-                                    start = if (item.parentId == null) 0.dp else 28.dp,
+                                    start = if (item.parentId == null) 0.dp else 34.dp,
                                     top = 7.dp,
                                     bottom = 7.dp,
                                 ),
@@ -1704,14 +1714,15 @@ private fun VideoCommentsSheet(
                                 userId = item.userId,
                                 avatarUrl = item.profile?.avatarUrl,
                                 displayName = item.profile?.displayName,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(40.dp),
                             )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         item.profile?.displayName ?: "Usuário AfiliShop",
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFA8A8A8),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1724,18 +1735,14 @@ private fun VideoCommentsSheet(
                                         )
                                     }
                                 }
-                                Text(item.content, style = MaterialTheme.typography.bodyMedium)
+                                Text(item.content, style = MaterialTheme.typography.bodyMedium, color = Color.White)
                                 if (item.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = { if (state.user == null) onLogin() else viewModel.toggleVideoCommentLike(item.id) },
-                                    enabled = item.id !in state.pendingCommentIds) {
-                                    Icon(if (item.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Curtir comentário", Modifier.size(16.dp))
-                                    Text(" ${item.likesCount}")
-                                }
+
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         relativeTime(item.createdAt),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFF898989),
                                     )
                                     if (state.user != null) {
                                         TextButton(
@@ -1755,9 +1762,28 @@ private fun VideoCommentsSheet(
                                     }
                                 }
                             }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton(
+                                    onClick = { if (state.user == null) onLogin() else viewModel.toggleVideoCommentLike(item.id) },
+                                    enabled = item.id !in state.pendingCommentIds,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        if (item.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                        "Curtir comentário",
+                                        tint = if (item.liked) Color(0xFFFF315C) else Color(0xFFAAAAAA),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                if (item.likesCount > 0) Text(
+                                    "${item.likesCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA8A8A8),
+                                )
+                            }
                             if (state.user != null) {
                                 Box {
-                                    IconButton(onClick = { menuComment = item }, modifier = Modifier.size(36.dp)) {
+                                    IconButton(onClick = { menuComment = item }, modifier = Modifier.size(32.dp)) {
                                         Icon(Icons.Default.MoreVert, "Ações do comentário")
                                     }
                                     androidx.compose.material3.DropdownMenu(
@@ -1851,8 +1877,10 @@ private fun VideoCommentsSheet(
                             value = comment,
                             onValueChange = { comment = it.take(500) },
                             modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                            shape = RoundedCornerShape(28.dp),
+                            singleLine = false,
                             placeholder = {
-                                Text(if (replyingTo == null) "Adicionar comentário" else "Escreva sua resposta")
+                                Text(if (replyingTo == null) "Adicionar comentário..." else "Escreva sua resposta")
                             },
                             maxLines = 3,
                         )
