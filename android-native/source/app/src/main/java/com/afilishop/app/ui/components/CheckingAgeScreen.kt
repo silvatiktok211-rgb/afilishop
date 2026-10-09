@@ -171,7 +171,7 @@ fun CheckingAgeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text(if (isChecking) "Verificando…" else "Verificar identidade")
+                        Text(if (isChecking) "Abrindo verificação…" else "Verificar documento e idade")
                     }
                     Spacer(Modifier.height(8.dp))
                     TextButton(
