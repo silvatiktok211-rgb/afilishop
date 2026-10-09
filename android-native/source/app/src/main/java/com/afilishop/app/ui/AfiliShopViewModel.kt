@@ -2746,11 +2746,15 @@ class AfiliShopViewModel(
         }
     }
 
-    fun publishVideo(description: String, product: Product? = null, categoryId: String? = null) {
+    fun publishVideo(description: String, product: Product? = null, categoryId: String? = null, madeForKids: Boolean? = null) {
         if (!ensureSocialFeatures("publicar conteúdo")) return
         val userId = _uiState.value.user?.id ?: return
         if (categoryId.isNullOrBlank()) {
             _uiState.update { it.copy(publishMessage = "Escolha uma categoria para publicar.") }
+            return
+        }
+        if (madeForKids == null) {
+            _uiState.update { it.copy(publishMessage = "Informe se o conteúdo foi feito para crianças.") }
             return
         }
         val videoUrl = _uiState.value.uploadedVideoUrl ?: return
@@ -2762,6 +2766,7 @@ class AfiliShopViewModel(
                 videoUrl = videoUrl,
                 description = description.ifBlank { null },
                 categoryId = categoryId?.takeIf { it.isNotBlank() },
+                madeForKids = madeForKids,
                 productId = product?.id,
                 productExternalUrl = product?.affiliateUrl,
                 productTitle = product?.title,
