@@ -161,6 +161,7 @@ fun UploadScreen(
     var selectedMimeType by rememberSaveable { mutableStateOf("video/mp4") }
     var description by rememberSaveable { mutableStateOf("") }
     var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var madeForKids by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var acceptedGuidelines by remember { mutableStateOf(false) }
     var selectedSound by remember(initialSound?.id) { mutableStateOf(initialSound) }
     var selectedProduct by remember { mutableStateOf<Product?>(null) }
@@ -275,6 +276,7 @@ fun UploadScreen(
         showSounds = false
         description = ""
         selectedCategoryId = null
+        madeForKids = null
         acceptedGuidelines = false
         localMessage = null
         stage = PublishStage.CAPTURE
@@ -586,7 +588,7 @@ fun UploadScreen(
         if (waitingForVideoUpload && !state.uploadedVideoUrl.isNullOrBlank()) {
             waitingForVideoUpload = false
             publishingPost = true
-            viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId)
+            viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
         }
     }
 
@@ -863,6 +865,8 @@ fun UploadScreen(
                 categories = publishCategories,
                 selectedCategoryId = selectedCategoryId,
                 onCategory = { selectedCategoryId = it },
+                madeForKids = madeForKids,
+                onMadeForKids = { madeForKids = it },
                 products = linkableProducts,
                 selectedProduct = selectedProduct,
                 onProduct = { selectedProduct = it },
@@ -894,10 +898,14 @@ fun UploadScreen(
                         localMessage = "Escolha uma categoria para publicar."
                         return@DetailsStage
                     }
+                    if (madeForKids == null) {
+                        localMessage = "Informe se o conteúdo foi feito para crianças."
+                        return@DetailsStage
+                    }
                     if (!state.uploadedVideoUrl.isNullOrBlank()) {
                         localMessage = null
                         publishingPost = true
-                        viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId)
+                        viewModel.publishVideo(description.trim(), selectedProduct, selectedCategoryId, madeForKids)
                         return@DetailsStage
                     }
                     processingMedia = true
@@ -1526,6 +1534,8 @@ private fun DetailsStage(
     categories: List<Category>,
     selectedCategoryId: String?,
     onCategory: (String) -> Unit,
+    madeForKids: Boolean?,
+    onMadeForKids: (Boolean) -> Unit,
     products: List<Product>,
     selectedProduct: Product?,
     onProduct: (Product?) -> Unit,
@@ -1711,6 +1721,15 @@ private fun DetailsStage(
                 }
             }
 
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Este vídeo foi feito para crianças? *", color = Color.White, fontWeight = FontWeight.Bold)
+                listOf(true to "Sim, foi feito para crianças", false to "Não, não foi feito para crianças").forEach { (value, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { onMadeForKids(value) }) {
+                        androidx.compose.material3.RadioButton(selected = madeForKids == value, onClick = { onMadeForKids(value) }, enabled = !busy)
+                        Text(label, color = Color.White)
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = acceptedGuidelines,
@@ -1761,7 +1780,7 @@ private fun DetailsStage(
             Button(
                 onClick = onPublish,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                enabled = acceptedGuidelines && !busy && !selectedCategoryId.isNullOrBlank(),
+                enabled = acceptedGuidelines && !busy && !selectedCategoryId.isNullOrBlank() && madeForKids != null,
                 shape = RoundedCornerShape(18.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
             ) {
