@@ -493,18 +493,22 @@ fun ProfileScreen(
                                                 )
                                             },
                                             enabled = !state.isUploading,
-                                            modifier = Modifier
-                                                .size(if (compactPhone) 32.dp else 36.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White)
-                                                .border(2.dp, Color.Black, CircleShape),
+                                            modifier = Modifier.size(48.dp),
                                         ) {
-                                            Icon(
-                                                Icons.Default.PhotoCamera,
-                                                "Trocar foto",
-                                                tint = Color.Black,
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                            Box(
+                                                modifier = Modifier.size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xE61B1B1B))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.PhotoCamera,
+                                                    "Trocar foto",
+                                                    tint = Color.White.copy(alpha = if (state.isUploading) 0.35f else 0.85f),
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1489,4 +1493,5 @@ internal fun ProfileCoverNotice(
         }
     }
 }
+
 

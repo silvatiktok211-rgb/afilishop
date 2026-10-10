@@ -79,23 +79,6 @@ private data class ConversationUserStateRow(
     @SerialName("hidden_at") val hiddenAt: String? = null,
 )
 
-@Serializable
-private data class CommunityConversationRow(
-    val id: String,
-    @SerialName("user_a") val userA: String,
-    @SerialName("user_b") val userB: String,
-    val status: String = "accepted",
-    @SerialName("requested_by") val requestedBy: String? = null,
-    @SerialName("last_message_at") val lastMessageAt: String? = null,
-    @SerialName("last_message_preview") val lastMessagePreview: String? = null,
-    @SerialName("last_message_sender") val lastMessageSender: String? = null,
-    @SerialName("pinned_by_a") val pinnedByA: Boolean = false,
-    @SerialName("pinned_by_b") val pinnedByB: Boolean = false,
-    @SerialName("unread_a") val unreadA: Int = 0,
-    @SerialName("unread_b") val unreadB: Int = 0,
-    @SerialName("moderation_locked") val moderationLocked: Boolean = false,
-)
-
 data class CommunityConversation(
     val id: String,
     val userA: String,
@@ -134,6 +117,7 @@ data class CommunityMessage(
 
 @Serializable
 private data class CommunityMessageInsert(
+    val id: String,
     @SerialName("conversation_id") val conversationId: String,
     @SerialName("sender_id") val senderId: String,
     val content: String = "",
@@ -525,7 +509,7 @@ class CommunityRepository(context: Context) {
     suspend fun loadConversations(): List<CommunityConversation> {
         val session = sessionStore.read() ?: return emptyList()
         val userId = session.user?.id ?: return emptyList()
-        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b,moderation_locked"
+        val select = "*" // Optional fields such as moderation_locked may not be deployed yet.
 
         var loadedDirectly = false
         val rows = if (configured) {
@@ -570,12 +554,14 @@ class CommunityRepository(context: Context) {
         }
     }
 
-    suspend fun loadConversation(conversationId: String): CommunityConversation? {
+    suspend fun loadConversation(conversationId: String, reportFailure: Boolean = false): CommunityConversation? {
         if (conversationId.isBlank()) return null
         val session = sessionStore.read() ?: return null
         val userId = session.user?.id ?: return null
-        val select = "id,user_a,user_b,status,requested_by,last_message_at,last_message_preview,last_message_sender,pinned_by_a,pinned_by_b,unread_a,unread_b,moderation_locked"
+        val select = "*" // Optional fields such as moderation_locked may not be deployed yet.
 
+        var loadFailure: Throwable? = null
+        var loadedDirectly = false
         val row = if (configured) {
             runCatching {
                 val response = authorizedRequest { token ->
@@ -587,11 +573,14 @@ class CommunityRepository(context: Context) {
                     }
                 }
                 if (response.status.value in 200..299) {
-                    response.body<List<CommunityConversationRow>>().firstOrNull()
+                    response.body<List<CommunityConversationRow>>().also { loadedDirectly = true }.firstOrNull()
                 } else {
-                    null
+                    throw BackendFailure.http(response.status.value, "conversa", response.bodyAsText())
                 }
-            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                loadFailure = it
+            }.getOrNull()
         } else {
             null
         }
@@ -607,6 +596,15 @@ class CommunityRepository(context: Context) {
             return mapConversations(listOf(row), profiles, userId).firstOrNull()
         }
 
+        if (loadedDirectly) {
+            // An empty authenticated SELECT means unavailable, not an accepted
+            // conversation from stale cache. Keep server access authoritative.
+            removeConversation(userId, conversationId)
+            if (reportFailure) throw BackendFailure(BackendFailureKind.PERMISSION, null, null,
+                "Esta conversa não está disponível para sua conta.")
+            return null
+        }
+        if (reportFailure) loadFailure?.let { throw it }
         val bridge = loadCommunityBridge(conversationId)
         val bridgeRow = bridge?.conversation ?: return cachedConversation(userId, conversationId)
         if (bridgeRow.userA != userId && bridgeRow.userB != userId) return null
@@ -791,7 +789,7 @@ class CommunityRepository(context: Context) {
                         commonHeaders(token.orEmpty())
                         url.parameters.append(
                             "select",
-                            "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,deleted_at,likes_count",
+                            "*",
                         )
                         url.parameters.append("conversation_id", "eq.$conversationId")
                         url.parameters.append("deleted_at", "is.null")
@@ -813,10 +811,18 @@ class CommunityRepository(context: Context) {
         }
         if (direct != null) {
             if (sessionStore.read()?.user?.id != userId) return emptyList()
-            val likes = interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("social_likes_get",
-                kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
-                    "_ids" to kotlinx.serialization.json.JsonArray(direct.map { kotlinx.serialization.json.JsonPrimitive(it.id) })))).associateBy { it.id }
-            val enriched = direct.map { it.copy(liked = likes[it.id]?.liked ?: false, likesCount = likes[it.id]?.likesCount ?: 0) }
+            val likes = optionalChatMetadata(emptyList<com.afilishop.app.model.SocialLikeState>()) {
+                if (direct.isEmpty()) emptyList() else interactionRpc<List<com.afilishop.app.model.SocialLikeState>>(
+                    "social_likes_get",
+                    kotlinx.serialization.json.JsonObject(mapOf(
+                        "_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
+                        "_ids" to kotlinx.serialization.json.JsonArray(direct.map { kotlinx.serialization.json.JsonPrimitive(it.id) }),
+                    )),
+                )
+            }.associateBy { it.id }
+            val enriched = direct.map {
+                it.copy(liked = likes[it.id]?.liked ?: false, likesCount = likes[it.id]?.likesCount ?: it.likesCount)
+            }
             putMessages(userId, conversationId, enriched)
             return enriched
         }
@@ -831,37 +837,86 @@ class CommunityRepository(context: Context) {
         return cachedMessages(userId, conversationId)
     }
 
-    private suspend fun submitModeratedMessage(
-        conversationId: String, content: String,
-        attachmentType: String? = null, attachmentUrl: String? = null,
+    private suspend fun submittedMessage(
+        conversationId: String, requestId: String, senderId: String, content: String,
+        attachmentType: String?, attachmentUrl: String?,
     ): CommunityMessage {
-        require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
-        val receipt = interactionRpc<SocialModerationReceipt>(
-            "submit_social_text", socialTextSubmission("message", conversationId, content,
-                attachmentType = attachmentType, attachmentUrl = attachmentUrl),
-        ).requireAccepted()
-        val id = requireNotNull(receipt.id) { "A mensagem não retornou do servidor." }
         val response = authorizedRequest { token ->
             client.get("$supabaseUrl/rest/v1/messages") {
                 commonHeaders(requireNotNull(token))
                 url.parameters.append("select", "*")
-                url.parameters.append("id", "eq.$id")
+                url.parameters.append("id", "eq.$requestId")
                 url.parameters.append("conversation_id", "eq.$conversationId")
+                url.parameters.append("sender_id", "eq.$senderId")
                 url.parameters.append("limit", "1")
             }
         }
         if (response.status.value !in 200..299) {
             throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
         }
-        return response.body<List<CommunityMessage>>().firstOrNull()
+        val message = response.body<List<CommunityMessage>>().firstOrNull()
             ?: error("A mensagem não está disponível nesta conversa.")
+        check(sessionStore.read()?.user?.id == senderId) { "Sua conta mudou. Abra a conversa novamente." }
+        // A retry UUID must never retrieve a different message or deleted text.
+        check(message.id == requestId && message.conversationId == conversationId &&
+            message.senderId == senderId && message.content.orEmpty() == content.trim() &&
+            message.attachmentType == attachmentType && message.attachmentUrl == attachmentUrl &&
+            message.deletedAt == null) { "Não foi possível confirmar o envio desta mensagem." }
+        return message
     }
 
-    suspend fun sendMessage(conversationId: String, content: String): Result<CommunityMessage> = runCatching {
+    private suspend fun submitModeratedMessage(
+        conversationId: String, content: String,
+        attachmentType: String? = null, attachmentUrl: String? = null,
+        requestId: String = UUID.randomUUID().toString(),
+    ): CommunityMessage {
+        require(configured && conversationId.isNotBlank()) { "Conversa inválida." }
+        val senderId = currentUserId() ?: error("Faça login para enviar mensagens.")
+        try {
+            chatRpcOrLegacy(
+                submit = {
+                    interactionRpc<SocialModerationReceipt>(
+                        "submit_social_text", socialTextSubmission("message", conversationId, content,
+                            attachmentType = attachmentType, attachmentUrl = attachmentUrl, requestId = requestId),
+                    ).requireAccepted()
+                },
+                legacy = {
+                    val response = authorizedRequest { token ->
+                        client.post("$supabaseUrl/rest/v1/messages") {
+                            commonHeaders(requireNotNull(token))
+                            header("Content-Type", "application/json")
+                            header("Prefer", "return=representation")
+                            setBody(CommunityMessageInsert(requestId, conversationId, senderId,
+                                content.trim(), attachmentType, attachmentUrl))
+                        }
+                    }
+                    if (response.status.value !in 200..299) {
+                        throw BackendFailure.http(response.status.value, "mensagem", response.bodyAsText())
+                    }
+                    // Existing RLS and moderation triggers remain in charge.
+                    check(response.body<List<CommunityMessage>>().any { it.id == requestId }) {
+                        "O servidor não confirmou o envio desta mensagem."
+                    }
+                    SocialModerationReceipt(accepted = true, id = requestId)
+                },
+            )
+        } catch (failure: BackendFailure) {
+            // A previous attempt may have committed before its response was lost.
+            // Confirm the exact original UUID instead of creating another message.
+            if (failure.code != "23505") throw failure
+        }
+        return submittedMessage(conversationId, requestId, senderId, content, attachmentType, attachmentUrl)
+    }
+
+    suspend fun sendMessage(
+        conversationId: String, content: String,
+        requestId: String = UUID.randomUUID().toString(),
+    ): Result<CommunityMessage> = runCatching {
         require(content.isNotBlank()) { "Mensagem inválida." }
         val userId = currentUserId() ?: error("Faça login para enviar mensagens.")
-        submitModeratedMessage(conversationId, content).also { appendMessage(userId, conversationId, it) }
-    }
+        submitModeratedMessage(conversationId, content, requestId = requestId)
+            .also { appendMessage(userId, conversationId, it) }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun sendAttachment(
         conversationId: String,
@@ -1206,4 +1261,5 @@ class CommunityRepository(context: Context) {
         bearerAuth(token)
     }
 }
+
 

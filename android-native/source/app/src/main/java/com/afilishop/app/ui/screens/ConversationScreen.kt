@@ -115,6 +115,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,6 +148,9 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.async
+import java.util.UUID
+import com.afilishop.app.data.BackendFailure
+import com.afilishop.app.data.BackendFailureKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -248,6 +252,10 @@ private fun ConversationContent(
     var content by rememberSaveable(viewerId, conversationId) { mutableStateOf("") }
     var conversationLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
     var messagesLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
+    var conversationLoadError by remember(viewerId, conversationId) { mutableStateOf<String?>(null) }
+    var messagesLoadError by remember(viewerId, conversationId) { mutableStateOf<String?>(null) }
+    var pendingTextContent by rememberSaveable(viewerId, conversationId) { mutableStateOf<String?>(null) }
+    var pendingTextRequestId by rememberSaveable(viewerId, conversationId) { mutableStateOf<String?>(null) }
     var conversationRetry by remember(viewerId, conversationId) { mutableIntStateOf(0) }
     var loading by remember(viewerId, conversationId) { mutableStateOf(initialMessages.isEmpty()) }
     var accepting by remember { mutableStateOf(false) }
@@ -420,37 +428,45 @@ private fun ConversationContent(
         val canSendNow = conversationAccess(senderId, conversation?.status, conversation?.requestedBy,
             messages.any { it.senderId == senderId }, blocked, conversation?.moderationLocked == true).canSend
         if (text.isNotBlank() && senderId != null && canSendNow && !uploading) {
-            val localId = "local-${System.nanoTime()}"
+            val requestId = if (pendingTextContent == text) pendingTextRequestId ?: UUID.randomUUID().toString()
+                else UUID.randomUUID().toString()
+            pendingTextContent = text
+            pendingTextRequestId = requestId
+            val localId = "local-$requestId"
             val optimisticMessage = CommunityMessage(
-                id = localId,
-                conversationId = conversationId,
-                senderId = senderId,
-                content = text,
-                createdAt = Instant.now().toString(),
+                id = localId, conversationId = conversationId, senderId = senderId,
+                content = text, createdAt = Instant.now().toString(),
             )
             content = ""
+            uploading = true
             messages = mergeChatMessageFast(messages, optimisticMessage)
             scope.launch {
-                repository.sendMessage(conversationId, text)
-                    .onSuccess { sentMessage ->
-                        messages = mergeChatMessageFast(
-                            messages.filterNot { it.id == localId },
-                            sentMessage,
-                        )
-                    }
-                    .onFailure { failure ->
-                        messages = messages.filterNot { message -> message.id == localId }
-                        val rejected = failure as? SocialModerationRejected
-                        if (rejected?.receipt?.conversationLocked == true) {
-                            conversation = conversation?.copy(moderationLocked = true)
-                            messages = emptyList()
+                try {
+                    repository.sendMessage(conversationId, text, requestId)
+                        .onSuccess { sentMessage ->
+                            messages = mergeChatMessageFast(messages.filterNot { it.id == localId }, sentMessage)
+                            pendingTextContent = null
+                            pendingTextRequestId = null
                         }
-                        // Keep a normal network-failed draft; don't reinsert blocked text.
-                        if (rejected == null && content.isBlank()) content = text
-                        snackbarHostState.showSnackbar(
-                            backendFailureMessage(failure, "mensagem"),
-                        )
-                    }
+                        .onFailure { failure ->
+                            messages = messages.filterNot { it.id == localId }
+                            val rejected = failure as? SocialModerationRejected
+                            if (rejected?.receipt?.conversationLocked == true) {
+                                conversation = conversation?.copy(moderationLocked = true)
+                                messages = emptyList()
+                            }
+                            // Keep the same UUID for a lost-response retry; do not
+                            // reinsert rejected text or replace a newly typed draft.
+                            if (rejected == null && content.isBlank()) content = text
+                            if (rejected != null) {
+                                pendingTextContent = null
+                                pendingTextRequestId = null
+                            }
+                            snackbarHostState.showSnackbar(backendFailureMessage(failure, "mensagem"))
+                        }
+                } finally {
+                    uploading = false
+                }
             }
         }
     }
@@ -477,17 +493,34 @@ private fun ConversationContent(
             repository.markOpened(activeViewerId, conversationId)
             launch { repository.markRead(conversationId) }
 
+            messagesLoadFailed = false
+            messagesLoadError = null
+            loading = messages.isEmpty()
             launch {
                 conversationLoadFailed = false
-                val loaded = repository.loadConversation(conversationId)
+                conversationLoadError = null
+                val result = runCatching { repository.loadConversation(conversationId, reportFailure = true) }
+                    .onFailure { if (it is CancellationException) throw it }
+                result.onFailure { failure ->
+                    conversationLoadFailed = true
+                    conversationLoadError = backendFailureMessage(failure, "conversa")
+                    if (failure is BackendFailure && failure.kind in setOf(
+                        BackendFailureKind.AUTHENTICATION, BackendFailureKind.PERMISSION,
+                    )) conversation = null
+                }
+                val loaded = result.getOrNull()
                 if (loaded != null) conversation = loaded
-                conversationLoadFailed = loaded == null && conversation == null
+                if (loaded == null && conversation == null && result.isSuccess) {
+                    conversationLoadFailed = true
+                    conversationLoadError = "Esta conversa não está disponível para sua conta."
+                }
                 if (loaded != null) {
-                    repository.loadConversationProfile(loaded)?.let { profile ->
-                        // Keep any status/safety changes that arrived while the
-                        // display profile was being fetched.
-                        conversation = conversation?.copy(otherProfile = profile)
-                    }
+                    runCatching { repository.loadConversationProfile(loaded) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()?.let { profile ->
+                            // Display metadata must not undo a newer safety state.
+                            conversation = conversation?.copy(otherProfile = profile)
+                        }
                 }
             }
             val messagesRequest = async {
@@ -499,6 +532,7 @@ private fun ConversationContent(
             // finish independently. Cached content remains visible during refresh.
             val loadedMessages = messagesRequest.await()
             messagesLoadFailed = loadedMessages.isFailure
+            messagesLoadError = loadedMessages.exceptionOrNull()?.let { backendFailureMessage(it, "mensagens") }
             loadedMessages.onSuccess { loaded ->
                 val localPending = messages.filter { it.id.startsWith("local-") }
                 messages = (loaded + localPending).distinctBy { it.id }.sortedBy { it.createdAt.orEmpty() }
@@ -573,6 +607,7 @@ private fun ConversationContent(
                 val freshResult = runCatching { repository.loadMessages(conversationId, reportFailure = true) }
                     .onFailure { if (it is CancellationException) throw it }
                 messagesLoadFailed = freshResult.isFailure
+                messagesLoadError = freshResult.exceptionOrNull()?.let { backendFailureMessage(it, "mensagens") }
                 val freshMessages = freshResult.getOrElse { messages.filterNot { it.id.startsWith("local-") } }
                 val pendingLocal = messages.filter { it.id.startsWith("local-") }
                 val mergedMessages = (freshMessages + pendingLocal)
@@ -856,7 +891,9 @@ private fun ConversationContent(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("Não foi possível mostrar as mensagens.", color = ConversationMuted)
+                        Text(messagesLoadError ?: "Não foi possível mostrar as mensagens.",
+                            color = ConversationMuted, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp))
                         TextButton(onClick = { conversationRetry++ }) { Text("Tentar novamente", color = ConversationOrange) }
                     }
 
@@ -898,7 +935,7 @@ private fun ConversationContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (conversationLoadFailed) "Não foi possível abrir esta conversa. Seu rascunho será mantido."
+                        if (conversationLoadFailed) (conversationLoadError ?: "Não foi possível abrir esta conversa.") + " Seu rascunho será mantido."
                         else "Carregando a conversa. Você já pode escrever sua mensagem.",
                         modifier = Modifier.weight(1f),
                         color = ConversationMuted,
@@ -1660,7 +1697,7 @@ internal fun ChatComposer(
                 Surface(
                     modifier = Modifier.size(48.dp),
                     shape = CircleShape,
-                    color = ConversationOrange,
+                    color = if (canSend && !uploading) ConversationOrange else ConversationInput,
                 ) {
                     IconButton(
                         onClick = {
@@ -1802,3 +1839,4 @@ internal fun ConversationIdentity(
         }
     }
 }
+
