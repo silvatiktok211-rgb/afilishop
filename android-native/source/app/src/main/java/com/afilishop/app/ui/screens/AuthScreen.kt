@@ -6,19 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -34,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,23 +36,20 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,14 +70,44 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
 import com.afilishop.app.auth.OAuthDeepLink
 import com.afilishop.app.ui.AfiliShopViewModel
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import com.afilishop.app.auth.authBirthDateInput
+import com.afilishop.app.auth.authBirthDateIso
+import com.afilishop.app.data.AuthWelcomeStore
+
 enum class AuthMode { LOGIN, SIGN_UP, RECOVER }
 
-private val AppleEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -215,146 +232,76 @@ fun AuthScreen(
             }
         }
     }
-    val presentation = state.home.presentation
-    val brandName = "AfiliShop"
-    val loginBackground = presentation.loginBackgroundUrl?.let(::resolvedAuthAsset)
-
+    val welcomeStore = remember(context) { AuthWelcomeStore(context) }
+    val welcomeHistory = remember(welcomeStore) { welcomeStore.read() }
+    val returning = welcomeHistory.isReturning(email)
+    val title = when (mode) {
+        AuthMode.LOGIN -> if (returning) "Bem-vindo de volta" else "Seja bem-vindo"
+        AuthMode.SIGN_UP -> "Seja bem-vindo"
+        AuthMode.RECOVER -> "Recuperar senha"
+    }
+    val subtitle = when (mode) {
+        AuthMode.LOGIN -> if (returning) "Seus favoritos e criadores, em um só lugar."
+            else "Sua próxima descoberta começa aqui."
+        AuthMode.SIGN_UP -> "Crie sua conta e descubra o seu universo."
+        AuthMode.RECOVER -> "Informe seu e-mail para receber o link de recuperação."
+    }
+    val authFeedback = state.authMessage ?: oauthLaunchError
     val googleInteraction = remember { MutableInteractionSource() }
     val googlePressed by googleInteraction.collectIsPressedAsState()
     val googleScale by animateFloatAsState(
-        targetValue = if (googlePressed && !state.isLoading) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
-        label = "google-press",
+        if (googlePressed && !state.isLoading) 0.98f else 1f,
+        spring(dampingRatio = 0.85f, stiffness = 520f), label = "google-press",
     )
     val primaryInteraction = remember { MutableInteractionSource() }
     val primaryPressed by primaryInteraction.collectIsPressedAsState()
     val primaryScale by animateFloatAsState(
-        targetValue = if (primaryPressed && !state.isLoading) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
-        label = "auth-primary-press",
+        if (primaryPressed && !state.isLoading) 0.98f else 1f,
+        spring(dampingRatio = 0.85f, stiffness = 520f), label = "auth-primary-press",
     )
-
+    val primaryEnabled = !state.isLoading && email.contains("@") &&
+        (mode == AuthMode.RECOVER || password.length >= 6) &&
+        (mode != AuthMode.SIGN_UP || (name.trim().length >= 2 && authBirthDateIso(birthDate) != null))
+    val submit: () -> Unit = {
+        if (primaryEnabled) {
+            viewModel.clearMessage()
+            oauthLaunchError = null
+            when (mode) {
+                AuthMode.LOGIN -> viewModel.signIn(email.trim(), password, onDone)
+                AuthMode.SIGN_UP -> viewModel.signUp(
+                    email.trim(), password, name.trim(), authBirthDateIso(birthDate).orEmpty(), onDone,
+                )
+                AuthMode.RECOVER -> viewModel.requestPasswordReset(email.trim())
+            }
+        }
+    }
     LaunchedEffect(Unit) { entered = true }
 
-    val title = when (mode) {
-        AuthMode.SIGN_UP -> "Criar sua conta"
-        AuthMode.RECOVER -> "Recuperar senha"
-        AuthMode.LOGIN -> presentation.loginTitle ?: "Bem-vindo de volta"
-    }
-    val subtitle = when (mode) {
-        AuthMode.SIGN_UP -> "Crie seu perfil e faça parte da comunidade AfiliShop."
-        AuthMode.RECOVER -> "Informe seu e-mail para receber um link seguro de redefinição."
-        AuthMode.LOGIN -> presentation.loginSubtitle
-            ?: "Entre para salvar favoritos, seguir criadores e acessar sua área VIP."
-    }
-
-    val authFeedback = state.authMessage ?: oauthLaunchError
-
-    Scaffold(modifier = Modifier.padding(padding)) { inner ->
+    Scaffold(modifier = Modifier.padding(padding), containerColor = Color.Black) { inner ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .background(MaterialTheme.colorScheme.background),
+            Modifier.fillMaxSize().padding(inner).background(Color.Black).imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            if (!loginBackground.isNullOrBlank()) {
-                AsyncImage(
-                    model = loginBackground,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.52f),
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
-                                    MaterialTheme.colorScheme.background,
-                                ),
-                            ),
-                        ),
-                )
-            }
-            AnimatedVisibility(
-                visible = entered,
-                enter = fadeIn(tween(420, easing = AppleEaseOut)) +
-                    slideInVertically(tween(650, easing = AppleEaseOut)) { it / 12 } +
-                    scaleIn(tween(650, easing = AppleEaseOut), initialScale = 0.97f),
-            ) {
+            AnimatedVisibility(visible = entered, enter = fadeIn(tween(280))) {
                 Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                    Modifier.widthIn(max = 520.dp).fillMaxWidth()
+                        .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                Box(
-                    modifier = Modifier.size(112.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                                CircleShape,
-                            ),
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.afilishop_login_astronaut),
-                        contentDescription = "Astronauta AfiliShop",
-                        modifier = Modifier
-                            .size(104.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                Text(
-                    brandName,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-
-                Spacer(Modifier.height(24.dp))
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        ),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                ) {
+                    AuthSpaceHero()
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            title, color = Color.White, fontSize = 27.sp, lineHeight = 33.sp,
+                            fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
                         )
-
+                        Text(
+                            subtitle, color = AuthMuted, fontSize = 14.sp, lineHeight = 21.sp,
+                            fontFamily = FontFamily.SansSerif,
+                        )
+                        Spacer(Modifier.height(2.dp))
                         if (mode != AuthMode.RECOVER) {
                             Button(
                                 onClick = {
@@ -392,222 +339,205 @@ fun AuthScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = googleScale
-                                        scaleY = googleScale
-                                    },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                                    .graphicsLayer { scaleX = googleScale; scaleY = googleScale },
                                 enabled = !state.isLoading,
                                 interactionSource = googleInteraction,
+                                shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFFF641E),
-                                    contentColor = Color.White,
+                                    containerColor = Color(0xFFF6F6F6), contentColor = Color(0xFF111111),
+                                    disabledContainerColor = Color(0xFF555555), disabledContentColor = Color(0xFFCCCCCC),
                                 ),
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_google_g),
-                                    contentDescription = null,
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.size(10.dp))
-                                Text("Continuar com Google", fontWeight = FontWeight.Bold)
+                                Icon(painterResource(R.drawable.ic_google_g), null,
+                                    tint = Color.Unspecified, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.size(12.dp))
+                                Text("Continuar com Google", fontSize = 15.sp,
+                                    fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium)
                             }
-
-                            Text(
-                                "ou entre com e-mail",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(Modifier.weight(1f), color = AuthBorder)
+                                Text("ou use seu e-mail", color = AuthMuted, fontSize = 12.sp)
+                                HorizontalDivider(Modifier.weight(1f), color = AuthBorder)
+                            }
                         }
-
-                        if (mode == AuthMode.SIGN_UP) {
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it.take(50) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Nome") },
-                                leadingIcon = { Icon(Icons.Default.Person, null) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                            )
-                            OutlinedTextField(
-                                value = birthDate,
-                                onValueChange = { raw ->
-                                    val digits = raw.filter(Char::isDigit).take(8)
-                                    birthDate = buildString {
-                                        digits.forEachIndexed { index, ch ->
-                                            if (index == 4 || index == 6) append('-')
-                                            append(ch)
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF121316))
+                                .border(1.dp, AuthBorder, RoundedCornerShape(20.dp)),
+                        ) {
+                            if (mode == AuthMode.SIGN_UP) {
+                                AuthFormField(name, { name = it.take(50) }, "Nome", "Como você quer ser chamado?",
+                                    Icons.Outlined.Person, KeyboardOptions(imeAction = ImeAction.Next))
+                                AuthFieldDivider()
+                                AuthFormField(birthDate, { birthDate = authBirthDateInput(it) },
+                                    "Data de nascimento", "DD/MM/AAAA", Icons.Outlined.DateRange,
+                                    KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next))
+                                AuthFieldDivider()
+                            }
+                            AuthFormField(email, { email = it.take(120) }, "E-mail", "Seu e-mail", Icons.Outlined.Email,
+                                KeyboardOptions(keyboardType = KeyboardType.Email,
+                                    imeAction = if (mode == AuthMode.RECOVER) ImeAction.Done else ImeAction.Next),
+                                onDone = submit)
+                            if (mode != AuthMode.RECOVER) {
+                                AuthFieldDivider()
+                                AuthFormField(password, { password = it.take(128) }, "Senha", "Sua senha",
+                                    Icons.Outlined.Lock,
+                                    KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                    transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    onDone = submit,
+                                    trailing = {
+                                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                            Icon(
+                                                if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                if (passwordVisible) "Ocultar senha" else "Mostrar senha",
+                                                tint = AuthMuted, modifier = Modifier.size(22.dp),
+                                            )
                                         }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Data de nascimento") },
-                                placeholder = { Text("AAAA-MM-DD") },
-                                leadingIcon = { Icon(Icons.Default.DateRange, null) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Number,
-                                    imeAction = ImeAction.Next,
-                                ),
-                                supportingText = {
-                                    Text("A data é usada apenas para segurança e controle de acesso por idade.")
-                                },
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it.take(120) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("E-mail") },
-                            leadingIcon = { Icon(Icons.Default.Email, null) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = if (mode == AuthMode.RECOVER) ImeAction.Done else ImeAction.Next,
-                            ),
-                        )
-
-                        if (mode != AuthMode.RECOVER) {
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it.take(128) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Senha") },
-                                leadingIcon = { Icon(Icons.Default.Lock, null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                        Icon(
-                                            if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            if (passwordVisible) "Ocultar senha" else "Mostrar senha",
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done,
-                                ),
-                                supportingText = if (mode == AuthMode.SIGN_UP) {
-                                    { Text("Use pelo menos 6 caracteres.") }
-                                } else null,
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                viewModel.clearMessage()
-                                when (mode) {
-                                    AuthMode.SIGN_UP -> viewModel.signUp(
-                                        email.trim(),
-                                        password,
-                                        name.trim(),
-                                        birthDate,
-                                        onDone,
-                                    )
-                                    AuthMode.RECOVER -> viewModel.requestPasswordReset(email.trim())
-                                    AuthMode.LOGIN -> viewModel.signIn(email.trim(), password, onDone)
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = primaryScale
-                                    scaleY = primaryScale
-                                },
-                            enabled = !state.isLoading &&
-                                email.contains("@") &&
-                                (mode == AuthMode.RECOVER || password.length >= 6) &&
-                                (mode != AuthMode.SIGN_UP || (
-                                    name.trim().length >= 2 &&
-                                        Regex("\\d{4}-\\d{2}-\\d{2}").matches(birthDate)
-                                )),
-                            interactionSource = primaryInteraction,
-                        ) {
-                            if (state.isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Text(
-                                    when (mode) {
-                                        AuthMode.SIGN_UP -> "Criar conta"
-                                        AuthMode.RECOVER -> "Enviar link"
-                                        AuthMode.LOGIN -> "Entrar"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                    })
                             }
                         }
-
-                        AnimatedVisibility(
-                            visible = !authFeedback.isNullOrBlank(),
-                            enter = fadeIn(tween(220, easing = AppleEaseOut)) + expandVertically(),
-                            exit = fadeOut(tween(160)) + shrinkVertically(),
-                        ) {
-                            Text(
-                                authFeedback.orEmpty(),
-                                color = MaterialTheme.colorScheme.primary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        if (mode == AuthMode.SIGN_UP) {
+                            Text("Use pelo menos 6 caracteres na senha.", color = AuthMuted, fontSize = 12.sp)
                         }
-
                         if (mode == AuthMode.LOGIN) {
                             TextButton(
-                                onClick = {
-                                    mode = AuthMode.RECOVER
-                                    viewModel.clearMessage()
-                                },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                            ) { Text("Esqueci minha senha") }
+                                onClick = { mode = AuthMode.RECOVER; viewModel.clearMessage(); oauthLaunchError = null },
+                                enabled = !state.isLoading,
+                                modifier = Modifier.align(Alignment.End),
+                                colors = ButtonDefaults.textButtonColors(contentColor = AuthOrange),
+                            ) { Text("Esqueci minha senha", fontSize = 13.sp) }
                         }
-
-                        TextButton(
-                            onClick = {
-                                mode = if (mode == AuthMode.SIGN_UP) AuthMode.LOGIN else AuthMode.SIGN_UP
-                                viewModel.clearMessage()
-                            },
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        Button(
+                            onClick = submit,
+                            enabled = primaryEnabled,
+                            interactionSource = primaryInteraction,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Transparent, contentColor = Color.White,
+                                disabledContainerColor = Color(0xFF28282A), disabledContentColor = Color(0xFF999999),
+                            ),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                .graphicsLayer { scaleX = primaryScale; scaleY = primaryScale }
+                                .clip(RoundedCornerShape(18.dp))
+                                .then(if (primaryEnabled) Modifier.background(Brush.verticalGradient(
+                                    listOf(Color(0xFFFF851B), AuthOrange))) else Modifier),
                         ) {
-                            Text(if (mode == AuthMode.SIGN_UP) "Já tenho uma conta" else "Ainda não tenho uma conta")
+                            if (state.isLoading) {
+                                CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Text(when (mode) {
+                                        AuthMode.LOGIN -> "Entrar"
+                                        AuthMode.SIGN_UP -> "Criar conta"
+                                        AuthMode.RECOVER -> "Enviar link"
+                                    }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.SansSerif)
+                                    Icon(Icons.Default.ArrowForward, null, Modifier.align(Alignment.CenterEnd).size(20.dp))
+                                }
+                            }
                         }
-
-                        if (mode == AuthMode.RECOVER) {
+                        AnimatedVisibility(!authFeedback.isNullOrBlank()) {
+                            Text(authFeedback.orEmpty(), color = AuthOrange, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center) {
+                            Text(if (mode == AuthMode.SIGN_UP) "Já tem uma conta?" else "Ainda não tem conta?",
+                                modifier = Modifier.weight(1f, fill = false), textAlign = TextAlign.End,
+                                color = AuthMuted, fontSize = 12.sp)
                             TextButton(
                                 onClick = {
-                                    mode = AuthMode.LOGIN
-                                    viewModel.clearMessage()
+                                    mode = if (mode == AuthMode.SIGN_UP) AuthMode.LOGIN else AuthMode.SIGN_UP
+                                    viewModel.clearMessage(); oauthLaunchError = null
                                 },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                            ) { Text("Voltar para o login") }
+                                enabled = !state.isLoading,
+                                colors = ButtonDefaults.textButtonColors(contentColor = AuthOrange),
+                            ) { Text(if (mode == AuthMode.SIGN_UP) "Entrar" else "Criar conta", fontSize = 12.sp) }
+                        }
+                        if (mode == AuthMode.RECOVER) {
+                            TextButton(onClick = { mode = AuthMode.LOGIN; viewModel.clearMessage(); oauthLaunchError = null },
+                                enabled = !state.isLoading, modifier = Modifier.align(Alignment.CenterHorizontally),
+                                colors = ButtonDefaults.textButtonColors(contentColor = AuthOrange)) {
+                                Text("Voltar para o login")
+                            }
                         }
                     }
-                }
-
-                Text(
-                    "Sua sessão é mantida com segurança no dispositivo.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp),
-                )
                 }
             }
         }
     }
 }
 
-private fun resolvedAuthAsset(value: String): String = when {
-    value.startsWith("http://") || value.startsWith("https://") -> value
-    value.startsWith("/") -> BuildConfig.API_BASE_URL.trimEnd('/') + value
-    else -> value
+private val AuthOrange = Color(0xFFFF6A00)
+private val AuthMuted = Color(0xFFB7B7BC)
+private val AuthBorder = Color(0xFF343438)
+
+@Composable
+private fun AuthSpaceHero() {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val heroHeight = if (compact) 116.dp else maxWidth * (2f / 3f)
+        Box(Modifier.fillMaxWidth().height(heroHeight)) {
+            // Coil decodes the bundled WebP without painterResource's BitmapDrawable cast.
+            AsyncImage(
+                model = R.drawable.afilishop_login_hero,
+                contentDescription = "Astronauta AfiliShop com cinco dedos e foguete",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color.White)) { append("Afili") }
+                    withStyle(SpanStyle(color = AuthOrange)) { append("Shop") }
+                },
+                fontSize = if (compact) 32.sp else 46.sp,
+                lineHeight = if (compact) 38.sp else 52.sp,
+                fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthFieldDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = AuthBorder.copy(alpha = 0.8f))
+}
+
+@Composable
+private fun AuthFormField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String,
+    icon: ImageVector,
+    options: KeyboardOptions,
+    transformation: VisualTransformation = VisualTransformation.None,
+    onDone: () -> Unit = {},
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    TextField(
+        value = value, onValueChange = onValueChange,
+        label = { Text(label, fontFamily = FontFamily.SansSerif) },
+        placeholder = { Text(placeholder, fontFamily = FontFamily.SansSerif) },
+        leadingIcon = { Icon(icon, null, Modifier.size(22.dp)) },
+        trailingIcon = trailing,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp),
+        singleLine = true, keyboardOptions = options,
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        visualTransformation = transformation,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.SansSerif, fontSize = 15.sp),
+        colors = TextFieldDefaults.colors(
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+            focusedLabelColor = AuthOrange, unfocusedLabelColor = AuthMuted,
+            focusedPlaceholderColor = AuthMuted, unfocusedPlaceholderColor = AuthMuted,
+            focusedLeadingIconColor = AuthMuted, unfocusedLeadingIconColor = AuthMuted,
+            focusedIndicatorColor = AuthOrange, unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = AuthOrange,
+        ),
+    )
 }

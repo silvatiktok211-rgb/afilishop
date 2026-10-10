@@ -105,6 +105,10 @@ class SessionStore(private val context: Context) {
             write(session)
         }
 
+        // Seed greeting history for sessions saved by older app versions.
+        if (session.user != null) runCatching {
+            AuthWelcomeStore(context).recordSuccessfulSession(session.user.email)
+        }
         return session
     }
 
@@ -129,9 +133,15 @@ class SessionStore(private val context: Context) {
                 }
             }
         }
+        // A failed login never reaches this persisted-session path. Cosmetic
+        // preference failures must not turn a successful authentication into an error.
+        if (session.user != null) runCatching {
+            AuthWelcomeStore(context).recordSuccessfulSession(session.user.email)
+        }
     }
 
     suspend fun clear() {
         context.afiliShopSessionStore.edit { it.clear() }
     }
 }
+
