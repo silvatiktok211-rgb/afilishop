@@ -1931,7 +1931,7 @@ private fun ReportReasonDialog(
     onDismiss: () -> Unit,
     onReason: (String) -> Unit,
 ) {
-    val reasons = listOf("Spam ou golpe", "Conteúdo impróprio", "Assédio", "Informação enganosa", "Outro")
+    val reasons = listOf("Conta de menor de 13 anos", "Spam ou golpe", "Conteúdo impróprio", "Assédio", "Informação enganosa", "Outro")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -2005,6 +2005,7 @@ private fun relativeTime(raw: String?): String {
         else -> "Agora"
     }
 }
+
 
 
 

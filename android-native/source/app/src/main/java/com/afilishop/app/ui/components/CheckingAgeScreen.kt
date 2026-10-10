@@ -89,24 +89,33 @@ fun CheckingAgeScreen(
     onSubmitBirthDate: (String) -> Unit,
     onVerifyIdentity: () -> Unit,
     onContinueReadOnly: () -> Unit,
+    progressive: Boolean = false,
+    canContinueReadOnly: Boolean = true,
+    onLogout: () -> Unit = {},
+    onAppeal: (String) -> Unit = {},
+    onRetryAgeCheck: () -> Unit = {},
 ) {
     var birthDate by remember { mutableStateOf("") }
+    var appealReason by remember { mutableStateOf("") }
     val needsIdentity = state == AgeCheckState.NEEDS_PLAY_VERIFICATION ||
         state == AgeCheckState.VERIFICATION_REQUIRED
     val description = when (state) {
         AgeCheckState.CHECKING ->
-            "Estamos verificando o estado de idade desta conta."
+            if (isChecking) "Estamos verificando o estado de idade desta conta."
+            else "Não foi possível confirmar o acesso da conta. Confira sua conexão e tente novamente."
         AgeCheckState.NEEDS_BIRTH_DATE ->
             "Informe sua data de nascimento para continuar. Depois de confirmada, ela não poderá ser alterada pelo aplicativo."
         AgeCheckState.NEEDS_PLAY_VERIFICATION,
         AgeCheckState.VERIFICATION_REQUIRED ->
-            "Para usar os recursos sociais, confirme que você tem 18 anos ou mais."
+            if (progressive) "Precisamos confirmar sua idade. Algumas ações ficam suspensas até concluir a verificação."
+            else "Para usar os recursos sociais, confirme que você tem 18 anos ou mais."
         AgeCheckState.RESTRICTED_UNDER_13 ->
             "Esta conta está na faixa de idade abaixo de 13 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
         AgeCheckState.RESTRICTED_13_17,
         AgeCheckState.RESTRICTED_UNDER_18 ->
             "Esta conta está abaixo de 18 anos. Os recursos sociais, de criador, afiliados e financeiros ficam bloqueados."
-        AgeCheckState.VERIFIED_18_PLUS -> "Idade confirmada."
+        AgeCheckState.NORMAL_ACCESS,
+        AgeCheckState.VERIFIED_18_PLUS -> "Você já pode usar os recursos permitidos para sua faixa etária."
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = AgeCream) {
@@ -220,6 +229,7 @@ fun CheckingAgeScreen(
                             modifier = Modifier.padding(vertical = 16.dp),
                             color = AgeOrange,
                         )
+                        if (!isChecking) TextButton(onClick = onRetryAgeCheck) { Text("Tentar novamente", fontFamily = AgeFont) }
                     }
                     AgeCheckState.NEEDS_BIRTH_DATE -> {
                         OutlinedTextField(
@@ -296,7 +306,7 @@ fun CheckingAgeScreen(
                             onClick = onVerifyIdentity,
                         )
                         Spacer(Modifier.height(10.dp))
-                        TextButton(
+                        if (canContinueReadOnly) TextButton(
                             onClick = onContinueReadOnly,
                             enabled = !isChecking,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -313,7 +323,15 @@ fun CheckingAgeScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
-                    AgeCheckState.RESTRICTED_UNDER_13,
+                    AgeCheckState.RESTRICTED_UNDER_13 -> {
+                        Text("O Afilishop exige pelo menos 13 anos. Se houver um erro, solicite uma revisão.", fontFamily = AgeFont)
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(value = appealReason, onValueChange = { appealReason = it.take(1000) },
+                            label = { Text("Motivo da revisão") }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { onAppeal(appealReason) }, enabled = appealReason.trim().length >= 10 && !isChecking) {
+                            Text("Solicitar revisão", fontFamily = AgeFont)
+                        }
+                    }
                     AgeCheckState.RESTRICTED_13_17,
                     AgeCheckState.RESTRICTED_UNDER_18 -> {
                         AgePrimaryButton(
@@ -322,8 +340,10 @@ fun CheckingAgeScreen(
                             onClick = onContinueReadOnly,
                         )
                     }
+                    AgeCheckState.NORMAL_ACCESS,
                     AgeCheckState.VERIFIED_18_PLUS -> Unit
                 }
+                TextButton(onClick = onLogout, enabled = !isChecking) { Text("Sair da conta", fontFamily = AgeFont) }
                 if (needsIdentity) {
                     Spacer(Modifier.height(30.dp))
                     Row(
@@ -385,3 +405,4 @@ private fun AgePrimaryButton(label: String, enabled: Boolean, onClick: () -> Uni
         )
     }
 }
+

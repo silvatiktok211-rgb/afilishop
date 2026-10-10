@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,6 +35,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -95,8 +100,24 @@ fun AfiliShopApp(
     val activity = context as? Activity
     val view = LocalView.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val socialFeaturesAllowedForCurrentBuild =
-        state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(state.user?.id, lifecycleOwner) {
+        if (state.user == null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000L)
+                viewModel.refreshAgeAssurance()
+            }
+        }
+    }
+    val mandatoryAgeGate = state.user != null &&
+        (!state.hasDeclaredBirthDate ||
+            (state.ageCheckState == com.afilishop.app.model.AgeCheckState.CHECKING && !state.isAgeChecking) ||
+            (state.progressiveAgeEnabled && (state.ageAccessStatus == com.afilishop.app.model.AgeAccessStatus.BANNED_UNDERAGE || !state.ageReadAllowed)))
+    val socialFeaturesAllowedForCurrentBuild = !mandatoryAgeGate &&
+        (state.ageAccessStatus.socialFeaturesAllowed || (BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin))
+    val adultFeaturesAllowedForCurrentBuild = socialFeaturesAllowedForCurrentBuild &&
+        (state.adultFeaturesAllowed || (!state.progressiveAgeEnabled && BuildConfig.INTERNAL_ADMIN_PREVIEW && state.isAdmin))
     var ageCheckDeferred by remember(state.user?.id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingPrivateRoute by rememberSaveable { mutableStateOf<String?>(null) }
@@ -440,9 +461,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "vip"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
+                    } else if (!adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("vip-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
+                            viewModel.requestAdultFeature("usar recursos VIP e de afiliados")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         VipScreen(
@@ -460,9 +482,10 @@ fun AfiliShopApp(
                                 navController.navigate("login") { launchSingleTop = true }
                             }
                         }
-                        !socialFeaturesAllowedForCurrentBuild -> {
+                        !adultFeaturesAllowedForCurrentBuild -> {
                             LaunchedEffect("vip-assistant-age-required", state.ageAccessStatus) {
-                                viewModel.requestAgeVerification("usar recursos VIP e de afiliados")
+                                viewModel.requestAdultFeature("usar recursos VIP e de afiliados")
+                                if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                             }
                         }
                         !hasVipFeatureAccess -> {
@@ -518,9 +541,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "commercial-account"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
+                    } else if (!adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("commercial-account-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("usar a conta comercial")
+                            viewModel.requestAdultFeature("usar a conta comercial")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         CommercialAccountScreen(
@@ -538,9 +562,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "creator-wallet"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
+                    } else if (!adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("wallet-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("acessar a carteira")
+                            viewModel.requestAdultFeature("acessar a carteira")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         CreatorWalletScreen(
@@ -637,9 +662,10 @@ fun AfiliShopApp(
                     }
                 }
                 composable("points") {
-                    if (state.user != null && !socialFeaturesAllowedForCurrentBuild) {
+                    if (state.user != null && !adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("points-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("acessar recursos financeiros")
+                            viewModel.requestAdultFeature("acessar recursos financeiros")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         PointsScreen(viewModel, padding, onBack = { navController.popBackStack() })
@@ -696,9 +722,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "lives"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
+                    } else if (!adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("lives-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("usar transmissões ao vivo")
+                            viewModel.requestAdultFeature("usar transmissões ao vivo")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
@@ -813,9 +840,10 @@ fun AfiliShopApp(
                             pendingPrivateRoute = "live-entry-settings"
                             navController.navigate("login") { launchSingleTop = true }
                         }
-                    } else if (!socialFeaturesAllowedForCurrentBuild) {
+                    } else if (!adultFeaturesAllowedForCurrentBuild) {
                         LaunchedEffect("live-entry-age-required", state.ageAccessStatus) {
-                            viewModel.requestAgeVerification("configurar transmissões ao vivo")
+                            viewModel.requestAdultFeature("configurar transmissões ao vivo")
+                            if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
                         LiveEntrySettingsScreen(
@@ -895,13 +923,11 @@ fun AfiliShopApp(
         // The same effective permission is used by social action guards.
         val shouldShowCheckingAge =
             state.user != null &&
-                !socialFeaturesAllowedForCurrentBuild &&
-                currentRoute !in setOf("login", "reset-password") &&
-                (
-                    !ageCheckDeferred ||
-                        !state.ageGateMessage.isNullOrBlank()
-                )
+                (mandatoryAgeGate || (!socialFeaturesAllowedForCurrentBuild &&
+                    currentRoute !in setOf("login", "reset-password") &&
+                    (!ageCheckDeferred || !state.ageGateMessage.isNullOrBlank())))
 
+        BackHandler(enabled = shouldShowCheckingAge) { /* Gate cannot be bypassed with Back. */ }
         if (shouldShowCheckingAge) {
             CheckingAgeScreen(
                 state = state.ageCheckState,
@@ -936,7 +962,13 @@ fun AfiliShopApp(
                         }
                     }
                 },
+                progressive = state.progressiveAgeEnabled,
+                canContinueReadOnly = !mandatoryAgeGate,
+                onLogout = viewModel::signOut,
+                onAppeal = viewModel::submitAgeAppeal,
+                onRetryAgeCheck = viewModel::refreshAgeAssurance,
                 onContinueReadOnly = {
+                    if (mandatoryAgeGate) return@CheckingAgeScreen
                     ageCheckDeferred = true
                     viewModel.clearAgeGateMessage()
                     navController.navigate("videos") {
@@ -948,3 +980,5 @@ fun AfiliShopApp(
     }
     }
 }
+
+

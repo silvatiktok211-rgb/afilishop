@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/hooks/useAuth";
 import { Toaster } from "@/components/ui/sonner";
+import { ProgressiveAgeGate } from "@/components/ProgressiveAgeGate";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -83,7 +84,7 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://mdfmqslxlpwjczleyfjn.supabase.co", crossOrigin: "anonymous" },
       { rel: "preconnect", href: "https://http2.mlstatic.com", crossOrigin: "anonymous" },
       { rel: "dns-prefetch", href: "https://http2.mlstatic.com" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&display=swap" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700;800&family=TikTok+Sans:wght@400;600;800&display=swap" },
 
     ],
     scripts: [
@@ -176,9 +177,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <Outlet />
+        <ProgressiveAgeGate><Outlet /></ProgressiveAgeGate>
         <Toaster position="top-center" />
       </AuthProvider>
     </QueryClientProvider>
   );
 }
+

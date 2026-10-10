@@ -73,7 +73,7 @@ android {
         minSdk 26
         targetSdk 36
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        versionCode 44
+        versionCode 45
         versionName "1.4.24"
 
         // Keep the native APK attached to the same public backend as the web app.
@@ -324,5 +324,6 @@ dependencies {
     testImplementation "io.ktor:ktor-client-mock:3.1.2"
     testImplementation "org.jetbrains.kotlin:kotlin-test:2.0.21"
 }
+
 
 
