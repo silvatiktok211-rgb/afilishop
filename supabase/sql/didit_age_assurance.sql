@@ -280,3 +280,5 @@ select
   to_regprocedure('public.claim_didit_webhook_event(uuid,text,uuid,uuid,text,text,text,text)') is not null as webhook_ready,
   to_regprocedure('public.apply_didit_age_assurance(uuid,text,date,uuid)') is not null as age_result_ready;
 commit;
+
+

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { registerDiditSession, validateDiditSession } from "@/lib/srv/didit-session.server";
+import { reserveAgeAttempt, reservationHttpStatus } from "@/lib/srv/progressive-age.server";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -85,31 +86,10 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
-          if (assurance?.status === "verified_18_plus") {
-            return Response.json(
-              {
-                ok: true,
-                already_verified: true,
-                status: "verified_18_plus",
-              },
-              { headers },
-            );
-          }
-
-          if (
-            assurance?.status === "restricted_under_18" ||
-            assurance?.age_band === "under_13" ||
-            assurance?.age_band === "teen_13_17" ||
-            assurance?.age_band === "age_13_17"
-          ) {
-            return Response.json(
-              {
-                ok: false,
-                error: "restricted_under_18",
-                status: "restricted_under_18",
-              },
-              { status: 403, headers },
-            );
+          const progressive = await reserveAgeAttempt(supabaseAdmin as any, user.id);
+          if (progressive.error) {
+            return Response.json({ok: false, error: progressive.error},
+              {status: reservationHttpStatus(progressive.error), headers});
           }
 
           if (!assurance?.declared_birth_date) {
@@ -144,6 +124,9 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
                 expected_details: {
                   date_of_birth: assurance.declared_birth_date,
                 },
+                ...(request.headers.get("x-afilishop-platform") === "web" ? {
+                  callback: process.env.DIDIT_CALLBACK_URL || "https://afilishop.lovable.app/",
+                } : {}),
               }),
               signal: AbortSignal.timeout(8000),
             },
@@ -198,12 +181,21 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
             );
           }
 
+          if (progressive.enabled) {
+            const {error: bindingError} = await (supabaseAdmin as any).rpc("bind_progressive_age_session", {
+              _attempt: progressive.attempt_id, _session: verifiedSession.sessionId,
+            });
+            if (bindingError) throw new Error("progressive_session_binding_failed");
+          }
+
           return Response.json(
             {
               ok: true,
               session_id: verifiedSession.sessionId,
               session_token: verifiedSession.sessionToken,
               status: verifiedSession.status,
+              review_id: progressive.review_id,
+              verification_url: verifiedSession.verificationUrl,
             },
             { status: 201, headers },
           );
@@ -221,3 +213,5 @@ export const Route = createFileRoute("/api/mobile/didit/session")({
     },
   },
 });
+
+

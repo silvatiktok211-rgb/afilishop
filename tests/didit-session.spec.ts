@@ -91,3 +91,4 @@ test("database, lookup and missing-mapping errors remain failures", async () => 
   missing.setMissing();
   assert.equal((await registerDiditSession(missing, row))?.code, "session_mapping_mismatch");
 });
+

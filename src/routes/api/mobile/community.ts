@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
+import { adultAccessDeniedResponse, hasAgeReadAccess, hasSocialAccess } from "@/lib/srv/age-assurance.server";
 
 function createUserClient(accessToken: string) {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -93,6 +94,10 @@ export const Route = createFileRoute("/api/mobile/community")({
         if (!auth) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         }
+        // Community and private conversations are not public read-only content.
+        if (!(await hasAgeReadAccess(auth.supabase, auth.userId))) {
+          return adultAccessDeniedResponse({ "Cache-Control": "no-store" });
+        }
 
         try {
           const url = new URL(request.url);
@@ -181,6 +186,9 @@ export const Route = createFileRoute("/api/mobile/community")({
         if (!auth) {
           return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         }
+        if (!(await hasSocialAccess(auth.supabase, auth.userId))) {
+          return adultAccessDeniedResponse({ "Cache-Control": "no-store" });
+        }
 
         try {
           const raw = await request.json();
@@ -227,3 +235,4 @@ export const Route = createFileRoute("/api/mobile/community")({
     },
   },
 });
+

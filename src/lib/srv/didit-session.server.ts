@@ -17,7 +17,17 @@ export function validateDiditSession(value: unknown, userId: string, workflowId:
     sessionToken: data.session_token,
     status: typeof data.status === "string" ? data.status : "Not Started",
     environment: typeof data.environment === "string" ? data.environment : null,
+    verificationUrl: safeVerificationUrl(data.url ?? data.verification_url ?? data.session_url),
   };
+}
+
+function safeVerificationUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname.endsWith(".didit.me")
+      && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
 }
 
 type DatabaseError = { code?: string };
@@ -56,3 +66,4 @@ export async function registerDiditSession(table: SessionTable, row: SessionRow)
   ) return null;
   return { code: "session_mapping_mismatch" };
 }
+
