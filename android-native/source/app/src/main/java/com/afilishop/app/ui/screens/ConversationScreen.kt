@@ -100,6 +100,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -133,6 +134,7 @@ import com.afilishop.app.data.CommunityConversation
 import com.afilishop.app.data.CommunityMessage
 import com.afilishop.app.data.CommunityProfile
 import com.afilishop.app.data.CommunityRepository
+import com.afilishop.app.data.conversationAccess
 import com.afilishop.app.data.SocialModerationRejected
 import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.ui.theme.conversationTypography
@@ -145,6 +147,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retryWhen
@@ -242,7 +245,10 @@ private fun ConversationContent(
     var currentUserId by remember(viewerId) { mutableStateOf(viewerId) }
     var conversation by remember(viewerId, conversationId) { mutableStateOf(initialConversation) }
     var messages by remember(viewerId, conversationId) { mutableStateOf(initialMessages) }
-    var content by remember { mutableStateOf("") }
+    var content by rememberSaveable(viewerId, conversationId) { mutableStateOf("") }
+    var conversationLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
+    var messagesLoadFailed by remember(viewerId, conversationId) { mutableStateOf(false) }
+    var conversationRetry by remember(viewerId, conversationId) { mutableIntStateOf(0) }
     var loading by remember(viewerId, conversationId) { mutableStateOf(initialMessages.isEmpty()) }
     var accepting by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
@@ -411,12 +417,8 @@ private fun ConversationContent(
     val sendText: () -> Unit = {
         val text = content.trim()
         val senderId = currentUserId
-        val outgoingRequest = conversation?.status == "pending" && conversation?.requestedBy == senderId
-        val requestMessageAlreadySent = outgoingRequest && messages.any { it.senderId == senderId }
-        val canSendNow = !blocked && conversation?.moderationLocked != true && (
-            conversation?.status == "accepted" ||
-                (outgoingRequest && !requestMessageAlreadySent)
-            )
+        val canSendNow = conversationAccess(senderId, conversation?.status, conversation?.requestedBy,
+            messages.any { it.senderId == senderId }, blocked, conversation?.moderationLocked == true).canSend
         if (text.isNotBlank() && senderId != null && canSendNow && !uploading) {
             val localId = "local-${System.nanoTime()}"
             val optimisticMessage = CommunityMessage(
@@ -465,7 +467,7 @@ private fun ConversationContent(
         }
     }
 
-    LaunchedEffect(conversationId, lifecycleOwner, viewerId) {
+    LaunchedEffect(conversationId, lifecycleOwner, viewerId, conversationRetry) {
         val activeViewerId = viewerId ?: repository.currentUserId()
         currentUserId = activeViewerId
 
@@ -475,18 +477,33 @@ private fun ConversationContent(
             repository.markOpened(activeViewerId, conversationId)
             launch { repository.markRead(conversationId) }
 
-            val conversationRequest = async { repository.loadConversation(conversationId) }
-            val messagesRequest = async { repository.loadMessages(conversationId) }
+            launch {
+                conversationLoadFailed = false
+                val loaded = repository.loadConversation(conversationId)
+                if (loaded != null) conversation = loaded
+                conversationLoadFailed = loaded == null && conversation == null
+                if (loaded != null) {
+                    repository.loadConversationProfile(loaded)?.let { profile ->
+                        // Keep any status/safety changes that arrived while the
+                        // display profile was being fetched.
+                        conversation = conversation?.copy(otherProfile = profile)
+                    }
+                }
+            }
+            val messagesRequest = async {
+                runCatching { repository.loadMessages(conversationId, reportFailure = true) }
+                    .onFailure { if (it is CancellationException) throw it }
+            }
 
             // Messages are painted as soon as they arrive; the header profile can
             // finish independently. Cached content remains visible during refresh.
             val loadedMessages = messagesRequest.await()
-            val localPending = messages.filter { it.id.startsWith("local-") }
-            messages = (loadedMessages + localPending)
-                .distinctBy { it.id }
-                .sortedBy { it.createdAt.orEmpty() }
+            messagesLoadFailed = loadedMessages.isFailure
+            loadedMessages.onSuccess { loaded ->
+                val localPending = messages.filter { it.id.startsWith("local-") }
+                messages = (loaded + localPending).distinctBy { it.id }.sortedBy { it.createdAt.orEmpty() }
+            }
             loading = false
-            conversationRequest.await()?.let { conversation = it }
 
             if (messages.any { it.senderId != activeViewerId && it.readAt == null }) {
                 launch { repository.markRead(conversationId) }
@@ -539,19 +556,24 @@ private fun ConversationContent(
             }
 
             launch {
-                repository.observeConversationSafety(conversationId)
+                repository.observeConversationState(conversationId)
                     .retryWhen { _, _ -> delay(5_000); true }
-                    .collect { locked ->
-                        conversation = conversation?.copy(moderationLocked = locked)
-                        if (locked) messages = emptyList()
-                        else messages = repository.loadMessages(conversationId)
+                    .collect { updated ->
+                        val wasLocked = conversation?.moderationLocked == true
+                        conversation = updated.copy(otherProfile = updated.otherProfile ?: conversation?.otherProfile)
+                        conversationLoadFailed = false
+                        if (updated.moderationLocked) messages = emptyList()
+                        else if (wasLocked) messages = repository.loadMessages(conversationId)
                     }
             }
 
             while (true) {
                 delay(30_000)
 
-                val freshMessages = repository.loadMessages(conversationId)
+                val freshResult = runCatching { repository.loadMessages(conversationId, reportFailure = true) }
+                    .onFailure { if (it is CancellationException) throw it }
+                messagesLoadFailed = freshResult.isFailure
+                val freshMessages = freshResult.getOrElse { messages.filterNot { it.id.startsWith("local-") } }
                 val pendingLocal = messages.filter { it.id.startsWith("local-") }
                 val mergedMessages = (freshMessages + pendingLocal)
                     .distinctBy { it.id }
@@ -578,10 +600,9 @@ private fun ConversationContent(
     val waitingForRequestAcceptance = outgoingPending && requestMessageAlreadySent
     val pinned = conversation?.pinned == true
     val safetyLocked = conversation?.moderationLocked == true
-    val canSend = !blocked && !safetyLocked && (
-        conversation?.status == "accepted" ||
-            (outgoingPending && !requestMessageAlreadySent)
-        )
+    val access = conversationAccess(userId, conversation?.status, conversation?.requestedBy,
+        messages.any { it.senderId == userId }, blocked, safetyLocked)
+    val canSend = access.canSend
     val clearedMessages = if (safetyLocked) {
         emptyList()
     } else if (clearedAt <= 0L) {
@@ -804,7 +825,12 @@ private fun ConversationContent(
                                 accepting = true
                                 scope.launch {
                                     if (repository.acceptConversation(conversationId)) {
-                                        conversation = repository.loadConversation(conversationId)
+                                        // An acknowledged acceptance enables replies immediately;
+                                        // a slower refresh must not reset the conversation to null.
+                                        conversation = conversation?.copy(status = "accepted")
+                                        repository.loadConversation(conversationId)?.let { conversation = it }
+                                    } else {
+                                        snackbarHostState.showSnackbar("Não foi possível aceitar a conversa. Tente novamente.")
                                     }
                                     accepting = false
                                 }
@@ -821,7 +847,18 @@ private fun ConversationContent(
                     .fillMaxWidth(),
             ) {
                 when {
-                    loading && visibleMessages.isEmpty() -> Unit
+                    loading && visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = ConversationOrange)
+                    }
+
+                    messagesLoadFailed && visibleMessages.isEmpty() -> Column(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Não foi possível mostrar as mensagens.", color = ConversationMuted)
+                        TextButton(onClick = { conversationRetry++ }) { Text("Tentar novamente", color = ConversationOrange) }
+                    }
 
                     visibleMessages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -855,9 +892,28 @@ private fun ConversationContent(
                 }
             }
 
+            if (conversation == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (conversationLoadFailed) "Não foi possível abrir esta conversa. Seu rascunho será mantido."
+                        else "Carregando a conversa. Você já pode escrever sua mensagem.",
+                        modifier = Modifier.weight(1f),
+                        color = ConversationMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (conversationLoadFailed) TextButton(onClick = { conversationRetry++ }) {
+                        Text("Tentar novamente", color = ConversationOrange)
+                    }
+                }
+            }
             ChatComposer(
                 content = content, onContentChange = { content = it },
                 canSend = canSend,
+                canCompose = access.canCompose,
+                conversationPending = conversation == null,
                 blocked = blocked || safetyLocked,
                 waitingForRequestAcceptance = waitingForRequestAcceptance,
                 uploading = uploading,
@@ -1472,6 +1528,8 @@ internal fun ChatComposer(
     onAudioAction: () -> Unit,
     onPickMedia: () -> Unit,
     onCamera: () -> Unit,
+    canCompose: Boolean = !blocked,
+    conversationPending: Boolean = false,
 ) {
     var attachmentsExpanded by remember { mutableStateOf(false) }
     var emojiExpanded by remember { mutableStateOf(false) }
@@ -1539,6 +1597,7 @@ internal fun ChatComposer(
                             when {
                                 blocked -> "Usuário bloqueado"
                                 waitingForRequestAcceptance -> "Aguardando a pessoa aceitar"
+                                conversationPending -> "Escreva sua mensagem..."
                                 canSend -> "Enviar mensagem..."
                                 else -> "Aceite a conversa para responder"
                             },
@@ -1580,7 +1639,7 @@ internal fun ChatComposer(
                     },
                     maxLines = 5,
                     textStyle = MaterialTheme.typography.bodyLarge,
-                    enabled = canSend && !uploading && !recording,
+                    enabled = canCompose && !recording,
                     shape = RoundedCornerShape(28.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { onSend() }),

@@ -486,8 +486,8 @@ class CommunityRepository(context: Context) {
         }
     }
 
-    /** The visible conversation shell carries only a generic safety flag. */
-    fun observeConversationSafety(conversationId: String): Flow<Boolean> = flow {
+    /** Refresh both acceptance and safety, scoped to the authenticated participant. */
+    fun observeConversationState(conversationId: String): Flow<CommunityConversation> = flow {
         if (!configured || conversationId.isBlank()) return@flow
         val channel = realtimeClient.channel("chat-safety-$conversationId-${UUID.randomUUID()}")
         val changes = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
@@ -498,13 +498,13 @@ class CommunityRepository(context: Context) {
             channel.subscribe(blockUntilSubscribed = true)
             changes.collect { update ->
                 update.decodeRecordOrNull<CommunityConversationRow>()?.let { row ->
-                    currentUserId()?.let { viewer ->
-                        conversationCache.computeIfPresent(cacheKey(viewer, conversationId)) { _, old ->
-                            old.copy(moderationLocked = row.moderationLocked, lastMessagePreview = row.lastMessagePreview)
-                        }
-                        if (row.moderationLocked) putMessages(viewer, conversationId, emptyList())
-                    }
-                    emit(row.moderationLocked)
+                    val viewer = currentUserId() ?: return@collect
+                    if (row.id != conversationId || (row.userA != viewer && row.userB != viewer)) return@collect
+                    val cached = cachedConversation(viewer, conversationId)
+                    val profiles = listOfNotNull(cached?.otherProfile).associateBy { it.id }
+                    val updated = mapConversations(listOf(row), profiles, viewer).firstOrNull() ?: return@collect
+                    if (row.moderationLocked) putMessages(viewer, conversationId, emptyList())
+                    emit(updated)
                 }
             }
         } finally { runCatching { realtimeClient.realtime.removeChannel(channel) } }
@@ -530,12 +530,14 @@ class CommunityRepository(context: Context) {
         var loadedDirectly = false
         val rows = if (configured) {
             runCatching {
-                val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                    commonHeaders(session.accessToken)
-                    url.parameters.append("select", select)
-                    url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
-                    url.parameters.append("order", "last_message_at.desc")
-                    url.parameters.append("limit", "100")
+                val response = authorizedRequest { token ->
+                    client.get("$supabaseUrl/rest/v1/conversations") {
+                        commonHeaders(token.orEmpty())
+                        url.parameters.append("select", select)
+                        url.parameters.append("or", "(user_a.eq.$userId,user_b.eq.$userId)")
+                        url.parameters.append("order", "last_message_at.desc")
+                        url.parameters.append("limit", "100")
+                    }
                 }
                 if (response.status.value in 200..299) {
                     response.body<List<CommunityConversationRow>>().also { loadedDirectly = true }
@@ -548,10 +550,12 @@ class CommunityRepository(context: Context) {
         }
 
         if (loadedDirectly) {
-            val states = loadConversationStates(userId, rows.map { it.id }, session.accessToken)
+            if (sessionStore.read()?.user?.id != userId) return emptyList()
+            val token = sessionStore.read()?.accessToken ?: session.accessToken
+            val states = loadConversationStates(userId, rows.map { it.id }, token)
             val visibleRows = rows.filterNot { row -> isHiddenForViewer(row, states[row.id], userId) }
             val otherIds = visibleRows.map { if (it.userA == userId) it.userB else it.userA }.distinct()
-            val profiles = loadChatProfiles(otherIds, session.accessToken, userId).associateBy { it.id }
+            val profiles = loadChatProfiles(otherIds, token, userId).associateBy { it.id }
             return mapConversations(visibleRows, profiles, userId)
         }
 
@@ -574,32 +578,32 @@ class CommunityRepository(context: Context) {
 
         val row = if (configured) {
             runCatching {
-                val response = client.get("$supabaseUrl/rest/v1/conversations") {
-                    commonHeaders(session.accessToken)
-                    url.parameters.append("select", select)
-                    url.parameters.append("id", "eq.$conversationId")
-                    url.parameters.append("limit", "1")
+                val response = authorizedRequest { token ->
+                    client.get("$supabaseUrl/rest/v1/conversations") {
+                        commonHeaders(token.orEmpty())
+                        url.parameters.append("select", select)
+                        url.parameters.append("id", "eq.$conversationId")
+                        url.parameters.append("limit", "1")
+                    }
                 }
                 if (response.status.value in 200..299) {
                     response.body<List<CommunityConversationRow>>().firstOrNull()
                 } else {
                     null
                 }
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         } else {
             null
         }
 
+        if (sessionStore.read()?.user?.id != userId) return null
         if (row != null) {
             if (row.userA != userId && row.userB != userId) return null
-            val state = loadConversationStates(userId, listOf(row.id), session.accessToken)[row.id]
-            if (isHiddenForViewer(row, state, userId)) {
-                removeConversation(userId, row.id)
-                return null
-            }
+            // The inbox already handles remote visibility. Opening an explicit
+            // conversation must not wait on preferences and profile requests.
             val otherId = if (row.userA == userId) row.userB else row.userA
-            val profiles = loadChatProfiles(listOf(otherId), session.accessToken, userId)
-                .associateBy { it.id }
+            val profile = chatProfileCache[profileCacheKey(userId, otherId)] ?: publicProfileCache[otherId]
+            val profiles = listOfNotNull(profile).associateBy { it.id }
             return mapConversations(listOf(row), profiles, userId).firstOrNull()
         }
 
@@ -611,6 +615,15 @@ class CommunityRepository(context: Context) {
             bridge.profiles.associateBy { it.id },
             userId,
         ).firstOrNull()
+    }
+
+    suspend fun loadConversationProfile(conversation: CommunityConversation): CommunityProfile? {
+        val session = sessionStore.read() ?: return null
+        val viewer = session.user?.id ?: return null
+        if (viewer != conversation.userA && viewer != conversation.userB) return null
+        val otherId = conversation.otherUserId(viewer)
+        val profile = loadChatProfiles(listOf(otherId), session.accessToken, viewer).firstOrNull()
+        return profile.takeIf { sessionStore.read()?.user?.id == viewer }
     }
 
     suspend fun searchProfiles(query: String = "", limit: Int = 30): List<CommunityProfile> {
@@ -691,13 +704,18 @@ class CommunityRepository(context: Context) {
 
         val direct = if (configured) {
             runCatching {
-                val response = client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
-                    commonHeaders(session.accessToken)
-                    header("Content-Type", "application/json")
-                    setBody(mapOf("target_user_id" to targetUserId))
+                val response = authorizedRequest { token ->
+                    client.post("$supabaseUrl/rest/v1/rpc/start_conversation") {
+                        commonHeaders(token.orEmpty())
+                        header("Content-Type", "application/json")
+                        setBody(mapOf("target_user_id" to targetUserId))
+                    }
                 }
-                if (response.status.value in 200..299) response.body<String>() else null
-            }.getOrNull()
+                if (response.status.value !in 200..299) {
+                    throw BackendFailure.http(response.status.value, "conversa", response.bodyAsText())
+                }
+                response.body<String>().takeIf(String::isNotBlank)
+            }.onFailure { if (it is CancellationException) throw it }.getOrThrow()
         } else {
             null
         }
@@ -707,9 +725,10 @@ class CommunityRepository(context: Context) {
             targetUserId = targetUserId,
         )?.conversationId?.takeIf(String::isNotBlank)
             ?: error("Não foi possível iniciar a conversa.")
+        if (sessionStore.read()?.user?.id != session.user?.id) error("Sua conta mudou. Abra o contato novamente.")
         setConversationHidden(conversationId, false)
         conversationId
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun acceptConversation(conversationId: String): Boolean {
         if (conversationId.isBlank()) return false
@@ -717,13 +736,15 @@ class CommunityRepository(context: Context) {
 
         val rpcAccepted = if (configured) {
             runCatching {
-                val response = client.post("$supabaseUrl/rest/v1/rpc/accept_conversation") {
-                    commonHeaders(session.accessToken)
-                    header("Content-Type", "application/json")
-                    setBody(mapOf("conv_id" to conversationId))
+                val response = authorizedRequest { token ->
+                    client.post("$supabaseUrl/rest/v1/rpc/accept_conversation") {
+                        commonHeaders(token.orEmpty())
+                        header("Content-Type", "application/json")
+                        setBody(mapOf("conv_id" to conversationId))
+                    }
                 }
                 response.status.value in 200..299
-            }.getOrDefault(false)
+            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
         } else {
             false
         }
@@ -734,14 +755,18 @@ class CommunityRepository(context: Context) {
         // recipient-only at the database trigger level.
         val guardedPatch = if (configured) {
             runCatching {
-                val response = client.patch("$supabaseUrl/rest/v1/conversations") {
-                    commonHeaders(session.accessToken)
-                    header("Content-Type", "application/json")
-                    header("Prefer", "return=minimal")
-                    url.parameters.append("id", "eq.$conversationId")
-                    setBody(mapOf("status" to "accepted"))
+                val response = authorizedRequest { token ->
+                    client.patch("$supabaseUrl/rest/v1/conversations") {
+                        commonHeaders(token.orEmpty())
+                        header("Content-Type", "application/json")
+                        header("Prefer", "return=representation")
+                        url.parameters.append("id", "eq.$conversationId")
+                        url.parameters.append("status", "eq.pending")
+                        url.parameters.append("requested_by", "neq.${session.user?.id}")
+                        setBody(mapOf("status" to "accepted"))
+                    }
                 }
-                response.status.value in 200..299
+                response.status.value in 200..299 && response.body<List<CommunityConversationRow>>().isNotEmpty()
             }.getOrDefault(false)
         } else {
             false
@@ -753,34 +778,41 @@ class CommunityRepository(context: Context) {
         ) != null
     }
 
-    suspend fun loadMessages(conversationId: String): List<CommunityMessage> {
+    suspend fun loadMessages(conversationId: String, reportFailure: Boolean = false): List<CommunityMessage> {
         if (conversationId.isBlank()) return emptyList()
         val session = sessionStore.read() ?: return emptyList()
         val userId = session.user?.id ?: return emptyList()
 
+        var loadFailure: Throwable? = null
         val direct = if (configured) {
             runCatching {
-                val response = client.get("$supabaseUrl/rest/v1/messages") {
-                    commonHeaders(session.accessToken)
-                    url.parameters.append(
-                        "select",
-                        "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,deleted_at,likes_count",
-                    )
-                    url.parameters.append("conversation_id", "eq.$conversationId")
-                    url.parameters.append("deleted_at", "is.null")
-                    url.parameters.append("order", "created_at.desc")
-                    url.parameters.append("limit", "100")
+                val response = authorizedRequest { token ->
+                    client.get("$supabaseUrl/rest/v1/messages") {
+                        commonHeaders(token.orEmpty())
+                        url.parameters.append(
+                            "select",
+                            "id,conversation_id,sender_id,content,created_at,read_at,delivered_at,reply_to_id,attachment_type,attachment_url,is_flagged,edited_at,deleted_at,likes_count",
+                        )
+                        url.parameters.append("conversation_id", "eq.$conversationId")
+                        url.parameters.append("deleted_at", "is.null")
+                        url.parameters.append("order", "created_at.desc")
+                        url.parameters.append("limit", "100")
+                    }
                 }
                 if (response.status.value !in 200..299) {
-                    null
+                    throw BackendFailure.http(response.status.value, "mensagens", response.bodyAsText())
                 } else {
                     response.body<List<CommunityMessage>>().asReversed()
                 }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                loadFailure = it
             }.getOrNull()
         } else {
             null
         }
         if (direct != null) {
+            if (sessionStore.read()?.user?.id != userId) return emptyList()
             val likes = interactionRpc<List<com.afilishop.app.model.SocialLikeState>>("social_likes_get",
                 kotlinx.serialization.json.JsonObject(mapOf("_kind" to kotlinx.serialization.json.JsonPrimitive("message"),
                     "_ids" to kotlinx.serialization.json.JsonArray(direct.map { kotlinx.serialization.json.JsonPrimitive(it.id) })))).associateBy { it.id }
@@ -795,6 +827,7 @@ class CommunityRepository(context: Context) {
             return bridged
         }
 
+        if (reportFailure) loadFailure?.let { throw it }
         return cachedMessages(userId, conversationId)
     }
 
