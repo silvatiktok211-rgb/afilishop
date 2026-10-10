@@ -73,22 +73,13 @@ fun ExploreScreen(
     }
 
     LaunchedEffect(query, selectedCategoryId) {
-        val cached = ProductSearchRepository.cached(query, selectedCategoryId)
-        if (cached.isNotEmpty()) {
-            results = cached
-            loading = false
-        } else if (query.isBlank() && selectedCategoryId == null && state.home.products.isNotEmpty()) {
-            results = state.home.products
-            loading = false
-        } else {
-            loading = true
-        }
-
+        val cached = ProductSearchRepository.cachedSnapshot(query, selectedCategoryId)
+        val initial = cached ?: if (query.isBlank() && selectedCategoryId == null) state.home.products else emptyList()
+        // Keep a snapshot only for this query; previous-query items must disappear.
+        results = initial
+        loading = cached == null && initial.isEmpty()
         if (query.isNotBlank()) delay(280)
-        val fresh = repository.search(query = query, categoryId = selectedCategoryId)
-        if (fresh.isNotEmpty() || results.isEmpty()) {
-            results = fresh
-        }
+        results = repository.search(query = query, categoryId = selectedCategoryId, fallback = initial)
         loading = false
     }
 
@@ -274,3 +265,4 @@ fun ExploreScreen(
         }
     }
 }
+

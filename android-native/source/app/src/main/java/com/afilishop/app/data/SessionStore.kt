@@ -14,6 +14,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 
 private val Context.afiliShopSessionStore by preferencesDataStore(name = "afilishop_session")
@@ -70,7 +73,10 @@ private class SessionCrypto {
     }
 }
 
-class SessionStore(private val context: Context) {
+class SessionStore(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
     private object Keys {
         val accessToken = stringPreferencesKey("access_token")
         val refreshToken = stringPreferencesKey("refresh_token")
@@ -80,13 +86,13 @@ class SessionStore(private val context: Context) {
 
     private val crypto = SessionCrypto()
 
-    suspend fun read(): AuthSession? {
+    suspend fun read(): AuthSession? = withContext(ioDispatcher) {
         val preferences = context.afiliShopSessionStore.data.first()
-        val rawAccessToken = preferences[Keys.accessToken] ?: return null
+        val rawAccessToken = preferences[Keys.accessToken] ?: return@withContext null
         val accessToken = crypto.decrypt(rawAccessToken)
         if (accessToken.isNullOrBlank()) {
             clear()
-            return null
+            return@withContext null
         }
 
         val rawRefresh = preferences[Keys.refreshToken]
@@ -109,10 +115,10 @@ class SessionStore(private val context: Context) {
         if (session.user != null) runCatching {
             AuthWelcomeStore(context).recordSuccessfulSession(session.user.email)
         }
-        return session
+        session
     }
 
-    suspend fun write(session: AuthSession) {
+    suspend fun write(session: AuthSession): Unit = withContext(ioDispatcher) {
         context.afiliShopSessionStore.edit { preferences ->
             preferences[Keys.accessToken] = crypto.encrypt(session.accessToken)
             if (session.refreshToken.isNullOrBlank()) {
@@ -140,7 +146,7 @@ class SessionStore(private val context: Context) {
         }
     }
 
-    suspend fun clear() {
+    suspend fun clear(): Unit = withContext(ioDispatcher) {
         context.afiliShopSessionStore.edit { it.clear() }
     }
 }

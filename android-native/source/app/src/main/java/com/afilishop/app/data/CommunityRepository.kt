@@ -649,7 +649,7 @@ class CommunityRepository(context: Context) {
                 } else {
                     null
                 }
-            }.getOrNull()
+            }.getOrElse { if (it is CancellationException) throw it; null }
         } else {
             null
         }
@@ -1261,5 +1261,6 @@ class CommunityRepository(context: Context) {
         bearerAuth(token)
     }
 }
+
 
 

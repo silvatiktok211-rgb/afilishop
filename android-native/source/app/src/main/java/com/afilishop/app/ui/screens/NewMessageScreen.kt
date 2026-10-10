@@ -79,13 +79,10 @@ fun NewMessageScreen(
     DisposableEffect(repository) { onDispose { repository.close() } }
 
     LaunchedEffect(query) {
-        val keepCurrentResults = profiles.isNotEmpty()
-        loading = !keepCurrentResults
+        profiles = CommunityRepository.cachedProfiles(query, limit = 30)
+        loading = profiles.isEmpty()
         if (query.isNotBlank()) delay(180)
-        val fresh = repository.searchProfiles(query)
-        if (fresh.isNotEmpty() || !keepCurrentResults) {
-            profiles = fresh
-        }
+        profiles = repository.searchProfiles(query)
         loading = false
     }
 
@@ -274,3 +271,4 @@ private fun NewMessageProfileRow(
         }
     }
 }
+

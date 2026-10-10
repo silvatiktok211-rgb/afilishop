@@ -1,7 +1,6 @@
 package com.afilishop.app.ui.screens
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -540,18 +538,11 @@ private fun PromotionArtIcon(
     contentDescription: String,
     size: Dp,
 ) {
-    val context = LocalContext.current
-    val bitmap = remember(assetPath) {
-        context.assets.open(assetPath).use { stream ->
-            requireNotNull(BitmapFactory.decodeStream(stream)) {
-                "Não foi possível carregar o ícone de impulsionamento: $assetPath"
-            }.asImageBitmap()
-        }
-    }
-    Image(
-        bitmap = bitmap,
+    AsyncImage(
+        model = "file:///android_asset/$assetPath",
         contentDescription = contentDescription,
         modifier = Modifier.size(size),
         contentScale = ContentScale.Fit,
     )
 }
+

@@ -1,6 +1,6 @@
 package com.afilishop.app.ui.screens
 
-import android.graphics.BitmapFactory
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,7 +64,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -558,13 +557,9 @@ private fun RefEmptyCircle(modifier: Modifier) {
 
 @Composable
 private fun RefAssetImage(assetPath: String, contentDescription: String?, modifier: Modifier, contentScale: ContentScale) {
-    val context = LocalContext.current
-    val bitmap = remember(assetPath) {
-        context.assets.open(assetPath).use { stream ->
-            requireNotNull(BitmapFactory.decodeStream(stream)) { "Asset indisponível: $assetPath" }.asImageBitmap()
-        }
-    }
-    Image(bitmap = bitmap, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
+    AsyncImage(model = "file:///android_asset/$assetPath", contentDescription = contentDescription,
+        modifier = modifier, contentScale = contentScale)
 }
 
 private fun formatPt(value: Int): String = value.toString().reversed().chunked(3).joinToString(".").reversed()
+

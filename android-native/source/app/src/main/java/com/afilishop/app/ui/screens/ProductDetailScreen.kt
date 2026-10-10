@@ -77,6 +77,12 @@ fun ProductDetailScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val offers = remember(state.productOffers) {
+        state.productOffers.sortedBy { it.price ?: Double.POSITIVE_INFINITY }
+    }
+    val bestPrice = remember(state.productOffers) {
+        state.productOffers.mapNotNull { it.price }.minOrNull()
+    }
     val product = state.selectedProduct
     val context = LocalContext.current
     val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
@@ -278,10 +284,9 @@ fun ProductDetailScreen(
                     )
                 }
                 items(
-                    state.productOffers.sortedBy { it.price ?: Double.POSITIVE_INFINITY },
+                    offers,
                     key = { it.id },
                 ) { offer ->
-                    val bestPrice = state.productOffers.mapNotNull { it.price }.minOrNull()
                     val isBest = offer.price != null && offer.price == bestPrice
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
@@ -528,3 +533,4 @@ private fun TrustItem(
         )
     }
 }
+
