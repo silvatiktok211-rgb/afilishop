@@ -25,16 +25,16 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -155,11 +155,14 @@ fun EditProfileSettingsScreen(
                                 )
                             },
                             enabled = !state.isUploading,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        ) { Icon(Icons.Default.CameraAlt, "Trocar foto", tint = MaterialTheme.colorScheme.onPrimary) }
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(28.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Default.CameraAlt, "Trocar foto", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface) }
+                        }
                     }
                     Text("Toque na câmera para trocar sua foto", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 }
@@ -500,3 +503,4 @@ fun LiveEntrySettingsScreen(
 }
 
 private val ColorSuccess = androidx.compose.ui.graphics.Color(0xFF16A34A)
+

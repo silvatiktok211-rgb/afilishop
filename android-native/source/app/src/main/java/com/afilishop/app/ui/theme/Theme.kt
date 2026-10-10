@@ -9,6 +9,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
@@ -31,21 +33,14 @@ object AfiliColors {
     val Muted = Color(0xFF6B6B6B)
     val Border = Color(0xFFE8E8E8)
     val Card = Color.White
-    val DarkPage = Color(0xFF050505)
-    val DarkCard = Color(0xFF101010)
-    val DarkRaised = Color(0xFF181818)
-    val DarkBorder = Color(0xFF2B2B2B)
+    val DarkPage = Color(0xFF08090B)
+    val DarkCard = Color(0xFF111318)
+    val DarkRaised = Color(0xFF191C21)
+    val DarkBorder = Color(0xFF2D3036)
 }
 
-private val Poppins = FontFamily(
-    Font(R.font.poppins_regular, FontWeight.Normal),
-    Font(R.font.poppins_semibold, FontWeight.SemiBold),
-    Font(R.font.poppins_black, FontWeight.Black),
-)
-
-private val Inter = FontFamily(
-    Font(R.font.inter_variable, FontWeight.Normal),
-)
+// The variable Inter resource is kept local; no font/network dependency on startup.
+private val Inter = FontFamily(Font(R.font.inter_variable, FontWeight.Normal))
 
 private val LightColors = lightColorScheme(
     primary = AfiliColors.Orange,
@@ -63,24 +58,19 @@ private val LightColors = lightColorScheme(
     onSurface = AfiliColors.Ink,
     outline = AfiliColors.Border,
     onSurfaceVariant = AfiliColors.Muted,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = AfiliColors.Orange,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF341803),
-    onPrimaryContainer = Color(0xFFFFD8BF),
-    secondary = AfiliColors.Gold,
-    onSecondary = Color(0xFF201400),
-    secondaryContainer = Color(0xFF3A2905),
-    onSecondaryContainer = Color(0xFFFFE7A6),
-    background = AfiliColors.DarkPage,
-    surface = AfiliColors.DarkCard,
-    surfaceVariant = AfiliColors.DarkRaised,
-    onBackground = Color(0xFFF7F7F7),
-    onSurface = Color.White,
-    outline = AfiliColors.DarkBorder,
-    onSurfaceVariant = Color(0xFFB8B8B8),
+    outlineVariant = Color(0xFFE5E7EB),
+    surfaceTint = Color.Transparent,
+    surfaceDim = Color(0xFFF0F1F3),
+    surfaceBright = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFAFAFC),
+    surfaceContainer = Color(0xFFF5F6F8),
+    surfaceContainerHigh = Color(0xFFF0F1F3),
+    surfaceContainerHighest = Color(0xFFE9EBEF),
+    tertiary = Color(0xFF986000),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFF1CF),
+    onTertiaryContainer = Color(0xFF4A3000),
 )
 
 enum class ThemeMode {
@@ -91,7 +81,7 @@ enum class ThemeMode {
 
 @Composable
 fun AfiliShopTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -102,80 +92,29 @@ fun AfiliShopTheme(
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compact = screenWidthDp <= 360
     val expanded = screenWidthDp >= 600
-    val base = Typography()
-    val responsiveTypography = base.copy(
-        displayLarge = base.displayLarge.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 36.sp; expanded -> 48.sp; else -> 42.sp },
-        ),
-        displayMedium = base.displayMedium.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 32.sp; expanded -> 44.sp; else -> 38.sp },
-        ),
-        displaySmall = base.displaySmall.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 28.sp; expanded -> 40.sp; else -> 34.sp },
-        ),
-        headlineLarge = base.headlineLarge.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 28.sp; expanded -> 36.sp; else -> 32.sp },
-        ),
-        headlineMedium = base.headlineMedium.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 24.sp; expanded -> 32.sp; else -> 28.sp },
-        ),
-        headlineSmall = base.headlineSmall.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 21.sp; expanded -> 28.sp; else -> 24.sp },
-        ),
-        titleLarge = base.titleLarge.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.Black,
-            fontSize = when { compact -> 20.sp; expanded -> 24.sp; else -> 22.sp },
-        ),
-        titleMedium = base.titleMedium.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = when { compact -> 16.sp; expanded -> 18.sp; else -> 17.sp },
-        ),
-        titleSmall = base.titleSmall.copy(
-            fontFamily = Poppins,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = when { compact -> 14.sp; expanded -> 16.sp; else -> 15.sp },
-        ),
-        bodyLarge = base.bodyLarge.copy(
-            fontFamily = Inter,
-            fontSize = when { compact -> 15.sp; expanded -> 18.sp; else -> 16.sp },
-        ),
-        bodyMedium = base.bodyMedium.copy(
-            fontFamily = Inter,
-            fontSize = when { compact -> 13.sp; expanded -> 16.sp; else -> 14.sp },
-        ),
-        bodySmall = base.bodySmall.copy(
-            fontFamily = Inter,
-            fontSize = when { compact -> 11.sp; expanded -> 14.sp; else -> 12.sp },
-        ),
-        labelLarge = base.labelLarge.copy(
-            fontFamily = Inter,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = when { compact -> 13.sp; expanded -> 15.sp; else -> 14.sp },
-        ),
-        labelMedium = base.labelMedium.copy(
-            fontFamily = Inter,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = when { compact -> 11.sp; expanded -> 13.sp; else -> 12.sp },
-        ),
-        labelSmall = base.labelSmall.copy(
-            fontFamily = Inter,
-            fontSize = when { compact -> 10.sp; expanded -> 12.sp; else -> 11.sp },
-        ),
-    )
+    val responsiveTypography = remember(compact, expanded) {
+        fun text(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(
+            fontFamily = Inter, fontWeight = weight, fontSize = size.sp,
+            lineHeight = height.sp, letterSpacing = 0.sp,
+        )
+        Typography(
+            displayLarge = text(if (compact) 36 else if (expanded) 46 else 40, 50, FontWeight.Bold),
+            displayMedium = text(if (compact) 32 else 36, 44, FontWeight.Bold),
+            displaySmall = text(if (compact) 28 else 32, 40, FontWeight.Bold),
+            headlineLarge = text(if (compact) 26 else 30, 38, FontWeight.SemiBold),
+            headlineMedium = text(if (compact) 24 else 26, 34, FontWeight.SemiBold),
+            headlineSmall = text(if (compact) 21 else 23, 30, FontWeight.SemiBold),
+            titleLarge = text(if (compact) 20 else 22, 28, FontWeight.SemiBold),
+            titleMedium = text(16, 23, FontWeight.SemiBold),
+            titleSmall = text(14, 20, FontWeight.Medium),
+            bodyLarge = text(16, 24),
+            bodyMedium = text(14, 21),
+            bodySmall = text(12, 18),
+            labelLarge = text(14, 20, FontWeight.SemiBold),
+            labelMedium = text(12, 18, FontWeight.Medium),
+            labelSmall = text(11, 16, FontWeight.Medium),
+        )
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -195,15 +134,16 @@ fun AfiliShopTheme(
     }
 
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = if (dark) AfiliRouteDarkColors else LightColors,
         typography = responsiveTypography,
         shapes = Shapes(
-            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(9.dp),
-            small = androidx.compose.foundation.shape.RoundedCornerShape(13.dp),
-            medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-            large = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+            small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         ),
         content = content,
     )
 }
+

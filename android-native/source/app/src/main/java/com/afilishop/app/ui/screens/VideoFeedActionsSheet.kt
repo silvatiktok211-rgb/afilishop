@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomOutMap
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,7 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private val SheetBackground = Color(0xFF171717)
+private val SheetBackground = Color(0xFF191C21)
 private val SheetCard = Color(0xFF292929)
 private val SheetMuted = Color(0xFFB8B8B8)
 private val BrandOrange = Color(0xFFFF6A00)
@@ -97,7 +97,7 @@ internal fun VideoFeedActionsSheet(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = SheetCard),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     if (isOwner) {
@@ -134,7 +134,7 @@ internal fun VideoFeedActionsSheet(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = SheetCard),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Row(
@@ -193,7 +193,7 @@ internal fun VideoFeedActionsSheet(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = SheetCard),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
             ) {
                 ActionRow(
                     icon = Icons.Default.HelpOutline,
@@ -226,7 +226,7 @@ private fun SpeedSelector(
                     Text(
                         text = if (candidate == 1f) "1.0×" else "${candidate}×",
                         color = if (selected) Color.White else SheetMuted,
-                        fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                     )
                 }

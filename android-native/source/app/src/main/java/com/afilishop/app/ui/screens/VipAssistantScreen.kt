@@ -39,15 +39,15 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 private val VipOrange = Color(0xFFFF6A00)
 private val VipGreen = Color(0xFF22D36B)
 private val VipRed = Color(0xFFFF4D4F)
-private val VipBlack = Color(0xFF050505)
+private val VipBlack = Color(0xFF08090B)
 private val VipSurface = Color(0xFF151515)
 private val VipSurfaceSoft = Color(0xFF202124)
 private val VipMuted = Color(0xFF9A9A9A)
@@ -545,7 +545,7 @@ private fun VipAssistantHeader(
                 Text(
                     config.name.ifBlank { "IA AfiliShop" },
                     color = Color.White,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -553,7 +553,7 @@ private fun VipAssistantHeader(
                 Text(
                     "VIP",
                     color = VipOrange,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .padding(start = 9.dp)
                         .background(Color(0xFF1B0D03), RoundedCornerShape(999.dp))
@@ -593,7 +593,7 @@ private fun MaintenanceBanner(message: String) {
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text("Assistente em manutenção", color = VipRed, fontWeight = FontWeight.Black)
+            Text("Assistente em manutenção", color = VipRed, fontWeight = FontWeight.Bold)
             Text(
                 message.ifBlank { "Voltamos em breve." },
                 color = Color(0xFFE5B9BA),
@@ -750,7 +750,7 @@ private fun ProductResultsRow(
                         )
                     }
                     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 5.dp)) {
-                        Text(currency.format(product.price), color = Color.White, fontWeight = FontWeight.Black, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        Text(currency.format(product.price), color = Color.White, fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         product.originalPrice?.takeIf { it > product.price }?.let {
                             Text(currency.format(it), color = VipMuted, textDecoration = TextDecoration.LineThrough, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp))
                         }
@@ -768,7 +768,7 @@ private fun ProductResultsRow(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(45.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF7628), contentColor = Color.Black),
                         shape = RoundedCornerShape(14.dp),
-                    ) { Text("Usar este produto", fontWeight = FontWeight.Black) }
+                    ) { Text("Usar este produto", fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -844,7 +844,7 @@ private fun SelectedProductCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = VipSurface),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -859,12 +859,12 @@ private fun SelectedProductCard(
                     Text(
                         detail?.title ?: product.title,
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 5.dp)) {
-                        Text(currency.format(price), color = VipOrange, fontWeight = FontWeight.Black)
+                        Text(currency.format(price), color = VipOrange, fontWeight = FontWeight.Bold)
                         oldPrice?.takeIf { it > price }?.let {
                             Text(
                                 currency.format(it),
@@ -951,7 +951,7 @@ private fun VipComposer(
                         colors = ButtonDefaults.buttonColors(containerColor = VipOrange),
                         shape = RoundedCornerShape(16.dp),
                     ) {
-                        Text("Nova publicação", fontWeight = FontWeight.Black)
+                        Text("Nova publicação", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -968,7 +968,7 @@ private fun VipComposer(
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                     } else {
                         Icon(Icons.Default.Send, null)
-                        Text("Publicar produto", fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp))
+                        Text("Publicar produto", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -1110,3 +1110,4 @@ private fun compactCount(value: Int): String = when {
     value >= 1_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
     else -> value.toString()
 }
+

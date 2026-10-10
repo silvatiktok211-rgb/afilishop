@@ -9,10 +9,10 @@ class ThemePreferences(context: Context) {
     )
 
     fun read(): ThemeMode {
-        val stored = preferences.getString(KEY_MODE, ThemeMode.SYSTEM.name)
-            ?: ThemeMode.SYSTEM.name
+        val stored = preferences.getString(KEY_MODE, ThemeMode.DARK.name)
+            ?: ThemeMode.DARK.name
         return runCatching { ThemeMode.valueOf(stored) }
-            .getOrDefault(ThemeMode.SYSTEM)
+            .getOrDefault(ThemeMode.DARK)
     }
 
     fun save(mode: ThemeMode) {
@@ -24,3 +24,4 @@ class ThemePreferences(context: Context) {
         const val KEY_MODE = "theme_mode"
     }
 }
+

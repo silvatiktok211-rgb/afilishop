@@ -75,8 +75,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,7 +84,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1553,7 +1553,7 @@ private fun VideoFeedItem(
                                                     formatter.format(price),
                                                     color = Color(0xFFFF6A00),
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                 )
                                                 productDiscount?.let { discount ->
                                                     Text(

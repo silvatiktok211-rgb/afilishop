@@ -23,9 +23,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,7 +62,7 @@ fun ProductCard(
     onBuy: (() -> Unit)? = null,
     showCreator: Boolean = false,
 ) {
-    val formatter = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
+    val formatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val tier = product.priorityTier ?: 0
     val badgeLabel = when {
         tier >= 3 -> "Premium"
@@ -98,9 +98,9 @@ fun ProductCard(
             scaleY = cardScale
         },
         interactionSource = cardInteraction,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Box(
             modifier = Modifier
@@ -136,7 +136,7 @@ fun ProductCard(
                         text = "-${product.discountPercentage!!.toInt()}%",
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
@@ -164,7 +164,7 @@ fun ProductCard(
                             text = badgeLabel,
                             color = if (tier >= 3) Color(0xFF332200) else Color.White,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
@@ -178,9 +178,9 @@ fun ProductCard(
                         .padding(7.dp),
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp,
+                    shadowElevation = 0.dp,
                 ) {
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = if (favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = if (favorite) "Remover dos favoritos" else "Favoritar",
@@ -256,7 +256,7 @@ fun ProductCard(
             Text(
                 text = product.price?.takeIf { it > 0 }?.let(formatter::format) ?: "Consultar preço",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
@@ -281,7 +281,7 @@ fun ProductCard(
                         scaleY = buyScale
                     },
                 interactionSource = buyInteraction,
-                shape = CircleShape,
+                shape = RoundedCornerShape(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 7.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
@@ -290,3 +290,4 @@ fun ProductCard(
         }
     }
 }
+

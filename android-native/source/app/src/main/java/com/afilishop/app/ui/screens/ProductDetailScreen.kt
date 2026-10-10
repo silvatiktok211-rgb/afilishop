@@ -31,14 +31,14 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -168,7 +168,7 @@ fun ProductDetailScreen(
                                 product.price?.let(formatter::format) ?: "Consultar",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
                         }
@@ -236,7 +236,7 @@ fun ProductDetailScreen(
                                 product.price?.let(formatter::format) ?: "Consultar preço",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
                             )
                             product.discountPercentage?.takeIf { it > 0 }?.let { discount ->
                                 Text(
@@ -307,7 +307,7 @@ fun ProductDetailScreen(
                                 Text(
                                     (offer.store ?: "Loja").take(2).uppercase(),
                                     color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                             Column(Modifier.weight(1f)) {

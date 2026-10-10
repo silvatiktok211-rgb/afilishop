@@ -16,7 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -347,4 +347,5 @@ private fun FavoritesEmpty(
         }
     }
 }
+
 

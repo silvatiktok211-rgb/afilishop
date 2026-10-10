@@ -21,9 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,9 +59,9 @@ import java.util.Locale
 
 private val VipPlanOrange = Color(0xFFFF6A00)
 private val VipPlanGold = Color(0xFFFFB000)
-private val VipPlanBlack = Color(0xFF050505)
-private val VipPlanSurface = Color(0xFF121212)
-private val VipPlanSurfaceSoft = Color(0xFF1C1C1E)
+private val VipPlanBlack = Color(0xFF08090B)
+private val VipPlanSurface = Color(0xFF111318)
+private val VipPlanSurfaceSoft = Color(0xFF191C21)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,7 +120,7 @@ fun VipScreen(
         containerColor = VipPlanBlack,
         topBar = {
             TopAppBar(
-                title = { Text("Área VIP", color = Color.White, fontWeight = FontWeight.Black) },
+                title = { Text("Área VIP", color = Color.White, fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = VipPlanBlack),
             )
         },
@@ -161,7 +161,7 @@ fun VipScreen(
                             "Upgrade disponível",
                             color = Color.White,
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -172,7 +172,7 @@ fun VipScreen(
                         "Escolha seu plano",
                         color = Color.White,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -256,7 +256,7 @@ fun VipScreen(
 private fun VipPlansHero() {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = VipPlanSurface),
     ) {
         Column(
@@ -278,7 +278,7 @@ private fun VipPlansHero() {
                 "Leve seu conteúdo para outro nível",
                 color = Color.White,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 14.dp),
             )
             Text(
@@ -297,7 +297,7 @@ private fun ActiveVipCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = VipPlanSurface),
     ) {
         Column(
@@ -317,8 +317,8 @@ private fun ActiveVipCard(
                     Icon(Icons.Default.AutoAwesome, null, tint = VipPlanGold)
                 }
                 Column(Modifier.padding(start = 12.dp)) {
-                    Text("Plano ativo", color = VipPlanOrange, fontWeight = FontWeight.Black)
-                    Text(planName, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                    Text("Plano ativo", color = VipPlanOrange, fontWeight = FontWeight.Bold)
+                    Text(planName, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
             }
             Text(
@@ -333,7 +333,7 @@ private fun ActiveVipCard(
                 colors = ButtonDefaults.buttonColors(containerColor = VipPlanOrange),
             ) {
                 Icon(Icons.Default.AutoAwesome, null)
-                Text("Abrir IA VIP", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Black)
+                Text("Abrir IA VIP", modifier = Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -351,7 +351,7 @@ private fun PlanCard(
     val formatter = NumberFormat.getCurrencyInstance(Locale("pt", "BR"))
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = VipPlanSurfaceSoft),
     ) {
         Column(Modifier.padding(18.dp)) {
@@ -361,12 +361,12 @@ private fun PlanCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text(plan.name, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                    Text(plan.name, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         if (plan.priceBrl <= 0) "Grátis" else formatter.format(plan.priceBrl),
                         color = VipPlanGold,
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -405,7 +405,7 @@ private fun PlanCard(
                     if (!available) "Plano indisponível"
                     else if (isUpgrade) "Fazer upgrade"
                     else "Assinar agora",
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -427,3 +427,4 @@ private fun RowBenefit(text: String) {
         )
     }
 }
+

@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -156,7 +156,7 @@ fun CreatorAnalyticsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Analytics", fontWeight = FontWeight.Black)
+                        Text("Analytics", fontWeight = FontWeight.Bold)
                         Text(
                             "Desempenho real do seu conteúdo",
                             style = MaterialTheme.typography.labelSmall,
@@ -319,7 +319,7 @@ fun CreatorAnalyticsScreen(
                                     Text(
                                         "Desempenho por vídeo",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Black,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                     Text(
                                         "${videos.size} publicados",
@@ -411,7 +411,7 @@ private fun EmptyAnalytics(modifier: Modifier = Modifier) {
         Text(
             "Seu Analytics começa com o primeiro vídeo",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 14.dp),
             textAlign = TextAlign.Center,
         )
@@ -446,7 +446,7 @@ private fun AnalyticsHero(
                 Column(Modifier.padding(start = 10.dp)) {
                     Text(
                         "Resumo do perfil",
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -477,7 +477,7 @@ private fun AudienceCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(17.dp),
@@ -491,7 +491,7 @@ private fun AudienceCard(
                     modifier = Modifier.size(26.dp),
                 )
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text("Público", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                    Text("Público", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Comunidade atual e crescimento real dos últimos 30 dias",
                         style = MaterialTheme.typography.bodySmall,
@@ -526,7 +526,7 @@ private fun CreatorBusinessFunnelCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(
@@ -543,7 +543,7 @@ private fun CreatorBusinessFunnelCard(
                 Column(Modifier.padding(start = 10.dp)) {
                     Text(
                         "Produtos e conversão",
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -576,7 +576,7 @@ private fun CreatorBusinessFunnelCard(
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
     Column {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
             subtitle,
             style = MaterialTheme.typography.labelSmall,
@@ -588,7 +588,7 @@ private fun SectionHeader(title: String, subtitle: String) {
 @Composable
 private fun HeroMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+        Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -610,7 +610,7 @@ private fun MiniStatCard(
             Text(
                 value,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 10.dp),
             )
             Text(
@@ -633,7 +633,7 @@ private fun InteractionBreakdown(
     val maxValue = max(max(likes, comments), max(shares, saves)).coerceAtLeast(1L)
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier.padding(17.dp),
@@ -701,7 +701,7 @@ private fun BreakdownRow(
 private fun RateGrid(analytics: AnalyticsSnapshot) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(
@@ -738,7 +738,7 @@ private fun RateTile(label: String, value: Double, modifier: Modifier) {
             .background(MaterialTheme.colorScheme.surface)
             .padding(13.dp),
     ) {
-        Text(formatPercent(value), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+        Text(formatPercent(value), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -758,7 +758,7 @@ private fun StrongSignalsCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier.padding(17.dp),
@@ -795,7 +795,7 @@ private fun SignalRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(compactCount(value.toLong()), fontWeight = FontWeight.Black)
+        Text(compactCount(value.toLong()), fontWeight = FontWeight.Bold)
     }
 }
 
@@ -852,7 +852,7 @@ private fun SortPill(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
@@ -867,7 +867,7 @@ private fun FeaturedVideoCard(video: SocialVideo, onClick: () -> Unit) {
     } else 0.0
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Row(
@@ -881,7 +881,7 @@ private fun FeaturedVideoCard(video: SocialVideo, onClick: () -> Unit) {
             ) {
                 Text(
                     video.caption?.takeIf { it.isNotBlank() } ?: "Vídeo publicado",
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -918,7 +918,7 @@ private fun DetailedVideoCard(
                         Text(
                             "#$position",
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(end = 7.dp),
                         )
                         Text(
@@ -1068,7 +1068,7 @@ private fun QualityOverviewCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Column(
             modifier = Modifier.padding(17.dp),
@@ -1140,3 +1140,4 @@ private fun compactCount(value: Long): String = when {
     value >= 1_000L -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0", "")
     else -> value.toString()
 }
+

@@ -16,7 +16,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,11 +62,13 @@ fun CreatorWalletScreen(
     val remainingSlots = max(totalSlots - usedSlots, 0)
     val plan = if (state.subscription?.status == "active") "VIP" else "Free"
     val transactions = state.pointTransactions
-    val totalEarned = transactions.filter { it.delta > 0 }.sumOf { it.delta }
-    val totalSpent = -transactions.filter { it.delta < 0 }.sumOf { it.delta }
-    val promotionSpent = -transactions
-        .filter { it.delta < 0 && it.reason == "video_promotion" }
-        .sumOf { it.delta }
+    val (totalEarned, totalSpent, promotionSpent) = remember(transactions) {
+        Triple(
+            transactions.filter { it.delta > 0 }.sumOf { it.delta },
+            -transactions.filter { it.delta < 0 }.sumOf { it.delta },
+            -transactions.filter { it.delta < 0 && it.reason == "video_promotion" }.sumOf { it.delta },
+        )
+    }
 
     Scaffold(
         modifier = Modifier.padding(padding),
@@ -88,7 +91,7 @@ fun CreatorWalletScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
@@ -103,7 +106,7 @@ fun CreatorWalletScreen(
                             Text(
                                 "Resumo da carteira",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(start = 8.dp),
                             )
                         }
@@ -111,16 +114,16 @@ fun CreatorWalletScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
-                            WalletMetric("Moedas", (state.points?.balance ?: 0).toString())
-                            WalletMetric("Slots", remainingSlots.toString())
-                            WalletMetric("Plano", plan)
+                            WalletMetric("Moedas", (state.points?.balance ?: 0).toString(), Modifier.weight(1f))
+                            WalletMetric("Slots", remainingSlots.toString(), Modifier.weight(1f))
+                            WalletMetric("Plano", plan, Modifier.weight(1f))
                         }
                     }
                 }
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(
                         Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -130,16 +133,16 @@ fun CreatorWalletScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            WalletMetric("Ganhos", "+$totalEarned")
-                            WalletMetric("Gastos", "-$totalSpent")
-                            WalletMetric("Impulso", "-$promotionSpent")
+                            WalletMetric("Ganhos", "+$totalEarned", Modifier.weight(1f))
+                            WalletMetric("Gastos", "-$totalSpent", Modifier.weight(1f))
+                            WalletMetric("Impulso", "-$promotionSpent", Modifier.weight(1f))
                         }
                     }
                 }
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(
                         Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -168,7 +171,7 @@ fun CreatorWalletScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(
                         Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -224,7 +227,7 @@ fun CreatorWalletScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.primary)
@@ -240,7 +243,7 @@ fun CreatorWalletScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            "Saldo em dinheiro ainda não é misturado com moedas nem com compras da Google Play.",
+                            "Este saldo é usado nas funções do AfiliShop e não está disponível para saque.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -276,7 +279,7 @@ private fun WalletTransactionRow(transaction: PointTransaction) {
                 }
                 Text(
                     (if (positive) "+" else "") + transaction.delta.toString(),
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     color = if (positive) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -307,9 +310,9 @@ private fun walletReasonLabel(reason: String): String = when (reason) {
 }
 
 @Composable
-private fun WalletMetric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+private fun WalletMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
         Text(
             label,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -317,3 +320,4 @@ private fun WalletMetric(label: String, value: String) {
         )
     }
 }
+

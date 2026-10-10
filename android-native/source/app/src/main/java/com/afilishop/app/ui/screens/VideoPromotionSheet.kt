@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -186,7 +186,7 @@ fun VideoPromotionSheet(
                             Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Text("Ativação do servidor pendente", fontWeight = FontWeight.ExtraBold)
+                            Text("Ativação do servidor pendente", fontWeight = FontWeight.SemiBold)
                             Text(
                                 owner?.message ?: "O impulsionamento ainda não está liberado no servidor.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -236,7 +236,7 @@ fun VideoPromotionSheet(
                                 Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("Oferta de estreia", fontWeight = FontWeight.ExtraBold)
+                                Text("Oferta de estreia", fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Seu primeiro impulsionamento começa em 50 moedas para você experimentar o recurso.",
                                     style = MaterialTheme.typography.bodySmall,

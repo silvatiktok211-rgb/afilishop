@@ -17,13 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -101,7 +101,7 @@ fun ExploreScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Explorar", fontWeight = FontWeight.ExtraBold)
+                        Text("Explorar", fontWeight = FontWeight.SemiBold)
                         Text(
                             "Produtos e ofertas da AfiliShop",
                             style = MaterialTheme.typography.labelSmall,

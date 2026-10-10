@@ -32,13 +32,13 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -83,9 +83,9 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
 private val ChatOrange = Color(0xFFFF6A00)
-private val ChatBlack = Color(0xFF050505)
-private val ChatSurface = Color(0xFF111317)
-private val ChatSurfaceSoft = Color(0xFF171A20)
+private val ChatBlack = Color(0xFF08090B)
+private val ChatSurface = Color(0xFF111318)
+private val ChatSurfaceSoft = Color(0xFF191C21)
 private val ChatMuted = Color(0xFFA7ABB3)
 
 internal enum class CommunityTab { ALL, UNREAD, REQUESTS }
@@ -262,7 +262,7 @@ fun CommunityScreen(
                     Text(
                         "Mensagens",
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.headlineSmall,
                     )
                 },
@@ -417,7 +417,7 @@ private fun ChatFilterChip(
                     if (count > 99) "99" else count.toString(),
                     color = if (selected) ChatOrange else Color.White,
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -486,7 +486,7 @@ internal fun ConversationRow(
                 Text(
                     profile?.displayName ?: "Usuário AfiliShop",
                     color = Color.White,
-                    fontWeight = if (unread) FontWeight.Black else FontWeight.SemiBold,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = if (conversation.pinned) 5.dp else 0.dp)
@@ -542,7 +542,7 @@ internal fun ConversationRow(
                             if (conversation.unread > 99) "99" else conversation.unread.toString(),
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -642,4 +642,5 @@ internal fun CommunityFilters(
         )
     }
 }
+
 

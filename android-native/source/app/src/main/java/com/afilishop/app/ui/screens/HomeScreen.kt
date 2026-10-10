@@ -46,8 +46,8 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -272,7 +272,7 @@ fun HomeScreen(
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 1.dp,
+                shadowElevation = 0.dp,
             ) {
                 Column {
                     TopAppBar(
@@ -286,14 +286,14 @@ fun HomeScreen(
                                         .size(36.dp)
                                         .clip(CircleShape)
                                         .graphicsLayer {
-                                            shadowElevation = 12f
+                                            shadowElevation = 0f
                                         },
                                     contentScale = ContentScale.Crop,
                                 )
                                 Text(
-                                    presentation.brandName.uppercase(Locale("pt", "BR")),
+                                    presentation.brandName,
                                     modifier = Modifier.padding(start = 8.dp),
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                             }
@@ -326,7 +326,7 @@ fun HomeScreen(
                                     Text(
                                         "VIP",
                                         color = Color(0xFFE8A800),
-                                        fontWeight = FontWeight.Black,
+                                        fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier = Modifier.padding(start = 4.dp),
                                     )
@@ -592,7 +592,7 @@ private fun CategoriesRail(
             Text(
                 "Categorias",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -647,7 +647,7 @@ private fun CategoryTile(
                 1.dp,
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
             ),
-            shadowElevation = 1.dp,
+            shadowElevation = 0.dp,
         ) {
             Box(
                 modifier = Modifier.padding(4.dp),
@@ -670,7 +670,7 @@ private fun CategoryTile(
                     Text(
                         fallback.take(2),
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -733,7 +733,7 @@ private fun ShortcutGrid(
                             Column(Modifier.padding(start = 8.dp)) {
                                 Text(
                                     shortcut.title,
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                 )
@@ -780,7 +780,7 @@ private fun ProductRail(
                     )
                     Text(
                         title,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(start = 6.dp),
                     )
@@ -839,7 +839,7 @@ private fun PremiumVideosRail(
                     )
                     Text(
                         "Vídeos dos Premium",
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(start = 4.dp),
                     )
@@ -928,7 +928,7 @@ private fun PremiumVideosRail(
 private fun LoggedOutWelcome(onAccount: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF151515)),
     ) {
         Box {
@@ -936,7 +936,7 @@ private fun LoggedOutWelcome(onAccount: () -> Unit) {
                 Text(
                     "Bem-vindo à AfiliShop!",
                     color = Color.White,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
@@ -971,7 +971,7 @@ private fun SectionTitle(title: String, subtitle: String) {
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
         )
         Text(
             subtitle,
@@ -1007,7 +1007,7 @@ private fun LoadingHome() {
 private fun EmptyHome(onRetry: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
         ),
@@ -1019,7 +1019,7 @@ private fun EmptyHome(onRetry: () -> Unit) {
             Icon(Icons.Default.Refresh, null)
             Text(
                 "O conteúdo da AfiliShop não carregou.",
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
@@ -1044,7 +1044,7 @@ private fun WelcomeHero(title: String?, subtitle: String?) {
             containerColor = MaterialTheme.colorScheme.primaryContainer,
         ),
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             Modifier.padding(20.dp),
@@ -1054,7 +1054,7 @@ private fun WelcomeHero(title: String?, subtitle: String?) {
                 Text(
                     title ?: "Descubra os melhores achados",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(subtitle ?: "Ofertas, cupons e produtos de criadores verificados.")
@@ -1090,7 +1090,7 @@ private fun SystemAlertCard(title: String?, message: String) {
                 if (!title.isNullOrBlank()) {
                     Text(
                         title,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleSmall,
                     )
                 }
@@ -1171,3 +1171,4 @@ private fun resolvedSiteUrl(value: String): String = when {
     value.startsWith("/") -> siteUrl(value)
     else -> value
 }
+

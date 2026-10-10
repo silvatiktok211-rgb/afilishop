@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -358,7 +358,7 @@ private fun AudioDisc(
             .size(size)
             .graphicsLayer { rotationZ = rotation }
             .clip(CircleShape)
-            .background(Color(0xFF171717))
+            .background(Color(0xFF191C21))
             .border(2.dp, Color.White.copy(alpha = 0.88f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -398,3 +398,4 @@ private data class RailDimensions(
     val countSize: TextUnit,
     val bottomLift: Dp,
 )
+

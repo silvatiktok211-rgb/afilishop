@@ -55,8 +55,8 @@ import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,8 +64,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1208,7 +1208,7 @@ private fun CaptureStage(
                 Text(
                     formatRecordingTime(recordingSeconds),
                     color = Color.White,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = if (selectedProduct == null) 58.dp else 102.dp)
@@ -1414,7 +1414,7 @@ private fun ModeText(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
         color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
-        fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
         modifier = Modifier.clickable(onClick = onClick).padding(6.dp),
     )
 }
@@ -1435,7 +1435,7 @@ private fun SoundPicker(
             Text(
                 "Sons dos criadores",
                 color = Color.White,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
             LazyRow(
@@ -1553,7 +1553,7 @@ private fun PreviewStage(
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
                 shape = RoundedCornerShape(50),
             ) {
-                Text("Avançar", fontWeight = FontWeight.Black)
+                Text("Avançar", fontWeight = FontWeight.Bold)
             }
             message?.let {
                 Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center)
@@ -1702,7 +1702,7 @@ private fun DetailsStage(
                 Text(
                     "Nova publicação",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 IconButton(onClick = onRemove, enabled = !busy) {
@@ -1764,7 +1764,7 @@ private fun DetailsStage(
                                     category.name,
                                     modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                                     color = Color.White,
-                                    fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 )
                             }
                         }
@@ -1831,7 +1831,7 @@ private fun DetailsStage(
                             Text(
                                 selected.title,
                                 modifier = Modifier.weight(1f).padding(start = 10.dp),
-                                fontWeight = FontWeight.Black,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1854,7 +1854,7 @@ private fun DetailsStage(
                                     .size(width = 130.dp, height = 20.dp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             )
                         }
                     }
@@ -1896,7 +1896,7 @@ private fun DetailsStage(
                         Text(
                             "$safeProgress%",
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                     LinearProgressIndicator(
@@ -1942,7 +1942,7 @@ private fun DetailsStage(
                         else -> "Publicar agora"
                     },
                     modifier = Modifier.padding(start = 8.dp),
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -2053,4 +2053,5 @@ private fun formatRecordingTime(seconds: Int): String {
     val remaining = seconds % 60
     return String.format("%02d:%02d", minutes, remaining)
 }
+
 

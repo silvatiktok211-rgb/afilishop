@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -135,7 +135,7 @@ internal fun BannerCarousel(
             }
             Card(
                 modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             ) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
@@ -189,7 +189,7 @@ internal fun BannerCarousel(
                                 }
                             }
                             banner.title?.takeIf(String::isNotBlank)?.let {
-                                Text(it, color = Color.White, fontWeight = FontWeight.Black,
+                                Text(it, color = Color.White, fontWeight = FontWeight.Bold,
                                     fontSize = if (isWideBanner) 36.sp else 24.sp,
                                     lineHeight = if (isWideBanner) 38.sp else 25.sp,
                                     modifier = Modifier.fillMaxWidth(0.8f).padding(top = 8.dp))
@@ -324,3 +324,4 @@ private fun HomeBannerVideo(
         modifier = Modifier.fillMaxSize(),
     )
 }
+

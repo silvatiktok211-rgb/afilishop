@@ -21,8 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -88,7 +88,7 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).fillMaxHeight(0.90f),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             color = Color(0xFF101014),
             contentColor = Color.White,
         ) {
@@ -189,3 +189,4 @@ fun ProfileFramePicker(userId: String, avatarUrl: String?, onDismiss: () -> Unit
         }
     }
 }
+

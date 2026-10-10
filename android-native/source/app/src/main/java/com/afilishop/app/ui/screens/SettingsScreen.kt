@@ -30,15 +30,15 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -68,19 +68,7 @@ import com.afilishop.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
-private val SettingsDarkColors = darkColorScheme(
-    primary = Color(0xFFFF6A00),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF3A1900),
-    onPrimaryContainer = Color(0xFFFFDDC9),
-    background = Color.Black,
-    surface = Color.Black,
-    surfaceVariant = Color(0xFF151515),
-    onBackground = Color.White,
-    onSurface = Color.White,
-    onSurfaceVariant = Color(0xFFB8B8B8),
-    outline = Color(0xFF2B2B2B),
-)
+private val SettingsDarkColors = com.afilishop.app.ui.theme.AfiliRouteDarkColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -532,3 +520,4 @@ private fun SettingsNavigationRow(
         modifier = if (showChevron) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth(),
     )
 }
+

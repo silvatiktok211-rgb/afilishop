@@ -41,7 +41,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -285,12 +285,12 @@ private fun RefHeader(onBack: () -> Unit, onHelp: () -> Unit) {
         Column(
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 7.dp).fillMaxWidth(0.60f),
         ) {
-            Text("Impulsione", color = Color.White, fontSize = 30.sp, lineHeight = 31.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.1f).sp)
+            Text("Impulsione", color = Color.White, fontSize = 30.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.1f).sp)
             Text(
                 "seu vídeo",
                 fontSize = 29.sp,
                 lineHeight = 30.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = (-1f).sp,
                 color = POrange,
             )
@@ -325,7 +325,7 @@ private fun RefActivationCard() {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Dns, null, tint = Color.Black, modifier = Modifier.size(22.dp)) }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Servidor de impulsionamento em ativação", color = Color(0xFFFFA14B), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Servidor de impulsionamento em ativação", color = Color(0xFFFFA14B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Nenhuma moeda será descontada até a ativação.", color = PMuted, fontSize = 10.5.sp, modifier = Modifier.padding(top = 1.dp))
             }
             Icon(Icons.Default.Info, null, tint = PMuted, modifier = Modifier.size(20.dp))
@@ -348,7 +348,7 @@ private fun RefBalanceCard(balance: Int, onAddBalance: () -> Unit) {
                     Text("Saldo de moedas", color = PMuted, fontSize = 13.sp)
                     Icon(Icons.Default.Info, null, tint = PMuted, modifier = Modifier.padding(start = 5.dp).size(14.dp))
                 }
-                Text(balance.toString(), color = PText, fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Black)
+                Text(balance.toString(), color = PText, fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
             }
             Surface(
                 modifier = Modifier.clickable(onClick = onAddBalance),
@@ -371,7 +371,7 @@ private fun RefBalanceCard(balance: Int, onAddBalance: () -> Unit) {
 private fun RefSectionHeader(icon: ImageVector, title: String, helper: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = POrange, modifier = Modifier.size(22.dp))
-        Text(title, color = PText, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 7.dp))
+        Text(title, color = PText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp))
         Spacer(Modifier.weight(1f))
         Text(helper, color = PMuted, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 205.dp))
     }
@@ -390,7 +390,7 @@ private fun RefObjectiveCard(modifier: Modifier, option: RefObjective, selected:
             if (selected) RefCheck(Modifier.align(Alignment.TopEnd), 19.dp) else RefEmptyCircle(Modifier.align(Alignment.TopEnd))
             Column(Modifier.fillMaxSize()) {
                 Icon(option.icon, null, tint = if (selected) POrange2 else PMuted, modifier = Modifier.size(26.dp))
-                Text(option.title, color = PText, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, lineHeight = 14.5.sp, modifier = Modifier.padding(top = 7.dp))
+                Text(option.title, color = PText, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 14.5.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(option.detail, color = PMuted, fontSize = 10.2.sp, lineHeight = 12.5.sp, modifier = Modifier.padding(top = 3.dp))
             }
         }
@@ -420,7 +420,7 @@ private fun RefAudienceCard(
                 Icon(icon, null, tint = if (selected) POrange2 else PMuted, modifier = Modifier.size(24.dp))
                 Column(Modifier.padding(start = 8.dp, end = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, color = PText, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(title, color = PText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         if (recommended) Text(" • Recomendado", color = POrange2, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(detail, color = PMuted, fontSize = 9.8.sp, lineHeight = 12.sp, modifier = Modifier.padding(top = 3.dp))
@@ -452,7 +452,7 @@ private fun RefChoiceRow(
                     if (chosen) RefCheck(Modifier.align(Alignment.TopEnd).padding(5.dp), 17.dp)
                     val parts = label(value).split("\n")
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(parts.first(), color = PText, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        Text(parts.first(), color = PText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         if (parts.size > 1) {
                             Text(parts[1], color = if (chosen && orangeSecondLine) POrange2 else PMuted, fontSize = 10.5.sp, modifier = Modifier.padding(top = 1.dp))
                         }
@@ -474,7 +474,7 @@ private fun RefEstimateCard(min: Int, max: Int) {
         Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.BarChart, null, tint = POrange, modifier = Modifier.size(22.dp))
-                Text("Estimativa de resultado", color = PText, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
+                Text("Estimativa de resultado", color = PText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
                 Icon(Icons.Default.Info, null, tint = PMuted, modifier = Modifier.padding(start = 6.dp).size(16.dp))
             }
             Row(Modifier.fillMaxWidth() .padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -482,7 +482,7 @@ private fun RefEstimateCard(min: Int, max: Int) {
                     Icon(Icons.Default.Visibility, null, tint = POrange, modifier = Modifier.size(26.dp))
                     Column(Modifier.padding(start = 10.dp)) {
                         Text("Alcance estimado", color = PMuted, fontSize = 12.sp)
-                        Text("${formatPt(min)} – ${formatPt(max)}", color = PText, fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Black)
+                        Text("${formatPt(min)} – ${formatPt(max)}", color = PText, fontSize = 18.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
                         Text("pessoas", color = PText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -521,7 +521,7 @@ private fun RefBottomBar(total: Int, remaining: Int, enabled: Boolean, onClick: 
             Column(Modifier.weight(0.85f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Total: ", color = PText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("$total moedas", color = POrange2, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                    Text("$total moedas", color = POrange2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("Saldo após impulsionar: $remaining moedas", color = PMuted, fontSize = 10.5.sp, modifier = Modifier.padding(top = 4.dp))
             }
@@ -536,7 +536,7 @@ private fun RefBottomBar(total: Int, remaining: Int, enabled: Boolean, onClick: 
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.RocketLaunch, null, tint = Color.Black, modifier = Modifier.size(22.dp))
-                    Text("Impulsionar agora", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 15.sp, modifier = Modifier.padding(start = 7.dp))
+                    Text("Impulsionar agora", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 7.dp))
                 }
             }
         }

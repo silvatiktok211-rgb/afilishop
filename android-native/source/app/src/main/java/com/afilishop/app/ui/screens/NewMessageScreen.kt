@@ -25,7 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -55,8 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val NewChatOrange = Color(0xFFFF6A00)
-private val NewChatBlack = Color(0xFF050505)
-private val NewChatSurface = Color(0xFF171A20)
+private val NewChatBlack = Color(0xFF08090B)
+private val NewChatSurface = Color(0xFF191C21)
 private val NewChatMuted = Color(0xFFA7ABB3)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,7 +100,7 @@ fun NewMessageScreen(
                     Text(
                         "Nova mensagem",
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = NewChatBlack),
@@ -140,7 +140,7 @@ fun NewMessageScreen(
             Text(
                 if (query.isBlank()) "Sugestões para conversar" else "Resultados",
                 color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 6.dp),
             )

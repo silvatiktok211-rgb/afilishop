@@ -46,16 +46,16 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -271,7 +271,7 @@ fun CommercialAccountScreen(
                                 CommercialPage.CAMPAIGN -> "Criar campanha"
                                 else -> "Conta comercial"
                             },
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             fontSize = if (page == CommercialPage.HOME) 26.sp else 22.sp,
                         )
                     },
@@ -492,7 +492,7 @@ private fun CommercialIntro(
             Text(
                 "Venda mais com\nanúncios no AfiliShop",
                 color = Color.White,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 fontSize = 32.sp,
                 lineHeight = 36.sp,
                 textAlign = TextAlign.Center,
@@ -557,7 +557,7 @@ private fun CommercialIntro(
                 Text(
                     "Ativar conta comercial",
                     color = Color.Black,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                 )
             }
@@ -707,7 +707,7 @@ private fun CommercialApplicationForm(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { Text("Tipo de conta", fontWeight = FontWeight.Black) }
+        item { Text("Tipo de conta", fontWeight = FontWeight.Bold) }
         item {
             AccountTypeCard(
                 icon = Icons.Default.Storefront,
@@ -725,7 +725,7 @@ private fun CommercialApplicationForm(
             ) { accountType = "Criador de conteúdo" }
         }
         item {
-            Text("Informações da empresa", fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
+            Text("Informações da empresa", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         }
         item {
             OutlinedTextField(
@@ -773,7 +773,7 @@ private fun CommercialApplicationForm(
         item {
             Text(
                 "Documentos para análise",
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
@@ -867,7 +867,7 @@ private fun CommercialApplicationForm(
                 Text(
                     if (submitting) "Enviando…" else "Enviar para análise",
                     modifier = Modifier.padding(start = 8.dp),
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -1023,7 +1023,7 @@ private fun CommercialPending(
         }
         Text(
             "Solicitação enviada!",
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(top = 22.dp),
         )
@@ -1114,7 +1114,7 @@ private fun CommercialApproved(
         }
         Text(
             "Conta comercial aprovada!",
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 24.dp),
@@ -1135,7 +1135,7 @@ private fun CommercialApproved(
                 Text("Assinatura comercial", color = CommercialMuted)
                 Text(
                     playPrice ?: "${money.format(monthlyPrice)}/mês",
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
@@ -1163,7 +1163,7 @@ private fun CommercialApproved(
                     playAvailable -> "Assinar pela Google Play"
                     else -> "Aguardando Play Console"
                 },
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
             )
         }
 
@@ -1213,7 +1213,7 @@ private fun CommercialDashboard(
                     Text("Saldo de anúncios", color = CommercialMuted)
                     Text(
                         money.format(balance),
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Button(
@@ -1239,7 +1239,7 @@ private fun CommercialDashboard(
             }
         }
         item {
-            Text("Visão geral", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+            Text("Visão geral", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1250,7 +1250,7 @@ private fun CommercialDashboard(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Campanhas recentes", fontWeight = FontWeight.Black)
+                Text("Campanhas recentes", fontWeight = FontWeight.Bold)
                 TextButton(onClick = {}) { Text("Ver todas") }
             }
         }
@@ -1313,7 +1313,7 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
     Surface(modifier = modifier, color = CommercialSurface, shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text(label, color = CommercialMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            Text(value, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+            Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -1378,7 +1378,7 @@ private fun CommercialCampaignComposer(
                 shape = RoundedCornerShape(14.dp),
             )
         }
-        item { Text("Objetivo", fontWeight = FontWeight.Black) }
+        item { Text("Objetivo", fontWeight = FontWeight.Bold) }
         item {
             ObjectiveCard(
                 Icons.Default.Visibility,
@@ -1403,7 +1403,7 @@ private fun CommercialCampaignComposer(
                 objective == "Mais vendas",
             ) { objective = "Mais vendas" }
         }
-        item { Text("Orçamento", fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp)) }
+        item { Text("Orçamento", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 budgetOptions.forEach { value ->
@@ -1418,7 +1418,7 @@ private fun CommercialCampaignComposer(
                         ),
                     ) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(money.format(value), fontWeight = FontWeight.Black)
+                            Text(money.format(value), fontWeight = FontWeight.Bold)
                             Text(
                                 "${(value / safeViewPrice).roundToInt()} vis.",
                                 color = CommercialMuted,
@@ -1443,7 +1443,7 @@ private fun CommercialCampaignComposer(
                     Text("Estimativa", color = CommercialMuted)
                     Text(
                         "${estimate} visualizações qualificadas",
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
                     Text(
@@ -1476,7 +1476,7 @@ private fun CommercialCampaignComposer(
             ) {
                 Text(
                     if (balance < budget) "Adicionar saldo para continuar" else "Criar campanha",
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -1509,3 +1509,4 @@ private fun ObjectiveCard(
         }
     }
 }
+

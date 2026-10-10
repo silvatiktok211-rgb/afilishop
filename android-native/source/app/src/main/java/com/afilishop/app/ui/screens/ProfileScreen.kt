@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,9 +75,9 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material3.Button
+import com.afilishop.app.ui.components.AfiliButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,8 +86,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -137,21 +138,7 @@ import java.util.Locale
 
 private val ProfileOrange = Color(0xFFFF6A00)
 private val ProfileGold = Color(0xFFFFB000)
-private val ProfileDarkColors = darkColorScheme(
-    primary = ProfileOrange,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF381900),
-    onPrimaryContainer = Color(0xFFFFD9C2),
-    secondary = ProfileGold,
-    onSecondary = Color.Black,
-    background = Color.Black,
-    surface = Color(0xFF0B0B0B),
-    surfaceVariant = Color(0xFF171717),
-    onBackground = Color.White,
-    onSurface = Color.White,
-    onSurfaceVariant = Color(0xFFB8B8B8),
-    outline = Color(0xFF323232),
-)
+private val ProfileDarkColors = com.afilishop.app.ui.theme.AfiliRouteDarkColors
 private enum class ProfileTab { VIDEOS, PRODUCTS }
 
 /** A tiny sample of the displayed media, enlarged with filtering for blur on every Android version. */
@@ -588,20 +575,11 @@ fun ProfileScreen(
                                             tierLabel,
                                             color = if (tier >= 3) ProfileGold else Color.White,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Black,
+                                            fontWeight = FontWeight.Bold,
                                         )
                                     }
                                 }
                             }
-
-                            Text(
-                                "@$handle",
-                                color = Color(0xFFAFAFAF),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(top = 2.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
 
                             if (!profile?.bio.isNullOrBlank() || isOwn) {
                                 Text(
@@ -634,12 +612,12 @@ fun ProfileScreen(
                                         onClick = { editing = !editing },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(if (compactPhone) 44.dp else 46.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                            .heightIn(min = 48.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF161616),
+                                            containerColor = Color(0xFF191C21),
                                         ),
                                     ) {
                                         Icon(
@@ -659,12 +637,12 @@ fun ProfileScreen(
                                         onClick = ::shareProfile,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(if (compactPhone) 44.dp else 46.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                            .heightIn(min = 48.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF161616),
+                                            containerColor = Color(0xFF191C21),
                                         ),
                                     ) {
                                         Icon(
@@ -689,8 +667,8 @@ fun ProfileScreen(
                                     if (!state.isFollowingPublicProfile) {
                                         Button(
                                             onClick = { viewModel.toggleFollow(publicUserId) },
-                                            modifier = Modifier.weight(1f).height(44.dp),
-                                            shape = RoundedCornerShape(9.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = ProfileOrange),
                                             contentPadding = PaddingValues(horizontal = 10.dp),
                                         ) {
@@ -700,12 +678,12 @@ fun ProfileScreen(
                                     OutlinedButton(
                                         onClick = ::sendProfileMessage,
                                         enabled = !startingConversation,
-                                        modifier = Modifier.weight(1f).height(44.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF2D3036)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = Color.White,
-                                            containerColor = Color(0xFF161616),
+                                            containerColor = Color(0xFF191C21),
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp),
                                     ) {
@@ -741,7 +719,7 @@ fun ProfileScreen(
                                         Text(
                                             "Editar perfil",
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Black,
+                                            fontWeight = FontWeight.Bold,
                                         )
                                         Text(
                                             "Toque na câmera da foto para alterar sua imagem.",
@@ -1017,7 +995,7 @@ private fun ProfileHeaderActions(
                 expanded = menuExpanded,
                 onDismissRequest = { onMenuExpanded(false) },
                 modifier = Modifier.width(menuWidth),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 containerColor = Color(0xFF15171D),
                 shadowElevation = 18.dp,
                 tonalElevation = 0.dp,
@@ -1031,7 +1009,7 @@ private fun ProfileHeaderActions(
                         modifier = Modifier.weight(1f),
                         color = Color.White,
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                     )
                     IconButton(
                         onClick = { onMenuExpanded(false) },
@@ -1381,7 +1359,7 @@ private fun ProfileProductCard(product: Product, priceFormatter: NumberFormat, o
                 Text(
                     priceFormatter.format(it),
                     color = ProfileOrange,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                 )
             }
@@ -1493,5 +1471,6 @@ internal fun ProfileCoverNotice(
         }
     }
 }
+
 
 

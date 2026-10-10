@@ -45,16 +45,16 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliOutlinedButton as OutlinedButton
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -241,7 +241,7 @@ fun AdminScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("AfiliShop", fontWeight = FontWeight.Black, color = Color.White)
+                        Text("AfiliShop", fontWeight = FontWeight.Bold, color = Color.White)
                         Text(
                             "ADMINISTRAÇÃO",
                             color = Color(0xFFFF6A00),
@@ -290,7 +290,7 @@ fun AdminScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(16.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -327,7 +327,7 @@ fun AdminScreen(
                                 Text(
                                     "Central de administração",
                                     color = Color.White,
-                                    fontWeight = FontWeight.Black,
+                                    fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 Text(
@@ -353,7 +353,7 @@ fun AdminScreen(
                                         "  PROTEGIDO",
                                         color = Color(0xFF31D88B),
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Black,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 }
                             }
@@ -383,7 +383,7 @@ fun AdminScreen(
                     Text(
                         "Acesso rápido",
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }
@@ -446,7 +446,7 @@ fun AdminScreen(
                     Text(
                         "Análise de empresas",
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
@@ -524,7 +524,7 @@ fun AdminScreen(
                 Text(
                     "Preços e monetização",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
                     "Controle os valores cobrados pelo AfiliShop sem precisar alterar o APK.",
@@ -545,7 +545,7 @@ fun AdminScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Default.MonetizationOn, null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Central de receita", fontWeight = FontWeight.Black)
+                        Text("Central de receita", fontWeight = FontWeight.Bold)
                         Text(
                             "Planos VIP, extras e preços da conta comercial usam estes valores. " +
                                 "O preço cobrado pela assinatura dentro do Google Play também precisa ser alterado no Play Console.",
@@ -613,7 +613,7 @@ fun AdminScreen(
                 Text(
                     "Banner da Home",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
                     "Publique imagem ou vídeo no mesmo banco do site.",
@@ -624,7 +624,7 @@ fun AdminScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -895,7 +895,7 @@ fun AdminScreen(
                 var coverIndex by remember(video.id, covers) { mutableIntStateOf(0) }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
                     shape = RoundedCornerShape(18.dp),
                 ) {
                     Row(
@@ -947,7 +947,7 @@ fun AdminScreen(
                     Text(
                         "Usuários",
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
@@ -966,7 +966,7 @@ fun AdminScreen(
                     items(admin?.users.orEmpty(), key = { "admin-user-" + it.id }) { user ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
                             shape = RoundedCornerShape(18.dp),
                         ) {
                             Row(
@@ -1045,7 +1045,7 @@ private fun AdminMetricCard(
 ) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
         shape = RoundedCornerShape(18.dp),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1060,7 +1060,7 @@ private fun AdminMetricCard(
             Text(
                 value,
                 color = Color.White,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(label, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.bodySmall)
@@ -1091,7 +1091,7 @@ private fun AdminSectionSelector(
             val active = selected == label
             Surface(
                 modifier = Modifier.clickable { onSelected(label) },
-                color = if (active) Color(0xFFFF6A00) else Color(0xFF111317),
+                color = if (active) Color(0xFFFF6A00) else Color(0xFF111318),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Row(
@@ -1128,7 +1128,7 @@ private fun AdminShortcutCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
         shape = RoundedCornerShape(18.dp),
     ) {
         Row(
@@ -1165,7 +1165,7 @@ private fun AdminEmptyState(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
         shape = RoundedCornerShape(18.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1184,7 +1184,7 @@ private fun CommercialReviewMetric(
 ) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(
@@ -1194,7 +1194,7 @@ private fun CommercialReviewMetric(
             Text(
                 value.toString(),
                 color = color,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(label, color = Color(0xFF9A9DA4), style = MaterialTheme.typography.labelSmall)
@@ -1224,7 +1224,7 @@ private fun CommercialAccountAdminCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111317)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111318)),
         shape = RoundedCornerShape(18.dp),
     ) {
         Column(
@@ -1248,7 +1248,7 @@ private fun CommercialAccountAdminCard(
                     Text(
                         account.companyName,
                         color = Color.White,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1265,7 +1265,7 @@ private fun CommercialAccountAdminCard(
                     Text(
                         statusLabel,
                         color = statusColor,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     )
@@ -1306,7 +1306,7 @@ private fun CommercialAccountAdminCard(
             ) {
                 Text(
                     if (status == "pending") "Analisar empresa" else "Ver análise",
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -1334,7 +1334,7 @@ private fun CommercialAccountReviewDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Análise da empresa", fontWeight = FontWeight.Black)
+                Text("Análise da empresa", fontWeight = FontWeight.Bold)
                 Text(
                     account.companyName,
                     color = Color(0xFFFF6A00),
@@ -1359,7 +1359,7 @@ private fun CommercialAccountReviewDialog(
                 Text(
                     "Documentos",
                     color = Color.White,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 6.dp),
                 )
 
@@ -1419,7 +1419,7 @@ private fun CommercialAccountReviewDialog(
                         contentColor = Color.Black,
                     ),
                 ) {
-                    Text("Aprovar", fontWeight = FontWeight.Black)
+                    Text("Aprovar", fontWeight = FontWeight.Bold)
                 }
             } else {
                 TextButton(onClick = onDismiss) { Text("Fechar") }
@@ -1520,7 +1520,7 @@ private fun AdminPlanPricingCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(plan.name, fontWeight = FontWeight.Black)
+                    Text(plan.name, fontWeight = FontWeight.Bold)
                     Text(
                         "Plano ${plan.code} • tier ${plan.tier}",
                         style = MaterialTheme.typography.bodySmall,
@@ -1646,3 +1646,4 @@ private fun adminDecimalInput(raw: String): String =
 
 private fun parseAdminDecimal(raw: String): Double? =
     raw.trim().replace(',', '.').toDoubleOrNull()
+

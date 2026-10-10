@@ -11,19 +11,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -72,9 +84,9 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     }
     LaunchedEffect(Unit) { viewModel.loadLives() }
     Scaffold(modifier = Modifier.padding(padding), topBar = { TopAppBar(title = { Text("Lives") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }) }) { inner ->
-        LazyColumn(Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-            if (state.user != null) item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
+        LazyVerticalGrid(columns = GridCells.Adaptive(156.dp), modifier = Modifier.fillMaxSize().padding(inner).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+            if (state.user != null && state.activeLive == null) item(span = { GridItemSpan(maxLineSpan) }) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Começar uma live", style = MaterialTheme.typography.titleLarge)
                         OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Título") }, singleLine = true)
@@ -101,13 +113,14 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                     }
                 }
             }
-            state.activeLive?.let { active -> item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer), modifier = Modifier.fillMaxWidth()) {
+            state.activeLive?.let { active -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Sessão ativa", style = MaterialTheme.typography.titleLarge)
-                        Text("Canal: ${active.channel ?: "—"}")
-                        if (!active.appId.isNullOrBlank() && !active.channel.isNullOrBlank() && active.uid != null) AgoraLiveView(appId = active.appId, token = active.token, channel = active.channel, uid = active.uid, isBroadcaster = active.live?.hostId == state.user?.id, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                        Text(if (active.token.isNullOrBlank()) "Token Agora pendente de configuração server-side." else "Token Agora emitido com segurança.")
+                        Text(active.live?.title ?: "Transmissão ao vivo", style = MaterialTheme.typography.titleLarge)
+                        if (!active.appId.isNullOrBlank() && !active.channel.isNullOrBlank() && active.uid != null) AgoraLiveView(appId = active.appId, token = active.token, channel = active.channel, uid = active.uid, isBroadcaster = active.live?.hostId == state.user?.id, modifier = Modifier.fillMaxWidth().aspectRatio(9f / 13f).clip(RoundedCornerShape(16.dp)))
+                        if (active.appId.isNullOrBlank() || active.channel.isNullOrBlank() || active.uid == null) {
+                            Text("Não foi possível conectar à transmissão. Saia e tente entrar novamente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             active.live?.id?.let { id -> Button(onClick = { viewModel.leaveLive(id) }, modifier = Modifier.weight(1f)) { Text("Sair") } }
                             active.live?.hostId?.let { host -> if (host == state.user?.id) Button(onClick = { active.live.id.let(viewModel::endLive) }, modifier = Modifier.weight(1f)) { Text("Encerrar") } }
@@ -115,27 +128,36 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
                     }
                 }
             } }
-            if (state.liveRooms.isEmpty()) item { Text("Nenhuma live acontecendo agora.") }
+            if (state.liveRooms.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text("Nenhuma live acontecendo agora.") }
             items(state.liveRooms, key = { it.id }) { room ->
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Icon(Icons.Default.LiveTv, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(room.title ?: "Live AfiliShop", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+                    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        val cover = room.coverUrl ?: room.host?.avatarUrl
+                        if (cover != null) AsyncImage(cover, room.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Default.LiveTv, null, Modifier.align(Alignment.Center).size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                            shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary,
+                        ) { Text("AO VIVO", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary) }
+                    }
+                    Column(Modifier.padding(12.dp)) {
+                        Text(room.title ?: "Live AfiliShop", style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${room.viewerCount ?: 0} espectadores", style = MaterialTheme.typography.labelMedium)
                         Button(onClick = { selectedLiveId = room.id; viewModel.joinLive(room.id) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), enabled = state.activeLive == null) { Text("Entrar na live") }
                     }
                 }
             }
             if (state.liveGifts.isNotEmpty()) {
-                item { Text("Presentes disponíveis", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
-                items(state.liveGifts, key = { it.id }) { gift ->
+                item(span = { GridItemSpan(maxLineSpan) }) { Text("Presentes disponíveis", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+                items(state.liveGifts, key = { "gift-${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { gift ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${gift.emoji ?: "Presente"}  ${gift.name} — ${gift.costPoints} pontos")
+                        Text("${gift.emoji ?: "Presente"}  ${gift.name} — ${gift.costPoints} pontos", Modifier.weight(1f).padding(end = 12.dp))
                         if (selectedLiveId != null) Button(onClick = { viewModel.sendLiveGift(selectedLiveId!!, gift.id) }) { Text("Enviar") }
                     }
                 }
             }
-            state.liveMessage?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) } }
+            state.liveMessage?.let { item(span = { GridItemSpan(maxLineSpan) }) { Text(it, color = MaterialTheme.colorScheme.primary) } }
         }
     }
 }
+

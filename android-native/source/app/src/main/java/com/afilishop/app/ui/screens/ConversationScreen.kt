@@ -72,8 +72,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import com.afilishop.app.ui.components.AfiliButton as Button
+import com.afilishop.app.ui.components.AfiliCard as Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -83,7 +83,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.afilishop.app.ui.components.AfiliTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -161,11 +161,11 @@ private val ConversationOrange = Color(0xFFFF6A00)
 private val ConversationDark: Boolean
     @Composable get() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 private val ConversationBlack: Color
-    @Composable get() = if (ConversationDark) Color(0xFF050505) else Color.White
+    @Composable get() = if (ConversationDark) Color(0xFF08090B) else Color.White
 private val ConversationIncoming: Color
     @Composable get() = if (ConversationDark) Color(0xFF22252C) else Color(0xFFF1F2F4)
 private val ConversationInput: Color
-    @Composable get() = if (ConversationDark) Color(0xFF171A20) else Color(0xFFF4F5F6)
+    @Composable get() = if (ConversationDark) Color(0xFF191C21) else Color(0xFFF4F5F6)
 private val ConversationMenu: Color
     @Composable get() = MaterialTheme.colorScheme.surface
 private val ConversationMuted: Color
@@ -810,7 +810,7 @@ private fun ConversationContent(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = ConversationInput,
                         unfocusedContainerColor = ConversationInput,
@@ -1172,9 +1172,13 @@ internal fun MessageBubble(
             ) { interactionModifier ->
                 Surface(
                     modifier = interactionModifier.widthIn(max = maxWidth),
-                    shape = RoundedCornerShape(20.dp),
-                    color = ConversationIncoming,
-                    contentColor = ConversationText,
+                    shape = RoundedCornerShape(
+                        topStart = 16.dp, topEnd = 16.dp,
+                        bottomStart = if (own) 16.dp else 5.dp,
+                        bottomEnd = if (own) 5.dp else 16.dp,
+                    ),
+                    color = if (own) ConversationOrange else ConversationIncoming,
+                    contentColor = if (own) Color(0xFF17100A) else ConversationText,
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         if (!message.attachmentType.isNullOrBlank()) {
@@ -1201,7 +1205,7 @@ private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean) {
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     val verticalGap = with(LocalDensity.current) { 3.dp.roundToPx() }
     Layout(content = {
-        Text(message.content.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = ConversationText)
+        Text(message.content.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = if (own) Color(0xFF17100A) else ConversationText)
         MessageMetadata(message, own)
     }) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -1220,15 +1224,15 @@ private fun ChatTextWithMetadata(message: CommunityMessage, own: Boolean) {
 @Composable
 private fun MessageMetadata(message: CommunityMessage, own: Boolean, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = ConversationMuted)
-        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = ConversationMuted)
+        if (message.editedAt != null) Text("Editado", style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted)
+        Text(chatTime(message.createdAt), style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted)
         if (own) Text(
             when {
                 message.readAt != null -> "✓✓"
                 message.deliveredAt != null -> "✓"
                 else -> "•"
             },
-            style = MaterialTheme.typography.labelSmall, color = ConversationMuted,
+            style = MaterialTheme.typography.labelSmall, color = if (own) Color(0xFF43220D) else ConversationMuted,
         )
     }
 }
@@ -1839,4 +1843,5 @@ internal fun ConversationIdentity(
         }
     }
 }
+
 

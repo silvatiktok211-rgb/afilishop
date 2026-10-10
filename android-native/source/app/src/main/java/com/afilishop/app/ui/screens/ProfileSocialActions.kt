@@ -123,7 +123,9 @@ internal fun ProfileSocialActions(
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isOwn) {
-                TextButton(onClick = { showVisits = true }) {
+                com.afilishop.app.ui.components.AfiliOutlinedButton(
+                    onClick = { showVisits = true },
+                ) {
                     Icon(Icons.Default.Visibility, null, Modifier.size(18.dp), tint = SocialOrange)
                     Text("Visitas", Modifier.padding(start = 6.dp), color = Color.White)
                 }
@@ -173,7 +175,7 @@ internal fun ProfileSocialActions(
     }
 
     if (showVisits && isOwn) {
-        ModalBottomSheet(onDismissRequest = { showVisits = false }, containerColor = Color(0xFF111111)) {
+        ModalBottomSheet(onDismissRequest = { showVisits = false }, containerColor = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Text("Visitas ao perfil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,3 +243,4 @@ private fun visitTime(value: String): String = runCatching {
     OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("dd/MM 'às' HH:mm", Locale("pt", "BR")))
 }.getOrDefault("Visita recente")
+
