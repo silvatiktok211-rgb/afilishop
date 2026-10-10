@@ -1521,6 +1521,35 @@ class AfiliShopRepository(context: Context) {
         }.getOrNull()
     }
 
+    suspend fun profileSocialState(profileUserId: String): com.afilishop.app.model.ProfileSocialState =
+        socialRpc("native_profile_social_get", JsonObject(mapOf("_profile_user_id" to JsonPrimitive(profileUserId))))
+
+    suspend fun setProfileHistory(viewerId: String, enabled: Boolean): com.afilishop.app.model.ProfileSocialState {
+        require(session?.user?.id == viewerId) { "Sua conta mudou. Abra o perfil novamente." }
+        return socialRpc("native_profile_history_set", JsonObject(mapOf("_enabled" to JsonPrimitive(enabled))))
+    }
+
+    suspend fun profileVisitors(before: com.afilishop.app.model.ProfileVisitor?): List<com.afilishop.app.model.ProfileVisitor> =
+        socialRpc("native_profile_visitors_get", JsonObject(buildMap {
+            put("_limit", JsonPrimitive(30))
+            before?.let {
+                put("_before", JsonPrimitive(it.lastVisitedAt))
+                put("_before_user_id", JsonPrimitive(it.userId))
+            }
+        }))
+
+    suspend fun setProfileLike(viewerId: String, profileUserId: String, liked: Boolean): com.afilishop.app.model.ProfileSocialState {
+        require(session?.user?.id == viewerId) { "Sua conta mudou. Abra o perfil novamente." }
+        return socialRpc("native_profile_like_set", JsonObject(mapOf(
+            "_profile_user_id" to JsonPrimitive(profileUserId), "_liked" to JsonPrimitive(liked),
+        )))
+    }
+
+    suspend fun recordIdentifiedProfileVisit(viewerId: String, profileUserId: String): Boolean {
+        require(session?.user?.id == viewerId) { "Sua conta mudou. Abra o perfil novamente." }
+        return socialRpc("native_profile_visit_record", JsonObject(mapOf("_profile_user_id" to JsonPrimitive(profileUserId))))
+    }
+
     suspend fun recordProfileVisit(profileUserId: String, source: String = "profile"): Boolean {
         val viewerId = session?.user?.id ?: return false
         if (profileUserId.isBlank() || profileUserId == viewerId) return false
@@ -3409,6 +3438,7 @@ class AfiliShopRepository(context: Context) {
         const val R2_BRIDGE_BASE_URL = "https://yizrvkcocqvpjjtuqqms.supabase.co/functions/v1"
     }
 }
+
 
 
 

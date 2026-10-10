@@ -1431,6 +1431,12 @@ class AfiliShopViewModel(
         }
     }
 
+    suspend fun profileSocialState(userId: String) = repository.profileSocialState(userId)
+    suspend fun setProfileHistory(viewerId: String, enabled: Boolean) = repository.setProfileHistory(viewerId, enabled)
+    suspend fun profileVisitors(before: com.afilishop.app.model.ProfileVisitor? = null) = repository.profileVisitors(before)
+    suspend fun setProfileLike(viewerId: String, userId: String, liked: Boolean) = repository.setProfileLike(viewerId, userId, liked)
+    suspend fun recordIdentifiedProfileVisit(viewerId: String, userId: String) = repository.recordIdentifiedProfileVisit(viewerId, userId)
+
     fun loadPublicProfile(userId: String) {
         loadSocialProfile(userId)
     }
@@ -3533,6 +3539,7 @@ internal fun AfiliShopUiState.withSavedVideoMembership(
     val updated = copy(savedVideos = listOf(video) + savedVideos)
     return videoCountOverrides[videoId]?.let(updated::withVideoCounts) ?: updated
 }
+
 
 
 

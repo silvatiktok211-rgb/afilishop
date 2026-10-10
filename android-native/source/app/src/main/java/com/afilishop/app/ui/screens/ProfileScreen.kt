@@ -73,7 +73,6 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -630,7 +629,7 @@ fun ProfileScreen(
                                     OutlinedButton(
                                         onClick = { editing = !editing },
                                         modifier = Modifier
-                                            .weight(1.08f)
+                                            .weight(1f)
                                             .height(if (compactPhone) 44.dp else 46.dp),
                                         shape = RoundedCornerShape(9.dp),
                                         border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
@@ -647,8 +646,8 @@ fun ProfileScreen(
                                         Text(
                                             if (editing) "Fechar edição" else "Editar perfil",
                                             modifier = Modifier.padding(start = 7.dp),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            style = MaterialTheme.typography.labelMedium,
                                         )
                                     }
 
@@ -672,28 +671,11 @@ fun ProfileScreen(
                                         Text(
                                             "Compartilhar",
                                             modifier = Modifier.padding(start = 7.dp),
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                     }
 
-                                    OutlinedButton(
-                                        onClick = { menuExpanded = true },
-                                        modifier = Modifier.size(if (compactPhone) 44.dp else 46.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, Color(0xFF3A3A3A)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = Color.White,
-                                            containerColor = Color(0xFF161616),
-                                        ),
-                                        contentPadding = PaddingValues(0.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.PersonAdd,
-                                            "Mais ações",
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
                                 }
                             } else if (state.user != null && publicUserId != null) {
                                 Row(
@@ -733,6 +715,8 @@ fun ProfileScreen(
                                     }
                                 }
                             }
+
+                            ProfileSocialActions(viewModel, profileUserId, isOwn, onProfile)
 
                             if (isOwn && editing) {
                                 Card(
