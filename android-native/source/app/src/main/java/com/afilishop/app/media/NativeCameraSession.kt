@@ -7,6 +7,7 @@ import androidx.camera.core.DynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -57,29 +58,44 @@ internal suspend fun openNativeCamera(
     val orderedCameras = cameras.sortedBy { if (lens(it) == requestedLens) 0 else 1 }
     var lastFailure: Exception? = null
 
-    // Retry supported resolutions before moving to another camera. A failed HD
+    // Retry supported resolutions before moving to another camera. A failed FHD
     // combination does not mean the device has no camera or cannot record video.
     for (info in orderedCameras) {
         val qualities: List<Quality?> = if (photoMode) {
-            listOf(null)
+            listOf(null, null) // High-resolution photo, then the normal resolution map.
         } else {
             val supported = runCatching {
                 Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             }.getOrDefault(emptyList())
-            listOf(Quality.HD, Quality.SD, Quality.FHD, Quality.UHD)
+            listOf(Quality.FHD, Quality.HD, Quality.SD, Quality.UHD)
                 .filter { it in supported } + listOf(null) // Last try: CameraX defaults.
         }
-        for (quality in qualities) {
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+        for ((attempt, quality) in qualities.withIndex()) {
+            val rotation = view.display?.rotation ?: android.view.Surface.ROTATION_0
+            val preview = Preview.Builder().setTargetRotation(rotation).build()
+                .also { it.setSurfaceProvider(view.surfaceProvider) }
             var cases = arrayOf<UseCase>(preview)
             try {
                 val photo = if (photoMode) {
-                    ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                    ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setJpegQuality(100)
+                        .setTargetRotation(rotation)
+                        .apply {
+                            // CameraX keeps aspect-ratio/resolution negotiation with Preview.
+                            // Retry without the high-resolution map if this device cannot bind it.
+                            if (attempt == 0) setResolutionSelector(
+                                ResolutionSelector.Builder().setAllowedResolutionMode(
+                                    ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE,
+                                ).build(),
+                            )
+                        }
+                        .build()
                 } else null
                 val video = if (!photoMode) {
                     val builder = Recorder.Builder()
                     if (quality != null) builder.setQualitySelector(QualitySelector.from(quality))
-                    VideoCapture.withOutput(builder.build())
+                    VideoCapture.withOutput(builder.build()).also { it.targetRotation = rotation }
                 } else null
                 cases = if (photo != null) arrayOf(preview, photo) else arrayOf(preview, requireNotNull(video))
                 val camera = provider.bindToLifecycle(lifecycleOwner, info.cameraSelector, *cases)
@@ -109,3 +125,4 @@ internal suspend fun <T> ListenableFuture<T>.awaitCameraResult(): T = suspendCan
     }, Executor { it.run() })
     // CameraProvider initialization is shared; cancelling this waiter must not cancel it.
 }
+

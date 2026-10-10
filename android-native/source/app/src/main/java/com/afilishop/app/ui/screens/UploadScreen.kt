@@ -24,6 +24,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -66,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +89,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,6 +112,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.afilishop.app.media.PublishMediaComposer
+import com.afilishop.app.media.cameraZoomLabel
+import com.afilishop.app.media.cameraZoomStops
+import com.afilishop.app.media.selectedCameraZoomStop
 import com.afilishop.app.model.resolvePublicationCategory
 import com.afilishop.app.media.NativeCameraSession
 import com.afilishop.app.media.openNativeCamera
@@ -126,7 +133,6 @@ import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.ui.AfiliShopViewModel
 import java.io.File
 import java.util.UUID
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -500,6 +506,9 @@ fun UploadScreen(
         localMessage = null
         cameraStarting = true
         cameraReady = false
+        minZoom = 1f
+        maxZoom = 1f
+        zoomRatio = 1f
         var opened: NativeCameraSession? = null
         try {
             opened = withTimeoutOrNull(15_000L) {
@@ -514,7 +523,12 @@ fun UploadScreen(
             if (!hasFlash || (captureMode == CaptureMode.VIDEO && flashMode == ImageCapture.FLASH_MODE_AUTO)) {
                 flashMode = ImageCapture.FLASH_MODE_OFF
             }
-            zoomTarget = 1f
+            opened.camera.cameraInfo.zoomState.value?.let { zoom ->
+                minZoom = zoom.minZoomRatio
+                maxZoom = zoom.maxZoomRatio
+                zoomRatio = zoom.zoomRatio
+            }
+            zoomTarget = 1f.coerceIn(minZoom, maxZoom)
             awaitCancellation()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -791,6 +805,7 @@ fun UploadScreen(
                     val file = File(context.cacheDir, "afilishop_photo_${System.currentTimeMillis()}.jpg")
                     try {
                         capture.flashMode = if (hasFlash) flashMode else ImageCapture.FLASH_MODE_OFF
+                        previewView?.display?.rotation?.let { capture.targetRotation = it }
                         val output = ImageCapture.OutputFileOptions.Builder(file).build()
                         capture.takePicture(
                             output,
@@ -821,6 +836,7 @@ fun UploadScreen(
                     val file = File(context.cacheDir, "afilishop_record_${System.currentTimeMillis()}.mp4")
                     isRecording = true
                     try {
+                        previewView?.display?.rotation?.let { capture.targetRotation = it }
                         var prepared = capture.output.prepareRecording(
                             context,
                             FileOutputOptions.Builder(file).build(),
@@ -1243,19 +1259,14 @@ private fun CaptureStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (cameraReady && maxZoom > minZoom) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(String.format(Locale.ROOT, "%.1f×", zoomRatio), color = Color.White, fontWeight = FontWeight.Bold)
-                        Slider(
-                            value = zoomRatio.coerceIn(minZoom, maxZoom),
-                            onValueChange = onZoomTo,
-                            valueRange = minZoom..maxZoom,
-                            enabled = !captureBusy,
-                            modifier = Modifier.weight(1f).padding(start = 10.dp),
-                        )
-                    }
+                    CameraZoomSelector(
+                        ratio = zoomRatio,
+                        minZoom = minZoom,
+                        maxZoom = maxZoom,
+                        enabled = !captureBusy,
+                        onZoomTo = onZoomTo,
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp),
@@ -1297,6 +1308,55 @@ private fun CaptureStage(
                     }
                     ModeText("Galeria", false) {
                         if (!isRecording && !captureBusy) onGallery()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraZoomSelector(
+    ratio: Float,
+    minZoom: Float,
+    maxZoom: Float,
+    enabled: Boolean,
+    onZoomTo: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val stops = remember(minZoom, maxZoom) { cameraZoomStops(minZoom, maxZoom) }
+    val selectedStop = selectedCameraZoomStop(stops, ratio)
+    Surface(
+        modifier = modifier,
+        color = Color(0xFF16181D).copy(alpha = 0.88f),
+        shape = RoundedCornerShape(50),
+    ) {
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            stops.forEach { stop ->
+                val active = stop == selectedStop
+                // Reflect the observed hardware value, including intermediate pinch zoom.
+                val label = cameraZoomLabel(if (active) ratio else stop)
+                Box(
+                    modifier = Modifier.size(48.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            selected = active
+                            contentDescription = "Zoom $label"
+                        }
+                        .clickable(enabled = enabled, role = Role.Button) { onZoomTo(stop) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier.size(36.dp)
+                            .then(if (active) Modifier.border(1.5.dp, PublishOrange, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) PublishOrange else Color.White.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
@@ -1993,3 +2053,4 @@ private fun formatRecordingTime(seconds: Int): String {
     val remaining = seconds % 60
     return String.format("%02d:%02d", minutes, remaining)
 }
+

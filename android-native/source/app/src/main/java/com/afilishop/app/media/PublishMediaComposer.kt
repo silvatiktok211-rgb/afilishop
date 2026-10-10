@@ -35,11 +35,10 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 object PublishMediaComposer {
     private const val COMPRESSION_TRIGGER_BYTES = 20L * 1024L * 1024L
-    private const val TARGET_VIDEO_BITRATE = 3_000_000
     // Native pages retain JPEG quality. This compatibility-only MP4 must fit
     // the existing 40 MB upload ceiling even for a 35-photo / 210s album.
     private const val PHOTO_COMPATIBILITY_BITRATE = 1_000_000
-    private const val TARGET_SHORT_SIDE = 720
+
     fun prepare(
         context: Context,
         sourceUri: Uri,
@@ -57,7 +56,10 @@ object PublishMediaComposer {
                 ?.use { descriptor -> descriptor.length.takeIf { it >= 0 } }
         }.getOrNull()
         val shouldCompress = !isImage && (sourceSize == null || sourceSize > COMPRESSION_TRIGGER_BYTES)
-        val videoPresentation = if (shouldCompress) scaledPresentation(context, sourceUri) else null
+        val videoBitrate = if (shouldCompress) cameraVideoExportBitrate(videoDurationMs(context, sourceUri)) else null
+        val videoPresentation = videoBitrate?.let {
+            scaledPresentation(context, sourceUri, cameraVideoExportShortSide(it))
+        }
 
         val output = File(
             context.cacheDir,
@@ -91,7 +93,7 @@ object PublishMediaComposer {
                 DefaultEncoderFactory.Builder(context)
                     .setRequestedVideoEncoderSettings(
                         VideoEncoderSettings.Builder()
-                            .setBitrate(if (isImage) PHOTO_COMPATIBILITY_BITRATE else TARGET_VIDEO_BITRATE)
+                            .setBitrate(if (isImage) PHOTO_COMPATIBILITY_BITRATE else requireNotNull(videoBitrate))
                             .build(),
                     )
                     .build(),
@@ -148,7 +150,17 @@ object PublishMediaComposer {
         }
     }
 
-    private fun scaledPresentation(context: Context, uri: Uri): Presentation? {
+    private fun videoDurationMs(context: Context, uri: Uri): Long? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
+
+    private fun scaledPresentation(context: Context, uri: Uri, targetShortSide: Int): Presentation? {
         val dimensions = runCatching {
             val retriever = MediaMetadataRetriever()
             try {
@@ -168,9 +180,9 @@ object PublishMediaComposer {
 
         val (width, height) = dimensions
         val shortSide = minOf(width, height)
-        if (shortSide <= TARGET_SHORT_SIDE) return null
+        if (shortSide <= targetShortSide) return null
 
-        val scale = TARGET_SHORT_SIDE.toFloat() / shortSide.toFloat()
+        val scale = targetShortSide.toFloat() / shortSide.toFloat()
         val targetWidth = even((width * scale).roundToInt())
         val targetHeight = even((height * scale).roundToInt())
 
@@ -183,3 +195,4 @@ object PublishMediaComposer {
 
     private fun even(value: Int): Int = (value.coerceAtLeast(2) / 2) * 2
 }
+
