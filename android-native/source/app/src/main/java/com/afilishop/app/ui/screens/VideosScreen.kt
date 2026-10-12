@@ -179,6 +179,7 @@ fun VideosScreen(
     onProfile: (String) -> Unit,
     onProduct: (String) -> Unit,
     onLive: () -> Unit,
+    onSearch: () -> Unit,
     startVideoId: String? = null,
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
@@ -365,6 +366,7 @@ fun VideosScreen(
             if (onBack == null) {
                 FeedLiveHeader(
                     onLive = onLive,
+                    onSearch = onSearch,
                     modifier = Modifier.align(Alignment.TopCenter)
                         .statusBarsPadding().padding(top = 4.dp),
                 )
@@ -399,6 +401,7 @@ fun VideosScreen(
             if (onBack == null) {
                 FeedLiveHeader(
                     onLive = onLive,
+                    onSearch = onSearch,
                     modifier = Modifier.align(Alignment.TopCenter)
                         .statusBarsPadding().padding(top = 4.dp),
                 )
@@ -498,6 +501,7 @@ fun VideosScreen(
             val video = videos[page]
             VideoFeedItem(
                 video = video,
+                showFeedHeader = onBack == null,
                 viewModel = viewModel,
                 isActive = pagerState.currentPage == page,
                 isLeaving = pagerState.isScrollInProgress && pagerState.targetPage != page && pagerState.settledPage == page,
@@ -657,6 +661,7 @@ fun VideosScreen(
             if (onBack == null) {
                 FeedLiveHeader(
                     onLive = onLive,
+                    onSearch = onSearch,
                     modifier = Modifier.align(Alignment.TopCenter)
                         .statusBarsPadding().padding(top = 4.dp),
                 )
@@ -706,6 +711,7 @@ fun VideosScreen(
 @Composable
 private fun VideoFeedItem(
     video: SocialVideo,
+    showFeedHeader: Boolean,
     viewModel: AfiliShopViewModel,
     isActive: Boolean,
     isAppForeground: Boolean,
@@ -1351,7 +1357,7 @@ private fun VideoFeedItem(
         }
 
         if (!cleanScreen) {
-            Box(
+            if (!showFeedHeader) Box(
                 Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
@@ -1599,6 +1605,7 @@ private fun VideoFeedItem(
                             }
                         },
                         onComments = onComments,
+                        onMore = { showActions = true },
                         onShare = ::shareVideo,
                         onSave = {
                             if (state.user != null && !savePending) {

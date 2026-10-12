@@ -9,8 +9,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import com.afilishop.app.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -65,9 +74,8 @@ private val VideoBrandOrange = Color(0xFFFF6A00)
 
 /**
  * Coluna lateral do feed inspirada no comportamento de apps de vídeo curto.
- * Os ícones ficam soltos sobre o vídeo (sem "papel"/fundo branco), um pouco
- * mais altos para não disputar espaço com a navegação e o disco do áudio fica
- * no final da coluna.
+ * Círculos grafite com contagem abaixo; a área de toque inclui círculo e texto.
+ * As molduras mantêm seu espaço próprio e o disco continua no final da coluna.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +97,7 @@ internal fun VideoInteractionRail(
     onComments: () -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
+    onMore: () -> Unit,
     onSound: () -> Unit = {},
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
@@ -98,29 +107,29 @@ internal fun VideoInteractionRail(
         screenWidthDp <= 340 -> RailDimensions(
             touch = 48.dp,
             icon = 26.dp,
-            avatar = 44.dp,
+            avatar = 34.dp,
             disc = 40.dp,
             gap = 5.dp,
             countSize = 11.sp,
-            bottomLift = 18.dp,
+            bottomLift = 8.dp,
         )
         screenWidthDp >= 600 -> RailDimensions(
             touch = 56.dp,
             icon = 29.dp,
-            avatar = 52.dp,
+            avatar = 42.dp,
             disc = 48.dp,
             gap = 8.dp,
             countSize = 13.sp,
-            bottomLift = 24.dp,
+            bottomLift = 14.dp,
         )
         else -> RailDimensions(
             touch = 50.dp,
             icon = 27.dp,
-            avatar = 48.dp,
+            avatar = 36.dp,
             disc = 44.dp,
             gap = 6.dp,
             countSize = 12.sp,
-            bottomLift = 20.dp,
+            bottomLift = 10.dp,
         )
     }
 
@@ -186,7 +195,7 @@ internal fun VideoInteractionRail(
     }
 
     Column(
-        modifier = Modifier.padding(bottom = dimensions.bottomLift),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = dimensions.bottomLift),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CreatorAvatarButton(
@@ -195,6 +204,7 @@ internal fun VideoInteractionRail(
             size = dimensions.avatar,
             enabled = canOpenProfile,
             onClick = onProfile,
+            onMore = onMore,
         )
 
         Spacer(Modifier.height(dimensions.gap + 3.dp))
@@ -215,7 +225,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap))
 
         RailAction(
-            icon = Icons.Default.ChatBubble,
+            icon = ImageVector.vectorResource(R.drawable.ic_feed_comment),
             contentDescription = "Comentários",
             count = comments,
             tint = Color.White,
@@ -228,7 +238,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap))
 
         RailAction(
-            icon = if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+            icon = Icons.Default.Bookmark,
             contentDescription = if (saved) "Remover dos salvos" else "Salvar",
             count = saves,
             tint = if (saved) VideoBrandOrange else Color.White,
@@ -240,8 +250,10 @@ internal fun VideoInteractionRail(
             onClick = onSave,
         )
 
+        Spacer(Modifier.height(dimensions.gap))
+
         RailAction(
-            icon = Icons.Default.Share,
+            icon = ImageVector.vectorResource(R.drawable.ic_feed_share),
             contentDescription = "Compartilhar",
             count = shares,
             tint = Color.White,
@@ -250,8 +262,6 @@ internal fun VideoInteractionRail(
             countSize = dimensions.countSize,
             onClick = onShare,
         )
-
-        Spacer(Modifier.height(dimensions.gap))
 
         Spacer(Modifier.height(dimensions.gap + 5.dp))
 
@@ -271,10 +281,12 @@ private fun CreatorAvatarButton(
     size: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Box(
         modifier = Modifier.size(size / minimumProfileFramePhotoFraction)
-            .clickable(enabled = enabled, onClick = onClick),
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+                onLongClickLabel = "Mais ações", onLongClick = onMore),
         contentAlignment = Alignment.Center,
     ) {
         ProfileFrameAvatar(
@@ -299,42 +311,24 @@ private fun RailAction(
     scale: Float = 1f,
     onClick: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier.width(touchSize).heightIn(min = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
         Box(
-            modifier = Modifier
-                .size(touchSize)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape)
-                .background(Color(0xD927292C))
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                .clickable(enabled = enabled, onClick = onClick),
+            modifier = Modifier.size(touchSize - 10.dp)
+                .clip(CircleShape).background(Color(0xD927292C))
+                .border(.8.dp, Color.White.copy(alpha = .72f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (enabled) tint else tint.copy(alpha = 0.52f),
-                modifier = Modifier.size(iconSize),
-            )
+            Icon(icon, contentDescription, tint = if (enabled) tint else tint.copy(alpha = .52f),
+                modifier = Modifier.size(iconSize).graphicsLayer { scaleX = scale; scaleY = scale })
         }
-
-        Text(
-            text = compactVideoCount(count),
-            color = Color.White,
-            fontSize = countSize,
-            lineHeight = countSize,
-            fontWeight = FontWeight.SemiBold,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.96f),
-                    blurRadius = 6f,
-                ),
-            ),
-            modifier = Modifier.padding(top = 1.dp),
-        )
+        Text(compactVideoCount(count), color = Color.White, fontSize = countSize, lineHeight = countSize,
+            fontWeight = FontWeight.Medium,
+            style = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = .85f), blurRadius = 4f)))
     }
 }
 
@@ -356,14 +350,15 @@ private fun AudioDisc(
         label = "audio-disc-rotation",
     )
 
+    Box(Modifier.size(size.coerceAtLeast(48.dp)).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center) {
     Box(
         modifier = Modifier
             .size(size)
             .graphicsLayer { rotationZ = rotation }
             .clip(CircleShape)
             .background(Color(0xFF191C21))
-            .border(2.dp, Color.White.copy(alpha = 0.88f), CircleShape)
-            .clickable(onClick = onClick),
+            .border(1.5.dp, VideoBrandOrange, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (!avatarUrl.isNullOrBlank()) {
@@ -385,6 +380,7 @@ private fun AudioDisc(
         }
     }
 }
+}
 
 private fun compactVideoCount(value: Int): String = when {
     value >= 1_000_000 -> String.format(java.util.Locale("pt", "BR"), "%.1f mi", value / 1_000_000.0)
@@ -401,4 +397,3 @@ private data class RailDimensions(
     val countSize: TextUnit,
     val bottomLift: Dp,
 )
-
