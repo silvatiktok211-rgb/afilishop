@@ -21,6 +21,9 @@ class LiveSessionControllerTest {
         var giftGate: CompletableDeferred<Unit>? = null
         var leaveGate: CompletableDeferred<Unit>? = null
         var mediaGate: CompletableDeferred<Unit>? = null
+        var balance: Int? = 1000
+        var giftQuantity = 0
+        var failGift = false
         var failLeave = false
         var failSend = false
         val sent = mutableListOf<LiveChatRow>()
@@ -28,12 +31,13 @@ class LiveSessionControllerTest {
         private fun session() = Result.success(LiveActionResponse(true, live = room, appId = "app", channel = "channel", uid = 123))
         override suspend fun listLiveRooms() = listOf(room)
         override suspend fun listLiveGifts() = listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4"))
+        override suspend fun liveGiftBalance(userId: String) = balance
         override suspend fun liveEligibility(userId: String) = LiveEligibility(500, false)
         override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> { room = room.copy(hostId = "viewer"); return session() }
         override suspend fun joinLive(liveId: String): Result<LiveActionResponse> { joins++; joinGate?.await(); return session() }
         override suspend fun leaveLive(liveId: String): Result<Boolean> { leaves++; leaveGate?.await(); return if (failLeave) Result.failure(Exception("offline")) else Result.success(true) }
         override suspend fun endLive(liveId: String): Result<Boolean> { ends++; return Result.success(true) }
-        override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> { gifts++; giftGate?.await(); return Result.success(true) }
+        override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> { gifts++; giftQuantity = quantity; giftGate?.await(); if (failGift) return Result.failure(Exception("Presente não enviado")); balance = balance?.minus(quantity * 10); return Result.success(true) }
         override suspend fun liveRoom(liveId: String) = room
         override suspend fun livePeople(ids: List<String>) = ids.associateWith { LivePerson(it, displayName = it) }
         override suspend fun liveEntrancePerson(userId: String) = LivePerson(userId, displayName = userId, welcomeType = "off")
@@ -199,6 +203,55 @@ class LiveSessionControllerTest {
         assertTrue(c.state.value.effects.isEmpty())
         backend.mediaGate!!.complete(Unit); yield()
         assertEquals("gift", c.state.value.effects.single().id)
+    }
+
+    @Test fun giftQuantityUsesCatalogPriceAndRefreshesRealBalance() = checkLive { backend, c ->
+        c.enter(liveId = "room"); c.refreshGiftBalance()
+        c.sendGift(LiveGift("rose", "Rosa", costPoints = 0), 5)
+        assertEquals(5, backend.giftQuantity)
+        assertEquals(950, c.state.value.giftBalance)
+        assertEquals(5, c.state.value.giftReceipt?.quantity)
+    }
+
+    @Test fun insufficientBalanceAndInvalidQuantitiesNeverSendGift() = checkLive { backend, c ->
+        backend.balance = 20
+        c.enter(liveId = "room"); c.refreshGiftBalance()
+        c.sendGift(LiveGift("rose", "Rosa"), 5)
+        c.sendGift(LiveGift("rose", "Rosa"), 0)
+        c.sendGift(LiveGift("rose", "Rosa"), 100)
+        assertEquals(0, backend.gifts)
+        assertNull(c.state.value.giftReceipt)
+    }
+
+    @Test fun rejectedGiftKeepsBalanceAndNeverShowsSuccessOrRetriesDebit() = checkLive { backend, c ->
+        c.enter(liveId = "room"); c.refreshGiftBalance(); backend.failGift = true
+        c.sendGift(LiveGift("rose", "Rosa"), 5)
+        assertEquals(1, backend.gifts)
+        assertEquals(1000, c.state.value.giftBalance)
+        assertNull(c.state.value.giftReceipt)
+        assertFalse(c.state.value.sendingGift)
+        assertEquals("Presente não enviado", c.state.value.error)
+    }
+
+    @Test fun entranceBannerQueueIsBoundedAndIgnoresDuplicateJoin() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        repeat(8) { backend.updates.emit(LiveUpdate.Entrance(LiveEntrance("visitor-$it"))); yield() }
+        val before = c.state.value.entranceNotices
+        assertEquals(4, before.size)
+        backend.updates.emit(LiveUpdate.Entrance(LiveEntrance("visitor-7"))); yield()
+        assertEquals(before, c.state.value.entranceNotices)
+        c.entranceFinished(before.first().id)
+        assertEquals(3, c.state.value.entranceNotices.size)
+        assertEquals(8, c.state.value.recentViewers.size)
+    }
+
+    @Test fun publicCountComesFromRoomUpdatesNotEntranceMessages() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        backend.updates.emit(LiveUpdate.Entrance(LiveEntrance("visitor"))); yield()
+        assertEquals(0, c.state.value.active?.live?.viewerCount)
+        backend.updates.emit(LiveUpdate.Room(backend.room.copy(viewerCount = 21, peakViewers = 27))); yield()
+        assertEquals(21, c.state.value.active?.live?.viewerCount)
+        assertEquals(27, c.state.value.active?.live?.peakViewers)
     }
 
     @Test fun boundedHistoryKeepsOnlySixtyUniqueEvents() {

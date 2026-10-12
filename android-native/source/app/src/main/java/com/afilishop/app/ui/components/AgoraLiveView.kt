@@ -15,6 +15,8 @@ import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.video.VideoCanvas
+import io.agora.rtc2.video.VideoEncoderConfiguration
+import com.afilishop.app.model.LiveVideoQuality
 
 /** TextureView keeps Compose chat, gifts and buttons above the video on every device. */
 @Composable
@@ -29,6 +31,7 @@ fun AgoraLiveView(
     cameraOn: Boolean = true,
     cameraSwitch: Int = 0,
     onStatus: (String?) -> Unit = {},
+    quality: LiveVideoQuality = LiveVideoQuality.BALANCED,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -113,6 +116,21 @@ fun AgoraLiveView(
             }
             rtc.muteAllRemoteAudioStreams(!foreground)
             rtc.muteAllRemoteVideoStreams(!foreground)
+        }
+    }
+    LaunchedEffect(engine, quality) {
+        if (isBroadcaster) engine?.let { rtc ->
+            val result = rtc.setVideoEncoderConfiguration(VideoEncoderConfiguration(
+                quality.width, quality.height,
+                when (quality.fps) {
+                    15 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_15
+                    24 -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_24
+                    else -> VideoEncoderConfiguration.FRAME_RATE.FRAME_RATE_FPS_30
+                },
+                VideoEncoderConfiguration.STANDARD_BITRATE,
+                VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_FIXED_PORTRAIT,
+            ))
+            if (result < 0) status("Não foi possível aplicar essa qualidade de vídeo.")
         }
     }
     var appliedCameraSwitch by remember(appId, channel, uid) { mutableIntStateOf(0) }

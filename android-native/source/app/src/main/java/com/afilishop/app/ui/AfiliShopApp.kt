@@ -393,6 +393,7 @@ fun AfiliShopApp(
                 }
                 composable("videos") {
                     VideosScreen(
+                        onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -415,6 +416,7 @@ fun AfiliShopApp(
                 ) { entry ->
                     val videoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
+                        onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -438,6 +440,7 @@ fun AfiliShopApp(
                 ) { entry ->
                     val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
+                        onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -782,6 +785,7 @@ fun AfiliShopApp(
                     val creatorId = entry.arguments?.getString("userId").orEmpty()
                     val selectedVideoId = entry.arguments?.getString("videoId").orEmpty()
                     VideosScreen(
+                        onLive = { navController.navigate("lives") { launchSingleTop = true } },
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },

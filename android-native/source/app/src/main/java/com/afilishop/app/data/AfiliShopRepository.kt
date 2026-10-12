@@ -3033,6 +3033,8 @@ class AfiliShopRepository(context: Context) : LiveDataSource {
         return getTable("live_gifts", mapOf("select" to "id,name,emoji,image_url,video_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60"))
     }
 
+    override suspend fun liveGiftBalance(userId: String): Int? = loadPoints(userId)?.balance
+
     private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {
         val active = session ?: restoreSession()
         require(active?.accessToken != null) { "Entre para usar as lives." }

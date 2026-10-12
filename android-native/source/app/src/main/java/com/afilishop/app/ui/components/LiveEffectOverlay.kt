@@ -29,7 +29,7 @@ import kotlinx.coroutines.delay
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun LiveEffectOverlay(effect: LiveEffect, onFinished: () -> Unit) {
+fun LiveEffectOverlay(effect: LiveEffect, onFinished: () -> Unit, soundOn: Boolean = true) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val finished by rememberUpdatedState(onFinished)
@@ -48,12 +48,13 @@ fun LiveEffectOverlay(effect: LiveEffect, onFinished: () -> Unit) {
                     if (event == Lifecycle.Event.ON_START) player.play()
                 }
                 player.addListener(listener)
-                player.volume = if (effect.welcome) 1f else .7f
+                player.volume = if (!soundOn) 0f else if (effect.welcome) 1f else .7f
                 player.setMediaItem(MediaItem.fromUri(video)); player.prepare()
                 player.playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
             }
+            LaunchedEffect(player, soundOn) { player.volume = if (!soundOn) 0f else if (effect.welcome) 1f else .7f }
             AndroidView(factory = { LayoutInflater.from(it).inflate(R.layout.afilishop_live_effect_player, null) as PlayerView }, update = { it.player = player; it.setShutterBackgroundColor(AndroidColor.TRANSPARENT) }, modifier = Modifier.fillMaxWidth().fillMaxHeight(.65f))
         } else if (effect.imageUrl != null) AsyncImage(effect.imageUrl, null, Modifier.size(if (effect.welcome) 100.dp else 180.dp), contentScale = ContentScale.Fit)
         else Text(effect.emoji ?: "✨", fontSize = 90.sp)

@@ -142,6 +142,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil3.compose.AsyncImage
+import com.afilishop.app.ui.components.FeedLiveHeader
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
@@ -177,6 +178,7 @@ fun VideosScreen(
     padding: PaddingValues,
     onProfile: (String) -> Unit,
     onProduct: (String) -> Unit,
+    onLive: () -> Unit,
     startVideoId: String? = null,
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
@@ -358,7 +360,16 @@ fun VideosScreen(
         Box(
             Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding),
             contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(color = Color.White) }
+        ) {
+            CircularProgressIndicator(color = Color.White)
+            if (onBack == null) {
+                FeedLiveHeader(
+                    onLive = onLive,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .statusBarsPadding().padding(top = 4.dp),
+                )
+            }
+        }
         return
     }
 
@@ -384,6 +395,13 @@ fun VideosScreen(
                 onBack?.let { back ->
                     TextButton(onClick = back, modifier = Modifier.padding(top = 8.dp)) { Text("Voltar") }
                 }
+            }
+            if (onBack == null) {
+                FeedLiveHeader(
+                    onLive = onLive,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .statusBarsPadding().padding(top = 4.dp),
+                )
             }
         }
         return
@@ -637,30 +655,11 @@ fun VideosScreen(
             }
 
             if (onBack == null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        "Para você",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.78f),
-                                offset = Offset(0f, 1.5f),
-                                blurRadius = 5f,
-                            ),
-                        ),
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    Box(Modifier.width(22.dp).height(2.dp).background(Color.White, CircleShape))
-                }
+                FeedLiveHeader(
+                    onLive = onLive,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .statusBarsPadding().padding(top = 4.dp),
+                )
             }
 
             (state.videoActionMessage ?: state.moderationMessage)?.let { message ->
@@ -676,7 +675,7 @@ fun VideosScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(top = 18.dp, start = 58.dp, end = 58.dp)
+                        .padding(top = if (onBack == null) 64.dp else 18.dp, start = 58.dp, end = 58.dp)
                         .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(50))
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 )

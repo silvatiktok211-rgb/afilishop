@@ -16,12 +16,18 @@ data class NativeLiveState(
     val loading: Boolean = false,
     val busy: Boolean = false,
     val sendingGift: Boolean = false,
+    val giftBalance: Int? = null,
+    val balanceLoading: Boolean = false,
+    val balanceError: Boolean = false,
+    val giftReceipt: LiveGiftReceipt? = null,
+    val giftImages: Map<String, String> = emptyMap(),
     val following: Boolean = false,
     val followingBusy: Boolean = false,
     val error: String? = null,
     val chatError: String? = null,
     val chat: List<LiveChatEvent> = emptyList(),
     val recentViewers: List<LivePerson> = emptyList(),
+    val entranceNotices: List<LiveEntranceNotice> = emptyList(),
     val effects: List<LiveEffect> = emptyList(),
     val pendingLikes: Int = 0,
     val ended: Boolean = false,
@@ -42,6 +48,10 @@ class LiveSessionController(
     private var refreshJob: Job? = null
     private var loadJob: Job? = null
     private var likeJob: Job? = null
+    private var balanceJob: Job? = null
+    private var giftImagesJob: Job? = null
+    private var balanceLoadedAt = 0L
+    private var balanceRevision = 0L
     private var loadedAt = 0L
     private var roomGeneration = 0L
     private val closeMutex = Mutex()
@@ -96,7 +106,7 @@ class LiveSessionController(
                 }
                 val host = mutable.value.rooms.firstOrNull { it.id == room.id }?.host
                 roomGeneration++
-                mutable.update { it.copy(active = response.copy(live = room.copy(host = host)), ended = false, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), pendingLikes = 0, chatError = null, following = false) }
+                mutable.update { it.copy(active = response.copy(live = room.copy(host = host)), ended = false, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), entranceNotices = emptyList(), pendingLikes = 0, chatError = null, following = false, giftReceipt = null) }
                 observe(room.id, owner)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { if (owner == userId()) mutable.update { it.copy(error = e.message ?: "Não foi possível entrar na live.") }
@@ -198,7 +208,12 @@ class LiveSessionController(
                                     val p = person(row.userId, details = !update.follow)
                                     if (current(id)) {
                                         addChat(id, LiveChatEvent(eventId, row.userId, eventText, p, kind))
-                                        mutable.update { it.copy(recentViewers = (listOf(p) + it.recentViewers.filterNot { old -> old.id == p.id }).take(6)) }
+                                        if (p.id != host) mutable.update {
+                                            it.copy(
+                                                recentViewers = (listOf(p) + it.recentViewers.filterNot { old -> old.id == p.id }).take(12),
+                                                entranceNotices = if (p.id != owner) (it.entranceNotices + LiveEntranceNotice(eventId, p, update.follow)).take(4) else it.entranceNotices,
+                                            )
+                                        }
                                         if (!update.follow && p.id != host && p.welcomeType != "off" && (p.isAdmin || (p.welcomeType == "video" && !p.welcomeVideoUrl.isNullOrBlank()))) {
                                             mutable.update { it.copy(effects = (it.effects + LiveEffect("welcome-$eventId", "${p.displayName ?: "Visitante"} entrou ✨", imageUrl = p.avatarUrl, videoUrl = p.welcomeVideoUrl?.takeIf { _ -> p.welcomeType == "video" }, welcome = true)).take(9)) }
                                         }
@@ -281,14 +296,69 @@ class LiveSessionController(
         }
     }
 
-    fun sendGift(gift: LiveGift) {
+    fun prepareGifts() {
+        refreshGiftBalance()
+        val id = mutable.value.active?.live?.id ?: return
+        if (giftImagesJob?.isActive == true) return
+        val generation = roomGeneration
+        val gifts = mutable.value.gifts.filter { it.imageUrl != null && it.id !in mutable.value.giftImages }
+        giftImagesJob = scope.launch {
+            // Four at a time avoids a request burst when opening a large catalog.
+            gifts.chunked(4).forEach { batch ->
+                coroutineScope {
+                    batch.map { gift -> async {
+                        try {
+                            repository.resolveLiveMedia(gift.imageUrl)?.let { image ->
+                                if (current(id, generation)) mutable.update { it.copy(giftImages = it.giftImages + (gift.id to image)) }
+                            }
+                        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Emoji remains visible. */ }
+                    } }.awaitAll()
+                }
+            }
+        }
+    }
+
+    fun refreshGiftBalance(force: Boolean = false) {
+        val id = mutable.value.active?.live?.id ?: return
+        val owner = userId() ?: return
+        if (!force && (balanceJob?.isActive == true || (balanceLoadedAt > 0 && System.currentTimeMillis() - balanceLoadedAt < 15_000))) return
+        val revision = ++balanceRevision
+        balanceJob?.cancel()
+        val generation = roomGeneration
+        mutable.update { it.copy(balanceLoading = true, balanceError = false) }
+        balanceJob = scope.launch {
+            try {
+                val balance = repository.liveGiftBalance(owner)
+                if (current(id, generation) && revision == balanceRevision) {
+                    balanceLoadedAt = System.currentTimeMillis()
+                    mutable.update { it.copy(giftBalance = balance, balanceError = balance == null) }
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                if (current(id, generation) && revision == balanceRevision) mutable.update { it.copy(balanceError = true) }
+            } finally { if (current(id, generation) && revision == balanceRevision) mutable.update { it.copy(balanceLoading = false) } }
+        }
+    }
+
+    fun sendGift(gift: LiveGift, quantity: Int = 1) {
         val snapshot = mutable.value
         val id = snapshot.active?.live?.id ?: return
         if (snapshot.sendingGift || snapshot.ended || snapshot.active.live?.hostId == userId() || !allow("enviar presentes em lives")) return
+        val available = snapshot.gifts.firstOrNull { it.id == gift.id && it.isActive } ?: return
+        if (quantity !in 1..99 || available.costPoints < 0) return
+        val cost = available.totalCost(quantity)
+        if (!snapshot.balanceError && snapshot.giftBalance != null && cost > snapshot.giftBalance) {
+            mutable.update { it.copy(error = "Saldo insuficiente para esse presente.") }
+            return
+        }
         val generation = roomGeneration
         mutable.update { it.copy(sendingGift = true, error = null) }
         scope.launch {
-            try { repository.sendLiveGift(id, gift.id, 1).getOrThrow()
+            try {
+                repository.sendLiveGift(id, available.id, quantity).getOrThrow()
+                if (current(id, generation)) {
+                    mutable.update { it.copy(giftReceipt = LiveGiftReceipt(UUID.randomUUID().toString(), available.name, quantity), giftBalance = it.giftBalance?.let { balance -> (balance.toLong() - cost).coerceAtLeast(0).toInt() }) }
+                    refreshGiftBalance(force = true)
+                }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (current(id, generation)) mutable.update { it.copy(error = e.message ?: "Não foi possível enviar o presente.") }
             } finally { if (current(id, generation)) mutable.update { it.copy(sendingGift = false) } }
         }
@@ -315,6 +385,8 @@ class LiveSessionController(
     }
 
     fun effectFinished(id: String) { mutable.update { it.copy(effects = it.effects.filterNot { effect -> effect.id == id }) } }
+    fun entranceFinished(id: String) { mutable.update { it.copy(entranceNotices = it.entranceNotices.filterNot { notice -> notice.id == id }) } }
+    fun clearGiftReceipt() { mutable.update { it.copy(giftReceipt = null) } }
 
     fun leave() {
         if (mutable.value.busy || mutable.value.active == null) return
@@ -340,9 +412,11 @@ class LiveSessionController(
             (if (room.hostId == account) repository.endLive(room.id) else repository.leaveLive(room.id)).getOrThrow()
             roomJob?.cancelAndJoin()
             refreshJob?.cancelAndJoin()
+            balanceJob?.cancelAndJoin(); giftImagesJob?.cancelAndJoin()
             roomGeneration++
+            balanceLoadedAt = 0
             giftIds.clear(); people.clear(); entrances.clear()
-            mutable.update { it.copy(active = null, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), ended = false, pendingLikes = 0, sendingGift = false, followingBusy = false) }
+            mutable.update { it.copy(active = null, chat = emptyList(), effects = emptyList(), recentViewers = emptyList(), entranceNotices = emptyList(), ended = false, pendingLikes = 0, sendingGift = false, followingBusy = false, giftReceipt = null, giftImages = emptyMap(), giftBalance = null, balanceLoading = false, balanceError = false) }
             loadedAt = 0
             load(force = true)
             true
@@ -355,6 +429,7 @@ class LiveSessionController(
     fun reset() {
         roomGeneration++
         roomJob?.cancel(); loadJob?.cancel(); likeJob?.cancel(); refreshJob?.cancel(); entryJob?.cancel()
+        balanceJob?.cancel(); giftImagesJob?.cancel(); balanceLoadedAt = 0
         people.clear(); giftIds.clear(); entrances.clear(); entrance = null; loadedAt = 0; account = null
         mutable.value = NativeLiveState()
     }

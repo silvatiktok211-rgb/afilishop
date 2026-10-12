@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 interface LiveDataSource {
     suspend fun listLiveRooms(): List<LiveRoom>
     suspend fun listLiveGifts(): List<LiveGift>
+    suspend fun liveGiftBalance(userId: String): Int?
     suspend fun liveEligibility(userId: String): LiveEligibility
     suspend fun startLive(title: String, coverUrl: String? = null): Result<LiveActionResponse>
     suspend fun joinLive(liveId: String): Result<LiveActionResponse>
