@@ -30,12 +30,14 @@ import com.afilishop.app.model.CreatorAudienceAnalytics
 import com.afilishop.app.model.LiveActionRequest
 import com.afilishop.app.model.LiveActionResponse
 import com.afilishop.app.model.LiveGift
+import com.afilishop.app.model.*
 import com.afilishop.app.model.LiveRoom
 import com.afilishop.app.model.SocialLikeState
 import com.afilishop.app.model.SocialUser
 import com.afilishop.app.model.AdminHistoryEntry
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.broadcast
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
@@ -123,6 +125,8 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -282,7 +286,7 @@ private data class ProfileCoverVideoConfig(
 @Serializable
 private data class ProfileCoverCleanupRow(@SerialName("object_path") val objectPath: String)
 
-class AfiliShopRepository(context: Context) {
+class AfiliShopRepository(context: Context) : LiveDataSource {
     private val appContext = context.applicationContext
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
@@ -1150,12 +1154,12 @@ class AfiliShopRepository(context: Context) {
         }
     }
 
-    suspend fun isFollowing(followerId: String, followingId: String): Boolean {
+    override suspend fun isFollowing(followerId: String, followingId: String): Boolean {
         if (!configured || followerId.isBlank() || followingId.isBlank() || followerId == followingId) return false
         return runCatching { getTable<FollowRow>("user_follows", mapOf("select" to "follower_id,following_id", "follower_id" to "eq.$followerId", "following_id" to "eq.$followingId", "limit" to "1")).isNotEmpty() }.getOrDefault(false)
     }
 
-    suspend fun setFollow(followerId: String, followingId: String, following: Boolean): Boolean {
+    override suspend fun setFollow(followerId: String, followingId: String, following: Boolean): Boolean {
         require(followerId != followingId && session?.user?.id == followerId) { "Entre para seguir este perfil." }
         return socialRpc("set_social_follow", JsonObject(mapOf(
             "_target_user_id" to JsonPrimitive(followingId), "_following" to JsonPrimitive(following),
@@ -3014,33 +3018,111 @@ class AfiliShopRepository(context: Context) {
             .requireAccepted().accepted
     }
 
-    suspend fun listLiveRooms(): List<LiveRoom> {
+    override suspend fun listLiveRooms(): List<LiveRoom> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveRoom>("lives", mapOf("select" to "id,title,host_id,is_live,started_at,ended_at,channel,cover_url,viewers_count,peak_viewers", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40")) }.getOrElse { emptyList() }
+        val rooms = getTable<LiveRoom>("lives", mapOf("select" to "*", "is_live" to "eq.true", "order" to "started_at.desc", "limit" to "40"))
+        val profiles = livePeople(rooms.mapNotNull { it.hostId })
+        return rooms.map { room -> room.copy(host = profiles[room.hostId]?.let {
+            Profile(it.id, displayName = it.displayName, avatarUrl = it.avatarUrl, isAdmin = it.isAdmin)
+        }) }
     }
 
-    suspend fun listLiveGifts(): List<LiveGift> {
+    override suspend fun listLiveGifts(): List<LiveGift> {
         if (!configured) return emptyList()
-        return runCatching { getTable<LiveGift>("live_gifts", mapOf("select" to "id,name,emoji,image_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60")) }.getOrElse { emptyList() }
+        return getTable("live_gifts", mapOf("select" to "id,name,emoji,image_url,video_url,cost_points,is_active", "is_active" to "eq.true", "order" to "sort_order.asc", "limit" to "60"))
     }
 
     private suspend fun liveAction(request: LiveActionRequest): Result<LiveActionResponse> = runCatching {
-        require(session?.accessToken != null) { "Entre para usar as lives." }
-        val response = client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/lives") {
-            header("Content-Type", "application/json")
-            session?.accessToken?.let { bearerAuth(it) }
-            setBody(request)
-        }
-        val body = response.body<LiveActionResponse>()
-        if (response.status.value !in 200..299 || !body.ok) error(body.error ?: "Não foi possível executar a ação da live.")
+        val active = session ?: restoreSession()
+        require(active?.accessToken != null) { "Entre para usar as lives." }
+        val response = requestWithSessionRefresh(active.accessToken, { token ->
+            client.post("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/mobile/lives") {
+                token?.let { bearerAuth(it) }
+                header("Content-Type", "application/json")
+                setBody(request)
+            }
+        }, ::refreshAfterUnauthorized)
+        val body = runCatching { response.body<LiveActionResponse>() }.getOrNull()
+        if (response.status.value !in 200..299 || body?.ok != true) error(liveActionError(body?.error))
         body
+    }.onFailure { if (it is CancellationException) throw it }
+
+    override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> = liveAction(LiveActionRequest("start", title = title.trim().take(120).ifBlank { "Live" }, coverUrl = coverUrl))
+    override suspend fun joinLive(liveId: String): Result<LiveActionResponse> = liveAction(LiveActionRequest("join", liveId = liveId))
+    override suspend fun leaveLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("leave", liveId = liveId)).map { true }
+    override suspend fun endLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("end", liveId = liveId)).map { true }
+    override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> = liveAction(LiveActionRequest("send-gift", liveId = liveId, giftId = giftId, quantity = quantity)).map { true }
+
+    override suspend fun liveRoom(liveId: String): LiveRoom? = getTable<LiveRoom>("lives", mapOf("select" to "*", "id" to "eq.$liveId", "limit" to "1")).firstOrNull()
+
+    override suspend fun livePeople(ids: List<String>): Map<String, LivePerson> {
+        if (ids.isEmpty()) return emptyMap()
+        return getTable<LivePerson>("profiles_public", mapOf("select" to "id,display_name,avatar_url", "id" to "in.(${ids.distinct().take(60).joinToString(",")})")).associateBy { it.id }
     }
 
-    suspend fun startLive(title: String, coverUrl: String? = null): Result<LiveActionResponse> = liveAction(LiveActionRequest("start", title = title, coverUrl = coverUrl))
-    suspend fun joinLive(liveId: String): Result<LiveActionResponse> = liveAction(LiveActionRequest("join", liveId = liveId))
-    suspend fun leaveLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("leave", liveId = liveId)).map { true }
-    suspend fun endLive(liveId: String): Result<Boolean> = liveAction(LiveActionRequest("end", liveId = liveId)).map { true }
-    suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> = liveAction(LiveActionRequest("send-gift", liveId = liveId, giftId = giftId, quantity = quantity)).map { true }
+    override suspend fun liveEntrancePerson(userId: String): LivePerson? = getTable<LivePerson>("profiles", mapOf("select" to "id,display_name,avatar_url,is_admin,welcome_type,welcome_video_url", "id" to "eq.$userId", "limit" to "1")).firstOrNull()
+
+    override suspend fun liveEligibility(userId: String): LiveEligibility {
+        val permission = getTable<LivePermissionRow>("profiles", mapOf("select" to "live_permission", "id" to "eq.$userId", "limit" to "1")).firstOrNull()
+        val followers = authenticatedTableResponse("user_follows", mapOf("select" to "id", "following_id" to "eq.$userId", "limit" to "500")).body<JsonArray>().size
+        return LiveEligibility(followers, permission?.allowed == true)
+    }
+
+    override suspend fun liveChatHistory(liveId: String): List<LiveChatRow> = getTable<LiveChatRow>("live_chat_messages", mapOf("select" to "id,live_id,user_id,message,created_at", "live_id" to "eq.$liveId", "order" to "created_at.desc", "limit" to "30")).reversed()
+
+    override suspend fun sendLiveChat(row: LiveChatRow): LiveChatRow {
+        require(row.userId == session?.user?.id && row.message.isNotBlank() && row.message.length <= 300)
+        // Stable client UUID makes a retry after a lost HTTP response idempotent.
+        val response = requestWithSessionRefresh(session?.accessToken, { token ->
+            client.post("$supabaseUrl/rest/v1/live_chat_messages") {
+                header("apikey", anonKey)
+                token?.let { bearerAuth(it) }
+                header("Content-Type", "application/json")
+                header("Prefer", "return=representation")
+                setBody(JsonObject(mapOf("id" to JsonPrimitive(row.id), "live_id" to JsonPrimitive(row.liveId), "user_id" to JsonPrimitive(row.userId), "message" to JsonPrimitive(row.message))))
+            }
+        }, ::refreshAfterUnauthorized)
+        if (response.status.value == 409) {
+            return getTable<LiveChatRow>("live_chat_messages", mapOf("select" to "*", "id" to "eq.${row.id}", "user_id" to "eq.${row.userId}", "live_id" to "eq.${row.liveId}", "limit" to "1")).single()
+        }
+        requireBackendSuccess(response, "live_chat_messages")
+        return response.body<List<LiveChatRow>>().single()
+    }
+
+    override suspend fun likeLive(liveId: String, delta: Int): Long = socialRpc("increment_live_likes", JsonObject(mapOf("_live_id" to JsonPrimitive(liveId), "_delta" to JsonPrimitive(delta.coerceIn(1, 50)))))
+
+    override fun observeLive(liveId: String, entrance: LiveEntrance): Flow<LiveUpdate> = observeNativeLive(realtimeClientHolder.value, liveId, entrance) {
+        val active = sessionStore.read() ?: session ?: throw CancellationException("Live session ended")
+        if (active.user?.id != entrance.userId) throw CancellationException("Live account changed")
+        val expiresAt = runCatching {
+            val payload = java.util.Base64.getUrlDecoder().decode(active.accessToken.split('.')[1]).toString(Charsets.UTF_8)
+            wireJson.parseToJsonElement(payload).jsonObject["exp"]?.jsonPrimitive?.content?.toLongOrNull()
+        }.getOrNull()
+        if (expiresAt == null || expiresAt <= System.currentTimeMillis() / 1_000 + 60) refreshAfterUnauthorized(active.accessToken).getOrThrow().accessToken
+        else active.accessToken
+    }
+
+    override suspend fun broadcastLiveFollow(liveId: String, entrance: LiveEntrance) {
+        realtimeClientHolder.value.channel("live-bc-$liveId").broadcast(event = "follow", message = entrance)
+    }
+
+    override suspend fun resolveLiveMedia(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https") return null
+        val marker = Regex("/storage/v1/object/(?:public|sign)/gifts/(.+)").find(uri.path.orEmpty()) ?: return url
+        if (uri.host != Uri.parse(supabaseUrl).host) return url
+        val path = marker.groupValues[1].split('/').joinToString("/") { Uri.encode(it) }
+        val response = requestWithSessionRefresh(session?.accessToken, { token ->
+            client.post("$supabaseUrl/storage/v1/object/sign/gifts/$path") {
+                header("apikey", anonKey); token?.let { bearerAuth(it) }
+                header("Content-Type", "application/json"); setBody(mapOf("expiresIn" to 3600))
+            }
+        }, ::refreshAfterUnauthorized)
+        if (response.status.value !in 200..299) return url
+        val signed = response.body<JsonObject>()["signedURL"]?.jsonPrimitive?.contentOrNull ?: return url
+        return if (signed.startsWith("https://")) signed else "$supabaseUrl/storage/v1$signed"
+    }
 
     suspend fun activatePlayBilling(sku: String, purchaseToken: String): Result<String> = runCatching {
         val token = session?.accessToken ?: error("Faça login para ativar o plano VIP.")

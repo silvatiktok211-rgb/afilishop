@@ -63,6 +63,7 @@ data class LiveRoom(
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("viewers_count") val viewerCount: Int? = 0,
     @SerialName("peak_viewers") val peakViewers: Int? = 0,
+    @SerialName("total_likes") val totalLikes: Long = 0,
     val host: Profile? = null
 )
 
@@ -72,6 +73,7 @@ data class LiveGift(
     val name: String,
     val emoji: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("video_url") val videoUrl: String? = null,
     @SerialName("cost_points") val costPoints: Int = 0,
     @SerialName("is_active") val isActive: Boolean = true,
     val benefits: List<String> = emptyList(),

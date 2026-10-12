@@ -1,20 +1,22 @@
 package com.afilishop.app.ui.components
 
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
+import android.os.Handler
+import android.os.Looper
+import android.view.TextureView
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import io.agora.base.internal.SurfaceViewRenderer
-import io.agora.base.internal.video.EglBaseFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.video.VideoCanvas
 
+/** TextureView keeps Compose chat, gifts and buttons above the video on every device. */
 @Composable
 fun AgoraLiveView(
     appId: String,
@@ -23,49 +25,102 @@ fun AgoraLiveView(
     uid: Int,
     isBroadcaster: Boolean,
     modifier: Modifier = Modifier,
+    micOn: Boolean = true,
+    cameraOn: Boolean = true,
+    cameraSwitch: Int = 0,
+    onStatus: (String?) -> Unit = {},
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val eglBase = remember { EglBaseFactory.create() }
-    val localRenderer = remember { SurfaceViewRenderer(context) }
-    val remoteRenderer = remember { SurfaceViewRenderer(context) }
-    val engineRef = remember { arrayOfNulls<RtcEngine>(1) }
-    val eventHandler = remember {
-        object : IRtcEngineEventHandler() {
-            override fun onUserJoined(remoteUid: Int, elapsed: Int) {
-                remoteRenderer.post { engineRef[0]?.setupRemoteVideo(VideoCanvas(remoteRenderer, VideoCanvas.RENDER_MODE_HIDDEN, remoteUid)) }
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val renderer = remember(appId, channel, uid) { TextureView(context) }
+    var engine by remember(appId, channel, uid) { mutableStateOf<RtcEngine?>(null) }
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    val status by rememberUpdatedState(onStatus)
+    val main = remember { Handler(Looper.getMainLooper()) }
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) foreground = true
+            if (event == Lifecycle.Event.ON_STOP) foreground = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(appId, channel, uid, isBroadcaster) {
+        var alive = true
+        var rtc: RtcEngine? = null
+        fun report(message: String?) { main.post { if (alive) status(message) } }
+        status("Conectando à live…")
+        try {
+            rtc = RtcEngine.create(context, appId, object : IRtcEngineEventHandler() {
+                override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+                    report(if (isBroadcaster) null else "Aguardando o vídeo do criador…")
+                }
+                override fun onUserJoined(remoteUid: Int, elapsed: Int) {
+                    main.post { if (alive) rtc?.setupRemoteVideo(VideoCanvas(renderer, VideoCanvas.RENDER_MODE_HIDDEN, remoteUid)) }
+                }
+                override fun onFirstRemoteVideoDecoded(uid: Int, width: Int, height: Int, elapsed: Int) { report(null) }
+                override fun onRemoteVideoStateChanged(uid: Int, state: Int, reason: Int, elapsed: Int) {
+                    if (state == Constants.REMOTE_VIDEO_STATE_DECODING) report(null)
+                }
+                override fun onUserOffline(uid: Int, reason: Int) { report("Aguardando o criador reconectar…") }
+                override fun onConnectionStateChanged(state: Int, reason: Int) {
+                    when (state) {
+                        Constants.CONNECTION_STATE_RECONNECTING -> report("Reconectando à live…")
+                        Constants.CONNECTION_STATE_CONNECTED -> if (isBroadcaster) report(null)
+                        Constants.CONNECTION_STATE_FAILED -> report("A conexão falhou. Saia da live e tente novamente.")
+                    }
+                }
+                override fun onError(err: Int) { report("Não foi possível conectar à transmissão (código $err).") }
+                override fun onRequestToken() { report("A sessão da transmissão expirou. Entre novamente na live.") }
+            })
+            engine = rtc
+            rtc.enableVideo()
+            if (isBroadcaster) {
+                rtc.setupLocalVideo(VideoCanvas(renderer, VideoCanvas.RENDER_MODE_HIDDEN, uid))
+                rtc.startPreview()
             }
-        }
-    }
-    val engine = remember(appId) { RtcEngine.create(context, appId, eventHandler).also { engineRef[0] = it } }
-    val container = remember { FrameLayout(context) }
-    DisposableEffect(appId, token, channel, uid, isBroadcaster) {
-        localRenderer.init(eglBase.eglBaseContext, null)
-        remoteRenderer.init(eglBase.eglBaseContext, null)
-        container.removeAllViews()
-        container.addView(remoteRenderer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (isBroadcaster) {
-            val localParams = FrameLayout.LayoutParams(320, 420).apply { leftMargin = 24; topMargin = 24 }
-            container.addView(localRenderer, localParams)
-        }
-        engine.enableVideo()
-        if (isBroadcaster) engine.setupLocalVideo(VideoCanvas(localRenderer, VideoCanvas.RENDER_MODE_HIDDEN, uid))
-        val options = ChannelMediaOptions().apply {
-            channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
-            clientRoleType = if (isBroadcaster) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
-            publishCameraTrack = isBroadcaster
-            publishMicrophoneTrack = isBroadcaster
-            autoSubscribeVideo = true
-            autoSubscribeAudio = true
-        }
-        engine.joinChannel(token, channel, uid, options)
+            val options = ChannelMediaOptions().apply {
+                channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                clientRoleType = if (isBroadcaster) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE
+                publishCameraTrack = isBroadcaster && cameraOn && foreground
+                publishMicrophoneTrack = isBroadcaster && micOn && foreground
+                autoSubscribeVideo = true
+                autoSubscribeAudio = true
+            }
+            val result = rtc.joinChannel(token, channel, uid, options)
+            if (result < 0) report("Não foi possível entrar na transmissão (código $result).")
+        } catch (_: Exception) { report("Não foi possível abrir câmera e transmissão. Confira as permissões.") }
         onDispose {
-            runCatching { engine.leaveChannel() }
-            localRenderer.release()
-            remoteRenderer.release()
-            eglBase.release()
-            RtcEngine.destroy()
-            engineRef[0] = null
+            alive = false
+            engine = null
+            runCatching { rtc?.stopPreview() }
+            runCatching { rtc?.leaveChannel() }
+            runCatching { RtcEngine.destroy() }
         }
     }
-    AndroidView(factory = { container }, modifier = modifier)
+    LaunchedEffect(engine, micOn, cameraOn, foreground) {
+        engine?.let { rtc ->
+            if (isBroadcaster) {
+                rtc.updateChannelMediaOptions(ChannelMediaOptions().apply {
+                    publishCameraTrack = cameraOn && foreground
+                    publishMicrophoneTrack = micOn && foreground
+                })
+                rtc.enableLocalAudio(micOn && foreground)
+                rtc.enableLocalVideo(cameraOn && foreground)
+                rtc.muteLocalAudioStream(!micOn || !foreground)
+                rtc.muteLocalVideoStream(!cameraOn || !foreground)
+            }
+            rtc.muteAllRemoteAudioStreams(!foreground)
+            rtc.muteAllRemoteVideoStreams(!foreground)
+        }
+    }
+    var appliedCameraSwitch by remember(appId, channel, uid) { mutableIntStateOf(0) }
+    LaunchedEffect(engine, cameraSwitch) {
+        if (isBroadcaster && cameraSwitch != appliedCameraSwitch && engine != null) {
+            engine?.switchCamera()
+            appliedCameraSwitch = cameraSwitch
+        }
+    }
+    AndroidView(factory = { renderer }, modifier = modifier)
 }

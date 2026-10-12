@@ -44,9 +44,6 @@ import com.afilishop.app.model.CreatorBusinessAnalytics
 import com.afilishop.app.model.CreatorAudienceAnalytics
 import com.afilishop.app.model.CommercialAccountApplication
 import com.afilishop.app.model.CommercialAccountDocument
-import com.afilishop.app.model.LiveActionResponse
-import com.afilishop.app.model.LiveGift
-import com.afilishop.app.model.LiveRoom
 import com.afilishop.app.model.NotificationItem
 import com.afilishop.app.model.UserSubscription
 import com.afilishop.app.model.HomePayload
@@ -142,10 +139,6 @@ data class AfiliShopUiState(
     val notificationPreferences: NotificationPreferences = NotificationPreferences(),
     val conversations: List<Conversation> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
-    val liveRooms: List<LiveRoom> = emptyList(),
-    val liveGifts: List<LiveGift> = emptyList(),
-    val activeLive: LiveActionResponse? = null,
-    val liveMessage: String? = null,
     val subscription: UserSubscription? = null,
     val uploadUrl: String? = null,
     val uploadedVideoUrl: String? = null,
@@ -201,6 +194,7 @@ class AfiliShopViewModel(
     private var activeUploadTarget: Pair<String, String>? = null
     private val _uiState = MutableStateFlow(AfiliShopUiState())
     val uiState: StateFlow<AfiliShopUiState> = _uiState.asStateFlow()
+    val liveController by lazy { LiveSessionController(repository, viewModelScope, { _uiState.value.user?.id }, ::ensureAdultFeatures) }
 
     private val _startupReady = MutableStateFlow(false)
     val startupReady: StateFlow<Boolean> = _startupReady.asStateFlow()
@@ -2725,80 +2719,6 @@ class AfiliShopViewModel(
         }
     }
 
-    fun startLive(title: String) {
-        if (!ensureAdultFeatures("iniciar uma live")) return
-        viewModelScope.launch {
-            repository.startLive(title)
-                .onSuccess { response ->
-                    _uiState.update { state ->
-                        state.copy(activeLive = response, liveMessage = "Live iniciada.")
-                    }
-                }
-                .onFailure {
-                    _uiState.update { state ->
-                        state.copy(liveMessage = "Não foi possível iniciar a live agora.")
-                    }
-                }
-        }
-    }
-
-    fun joinLive(liveId: String) {
-        if (!ensureAdultFeatures("entrar em uma live")) return
-        viewModelScope.launch {
-            repository.joinLive(liveId)
-                .onSuccess { response ->
-                    _uiState.update { state ->
-                        state.copy(activeLive = response, liveMessage = "Entrada autorizada na live.")
-                    }
-                }
-                .onFailure {
-                    _uiState.update { state ->
-                        state.copy(liveMessage = "Não foi possível entrar nesta live agora.")
-                    }
-                }
-        }
-    }
-
-    fun leaveLive(liveId: String) {
-        viewModelScope.launch { repository.leaveLive(liveId).onSuccess { _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Você saiu da live.") } } }
-    }
-
-    fun endLive(liveId: String) {
-        viewModelScope.launch {
-            repository.endLive(liveId)
-                .onSuccess {
-                    _uiState.update { state -> state.copy(activeLive = null, liveMessage = "Live encerrada.") }
-                    loadLives()
-                }
-                .onFailure {
-                    _uiState.update { state ->
-                        state.copy(liveMessage = "Não foi possível encerrar a live agora.")
-                    }
-                }
-        }
-    }
-
-    fun sendLiveGift(liveId: String, giftId: String) {
-        if (!ensureAdultFeatures("enviar presentes em lives")) return
-        viewModelScope.launch {
-            repository.sendLiveGift(liveId, giftId, 1)
-                .onSuccess { _uiState.update { state -> state.copy(liveMessage = "Presente enviado.") } }
-                .onFailure {
-                    _uiState.update { state ->
-                        state.copy(liveMessage = "Não foi possível enviar o presente agora.")
-                    }
-                }
-        }
-    }
-
-    fun loadLives() {
-        viewModelScope.launch {
-            val rooms = repository.listLiveRooms()
-            val gifts = repository.listLiveGifts()
-            _uiState.update { it.copy(liveRooms = rooms, liveGifts = gifts) }
-        }
-    }
-
     fun loadPlans() {
         viewModelScope.launch {
             val (plans, features) = coroutineScope {
@@ -3363,6 +3283,8 @@ class AfiliShopViewModel(
         socialProfileLoadJob = null
         videoInteractions.reset()
         viewModelScope.launch {
+            liveController.close()
+            liveController.reset()
             repository.signOut()
             _uiState.update {
                 it.copy(
@@ -3404,8 +3326,6 @@ class AfiliShopViewModel(
                     accountMessage = null,
                     publishMessage = null,
                     billingMessage = null,
-                    liveMessage = null,
-                    activeLive = null,
                     adminData = null,
                     adminBannerMediaUrl = null,
                     adminBannerMediaType = "image",

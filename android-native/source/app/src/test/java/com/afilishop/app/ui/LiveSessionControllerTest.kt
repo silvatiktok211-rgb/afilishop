@@ -1,0 +1,211 @@
+package com.afilishop.app.ui
+
+import com.afilishop.app.data.LiveDataSource
+import com.afilishop.app.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class LiveSessionControllerTest {
+    private class Backend : LiveDataSource {
+        var room = LiveRoom("room", hostId = "host", isLive = true, totalLikes = 10)
+        val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 10)
+        var joins = 0
+        var leaves = 0
+        var ends = 0
+        var gifts = 0
+        var likes = 0
+        var joinGate: CompletableDeferred<Unit>? = null
+        var sendGate: CompletableDeferred<Unit>? = null
+        var giftGate: CompletableDeferred<Unit>? = null
+        var leaveGate: CompletableDeferred<Unit>? = null
+        var mediaGate: CompletableDeferred<Unit>? = null
+        var failLeave = false
+        var failSend = false
+        val sent = mutableListOf<LiveChatRow>()
+        var history: List<LiveChatRow> = emptyList()
+        private fun session() = Result.success(LiveActionResponse(true, live = room, appId = "app", channel = "channel", uid = 123))
+        override suspend fun listLiveRooms() = listOf(room)
+        override suspend fun listLiveGifts() = listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4"))
+        override suspend fun liveEligibility(userId: String) = LiveEligibility(500, false)
+        override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> { room = room.copy(hostId = "viewer"); return session() }
+        override suspend fun joinLive(liveId: String): Result<LiveActionResponse> { joins++; joinGate?.await(); return session() }
+        override suspend fun leaveLive(liveId: String): Result<Boolean> { leaves++; leaveGate?.await(); return if (failLeave) Result.failure(Exception("offline")) else Result.success(true) }
+        override suspend fun endLive(liveId: String): Result<Boolean> { ends++; return Result.success(true) }
+        override suspend fun sendLiveGift(liveId: String, giftId: String, quantity: Int): Result<Boolean> { gifts++; giftGate?.await(); return Result.success(true) }
+        override suspend fun liveRoom(liveId: String) = room
+        override suspend fun livePeople(ids: List<String>) = ids.associateWith { LivePerson(it, displayName = it) }
+        override suspend fun liveEntrancePerson(userId: String) = LivePerson(userId, displayName = userId, welcomeType = "off")
+        override suspend fun liveChatHistory(liveId: String) = history
+        override suspend fun sendLiveChat(row: LiveChatRow): LiveChatRow { sent += row; sendGate?.await(); if (failSend) error("offline"); return row }
+        override suspend fun likeLive(liveId: String, delta: Int): Long { likes += delta; room = room.copy(totalLikes = room.totalLikes + delta); return room.totalLikes }
+        override fun observeLive(liveId: String, entrance: LiveEntrance) = updates.onStart { emit(LiveUpdate.Subscribed) }
+        override suspend fun broadcastLiveFollow(liveId: String, entrance: LiveEntrance) {}
+        override suspend fun resolveLiveMedia(url: String?): String? { if (url != null) mediaGate?.await(); return url }
+        override suspend fun isFollowing(followerId: String, followingId: String) = false
+        override suspend fun setFollow(followerId: String, followingId: String, following: Boolean) = following
+    }
+
+    private fun checkLive(allowed: Boolean = true, block: suspend (Backend, LiveSessionController) -> Unit) = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val backend = Backend()
+        val controller = LiveSessionController(backend, scope, { "viewer" }, { allowed })
+        try { controller.load(); block(backend, controller) } finally { scope.cancel() }
+    }
+
+    @Test fun accessDeniedNeverRequestsCredentials() = checkLive(allowed = false) { backend, c ->
+        c.enter(liveId = "room")
+        assertEquals(0, backend.joins)
+        assertNull(c.state.value.active)
+    }
+
+    @Test fun rapidEntryOnlyJoinsOnce() = checkLive { backend, c ->
+        backend.joinGate = CompletableDeferred()
+        c.enter(liveId = "room"); c.enter(liveId = "room")
+        assertEquals(1, backend.joins)
+        backend.joinGate!!.complete(Unit)
+        yield()
+        assertEquals("room", c.state.value.active?.live?.id)
+    }
+
+    @Test fun hostExitEndsInsteadOfOnlyDecrementingViewers() = checkLive { backend, c ->
+        c.enter(title = "Live")
+        assertTrue(c.close())
+        assertEquals(1, backend.ends)
+        assertEquals(0, backend.leaves)
+        assertNull(c.state.value.active)
+    }
+
+    @Test fun failedExitKeepsRoomAvailableForRetry() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.failLeave = true
+        assertFalse(c.close())
+        assertNotNull(c.state.value.active)
+        assertEquals("offline", c.state.value.error)
+        backend.failLeave = false
+        assertTrue(c.close())
+        assertNull(c.state.value.active)
+    }
+
+    @Test fun giftDoubleTapMakesOnlyOneDebitRequest() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.giftGate = CompletableDeferred()
+        val gift = LiveGift("rose", "Rosa", costPoints = 10)
+        c.sendGift(gift); c.sendGift(gift)
+        assertEquals(1, backend.gifts)
+        assertTrue(c.state.value.sendingGift)
+        backend.giftGate!!.complete(Unit); yield()
+        assertFalse(c.state.value.sendingGift)
+    }
+
+    @Test fun realtimeEchoBeforeResponseDoesNotDuplicateMessage() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.sendGate = CompletableDeferred()
+        assertTrue(c.sendChat("Olá"))
+        val row = backend.sent.single()
+        backend.updates.emit(LiveUpdate.Chat(row)); yield()
+        backend.sendGate!!.complete(Unit); yield()
+        assertEquals(1, c.state.value.chat.count { it.id == row.id })
+        assertFalse(c.state.value.chat.single().pending)
+    }
+
+    @Test fun lateFailureDoesNotOverwriteConfirmedRealtimeMessage() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.sendGate = CompletableDeferred(); backend.failSend = true
+        c.sendChat("Olá")
+        backend.updates.emit(LiveUpdate.Chat(backend.sent.single())); yield()
+        backend.sendGate!!.complete(Unit); yield()
+        assertFalse(c.state.value.chat.single().failed)
+    }
+
+    @Test fun retryRetainsMessageIdAfterLostResponse() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.failSend = true
+        c.sendChat("Olá")
+        val failed = c.state.value.chat.single()
+        assertTrue(failed.failed)
+        backend.failSend = false
+        c.sendChat(failed.text, failed.id)
+        assertEquals(1, backend.sent.map { it.id }.distinct().size)
+        assertFalse(c.state.value.chat.single().failed)
+    }
+
+    @Test fun historyRefreshDoesNotRestoreFailedStatusOverSavedMessage() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.failSend = true
+        c.sendChat("Resposta perdida")
+        backend.history = backend.sent.toList()
+        c.refreshActive(); yield()
+        assertFalse(c.state.value.chat.single().failed)
+        assertEquals(1, c.state.value.chat.size)
+    }
+
+    @Test fun endedRoomRejectsChatAndGifts() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        backend.updates.emit(LiveUpdate.Room(backend.room.copy(isLive = false))); yield()
+        assertFalse(c.sendChat("Depois do fim"))
+        c.sendGift(LiveGift("rose", "Rosa"))
+        assertEquals(0, backend.gifts)
+    }
+
+    @Test fun resetClearsPrivateChatAndStopsOldRoomEvents() = checkLive { backend, c ->
+        c.enter(liveId = "room"); c.sendChat("Mensagem privada da sala")
+        c.reset()
+        backend.updates.emit(LiveUpdate.Chat(LiveChatRow("late", "room", "host", "Tardia"))); yield()
+        assertNull(c.state.value.active)
+        assertTrue(c.state.value.chat.isEmpty())
+    }
+
+    @Test fun likesAreBatchedAndFlushedBeforeLeaving() = checkLive { backend, c ->
+        c.enter(liveId = "room"); repeat(12) { c.like() }
+        assertEquals(0, backend.likes)
+        c.close()
+        assertEquals(12, backend.likes)
+        assertEquals(1, backend.leaves)
+    }
+
+    @Test fun simultaneousExitRequestsOnlyLeaveOnce() = checkLive { backend, c -> coroutineScope {
+        c.enter(liveId = "room"); backend.leaveGate = CompletableDeferred()
+        val first = async(start = CoroutineStart.UNDISPATCHED) { c.close() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { c.close() }
+        assertEquals(1, backend.leaves)
+        backend.leaveGate!!.complete(Unit)
+        assertTrue(first.await()); assertTrue(second.await())
+        assertEquals(1, backend.leaves)
+    } }
+
+    @Test fun lateChatResponseCannotEnterANewSessionOfTheSameRoom() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.sendGate = CompletableDeferred()
+        c.sendChat("Mensagem da sessão anterior")
+        c.close(); c.enter(liveId = "room")
+        backend.sendGate!!.complete(Unit); yield()
+        assertTrue(c.state.value.chat.isEmpty())
+    }
+
+    @Test fun oldGiftResponseCannotUnlockANewGiftRequest() = checkLive { backend, c ->
+        c.enter(liveId = "room")
+        val oldRequest = CompletableDeferred<Unit>()
+        backend.giftGate = oldRequest
+        c.sendGift(LiveGift("rose", "Rosa"))
+        c.close(); c.enter(liveId = "room")
+        backend.giftGate = CompletableDeferred()
+        c.sendGift(LiveGift("rose", "Rosa"))
+        oldRequest.complete(Unit); yield()
+        assertTrue(c.state.value.sendingGift)
+        backend.giftGate!!.complete(Unit); yield()
+        assertFalse(c.state.value.sendingGift)
+    }
+
+    @Test fun slowGiftMediaDoesNotBlockChatDelivery() = checkLive { backend, c ->
+        c.enter(liveId = "room"); backend.mediaGate = CompletableDeferred()
+        backend.updates.emit(LiveUpdate.Gift(LiveGiftSend("gift", "room", "sender", "rose"))); yield()
+        backend.updates.emit(LiveUpdate.Chat(LiveChatRow("after-gift", "room", "host", "Ao vivo"))); yield()
+        assertTrue(c.state.value.chat.any { it.id == "after-gift" })
+        assertTrue(c.state.value.effects.isEmpty())
+        backend.mediaGate!!.complete(Unit); yield()
+        assertEquals("gift", c.state.value.effects.single().id)
+    }
+
+    @Test fun boundedHistoryKeepsOnlySixtyUniqueEvents() {
+        val events = (1..100).map { LiveChatEvent("$it", "user", "Message $it") }
+        val result = mergeLiveChat(events.take(50), events)
+        assertEquals(60, result.size)
+        assertEquals("41", result.first().id)
+        assertEquals("100", result.last().id)
+    }
+}
