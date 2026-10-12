@@ -16,6 +16,7 @@ import com.afilishop.app.data.backendFailureMessage
 import com.afilishop.app.model.AuthSession
 import com.afilishop.app.model.AgeAccessStatus
 import com.afilishop.app.model.AgeBand
+import com.afilishop.app.model.loadedAgeCheckState
 import com.afilishop.app.model.AgeCheckState
 import com.afilishop.app.model.AgeAssuranceRow
 import com.afilishop.app.model.PlayAgeSignalSubmission
@@ -2135,7 +2136,7 @@ class AfiliShopViewModel(
                             adultFeaturesAllowed = account.ageAssurance?.adultFeaturesAllowed == true,
                             ageReadAllowed = account.ageAssurance?.readAllowed == true,
                             hasDeclaredBirthDate = !account.ageAssurance?.declaredBirthDate.isNullOrBlank(),
-                            ageCheckState = AgeCheckState.from(account.ageAssurance),
+                            ageCheckState = loadedAgeCheckState(account.ageAssurance),
                             ageGateMessage = if (account.ageAssurance?.contractVersion == 1 && account.ageAssurance.progressiveEnabled == false) {
                                 "O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento."
                             } else null,
@@ -2218,12 +2219,9 @@ class AfiliShopViewModel(
     fun refreshAgeAssurance() {
         val userId = _uiState.value.user?.id ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isAgeChecking = true,
-                    ageCheckState = AgeCheckState.CHECKING,
-                )
-            }
+            // Periodic refresh keeps the last decision on screen while fetching.
+            // Only explicit verification actions replace it with a progress state.
+            _uiState.update { it.copy(isAgeChecking = true) }
             val assurance = repository.loadAgeAssurance(userId)
             if (_uiState.value.user?.id != userId) return@launch
             _uiState.update {
@@ -2235,7 +2233,7 @@ class AfiliShopViewModel(
                     adultFeaturesAllowed = assurance?.adultFeaturesAllowed == true,
                     ageReadAllowed = assurance?.readAllowed == true,
                     hasDeclaredBirthDate = !assurance?.declaredBirthDate.isNullOrBlank(),
-                    ageCheckState = AgeCheckState.from(assurance),
+                    ageCheckState = loadedAgeCheckState(assurance),
                     ageGateMessage = if (assurance?.contractVersion == 1 && assurance.progressiveEnabled == false) {
                         "O fluxo de idade está aguardando ativação pelo administrador. Não é necessário enviar documento."
                     } else null,

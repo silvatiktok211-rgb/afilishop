@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.afilishop.app.auth.OAuthDeepLink
+import com.afilishop.app.model.shouldPresentAgeGate
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.notifications.AfiliShopMessagingService
 import com.afilishop.app.notifications.notificationDestination
@@ -922,14 +924,21 @@ fun AfiliShopApp(
             }
         }
 
-        // Preview is allowed to bypass only for an authenticated admin,
-        // never hide the age-verification UI for other preview users.
-        // The same effective permission is used by social action guards.
-        val shouldShowCheckingAge =
+        // A cold-start lookup must not cover the public feed with a verification screen.
+        // Keep an already visible prompt during an explicit submission/retry; permission
+        // checks above remain independent from whether this overlay is displayed.
+        var ageGateWasVisible by rememberSaveable(state.user?.id) { mutableStateOf(false) }
+        val ageGateRequired =
             state.user != null &&
                 (mandatoryAgeGate || (!socialFeaturesAllowedForCurrentBuild &&
                     currentRoute !in setOf("login", "reset-password") &&
                     (!ageCheckDeferred || !state.ageGateMessage.isNullOrBlank())))
+        val shouldShowCheckingAge = shouldPresentAgeGate(
+            state = state.ageCheckState,
+            gateRequired = ageGateRequired,
+            wasVisible = ageGateWasVisible,
+        )
+        SideEffect { ageGateWasVisible = shouldShowCheckingAge }
 
         BackHandler(enabled = shouldShowCheckingAge) { /* Gate cannot be bypassed with Back. */ }
         if (shouldShowCheckingAge) {
