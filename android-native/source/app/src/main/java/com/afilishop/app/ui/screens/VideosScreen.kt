@@ -1431,12 +1431,14 @@ private fun VideoFeedItem(
                             }
                         }
 
-                        Text(
-                            "${formatVideoViews(views)} visualizações",
-                            color = Color.White.copy(alpha = 0.82f),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                        if (isOwner) {
+                            Text(
+                                "${formatVideoViews(views)} visualizações",
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
 
                         if (!video.promotionCampaignId.isNullOrBlank()) {
                             Spacer(Modifier.height(7.dp))
