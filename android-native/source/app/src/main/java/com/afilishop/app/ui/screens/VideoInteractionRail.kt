@@ -97,7 +97,7 @@ internal fun VideoInteractionRail(
     val dimensions = when {
         screenWidthDp <= 340 -> RailDimensions(
             touch = 48.dp,
-            icon = 30.dp,
+            icon = 26.dp,
             avatar = 44.dp,
             disc = 40.dp,
             gap = 5.dp,
@@ -106,7 +106,7 @@ internal fun VideoInteractionRail(
         )
         screenWidthDp >= 600 -> RailDimensions(
             touch = 56.dp,
-            icon = 34.dp,
+            icon = 29.dp,
             avatar = 52.dp,
             disc = 48.dp,
             gap = 8.dp,
@@ -115,7 +115,7 @@ internal fun VideoInteractionRail(
         )
         else -> RailDimensions(
             touch = 50.dp,
-            icon = 32.dp,
+            icon = 27.dp,
             avatar = 48.dp,
             disc = 44.dp,
             gap = 6.dp,
@@ -200,7 +200,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap + 3.dp))
 
         RailAction(
-            icon = Icons.Default.Favorite,
+            icon = if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = if (liked) "Remover curtida" else "Curtir",
             count = likes,
             tint = if (liked) VideoBrandOrange else Color.White,
@@ -228,7 +228,7 @@ internal fun VideoInteractionRail(
         Spacer(Modifier.height(dimensions.gap))
 
         RailAction(
-            icon = Icons.Default.Bookmark,
+            icon = if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
             contentDescription = if (saved) "Remover dos salvos" else "Salvar",
             count = saves,
             tint = if (saved) VideoBrandOrange else Color.White,
@@ -307,6 +307,9 @@ private fun RailAction(
                     scaleX = scale
                     scaleY = scale
                 }
+                .clip(CircleShape)
+                .background(Color(0xD927292C))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                 .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
