@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import com.afilishop.app.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -56,18 +62,25 @@ fun FeedLiveHeader(onLive: () -> Unit, modifier: Modifier = Modifier) {
         Surface(
             onClick = onLive,
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFFFF3150),
+            color = Color(0xFFFF4050),
             contentColor = Color.White,
             modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp)
                 .heightIn(min = 42.dp)
                 .semantics { contentDescription = "Abrir transmissões ao vivo" },
         ) {
             Row(
-                Modifier.padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 6.dp),
+                Modifier.padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text("👨‍🚀", fontSize = if (compact) 14.sp else 16.sp)
+                Image(
+                    painter = painterResource(R.drawable.afilishop_login_astronaut),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(if (compact) 23.dp else 25.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color(0xFFFF9A3B), CircleShape),
+                )
                 Text("LIVE", fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
