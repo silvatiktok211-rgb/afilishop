@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,40 +36,39 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun FeedLiveHeader(onLive: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                "Para você",
-                color = Color.White,
-                fontSize = 17.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    shadow = Shadow(Color.Black.copy(alpha = 0.78f), Offset(0f, 1.5f), 5f),
-                ),
-            )
-            Spacer(Modifier.height(5.dp))
-            Box(Modifier.width(22.dp).height(2.dp).background(Color.White, CircleShape))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val compact = maxWidth < 360.dp
+        Box(modifier = Modifier.align(Alignment.TopCenter)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Para você",
+                    color = Color.White,
+                    fontSize = if (compact) 16.sp else 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1.5f), 5f),
+                    ),
+                )
+                Spacer(Modifier.height(5.dp))
+                Box(Modifier.width(28.dp).height(3.dp).background(Color(0xFFFF6A00), CircleShape))
+            }
         }
         Surface(
             onClick = onLive,
-            shape = RoundedCornerShape(50),
-            color = Color(0xE61B1B1D),
-            contentColor = Color(0xFFFFAD69),
-            modifier = Modifier.heightIn(min = 48.dp)
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFFFF3150),
+            contentColor = Color.White,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp)
+                .heightIn(min = 42.dp)
                 .semantics { contentDescription = "Abrir transmissões ao vivo" },
         ) {
             Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(Icons.Default.LiveTv, contentDescription = null, modifier = Modifier.size(21.dp))
-                Text("Live", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("👨‍🚀", fontSize = if (compact) 14.sp else 16.sp)
+                Text("LIVE", fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
     }
