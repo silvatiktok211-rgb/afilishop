@@ -11,7 +11,8 @@
 
     <style name="Theme.AfiliShop.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@android:color/black</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/afilishop_app_icon</item>
+        <!-- Branding is drawn once by NativeSplashScreen; this is only the launch background. -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/launch_placeholder</item>
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
         <item name="android:windowLightStatusBar">false</item>

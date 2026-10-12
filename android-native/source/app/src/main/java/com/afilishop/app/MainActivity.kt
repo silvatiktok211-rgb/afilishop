@@ -41,8 +41,11 @@ class MainActivity : ComponentActivity() {
     private var incomingIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val launchSplash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Hand the plain launch background to the first Compose frame without a
+        // second system exit animation. NativeSplashScreen owns the branded splash.
+        launchSplash.setOnExitAnimationListener { splash -> splash.remove() }
         window.setBackgroundDrawableResource(android.R.color.black)
         incomingIntent = intent
 
