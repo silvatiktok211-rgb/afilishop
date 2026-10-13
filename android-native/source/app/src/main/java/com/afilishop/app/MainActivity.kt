@@ -8,10 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.afilishop.app.data.AfiliShopRepository
@@ -31,6 +34,7 @@ import com.afilishop.app.ui.screens.NativeSplashScreen
 import com.afilishop.app.ui.theme.AfiliShopTheme
 import com.afilishop.app.ui.theme.ThemeMode
 import com.afilishop.app.ui.theme.ThemePreferences
+import com.afilishop.app.ui.theme.applyAfiliSystemBars
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.didit.sdk.DiditSdk
@@ -46,7 +50,9 @@ class MainActivity : ComponentActivity() {
         // Hand the plain launch background to the first Compose frame without a
         // second system exit animation. NativeSplashScreen owns the branded splash.
         launchSplash.setOnExitAnimationListener { splash -> splash.remove() }
-        window.setBackgroundDrawableResource(android.R.color.black)
+        window.setBackgroundDrawableResource(R.color.afili_splash_background)
+        val splashBarColor = ContextCompat.getColor(this, R.color.afili_splash_background)
+        applyAfiliSystemBars(window, window.decorView, splashBarColor, darkIcons = false)
         incomingIntent = intent
 
         val factory = object : ViewModelProvider.Factory {
@@ -94,6 +100,9 @@ class MainActivity : ComponentActivity() {
 
             val securityAllowed = securityState is StartupSecurityResult.Allowed
             val effectiveStartupReady = securityAllowed && startupReady
+            val splashTransition = remember { MutableTransitionState(true) }
+            splashTransition.targetState = !effectiveStartupReady
+            val splashBarsVisible = splashTransition.currentState || splashTransition.targetState
             val effectiveStartupProgress =
                 if (securityAllowed) startupProgress else startupProgress.coerceAtMost(92)
             val effectiveStartupError = when (val state = securityState) {
@@ -120,6 +129,7 @@ class MainActivity : ComponentActivity() {
                         // the Play Integrity verdict. Debug/preview use an allow-only verifier.
                         AfiliShopApp(
                             viewModel = appViewModel,
+                            startupOverlayVisible = splashBarsVisible,
                             initialIntent = incomingIntent,
                             onIntentConsumed = {
                                 setIntent(Intent(this@MainActivity, MainActivity::class.java))
@@ -129,7 +139,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     AnimatedVisibility(
-                        visible = !effectiveStartupReady,
+                        visibleState = splashTransition,
                         exit = fadeOut(animationSpec = tween(180)),
                     ) {
                         NativeSplashScreen(
@@ -145,6 +155,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     BackHandler(enabled = !effectiveStartupReady) { }
+                }
+                // Applied after the screen composition, including startup errors
+                // and the entire fade-out. The underlying route takes over next.
+                if (splashBarsVisible) SideEffect {
+                    applyAfiliSystemBars(window, window.decorView, splashBarColor, darkIcons = false)
                 }
             }
         }

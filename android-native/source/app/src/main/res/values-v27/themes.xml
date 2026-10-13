@@ -3,10 +3,12 @@
     <style name="Theme.AfiliShop" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">@color/afili_orange</item>
-        <item name="android:statusBarColor">@color/afili_background</item>
-        <item name="android:navigationBarColor">@color/afili_background</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/afili_splash_background</item>
+        <item name="android:statusBarColor">@color/afili_splash_background</item>
+        <item name="android:navigationBarColor">@color/afili_splash_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>
+

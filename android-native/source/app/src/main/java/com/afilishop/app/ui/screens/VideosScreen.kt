@@ -118,14 +118,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -233,41 +231,9 @@ fun VideosScreen(
     var zoomedVideoId by remember { mutableStateOf<String?>(null) }
     val feedBottomPadding = padding.calculateBottomPadding()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val view = LocalView.current
     val pagerScope = rememberCoroutineScope()
     var appInForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-
-    DisposableEffect(view) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        @Suppress("DEPRECATION")
-        val previousStatusColor = window?.statusBarColor
-        @Suppress("DEPRECATION")
-        val previousNavigationColor = window?.navigationBarColor
-        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
-        val previousLightNavigationBars = controller?.isAppearanceLightNavigationBars
-
-        if (window != null && controller != null) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = android.graphics.Color.BLACK
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = android.graphics.Color.BLACK
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
-        }
-
-        onDispose {
-            if (window != null && controller != null) {
-                @Suppress("DEPRECATION")
-                previousStatusColor?.let { window.statusBarColor = it }
-                @Suppress("DEPRECATION")
-                previousNavigationColor?.let { window.navigationBarColor = it }
-                previousLightStatusBars?.let { controller.isAppearanceLightStatusBars = it }
-                previousLightNavigationBars?.let { controller.isAppearanceLightNavigationBars = it }
-            }
-        }
     }
 
     DisposableEffect(lifecycleOwner) {

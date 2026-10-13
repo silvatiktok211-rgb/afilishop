@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.graphics.Brush
-import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -119,7 +118,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.afilishop.app.BuildConfig
@@ -194,7 +192,6 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val view = LocalView.current
     val configuration = LocalConfiguration.current
     val screenWidthDp = configuration.screenWidthDp
     val stackMetrics = screenWidthDp < 340 || configuration.fontScale > 1.3f
@@ -291,21 +288,6 @@ fun ProfileScreen(
     }
     ProfileCoverNotice(state.profileCoverMessage, isOwn, coverSnackbar, viewModel::consumeProfileCoverMessage)
     val priceFormatter = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
-
-    DisposableEffect(view) {
-        val activity = view.context as? Activity
-        val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (window != null && controller != null) {
-            @Suppress("DEPRECATION")
-            run { window.statusBarColor = android.graphics.Color.BLACK }
-            @Suppress("DEPRECATION")
-            run { window.navigationBarColor = android.graphics.Color.BLACK }
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
-        }
-        onDispose { }
-    }
 
     LaunchedEffect(profileUserId) {
         profileUserId?.let(viewModel::loadSocialProfile)

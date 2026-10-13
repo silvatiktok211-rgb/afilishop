@@ -34,7 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
+import com.afilishop.app.ui.theme.applyAfiliSystemBars
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -94,6 +94,7 @@ private val AppleEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 fun AfiliShopApp(
     viewModel: AfiliShopViewModel,
+    startupOverlayVisible: Boolean = false,
     initialIntent: Intent? = null,
     onIntentConsumed: () -> Unit = {},
 ) {
@@ -178,19 +179,14 @@ fun AfiliShopApp(
     NativePushRegistrar(state.user?.id)
     SiteSyncEffect(viewModel)
 
-    DisposableEffect(currentRoute, view, startupReady) {
+    SideEffect {
         val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (window != null && controller != null && currentRoute.isNotBlank()) {
-            val darkBars = !startupReady || currentRoute !in lightRoutes
-            @Suppress("DEPRECATION")
-            run { window.statusBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-            @Suppress("DEPRECATION")
-            run { window.navigationBarColor = if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-            controller.isAppearanceLightStatusBars = !darkBars
-            controller.isAppearanceLightNavigationBars = !darkBars
+        if (window != null && !startupOverlayVisible && currentRoute.isNotBlank()) {
+            val darkBars = currentRoute !in lightRoutes
+            applyAfiliSystemBars(window, view,
+                if (darkBars) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
+                darkIcons = !darkBars)
         }
-        onDispose { }
     }
 
     DisposableEffect(context, state.user?.id) {
