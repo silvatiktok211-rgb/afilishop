@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +46,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -194,8 +197,10 @@ internal fun VideoInteractionRail(
         }
     }
 
+    val railScroll = rememberScrollState()
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = dimensions.bottomLift),
+        modifier = Modifier.verticalScroll(railScroll, enabled = railScroll.maxValue > 0)
+            .padding(bottom = dimensions.bottomLift),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CreatorAvatarButton(
@@ -311,16 +316,19 @@ private fun RailAction(
     scale: Float = 1f,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier.width(touchSize).heightIn(min = 48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, interactionSource = interaction,
+                indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Box(
             modifier = Modifier.size(touchSize - 10.dp)
                 .clip(CircleShape).background(Color(0xD927292C))
-                .border(.8.dp, Color.White.copy(alpha = .72f), CircleShape),
+                .border(.8.dp, Color.White.copy(alpha = .72f), CircleShape)
+                .indication(interaction, ripple(bounded = true, color = Color.White)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription, tint = if (enabled) tint else tint.copy(alpha = .52f),

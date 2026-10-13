@@ -26,6 +26,8 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -53,7 +56,6 @@ import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ShoppingBag
 import com.afilishop.app.ui.components.AfiliButton as Button
 import com.afilishop.app.ui.components.AfiliCard as Card
@@ -127,6 +129,9 @@ import com.afilishop.app.media.PhotoProcessor
 import com.afilishop.app.model.PhotoAlbum
 import com.afilishop.app.ui.components.PhotoCropEditor
 import com.afilishop.app.ui.components.PhotoDraftPreview
+import com.afilishop.app.ui.components.AfiliCreateBadge
+import com.afilishop.app.ui.components.AfiliCreateIcon
+import com.afilishop.app.ui.components.AfiliCreateShape
 import com.afilishop.app.model.Category
 import com.afilishop.app.model.Product
 import com.afilishop.app.model.SocialVideo
@@ -1154,7 +1159,8 @@ private fun CaptureStage(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.clickable(enabled = !isRecording, onClick = onToggleSounds),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        .clickable(enabled = !isRecording, onClick = onToggleSounds),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1167,6 +1173,7 @@ private fun CaptureStage(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 6.dp),
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1278,19 +1285,25 @@ private fun CaptureStage(
                         modifier = Modifier
                             .size(88.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(Color.Black.copy(alpha = .5f))
+                            .border(2.dp, if (isRecording) Color.White else PublishOrange, CircleShape)
                             .clickable(enabled = !captureBusy && (!cameraGranted || cameraReady || isRecording), onClick = onCapture),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (captureMode == CaptureMode.PHOTO) {
-                            Box(Modifier.size(70.dp).clip(CircleShape).background(Color.White))
+                            Box(Modifier.size(70.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                                Icon(AfiliCreateIcon, null, Modifier.size(34.dp), tint = Color(0xFF24160C))
+                            }
                         } else {
                             Box(
                                 Modifier
                                     .size(if (isRecording) 34.dp else 68.dp)
                                     .clip(if (isRecording) RoundedCornerShape(10.dp) else CircleShape)
-                                    .background(Color(0xFFFF2D55)),
-                            )
+                                    .background(if (isRecording) Color(0xFFFF453A) else PublishOrange),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!isRecording) Icon(AfiliCreateIcon, null, Modifier.size(34.dp), tint = Color(0xFF24160C))
+                            }
                         }
                     }
                     Spacer(Modifier.size(52.dp))
@@ -1690,6 +1703,7 @@ private fun DetailsStage(
                 .fillMaxSize()
                 .padding(inner)
                 .background(Color.Black)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1699,12 +1713,16 @@ private fun DetailsStage(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 IconButton(onClick = onBack, enabled = !busy) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Color.White) }
-                Text(
-                    "Nova publicação",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AfiliCreateBadge(Modifier.size(40.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Estúdio AfiliShop", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text("Nova publicação", style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFC0C5CE))
+                    }
+                }
                 IconButton(onClick = onRemove, enabled = !busy) {
                     Icon(Icons.Default.DeleteOutline, if (photos.isNotEmpty()) "Descartar fotos" else "Remover vídeo", tint = Color.White)
                 }
@@ -1905,7 +1923,7 @@ private fun DetailsStage(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
 
             if (busy && !publishing) {
                 OutlinedButton(
@@ -1919,11 +1937,12 @@ private fun DetailsStage(
 
             Button(
                 onClick = onPublish,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 enabled = acceptedGuidelines && madeForKids != null && !busy &&
                     (selectedProduct == null || !selectedCategoryId.isNullOrBlank()),
-                shape = RoundedCornerShape(18.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PublishOrange),
+                shape = AfiliCreateShape,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = PublishOrange, contentColor = Color(0xFF24160C)),
             ) {
                 if (busy) {
                     CircularProgressIndicator(
@@ -1932,7 +1951,7 @@ private fun DetailsStage(
                         color = Color.White,
                     )
                 } else {
-                    Icon(Icons.Default.Send, null)
+                    Icon(AfiliCreateIcon, null, Modifier.size(26.dp))
                 }
                 Text(
                     when {

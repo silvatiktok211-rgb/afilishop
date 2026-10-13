@@ -1,6 +1,10 @@
 package com.afilishop.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,13 +12,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
@@ -25,8 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +50,7 @@ private data class BottomDestination(val route: String, val label: String, val i
 private val destinations = listOf(
     BottomDestination("home", "Início", Icons.Outlined.Home),
     BottomDestination("videos", "Vídeos", Icons.Outlined.PlayCircleOutline),
-    BottomDestination("upload", "Postar", Icons.Filled.Add),
+    BottomDestination("upload", "Postar", AfiliCreateIcon),
     BottomDestination("community", "Mensagens", Icons.Outlined.ChatBubbleOutline),
     BottomDestination("account", "Perfil", Icons.Outlined.PersonOutline),
 )
@@ -46,32 +59,35 @@ private val destinations = listOf(
 @Composable
 fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.background, border = BorderStroke(0.5.dp, colors.outlineVariant)) {
+    Surface(color = colors.surface, tonalElevation = 0.dp) {
         Row(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup(),
+            modifier = Modifier.fillMaxWidth()
+                .drawBehind { drawLine(colors.outlineVariant, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             destinations.forEach { item ->
                 val selected = selectedRoute == item.route
                 val tint = if (selected) colors.primary else colors.onSurfaceVariant
+                val interaction = remember(item.route) { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(120), label = "nav-press")
                 Column(
                     modifier = Modifier.weight(1f)
-                        .selectable(selected = selected, role = Role.Tab, onClick = {
+                        .selectable(selected = selected, role = Role.Tab, interactionSource = interaction, indication = null, onClick = {
                             if (!selected) onNavigate(item.route)
                         })
-                        .heightIn(min = 66.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+                        .heightIn(min = 74.dp).padding(horizontal = 2.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(Modifier.size(width = 44.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 52.dp, height = 40.dp).scale(scale), contentAlignment = Alignment.Center) {
                         if (item.route == "upload") {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp), color = colors.primary,
-                                contentColor = colors.onPrimary, modifier = Modifier.size(38.dp, 28.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) { Icon(item.icon, null, Modifier.size(23.dp)) }
-                            }
+                            AfiliCreateBadge(Modifier.size(width = 50.dp, height = 40.dp))
                         } else {
+                            if (selected) Box(Modifier.size(44.dp, 34.dp)
+                                .background(colors.primary.copy(alpha = .12f), RoundedCornerShape(14.dp)))
                             Icon(
                                 if (selected && item.route == "home") Icons.Filled.Home else item.icon,
                                 contentDescription = null, tint = tint, modifier = Modifier.size(24.dp),
@@ -81,7 +97,7 @@ fun AfiliBottomBar(selectedRoute: String, onNavigate: (String) -> Unit) {
                     Text(
                         item.label, color = tint, textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (selected || item.route == "upload") FontWeight.SemiBold else FontWeight.Normal,
                     )
                 }
             }

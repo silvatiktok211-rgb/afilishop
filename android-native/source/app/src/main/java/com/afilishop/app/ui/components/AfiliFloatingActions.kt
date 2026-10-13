@@ -66,7 +66,7 @@ fun AfiliFloatingActions(
         label = "fab-rotation",
     )
     val destinations = listOf(
-        FloatingDestination("Postar vídeo", Icons.Default.Videocam, onPostVideo),
+        FloatingDestination("Postar vídeo", AfiliCreateIcon, onPostVideo),
         FloatingDestination("Iniciar live", Icons.Default.LiveTv, onLive),
         FloatingDestination("Comunidade", Icons.Default.People, onCommunity),
         FloatingDestination("Suporte", Icons.Default.HeadsetMic, onSupport),
@@ -135,3 +135,4 @@ private fun FloatingMenuItem(label: String, icon: ImageVector, onClick: () -> Un
         modifier = Modifier.padding(horizontal = 2.dp),
     )
 }
+

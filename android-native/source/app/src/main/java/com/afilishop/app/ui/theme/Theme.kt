@@ -28,15 +28,15 @@ object AfiliColors {
     val OrangePressed = Color(0xFFE85F00)
     val OrangeSoft = Color(0xFFFFE9DE)
     val Gold = Color(0xFFFFB000)
-    val Page = Color(0xFFFCFCFC)
+    val Page = Color(0xFFF7F8FA)
     val Ink = Color(0xFF111111)
     val Muted = Color(0xFF6B6B6B)
     val Border = Color(0xFFE8E8E8)
     val Card = Color.White
-    val DarkPage = Color(0xFF08090B)
-    val DarkCard = Color(0xFF111318)
-    val DarkRaised = Color(0xFF191C21)
-    val DarkBorder = Color(0xFF2D3036)
+    val DarkPage = Color(0xFF0B0D10)
+    val DarkCard = Color(0xFF14171C)
+    val DarkRaised = Color(0xFF1D2128)
+    val DarkBorder = Color(0xFF343941)
 }
 
 // The variable Inter resource is kept local; no font/network dependency on startup.
@@ -44,7 +44,7 @@ private val Inter = FontFamily(Font(R.font.inter_variable, FontWeight.Normal))
 
 private val LightColors = lightColorScheme(
     primary = AfiliColors.Orange,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFF24160C),
     primaryContainer = Color(0xFFFFE9DD),
     onPrimaryContainer = Color(0xFF5B2200),
     secondary = Color(0xFF8A5B00),
@@ -139,9 +139,9 @@ fun AfiliShopTheme(
         shapes = Shapes(
             extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
             small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-            large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            large = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
         ),
         content = content,
     )

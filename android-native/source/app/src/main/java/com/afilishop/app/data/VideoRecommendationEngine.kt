@@ -74,6 +74,17 @@ class VideoRecommendationEngine(context: Context, viewerId: String?) {
         // automatic recommendation; preserve the existing navigation target.
         return listOfNotNull(selected) + ranked
     }
+    // The strict ranker can defer candidates for diversity/cooldown. Keep these
+    // at the end of the loaded queue rather than making scrolling run out early.
+    fun orderQueue(
+        videos: List<SocialVideo>,
+        preceding: List<SocialVideo> = emptyList(),
+        selectedVideoId: String? = null,
+        allowExhaustedCatalog: Boolean = false,
+    ): List<SocialVideo> = preserveFeedCandidates(
+        videos, rank(videos, preceding, selectedVideoId, allowExhaustedCatalog), SocialVideo::id,
+    )
+
     fun explain(videoId: String): String = core.decision(videoId)?.reason ?: "Aberto a partir da sua seleção"
     fun recordExposure(video: SocialVideo) = core.expose(candidate(video))
     fun recordPlayback(video: SocialVideo, watchedMs: Long, durationMs: Long) = core.playback(candidate(video), watchedMs, durationMs)

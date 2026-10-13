@@ -355,8 +355,8 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(start = 22.dp, end = 22.dp, bottom = 8.dp)
                             .height(48.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
                             MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
@@ -699,24 +699,24 @@ private fun ShortcutGrid(
         Shortcut("Frete grátis", "em selecionados", Icons.Default.LocalShipping, Color(0xFF14A06F), onExplore),
         Shortcut("Afiliados", "Verificados", Icons.Default.Shield, Color(0xFF7257D5), onVip),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         shortcuts.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 row.forEach { shortcut ->
                     Card(
                         onClick = shortcut.onClick,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface,
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(11.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Surface(
@@ -735,13 +735,13 @@ private fun ShortcutGrid(
                                     shortcut.title,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                 )
                                 Text(
                                     shortcut.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -967,18 +967,8 @@ private fun LoggedOutWelcome(onAccount: () -> Unit) {
 
 @Composable
 private fun SectionTitle(title: String, subtitle: String) {
-    Column {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    com.afilishop.app.ui.components.AfiliSectionHeading(title, subtitle,
+        titleStyle = MaterialTheme.typography.titleLarge)
 }
 
 @Composable

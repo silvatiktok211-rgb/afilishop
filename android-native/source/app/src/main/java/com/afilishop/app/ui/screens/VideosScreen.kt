@@ -100,6 +100,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,6 +150,8 @@ import com.afilishop.app.R
 import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.data.VideoRecommendationEngine
+import com.afilishop.app.data.FeedLoadTrigger
+import com.afilishop.app.data.protectedFeedPrefixSize
 import com.afilishop.app.model.formatVideoViews
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
@@ -171,6 +174,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 @Composable
 fun VideosScreen(
@@ -201,7 +205,7 @@ fun VideosScreen(
     // on Dispatchers.Default below so regex/affinity scoring never blocks first frame.
     val initialVideos = remember(creatorUserId, state.user?.id) {
         when {
-            creatorUserId == null -> recommendationEngine.rank(
+            creatorUserId == null -> recommendationEngine.orderQueue(
                 state.videos,
                 selectedVideoId = startVideoId,
                 allowExhaustedCatalog = true,
@@ -221,6 +225,8 @@ fun VideosScreen(
     var feedLoadError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
     var feedRetryToken by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var feedExhausted by remember(creatorUserId, state.user?.id) { mutableStateOf(false) }
+    var nextPageError by remember(creatorUserId, state.user?.id) { mutableStateOf<String?>(null) }
+    var nextPageRetry by remember(creatorUserId, state.user?.id) { mutableIntStateOf(0) }
     var commentsVideoId by remember { mutableStateOf<String?>(null) }
     var cleanScreen by rememberSaveable { mutableStateOf(false) }
     var autoScrollEnabled by rememberSaveable { mutableStateOf(false) }
@@ -309,7 +315,10 @@ fun VideosScreen(
             // Sponsored cards occupy visual slots but do not consume an organic
             // candidate offset. This recovers organic rows displaced on page one.
             nextFeedOffset = refreshedVideos.count { it.promotionCampaignId.isNullOrBlank() }
-            feedExhausted = refreshedVideos.size < initialLimit
+            // Shared Home cache may contain fewer than 40 rows. Only a later
+            // uncached page can establish that the remote catalog has ended.
+            feedExhausted = false
+            nextPageError = null
             loadingMore = false
         }
         if (startVideoId != null && refreshedVideos.none { it.id == startVideoId }) {
@@ -326,7 +335,7 @@ fun VideosScreen(
         if (refreshedVideos.isNotEmpty() || videos.isEmpty()) {
             videos = if (creatorUserId == null) {
                 withContext(Dispatchers.Default) {
-                    recommendationEngine.rank(
+                    recommendationEngine.orderQueue(
                         refreshedVideos,
                         selectedVideoId = startVideoId,
                         allowExhaustedCatalog = true,
@@ -344,7 +353,7 @@ fun VideosScreen(
     LaunchedEffect(state.videos, creatorUserId, startVideoId) {
         if (creatorUserId == null && videos.isEmpty() && state.videos.isNotEmpty()) {
             videos = withContext(Dispatchers.Default) {
-                recommendationEngine.rank(
+                recommendationEngine.orderQueue(
                     state.videos,
                     selectedVideoId = startVideoId,
                     allowExhaustedCatalog = true,
@@ -415,7 +424,7 @@ fun VideosScreen(
     }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { videos.size })
 
-    LaunchedEffect(startVideoId, videos.size) {
+    LaunchedEffect(startVideoId) {
         val target = videos.indexOfFirst { it.id == startVideoId }
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
@@ -430,63 +439,58 @@ fun VideosScreen(
 
     // Load the next candidate page before the viewer reaches the end. Existing
     // pages never get re-ranked, so the video currently on screen cannot jump.
-    LaunchedEffect(
-        pagerState.currentPage,
-        videos.size,
-        creatorUserId,
-        state.user?.id,
-        appInForeground,
-    ) {
-        if (
-            creatorUserId != null ||
-            !appInForeground ||
-            feedExhausted ||
-            refreshingFeed ||
-            loadingMore ||
-            videos.isEmpty() ||
-            pagerState.currentPage < (videos.size - 8).coerceAtLeast(0)
-        ) return@LaunchedEffect
-
-        loadingMore = true
-        try {
-            val existingIds = videos.mapTo(HashSet(videos.size)) { it.id }
-            val pageSize = 40
-            var attempts = 0
-            var appended = emptyList<SocialVideo>()
-
-            // Candidate order can shift as recent-exposure cooldowns are applied.
-            // Skip at most one duplicate page rather than issuing an unbounded loop.
-            while (attempts < 2 && appended.isEmpty() && !feedExhausted) {
-                val page = feedRepository.loadVideos(
-                    limit = pageSize,
-                    offset = nextFeedOffset,
-                )
-                nextFeedOffset += pageSize
-                if (page.size < pageSize) feedExhausted = true
-
-                val unseen = page.filter { it.id !in existingIds }
-                if (unseen.isNotEmpty()) {
-                    appended = withContext(Dispatchers.Default) {
-                        recommendationEngine.rank(unseen, videos.drop(pagerState.currentPage + 1))
+    LaunchedEffect(pagerState, creatorUserId, state.user?.id) {
+        if (creatorUserId != null) return@LaunchedEffect
+        // Sequential collection deliberately survives page changes while a
+        // request is in flight; collectLatest/page-keyed effects would cancel it.
+        snapshotFlow {
+            FeedLoadTrigger(pagerState.currentPage, videos.size, refreshingFeed, appInForeground, nextPageRetry)
+        }.collect { trigger ->
+            if (!trigger.needsPage(feedExhausted, nextPageError != null)) return@collect
+            loadingMore = true
+            try {
+                val existingIds = videos.mapTo(HashSet(videos.size)) { it.id }
+                val pageSize = 40
+                var attempts = 0
+                var appended = emptyList<SocialVideo>()
+                while (attempts < 2 && appended.isEmpty() && !feedExhausted) {
+                    val page = feedRepository.loadVideos(limit = pageSize, offset = nextFeedOffset)
+                    // Commit the cursor only after successful retrieval. A
+                    // failed request can retry exactly the same remote page.
+                    nextFeedOffset += page.size
+                    if (page.size < pageSize) feedExhausted = true
+                    val unseen = page.filter { it.id !in existingIds }
+                    if (unseen.isNotEmpty()) {
+                        val preceding = videos.takeLast(2)
+                        appended = withContext(Dispatchers.Default) {
+                            recommendationEngine.orderQueue(unseen, preceding)
+                        }
                     }
+                    attempts++
                 }
-                attempts++
+                if (appended.isNotEmpty()) {
+                    val currentIds = videos.mapTo(HashSet(videos.size)) { it.id }
+                    videos = videos + appended.filter { it.id !in currentIds }
+                } else if (!feedExhausted) {
+                    nextPageError = "Continuar buscando vídeos"
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                nextPageError = "Não foi possível buscar mais vídeos. Tentar novamente"
+            } finally {
+                loadingMore = false
             }
-
-            if (appended.isNotEmpty()) {
-                videos = videos + appended
-            }
-        } finally {
-            loadingMore = false
         }
     }
 
     fun rerankFuture(keepPage: Int = pagerState.currentPage) {
         if (creatorUserId != null) return
-        val keep = (keepPage + 1).coerceIn(0, videos.size)
+        val keep = protectedFeedPrefixSize(videos.size, pagerState.currentPage,
+            pagerState.targetPage, pagerState.settledPage, keepPage)
         val prefix = videos.take(keep)
         val tail = videos.drop(keep)
-        if (tail.isNotEmpty()) videos = prefix + recommendationEngine.rank(tail)
+        if (tail.isNotEmpty()) videos = prefix + recommendationEngine.orderQueue(tail, prefix.takeLast(2))
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
@@ -642,6 +646,20 @@ fun VideosScreen(
                     }
                 },
             )
+        }
+
+        if (pagerState.currentPage == videos.lastIndex && creatorUserId == null && !cleanScreen) {
+            if (loadingMore) {
+                CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(22.dp),
+                    color = Color.White, strokeWidth = 2.dp)
+            } else if (nextPageError != null) {
+                TextButton(
+                    onClick = { nextPageError = null; nextPageRetry++ },
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                        .padding(top = 58.dp, start = 24.dp, end = 24.dp)
+                        .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(14.dp)),
+                ) { Text(nextPageError.orEmpty(), color = Color.White) }
+            }
         }
 
         if (!cleanScreen) {

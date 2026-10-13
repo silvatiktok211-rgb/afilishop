@@ -487,10 +487,8 @@ fun SettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    com.afilishop.app.ui.components.AfiliSectionHeading(
+        title = text,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
 }

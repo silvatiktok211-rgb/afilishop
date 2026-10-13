@@ -575,14 +575,7 @@ private fun CreatorBusinessFunnelCard(
 
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    com.afilishop.app.ui.components.AfiliSectionHeading(title, subtitle)
 }
 
 @Composable
