@@ -14,6 +14,8 @@ data class NativeLiveState(
     val active: LiveActionResponse? = null,
     val eligibility: LiveEligibility? = null,
     val loading: Boolean = false,
+    val roomsLoading: Boolean = false,
+    val roomsError: String? = null,
     val busy: Boolean = false,
     val sendingGift: Boolean = false,
     val giftBalance: Int? = null,
@@ -39,6 +41,7 @@ class LiveSessionController(
     private val scope: CoroutineScope,
     private val userId: () -> String?,
     private val allow: (String) -> Boolean,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val mutable = MutableStateFlow(NativeLiveState())
     val state: StateFlow<NativeLiveState> = mutable.asStateFlow()
@@ -47,6 +50,9 @@ class LiveSessionController(
     private var entryJob: Job? = null
     private var refreshJob: Job? = null
     private var loadJob: Job? = null
+    private var roomsJob: Job? = null
+    private var roomsLoadedAt: Long? = null
+    private var roomsRequest = 0L
     private var likeJob: Job? = null
     private var balanceJob: Job? = null
     private var giftImagesJob: Job? = null
@@ -63,20 +69,46 @@ class LiveSessionController(
     private fun current(id: String, generation: Long = roomGeneration) = generation == roomGeneration && mutable.value.active?.live?.id == id && account == userId()
     fun clearError() { mutable.update { it.copy(error = null) } }
 
+    /** Shared discovery cache: the feed needs rooms, not gifts or host eligibility. */
+    fun loadRooms(force: Boolean = false) {
+        if (account != userId()) reset()
+        account = userId()
+        val age = roomsLoadedAt?.let { nowMillis() - it }
+        if (roomsJob?.isActive == true || (!force && age != null && age in 0 until 30_000)) return
+        val owner = account
+        val request = ++roomsRequest
+        mutable.update { it.copy(roomsLoading = true, roomsError = null) }
+        roomsJob = scope.launch {
+            try {
+                val rooms = repository.listLiveRooms().filter { it.isLive }.distinctBy { it.id }
+                if (owner == userId() && request == roomsRequest) {
+                    roomsLoadedAt = nowMillis()
+                    mutable.update { it.copy(rooms = rooms) }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (_: Exception) {
+                // Keep usable cached rooms. Discovery must never interrupt the video feed.
+                if (owner == userId() && request == roomsRequest) mutable.update {
+                    it.copy(roomsError = "Não foi possível atualizar as lives. Tente novamente.")
+                }
+            } finally {
+                if (owner == userId() && request == roomsRequest) mutable.update { it.copy(roomsLoading = false) }
+            }
+        }
+    }
+
     fun load(force: Boolean = false) {
         if (account != userId()) reset()
         account = userId()
+        loadRooms(force)
         if (loadJob?.isActive == true || (!force && loadedAt > 0 && System.currentTimeMillis() - loadedAt < 15_000)) return
         val owner = account
         mutable.update { it.copy(loading = true, error = null) }
         loadJob = scope.launch {
             try {
                 supervisorScope {
-                    val rooms = async { repository.listLiveRooms() }
                     val gifts = async { repository.listLiveGifts() }
                     val eligible = async { owner?.let { repository.liveEligibility(it) } }
-                    val r = rooms.await()
-                    if (owner == userId()) mutable.update { it.copy(rooms = r) }
                     val g = gifts.await()
                     if (owner == userId()) mutable.update { it.copy(gifts = g) }
                     val e = eligible.await()
@@ -428,6 +460,8 @@ class LiveSessionController(
 
     fun reset() {
         roomGeneration++
+        roomsRequest++
+        roomsJob?.cancel(); roomsLoadedAt = null
         roomJob?.cancel(); loadJob?.cancel(); likeJob?.cancel(); refreshJob?.cancel(); entryJob?.cancel()
         balanceJob?.cancel(); giftImagesJob?.cancel(); balanceLoadedAt = 0
         people.clear(); giftIds.clear(); entrances.clear(); entrance = null; loadedAt = 0; account = null

@@ -99,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -142,6 +143,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import coil3.compose.AsyncImage
 import com.afilishop.app.ui.components.FeedLiveHeader
+import com.afilishop.app.ui.components.FeedLiveCard
 import com.afilishop.app.ui.components.ProfileFrameAvatar
 import com.afilishop.app.BuildConfig
 import com.afilishop.app.R
@@ -149,7 +151,12 @@ import com.afilishop.app.data.VideoFeedRepository
 import com.afilishop.app.data.VideoPromotionRepository
 import com.afilishop.app.data.VideoRecommendationEngine
 import com.afilishop.app.data.FeedLoadTrigger
-import com.afilishop.app.data.protectedFeedPrefixSize
+import com.afilishop.app.data.FeedLiveQueue
+import com.afilishop.app.data.FeedPage
+import com.afilishop.app.data.feedPages
+import com.afilishop.app.data.feedVideoIndex
+import com.afilishop.app.data.protectedFeedVideoCount
+import com.afilishop.app.data.reconcileFeedLives
 import com.afilishop.app.model.formatVideoViews
 import com.afilishop.app.model.SocialVideo
 import com.afilishop.app.model.VideoComment
@@ -173,6 +180,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.serialization.json.Json
+import kotlin.random.Random
+
+private val FeedLiveQueueSaver = Saver<FeedLiveQueue, String>(
+    save = { Json.encodeToString(FeedLiveQueue.serializer(), it) },
+    restore = { runCatching { Json.decodeFromString(FeedLiveQueue.serializer(), it) }.getOrDefault(FeedLiveQueue()) },
+)
 
 @Composable
 fun VideosScreen(
@@ -182,6 +196,8 @@ fun VideosScreen(
     onProduct: (String) -> Unit,
     onLive: () -> Unit,
     onSearch: () -> Unit,
+    onLiveRoom: (String) -> Unit,
+    liveDiscoveryEnabled: Boolean = false,
     startVideoId: String? = null,
     creatorUserId: String? = null,
     onBack: (() -> Unit)? = null,
@@ -190,6 +206,14 @@ fun VideosScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val liveController = viewModel.liveController
+    val liveState by liveController.state.collectAsStateWithLifecycle()
+    val showLiveDiscovery = liveDiscoveryEnabled && creatorUserId == null
+    val liveSeed = rememberSaveable(state.user?.id, creatorUserId, startVideoId) { Random.nextInt() }
+    var liveQueue by rememberSaveable(state.user?.id, creatorUserId, startVideoId, stateSaver = FeedLiveQueueSaver) {
+        mutableStateOf(FeedLiveQueue())
+    }
+    var excludedLiveHosts by remember(state.user?.id) { mutableStateOf(emptySet<String>()) }
     val prefetchAdjacentVideo = remember(context) { context.shouldPrefetchAdjacentVideo() }
     val feedRepository = remember(context) { VideoFeedRepository(context) }
     val promotionRepository = remember(context.applicationContext) {
@@ -250,6 +274,14 @@ fun VideosScreen(
 
     LaunchedEffect(state.user?.id) {
         if (state.user != null) viewModel.loadVideoInteractions()
+    }
+
+    LaunchedEffect(showLiveDiscovery, appInForeground, state.user?.id) {
+        if (!showLiveDiscovery || !appInForeground) return@LaunchedEffect
+        while (true) {
+            liveController.loadRooms()
+            delay(30_000)
+        }
     }
 
     LaunchedEffect(creatorUserId, startVideoId, state.user?.id, feedRetryToken) {
@@ -385,19 +417,36 @@ fun VideosScreen(
         return
     }
 
-    val initialPage = remember(videos, startVideoId) {
-        videos.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
+    val pages = remember(videos, liveQueue, showLiveDiscovery) {
+        feedPages(videos.map { it.id }, if (showLiveDiscovery) liveQueue.slots else emptyList())
     }
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { videos.size })
+    val latestPages by rememberUpdatedState(pages)
+    val initialPage = remember(pages, startVideoId) {
+        pages.indexOfFirst { it is FeedPage.Video && it.id == startVideoId }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pages.size })
+    var initialSelectionHandled by rememberSaveable(startVideoId, creatorUserId, state.user?.id) { mutableStateOf(false) }
+
+    LaunchedEffect(liveState.rooms, videos.size, showLiveDiscovery, excludedLiveHosts) {
+        liveQueue = if (showLiveDiscovery) reconcileFeedLives(
+            liveQueue, liveState.rooms, videos.size,
+            protectedFeedVideoCount(pages, pagerState.currentPage, pagerState.targetPage, pagerState.settledPage),
+            state.user?.id, liveSeed, excludedLiveHosts,
+        ) else FeedLiveQueue()
+    }
 
     LaunchedEffect(startVideoId) {
-        val target = videos.indexOfFirst { it.id == startVideoId }
+        if (initialSelectionHandled) return@LaunchedEffect
+        initialSelectionHandled = true
+        val target = pages.indexOfFirst { it is FeedPage.Video && it.id == startVideoId }
         if (target >= 0 && target != pagerState.currentPage) pagerState.scrollToPage(target)
     }
 
-    LaunchedEffect(pagerState.currentPage, videos, appInForeground) {
+    val visibleVideo = pages.getOrNull(pagerState.currentPage) as? FeedPage.Video
+    val currentCampaignId = visibleVideo?.let { videos.getOrNull(it.videoIndex)?.promotionCampaignId }
+    LaunchedEffect(visibleVideo?.id, currentCampaignId, appInForeground) {
         if (!appInForeground) return@LaunchedEffect
-        val campaignId = videos.getOrNull(pagerState.currentPage)?.promotionCampaignId
+        val campaignId = currentCampaignId
         if (!campaignId.isNullOrBlank()) {
             promotionRepository.recordEvent(campaignId, "impression")
         }
@@ -410,7 +459,7 @@ fun VideosScreen(
         // Sequential collection deliberately survives page changes while a
         // request is in flight; collectLatest/page-keyed effects would cancel it.
         snapshotFlow {
-            FeedLoadTrigger(pagerState.currentPage, videos.size, refreshingFeed, appInForeground, nextPageRetry)
+            FeedLoadTrigger(feedVideoIndex(latestPages, pagerState.currentPage), videos.size, refreshingFeed, appInForeground, nextPageRetry)
         }.collect { trigger ->
             if (!trigger.needsPage(feedExhausted, nextPageError != null)) return@collect
             loadingMore = true
@@ -452,7 +501,7 @@ fun VideosScreen(
 
     fun rerankFuture(keepPage: Int = pagerState.currentPage) {
         if (creatorUserId != null) return
-        val keep = protectedFeedPrefixSize(videos.size, pagerState.currentPage,
+        val keep = protectedFeedVideoCount(pages, pagerState.currentPage,
             pagerState.targetPage, pagerState.settledPage, keepPage)
         val prefix = videos.take(keep)
         val tail = videos.drop(keep)
@@ -462,13 +511,18 @@ fun VideosScreen(
     Box(Modifier.fillMaxSize().background(Color.Black).padding(bottom = feedBottomPadding)) {
         VerticalPager(
             state = pagerState,
-            key = { videos[it].id },
+            key = { pages[it].key },
             modifier = Modifier.fillMaxSize().background(Color.Black).clipToBounds(),
             beyondViewportPageCount = if (prefetchAdjacentVideo) 1 else 0,
             userScrollEnabled = zoomedVideoId == null,
             pageSpacing = 0.dp,
         ) { page ->
-            val video = videos[page]
+            val item = pages[page]
+            if (item is FeedPage.Live) {
+                FeedLiveCard(item.slot.room, onEnter = onLiveRoom, onOtherLives = onLive)
+                return@VerticalPager
+            }
+            val video = videos[(item as FeedPage.Video).videoIndex]
             VideoFeedItem(
                 video = video,
                 showFeedHeader = onBack == null,
@@ -529,6 +583,7 @@ fun VideosScreen(
                     val creatorId = video.userId
                     if (creatorId != null) {
                         viewModel.blockCreator(creatorId)
+                        excludedLiveHosts = excludedLiveHosts + creatorId
                         videos = videos.filterNot { it.userId == creatorId }
                     }
                 },
@@ -545,7 +600,7 @@ fun VideosScreen(
                 },
                 onRequireLogin = onLogin,
                 onPlaybackEnded = {
-                    if (autoScrollEnabled && zoomedVideoId == null && page < videos.lastIndex) {
+                    if (autoScrollEnabled && zoomedVideoId == null && page < pages.lastIndex) {
                         pagerScope.launch { pagerState.animateScrollToPage(page + 1) }
                     }
                 },
@@ -614,7 +669,7 @@ fun VideosScreen(
             )
         }
 
-        if (pagerState.currentPage == videos.lastIndex && creatorUserId == null && !cleanScreen) {
+        if (pagerState.currentPage == pages.lastIndex && creatorUserId == null && !cleanScreen) {
             if (loadingMore) {
                 CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(22.dp),
                     color = Color.White, strokeWidth = 2.dp)

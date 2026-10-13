@@ -393,6 +393,8 @@ fun AfiliShopApp(
                     VideosScreen(
                         onSearch = { navController.navigate("explore") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
+                        onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
+                        liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -417,6 +419,8 @@ fun AfiliShopApp(
                     VideosScreen(
                         onSearch = { navController.navigate("explore") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
+                        onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
+                        liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -442,6 +446,8 @@ fun AfiliShopApp(
                     VideosScreen(
                         onSearch = { navController.navigate("explore") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
+                        onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
+                        liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },
@@ -720,10 +726,15 @@ fun AfiliShopApp(
                         )
                     }
                 }
-                composable("lives") {
+                composable(
+                    route = "lives?liveId={liveId}",
+                    arguments = listOf(navArgument("liveId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                ) { entry ->
+                    val initialLiveId = entry.arguments?.getString("liveId")?.takeIf { it.isNotBlank() }
+                    val liveRoute = initialLiveId?.let { "lives?liveId=${Uri.encode(it)}" } ?: "lives"
                     if (state.user == null) {
                         LaunchedEffect("lives-login-required") {
-                            pendingPrivateRoute = "lives"
+                            pendingPrivateRoute = liveRoute
                             navController.navigate("login") { launchSingleTop = true }
                         }
                     } else if (!adultFeaturesAllowedForCurrentBuild) {
@@ -732,7 +743,7 @@ fun AfiliShopApp(
                             if (state.progressiveAgeEnabled && state.ageAccessStatus.socialFeaturesAllowed) navController.popBackStack()
                         }
                     } else {
-                        LiveScreen(viewModel, padding, onBack = { navController.popBackStack() })
+                        LiveScreen(viewModel, padding, onBack = { navController.popBackStack() }, initialLiveId = initialLiveId)
                     }
                 }
                 composable("admin") {
@@ -788,6 +799,8 @@ fun AfiliShopApp(
                     VideosScreen(
                         onSearch = { navController.navigate("explore") { launchSingleTop = true } },
                         onLive = { navController.navigate("lives") { launchSingleTop = true } },
+                        onLiveRoom = { liveId -> navController.navigate("lives?liveId=${Uri.encode(liveId)}") { launchSingleTop = true } },
+                        liveDiscoveryEnabled = state.user != null && adultFeaturesAllowedForCurrentBuild,
                         viewModel = viewModel,
                         padding = padding,
                         onProfile = { userId -> navController.navigate("profile/$userId") },

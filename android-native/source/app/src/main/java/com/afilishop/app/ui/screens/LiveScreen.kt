@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: () -> Unit) {
+fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: () -> Unit, initialLiveId: String? = null) {
     val account by viewModel.uiState.collectAsStateWithLifecycle()
     val controller = viewModel.liveController
     val live by controller.state.collectAsStateWithLifecycle()
@@ -66,6 +66,18 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     var title by rememberSaveable { mutableStateOf("") }
     var pendingTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionError by remember { mutableStateOf<String?>(null) }
+    var requestedEntry by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
+    var enteredRequestedRoom by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
+    LaunchedEffect(initialLiveId, account.user?.id) {
+        if (!initialLiveId.isNullOrBlank() && !requestedEntry) {
+            requestedEntry = true
+            controller.enter(liveId = initialLiveId)
+        }
+    }
+    LaunchedEffect(initialLiveId, live.active?.live?.id, live.busy) {
+        if (initialLiveId != null && live.active?.live?.id == initialLiveId) enteredRequestedRoom = true
+        else if (enteredRequestedRoom && live.active == null && !live.busy) onBack()
+    }
     DisposableEffect(controller, context) {
         onDispose { if (context.liveActivity()?.isChangingConfigurations != true) controller.leaveWhenHidden() }
     }
@@ -94,7 +106,7 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     }
     Scaffold(
         modifier = Modifier.padding(padding),
-        topBar = { TopAppBar(title = { Text("Lives", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }, actions = { IconButton(onClick = { controller.load(force = true) }, enabled = !live.loading) { Icon(Icons.Default.Refresh, "Atualizar lives") } }) },
+        topBar = { TopAppBar(title = { Text("Lives", fontWeight = FontWeight.Bold) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }, actions = { IconButton(onClick = { controller.load(force = true) }, enabled = !live.loading && !live.roomsLoading) { Icon(Icons.Default.Refresh, "Atualizar lives") } }) },
     ) { inner ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize().padding(inner).imePadding(),
@@ -133,11 +145,20 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
             live.error?.let { message -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
             } }
+            live.roomsError?.let { message -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+            } }
+            if (initialLiveId != null && live.busy) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Entrando na live…", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) { Text("No ar agora", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             if (live.rooms.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Default.LiveTv, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (live.loading) "Buscando transmissões…" else "Nenhuma live no ar agora.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (live.roomsLoading) "Buscando transmissões…" else if (live.roomsError != null) "Atualize para buscar transmissões." else "Nenhuma live no ar agora.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             items(live.rooms, key = { it.id }) { room ->

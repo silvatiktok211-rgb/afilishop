@@ -12,6 +12,11 @@ class LiveSessionControllerTest {
         var room = LiveRoom("room", hostId = "host", isLive = true, totalLikes = 10)
         val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 10)
         var joins = 0
+        var roomLoads = 0
+        var giftLoads = 0
+        var eligibilityLoads = 0
+        var failRooms = false
+        var roomsGate: CompletableDeferred<Unit>? = null
         var leaves = 0
         var ends = 0
         var gifts = 0
@@ -29,10 +34,10 @@ class LiveSessionControllerTest {
         val sent = mutableListOf<LiveChatRow>()
         var history: List<LiveChatRow> = emptyList()
         private fun session() = Result.success(LiveActionResponse(true, live = room, appId = "app", channel = "channel", uid = 123))
-        override suspend fun listLiveRooms() = listOf(room)
-        override suspend fun listLiveGifts() = listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4"))
+        override suspend fun listLiveRooms(): List<LiveRoom> { roomLoads++; roomsGate?.await(); if (failRooms) error("offline"); return listOf(room) }
+        override suspend fun listLiveGifts(): List<LiveGift> { giftLoads++; return listOf(LiveGift("rose", "Rosa", costPoints = 10, videoUrl = "https://example.invalid/rose.mp4")) }
         override suspend fun liveGiftBalance(userId: String) = balance
-        override suspend fun liveEligibility(userId: String) = LiveEligibility(500, false)
+        override suspend fun liveEligibility(userId: String): LiveEligibility { eligibilityLoads++; return LiveEligibility(500, false) }
         override suspend fun startLive(title: String, coverUrl: String?): Result<LiveActionResponse> { room = room.copy(hostId = "viewer"); return session() }
         override suspend fun joinLive(liveId: String): Result<LiveActionResponse> { joins++; joinGate?.await(); return session() }
         override suspend fun leaveLive(liveId: String): Result<Boolean> { leaves++; leaveGate?.await(); return if (failLeave) Result.failure(Exception("offline")) else Result.success(true) }
@@ -56,6 +61,61 @@ class LiveSessionControllerTest {
         val backend = Backend()
         val controller = LiveSessionController(backend, scope, { "viewer" }, { allowed })
         try { controller.load(); block(backend, controller) } finally { scope.cancel() }
+    }
+
+    @Test fun feedDiscoveryLoadsOnlyRoomsAndSharesTheirFreshCacheWithTheLobby() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val backend = Backend()
+        var now = 1L
+        val c = LiveSessionController(backend, scope, { "viewer" }, { true }, { now })
+        try {
+            c.loadRooms(); c.loadRooms()
+            assertEquals(1, backend.roomLoads)
+            assertEquals(0, backend.giftLoads)
+            assertEquals(0, backend.eligibilityLoads)
+            assertEquals(0, backend.joins)
+            assertNull(c.state.value.active)
+            c.load()
+            assertEquals(1, backend.roomLoads)
+            assertEquals(1, backend.giftLoads)
+            now += 30_000
+            c.loadRooms()
+            assertEquals(2, backend.roomLoads)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun failedDiscoveryRetainsUsableRoomsAndCanRetry() = checkLive { backend, c ->
+        backend.failRooms = true
+        c.loadRooms(force = true)
+        assertEquals(listOf(backend.room), c.state.value.rooms)
+        assertNotNull(c.state.value.roomsError)
+        assertFalse(c.state.value.roomsLoading)
+        backend.failRooms = false
+        backend.room = backend.room.copy(isLive = false)
+        c.loadRooms(force = true)
+        assertTrue(c.state.value.rooms.isEmpty())
+        assertNull(c.state.value.roomsError)
+    }
+
+    @Test fun discoveryDeduplicatesInflightRequestsAndAccountSwitchDiscardsOldResponse() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val backend = Backend()
+        var account = "viewer"
+        val c = LiveSessionController(backend, scope, { account }, { true })
+        try {
+            backend.roomsGate = CompletableDeferred()
+            c.loadRooms(); c.loadRooms(force = true)
+            assertEquals(1, backend.roomLoads)
+            account = "other"
+            c.reset()
+            backend.roomsGate!!.complete(Unit)
+            yield()
+            assertTrue(c.state.value.rooms.isEmpty())
+            assertFalse(c.state.value.roomsLoading)
+            c.loadRooms()
+            assertEquals(2, backend.roomLoads)
+            assertEquals(listOf(backend.room), c.state.value.rooms)
+        } finally { scope.cancel() }
     }
 
     @Test fun accessDeniedNeverRequestsCredentials() = checkLive(allowed = false) { backend, c ->
