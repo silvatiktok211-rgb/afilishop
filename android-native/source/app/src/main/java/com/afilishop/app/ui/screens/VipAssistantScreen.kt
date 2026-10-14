@@ -79,8 +79,9 @@ import com.afilishop.app.data.VipAiProduct
 import com.afilishop.app.data.VipAiSearchResponse
 import com.afilishop.app.data.VipAiUsage
 import com.afilishop.app.data.VipAssistantConfig
+import com.afilishop.app.data.VipAssistantFailure
+import com.afilishop.app.util.VipAssistantConversation
 import com.afilishop.app.data.VipAssistantRepository
-import java.text.Normalizer
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -129,6 +130,7 @@ fun VipAssistantScreen(
     var loading by remember { mutableStateOf(false) }
     var firstName by remember { mutableStateOf<String?>(null) }
     var lastMercadoLivreLink by remember { mutableStateOf("") }
+    var lastLinkFailed by remember { mutableStateOf(false) }
     var lastSearchTerm by remember { mutableStateOf("") }
     var favoriteProductIds by remember { mutableStateOf(setOf<String>()) }
     var messages by remember {
@@ -163,6 +165,8 @@ fun VipAssistantScreen(
         publishedSlot = null
         query = ""
         lastMercadoLivreLink = ""
+        lastSearchTerm = ""
+        lastLinkFailed = false
         messages = listOf(
             VipChatMessage(
                 id = System.nanoTime(),
@@ -178,44 +182,49 @@ fun VipAssistantScreen(
 
         if (!expand) {
             pushUser(term)
-            lastSearchTerm = term
             query = ""
 
-            conversationalReply(term, firstName)?.let { reply ->
+            VipAssistantConversation.reply(term, firstName, Calendar.getInstance().get(Calendar.HOUR_OF_DAY), lastLinkFailed)?.let { reply ->
                 pushAssistant(reply)
                 return
             }
         }
 
-        val directLink = looksLikeMercadoLivreLink(term)
+        val sharedLink = VipAssistantConversation.sharedLink(term)
+        val directLink = sharedLink != null
+        val searchTerm = sharedLink ?: term
         if (!expand) {
-            lastMercadoLivreLink = if (directLink) term else ""
+            lastLinkFailed = false
+            lastMercadoLivreLink = sharedLink.orEmpty()
+            lastSearchTerm = searchTerm
+            // A failed new search must not leave products from the previous search under its reply.
+            response = null
+            selectedProduct = null
+            productDetail = null
+            pendingId = null
+            affiliateUrl = ""
+            affiliateValidated = false
+            publishedSlot = null
         }
 
         loading = true
         scope.launch {
-            repository.search(term, expand)
+            repository.search(searchTerm, expand)
                 .onSuccess {
                     response = it
+                    lastLinkFailed = (directLink || it.directLink) && it.results.isEmpty()
                     usage = it.usage ?: usage
-                    if (!expand) {
-                        selectedProduct = null
-                        productDetail = null
-                        pendingId = null
-                        affiliateUrl = ""
-                        affiliateValidated = false
-                        publishedSlot = null
-                    }
                     pushAssistant(
-                        smartSearchMessage(
-                            response = it,
-                            usedDirectLink = directLink || it.directLink,
+                        VipAssistantConversation.searchResult(
+                            count = it.results.size,
+                            usedLink = directLink || it.directLink,
                         ),
                     )
                 }
                 .onFailure {
+                    lastLinkFailed = directLink
                     pushAssistant(
-                        "Não consegui pesquisar agora. Se você tiver o link de afiliado do Mercado Livre, pode colar aqui e tentar novamente.",
+                        assistantFailure(it, VipAssistantConversation.searchFailure(directLink)),
                     )
                 }
             loading = false
@@ -231,7 +240,7 @@ fun VipAssistantScreen(
                 .onSuccess { selection ->
                     val nextPendingId = selection.pendingId
                     if (nextPendingId.isNullOrBlank()) {
-                        pushAssistant("Não consegui preparar esse produto. Escolha outra opção.")
+                        pushAssistant("Não consegui preparar esse produto agora. Tente selecioná-lo novamente ou escolha outra opção.")
                     } else {
                         pendingId = nextPendingId
                         selectedProduct = product
@@ -242,21 +251,21 @@ fun VipAssistantScreen(
                                 if (lastMercadoLivreLink.isNotBlank()) {
                                     affiliateUrl = lastMercadoLivreLink.take(2_048)
                                     pushAssistant(
-                                        "Encontrei os detalhes desse anúncio. Como você já me enviou o link do Mercado Livre, deixei ele preenchido abaixo. Toque em validar para eu conferir se corresponde ao produto escolhido.",
+                                        "Carreguei os detalhes do anúncio e deixei o link que você enviou no campo abaixo. Confira se é o seu link de afiliado e toque em validar.",
                                     )
                                 } else {
                                     pushAssistant(
-                                        "Ótima escolha! Para eu confirmar o anúncio correto e manter seu rastreamento, cole agora o link de afiliado deste mesmo produto no Mercado Livre.",
+                                        "Agora cole seu link de afiliado desse produto. Vou conferir se ele corresponde ao anúncio antes de você publicar.",
                                     )
                                 }
                             }
                             .onFailure {
-                                pushAssistant("Não consegui confirmar os detalhes desse produto agora.")
+                                pushAssistant(assistantFailure(it, "Não consegui carregar os detalhes agora. Tente selecionar esse produto novamente daqui a pouco."))
                             }
                     }
                 }
                 .onFailure {
-                    pushAssistant("Não consegui selecionar esse produto agora.")
+                    pushAssistant(assistantFailure(it, "Não consegui preparar esse produto agora. Tente selecioná-lo novamente daqui a pouco."))
                 }
             loading = false
         }
@@ -276,19 +285,18 @@ fun VipAssistantScreen(
                     if (affiliateValidated) {
                         pushAssistant(
                             if (it.verified == true || it.affiliateVerified == true) {
-                                "Perfeito! O link corresponde ao produto selecionado. Está tudo pronto para publicar na sua vitrine."
+                                "O link corresponde ao produto escolhido. Confira os detalhes e, quando quiser, toque em ‘Publicar produto’."
                             } else {
-                                it.message
-                                    ?: "Recebi o link. Ele foi aceito, mas confira se é realmente o seu link de afiliado antes de publicar."
+                                "Recebi o link, mas não consegui confirmar se ele corresponde ao produto. Confira o anúncio e se esse é o seu link de afiliado antes de publicar."
                             },
                         )
                     } else {
-                        pushAssistant(it.message ?: "O link foi recebido, mas precisa ser conferido antes de publicar.")
+                        pushAssistant("Ainda não consegui confirmar esse link. Confira se ele é o link de afiliado do produto escolhido.")
                     }
                 }
                 .onFailure {
                     affiliateValidated = false
-                    pushAssistant("Esse link não pôde ser validado. Confira se pertence ao produto escolhido.")
+                    pushAssistant(assistantFailure(it, "Não consegui conferir o link agora. Tente validar novamente daqui a pouco."))
                 }
             loading = false
         }
@@ -304,11 +312,11 @@ fun VipAssistantScreen(
                     publishedSlot = it.slot
                     usage = it.usage ?: usage
                     pushAssistant(
-                        "Produto publicado com sucesso${it.slot?.let { slot -> " no slot $slot" }.orEmpty()}! Já está na sua vitrine.",
+                        "Pronto! O produto já está na sua vitrine.",
                     )
                 }
                 .onFailure {
-                    pushAssistant("Não consegui publicar esse produto agora.")
+                    pushAssistant(assistantFailure(it, "Não consegui concluir a publicação agora. Confira sua vitrine antes de tentar novamente."))
                 }
             loading = false
         }
@@ -327,7 +335,7 @@ fun VipAssistantScreen(
                     pushAssistant("Publicação removida da sua vitrine.")
                 }
                 .onFailure {
-                    pushAssistant("Não consegui remover a publicação agora.")
+                    pushAssistant(assistantFailure(it, "Não consegui concluir a remoção agora. Confira sua vitrine e tente novamente se o produto ainda estiver lá."))
                 }
             loading = false
         }
@@ -885,8 +893,8 @@ private fun SelectedProductCard(
             }
 
             when {
-                publishedSlot != null -> StatusPill("Publicado no slot $publishedSlot", VipGreen)
-                validated -> StatusPill("Link validado • pronto para publicar", VipGreen)
+                publishedSlot != null -> StatusPill("Publicado na sua vitrine", VipGreen)
+                validated -> StatusPill("Link recebido • confira antes de publicar", VipGreen)
                 else -> StatusPill("Aguardando link de afiliado", VipOrange)
             }
         }
@@ -1027,79 +1035,12 @@ private fun VipComposer(
     }
 }
 
-private fun greetingForDevice(firstName: String?): String {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val greeting = when (hour) {
-        in 5..11 -> "Bom dia"
-        in 12..17 -> "Boa tarde"
-        else -> "Boa noite"
-    }
-    val name = firstName?.trim()?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
-    return "$greeting$name 👋 Como posso te ajudar hoje? Se você já tiver o link de afiliado do Mercado Livre, cole aqui — com ele eu consigo encontrar o anúncio exato com mais precisão. Se não tiver, me diga o nome do produto."
-}
+private fun greetingForDevice(firstName: String?): String =
+    VipAssistantConversation.greeting(firstName, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
 
-private fun normalizeAssistantInput(value: String): String =
-    Normalizer.normalize(value, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-        .lowercase(Locale("pt", "BR"))
-        .replace(Regex("[^a-z0-9\\s]"), " ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-
-private fun conversationalReply(value: String, firstName: String?): String? {
-    val text = normalizeAssistantInput(value)
-    val name = firstName?.trim()?.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
-
-    return when (text) {
-        "oi", "ola", "opa", "bom dia", "boa tarde", "boa noite", "e ai" ->
-            greetingForDevice(firstName)
-        "tudo bem", "como vai", "como voce esta" ->
-            "Tudo certo por aqui$name 😄 Se for sobre um produto, cole o link de afiliado do Mercado Livre para eu localizar o anúncio exato. Se não tiver, me diga o nome."
-        "me ajuda", "ajuda", "preciso de ajuda" ->
-            "Claro$name. Me diga o que você quer fazer. Se for encontrar ou publicar um produto, o caminho mais preciso é me enviar o link de afiliado do Mercado Livre; também consigo começar pelo nome."
-        "obrigado", "obrigada", "valeu", "vlw" ->
-            "Por nada$name! Quando quiser analisar outro produto, pode mandar o link de afiliado ou o nome dele."
-        else -> null
-    }
-}
-
-private fun looksLikeMercadoLivreLink(value: String): Boolean {
-    val normalized = value.trim().lowercase(Locale.US)
-    return (normalized.startsWith("http://") || normalized.startsWith("https://")) &&
-        (
-            normalized.contains("mercadolivre.com") ||
-                normalized.contains("mercadolibre.com") ||
-                normalized.contains("meli.la")
-            )
-}
-
-private fun smartSearchMessage(
-    response: VipAiSearchResponse,
-    usedDirectLink: Boolean,
-): String {
-    if (response.results.isEmpty()) {
-        return response.message?.takeIf(String::isNotBlank)
-            ?: if (usedDirectLink) {
-                "Reconheci o link, mas não consegui confirmar um anúncio ativo agora. Tente copiar novamente o link diretamente do produto no Mercado Livre."
-            } else {
-                "Não encontrei uma opção exata. Tente informar marca e modelo ou, para maior precisão, cole o link de afiliado do Mercado Livre."
-            }
-    }
-
-    if (usedDirectLink) {
-        return if (response.results.size == 1) {
-            "Perfeito. Encontrei o anúncio usando o link que você enviou. Confira o produto abaixo e toque em Usar este produto se estiver correto."
-        } else {
-            "Consegui abrir seu link, mas ele trouxe mais de uma opção. Separei as mais próximas abaixo para você escolher o produto correto."
-        }
-    }
-
-    return response.message?.takeIf(String::isNotBlank)
-        ?: if (response.results.size == 1) {
-            "Encontrei uma opção com preço confirmado. Confira abaixo; se quiser ainda mais precisão, você também pode me enviar o link de afiliado."
-        } else {
-            "Encontrei ${response.results.size} opções com preço confirmado. Escolha a correta abaixo."
-        }
+private fun assistantFailure(error: Throwable, fallback: String): String {
+    val failure = error as? VipAssistantFailure
+    return VipAssistantConversation.failure(failure?.code, failure?.status, fallback)
 }
 
 private fun chatTime(): String =

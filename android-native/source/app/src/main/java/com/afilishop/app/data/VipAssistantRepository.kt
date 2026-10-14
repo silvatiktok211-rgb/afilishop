@@ -131,6 +131,9 @@ data class VipAiActionResponse(
     val affiliateVerified: Boolean? = null,
 )
 
+/** Preserve machine-readable failures for helpful UI copy without exposing server internals. */
+class VipAssistantFailure(val code: String?, val status: Int) : RuntimeException("VIP request failed")
+
 class VipAssistantRepository(context: Context) {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
@@ -160,7 +163,7 @@ class VipAssistantRepository(context: Context) {
         }
         val body = response.body<VipAiSearchResponse>()
         if (response.status.value !in 200..299 || !body.ok) {
-            error(body.message ?: body.error ?: "Não foi possível pesquisar agora.")
+            throw VipAssistantFailure(body.error, response.status.value)
         }
         body
     }
@@ -240,7 +243,7 @@ class VipAssistantRepository(context: Context) {
         }
         val body = response.body<VipAiActionResponse>()
         if (response.status.value !in 200..299 || !body.ok) {
-            error(body.message ?: body.error ?: "A IA VIP não conseguiu concluir esta etapa.")
+            throw VipAssistantFailure(body.error, response.status.value)
         }
         body
     }
