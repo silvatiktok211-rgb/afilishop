@@ -135,7 +135,7 @@ class LiveSessionControllerTest {
     @Test fun hostSettingsAreAppliedOnlyAfterAnExplicitSuccessfulStart() = checkLive { backend, c ->
         assertEquals(0, backend.starts)
         assertNull(c.state.value.active)
-        val chosen = LiveBroadcastSettings(micOn = false, frontCamera = false, quality = LiveVideoQuality.HD)
+        val chosen = LiveBroadcastSettings(micOn = false, frontCamera = false)
         c.enter(title = "Meus achados", settings = chosen)
         assertEquals(1, backend.starts)
         assertEquals("Meus achados", backend.startTitle)

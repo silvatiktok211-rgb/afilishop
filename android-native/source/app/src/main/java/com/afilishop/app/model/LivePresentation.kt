@@ -1,24 +1,22 @@
 package com.afilishop.app.model
 
-enum class LiveVideoQuality(val title: String, val detail: String, val width: Int, val height: Int, val fps: Int) {
-    AUTOMATIC("Automática", "Ajusta à conexão e à economia de dados", 540, 960, 24),
-    ECONOMY("Econômica", "360p · usa menos internet", 360, 640, 15),
-    BALANCED("Equilibrada", "540p · qualidade e fluidez", 540, 960, 24),
-    HD("Alta", "720p · para uma conexão estável", 720, 1280, 30),
+/** Internal encoder ceilings; the RTC SDK adapts below these limits to actual bandwidth. */
+enum class LiveVideoQuality(val width: Int, val height: Int, val fps: Int) {
+    ECONOMY(360, 640, 15),
+    BALANCED(540, 960, 24),
+    HD(720, 1280, 30),
 }
 
 data class LiveBroadcastSettings(
     val micOn: Boolean = true,
     val frontCamera: Boolean = true,
-    val quality: LiveVideoQuality = LiveVideoQuality.AUTOMATIC,
 )
 
-fun LiveVideoQuality.forConnection(metered: Boolean, dataSaver: Boolean): LiveVideoQuality =
-    if (this != LiveVideoQuality.AUTOMATIC) this else when {
-        dataSaver -> LiveVideoQuality.ECONOMY
-        metered -> LiveVideoQuality.BALANCED
-        else -> LiveVideoQuality.HD
-    }
+fun liveQualityForConnection(metered: Boolean, dataSaver: Boolean): LiveVideoQuality = when {
+    dataSaver -> LiveVideoQuality.ECONOMY
+    metered -> LiveVideoQuality.BALANCED
+    else -> LiveVideoQuality.HD
+}
 
 fun liveFrontCamera(initialFront: Boolean, switchCount: Int): Boolean =
     if (switchCount % 2 == 0) initialFront else !initialFront

@@ -12,14 +12,12 @@ import androidx.camera.core.CameraState
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Videocam
@@ -45,7 +43,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.afilishop.app.media.LiveCameraPreviewSession
 import com.afilishop.app.media.openLiveCameraPreview
 import com.afilishop.app.model.LiveBroadcastSettings
-import com.afilishop.app.model.LiveVideoQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -77,7 +74,6 @@ internal fun LivePreparationScreen(
     var startError by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<LiveCameraPreviewSession?>(null) }
     var streaming by remember { mutableStateOf(false) }
-    var showQuality by rememberSaveable { mutableStateOf(false) }
     val locked = busy || handingOff
     val view = remember(context) { PreviewView(context).apply {
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -216,13 +212,14 @@ internal fun LivePreparationScreen(
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                 }, enabled = !locked) { Text("Permitir microfone nas configurações", color = LiveEntryOrange) }
                 Surface(shape = RoundedCornerShape(16.dp), color = LiveEntrySurface, border = BorderStroke(1.dp, LiveEntryBorder)) {
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !locked) { showQuality = true }.heightIn(min = 58.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
                         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Default.Videocam, null, tint = Color.White)
-                        Text("Qualidade", Modifier.weight(1f), color = Color.White)
-                        Text(settings.quality.title, Modifier.widthIn(max = 140.dp), color = LiveEntrySecondary, style = MaterialTheme.typography.bodyMedium)
-                        Icon(Icons.Default.ChevronRight, null, tint = LiveEntrySecondary)
+                        Column(Modifier.weight(1f)) {
+                            Text("Qualidade automática", color = Color.White)
+                            Text("Ajustada à sua conexão durante a live", color = LiveEntrySecondary, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
                 error?.let { Text(it, color = Color(0xFFFFB5A3), style = MaterialTheme.typography.bodyMedium) }
@@ -256,21 +253,6 @@ internal fun LivePreparationScreen(
                 Text("Sua live começa quando você tocar no botão.", Modifier.align(Alignment.CenterHorizontally),
                     color = LiveEntrySecondary, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(4.dp))
-            }
-        }
-    }
-    if (showQuality) ModalBottomSheet(onDismissRequest = { showQuality = false }, containerColor = LiveEntrySurface, contentColor = Color.White) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Text("Qualidade da transmissão", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            LiveVideoQuality.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !locked) { onSettings(settings.copy(quality = option)); showQuality = false }
-                    .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = settings.quality == option, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = LiveEntryOrange))
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(option.title, color = Color.White)
-                        Text(option.detail, color = LiveEntrySecondary, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
             }
         }
     }

@@ -22,7 +22,7 @@ import io.agora.rtc2.video.VideoCanvas
 import io.agora.rtc2.video.VideoEncoderConfiguration
 import io.agora.rtc2.video.CameraCapturerConfiguration
 import com.afilishop.app.model.LiveVideoQuality
-import com.afilishop.app.model.forConnection
+import com.afilishop.app.model.liveQualityForConnection
 import com.afilishop.app.model.liveFrontCamera
 
 /** TextureView keeps Compose chat, gifts and buttons above the video on every device. */
@@ -38,7 +38,6 @@ fun AgoraLiveView(
     cameraOn: Boolean = true,
     cameraSwitch: Int = 0,
     onStatus: (String?) -> Unit = {},
-    quality: LiveVideoQuality = LiveVideoQuality.BALANCED,
     initialFrontCamera: Boolean = true,
 ) {
     val context = LocalContext.current.applicationContext
@@ -48,7 +47,7 @@ fun AgoraLiveView(
     var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val status by rememberUpdatedState(onStatus)
     val main = remember { Handler(Looper.getMainLooper()) }
-    val resolvedQuality = rememberLiveQuality(quality, foreground, isBroadcaster)
+    val resolvedQuality = rememberLiveQuality(foreground, isBroadcaster)
     val desiredFrontCamera = liveFrontCamera(initialFrontCamera, cameraSwitch)
     var appliedFrontCamera by remember(appId, channel, uid) { mutableStateOf<Boolean?>(null) }
 
@@ -90,10 +89,14 @@ fun AgoraLiveView(
             })
             engine = rtc
             rtc.enableVideo()
+            // Each viewer falls back independently; one slow viewer does not lower everyone else's stream.
+            check(rtc.setRemoteSubscribeFallbackOption(Constants.StreamFallbackOptions.STREAM_FALLBACK_OPTION_VIDEO_STREAM_LOW) >= 0)
             if (isBroadcaster) {
                 rtc.enableLocalAudio(micOn && foreground)
                 rtc.muteLocalAudioStream(!micOn || !foreground)
-                rtc.setVideoEncoderConfiguration(resolvedQuality.encoderConfiguration())
+                check(rtc.setVideoEncoderConfiguration(resolvedQuality.encoderConfiguration()) >= 0)
+                // Audience clients need an available low stream for automatic download adaptation.
+                check(rtc.setDualStreamMode(Constants.SimulcastStreamMode.ENABLE_SIMULCAST_STREAM) >= 0)
                 val result = rtc.setCameraCapturerConfiguration(cameraConfiguration(desiredFrontCamera))
                 if (result < 0) error("Não foi possível selecionar a câmera.")
                 appliedFrontCamera = desiredFrontCamera
@@ -138,7 +141,7 @@ fun AgoraLiveView(
     LaunchedEffect(engine, resolvedQuality) {
         if (isBroadcaster) engine?.let { rtc ->
             val result = rtc.setVideoEncoderConfiguration(resolvedQuality.encoderConfiguration())
-            if (result < 0) status("Não foi possível aplicar essa qualidade de vídeo.")
+            if (result < 0) status("Não foi possível ajustar a qualidade da live.")
         }
     }
     LaunchedEffect(engine, desiredFrontCamera) {
@@ -164,18 +167,22 @@ private fun LiveVideoQuality.encoderConfiguration() = VideoEncoderConfiguration(
     },
     VideoEncoderConfiguration.STANDARD_BITRATE,
     VideoEncoderConfiguration.ORIENTATION_MODE.ORIENTATION_MODE_FIXED_PORTRAIT,
-)
+).apply {
+    // Real bandwidth adaptation belongs to the RTC congestion controller, not Wi-Fi/mobile guesses.
+    // STANDARD_BITRATE remains adaptive; never pin a minimum bitrate or disable degradation.
+    degradationPrefer = VideoEncoderConfiguration.DEGRADATION_PREFERENCE.MAINTAIN_BALANCED
+}
 
 @Composable
-private fun rememberLiveQuality(selection: LiveVideoQuality, foreground: Boolean, host: Boolean): LiveVideoQuality {
+private fun rememberLiveQuality(foreground: Boolean, host: Boolean): LiveVideoQuality {
     val context = LocalContext.current.applicationContext
     val manager = remember(context) { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
-    fun resolve() = selection.forConnection(
+    fun resolve() = liveQualityForConnection(
         metered = runCatching { manager?.isActiveNetworkMetered ?: true }.getOrDefault(true),
         dataSaver = runCatching { manager?.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED }.getOrDefault(false),
     )
-    var resolved by remember(selection) { mutableStateOf(resolve()) }
-    DisposableEffect(manager, selection, foreground, host) {
+    var resolved by remember(manager) { mutableStateOf(resolve()) }
+    DisposableEffect(manager, foreground, host) {
         val main = Handler(Looper.getMainLooper())
         var alive = true
         fun refresh() { main.post { if (alive) resolved = resolve() } }
@@ -184,7 +191,7 @@ private fun rememberLiveQuality(selection: LiveVideoQuality, foreground: Boolean
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refresh()
             override fun onLost(network: Network) = refresh()
         }
-        val registered = host && foreground && selection == LiveVideoQuality.AUTOMATIC && manager != null &&
+        val registered = host && foreground && manager != null &&
             runCatching { manager.registerDefaultNetworkCallback(callback); true }.getOrDefault(false)
         onDispose {
             alive = false

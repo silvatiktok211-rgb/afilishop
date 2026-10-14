@@ -64,7 +64,6 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     var title by rememberSaveable(account.user?.id) { mutableStateOf("") }
     var micOn by rememberSaveable(account.user?.id) { mutableStateOf(true) }
     var frontCamera by rememberSaveable(account.user?.id) { mutableStateOf(true) }
-    var quality by rememberSaveable(account.user?.id) { mutableStateOf(LiveVideoQuality.AUTOMATIC) }
     var requestedEntry by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
     var enteredRequestedRoom by rememberSaveable(initialLiveId, account.user?.id) { mutableStateOf(false) }
     LaunchedEffect(initialLiveId, account.user?.id) {
@@ -99,8 +98,8 @@ fun LiveScreen(viewModel: AfiliShopViewModel, padding: PaddingValues, onBack: ()
     if (preparing) {
         LivePreparationScreen(
             title = title, onTitle = { title = it },
-            settings = LiveBroadcastSettings(micOn, frontCamera, quality),
-            onSettings = { micOn = it.micOn; frontCamera = it.frontCamera; quality = it.quality },
+            settings = LiveBroadcastSettings(micOn, frontCamera),
+            onSettings = { micOn = it.micOn; frontCamera = it.frontCamera },
             canHost = canHost, busy = live.busy, error = live.error, padding = padding,
             onStart = { selectedTitle, selectedSettings -> controller.enter(title = selectedTitle, settings = selectedSettings) },
             onBack = { preparing = false; controller.clearError() },
@@ -125,7 +124,6 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     val scope = rememberCoroutineScope()
     var mic by rememberSaveable(room.id) { mutableStateOf(state.broadcastSettings.micOn) }
     var camera by rememberSaveable(room.id) { mutableStateOf(true) }
-    var quality by rememberSaveable(room.id) { mutableStateOf(state.broadcastSettings.quality) }
     var showEntrances by rememberSaveable(room.id) { mutableStateOf(true) }
     var showGifts by rememberSaveable(room.id) { mutableStateOf(true) }
     var effectSound by rememberSaveable(room.id) { mutableStateOf(true) }
@@ -180,7 +178,7 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
         val compact = keyboardOpen || maxHeight < 420.dp
         val showQuickRose = maxWidth >= 360.dp
         if (!state.ended && session.appId != null && session.channel != null && session.uid != null) {
-            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, quality = quality, initialFrontCamera = state.broadcastSettings.frontCamera)
+            AgoraLiveView(session.appId, session.token, session.channel, session.uid, isHost, Modifier.fillMaxSize(), mic, camera, cameraSwitch, onStatus = { status = it }, initialFrontCamera = state.broadcastSettings.frontCamera)
         }
         if (isHost && !camera) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Icon(Icons.Default.VideocamOff, "Câmera desligada", tint = Color.White.copy(alpha = .5f), modifier = Modifier.size(60.dp)) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .85f)))))
@@ -278,12 +276,12 @@ private fun LiveRoomContent(state: NativeLiveState, userId: String?, controller:
     if (confirmEnd) AlertDialog(onDismissRequest = { if (!state.busy) confirmEnd = false }, title = { Text("Encerrar transmissão?") }, text = { Text("A live será encerrada para todos os espectadores.") }, confirmButton = { TextButton(onClick = { confirmEnd = false; controller.leave() }, enabled = !state.busy) { Text("Encerrar live") } }, dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Continuar") } })
     if (giftSheet && !state.ended) LiveGiftSheet(state, controller, giftInitial) { giftSheet = false }
     if (audience) LiveAudienceSheet(room, state.recentViewers) { audience = false }
-    if (settings && !state.ended) LiveSettingsSheet(isHost, mic, camera, quality, showEntrances, showGifts, effectSound, keepAwake,
+    if (settings && !state.ended) LiveSettingsSheet(isHost, mic, camera, showEntrances, showGifts, effectSound, keepAwake,
         onMic = { enabled ->
             if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
             } else mic = enabled
-        }, onCamera = { camera = it }, onFlip = { cameraSwitch++ }, onQuality = { quality = it },
+        }, onCamera = { camera = it }, onFlip = { cameraSwitch++ },
         onEntrances = { showEntrances = it }, onGifts = { showGifts = it }, onSound = { effectSound = it }, onAwake = { keepAwake = it }, onDismiss = { settings = false })
 }
 

@@ -198,9 +198,9 @@ internal fun LiveGiftSheet(state: NativeLiveState, controller: LiveSessionContro
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveSettingsSheet(
-    isHost: Boolean, mic: Boolean, camera: Boolean, quality: LiveVideoQuality,
+    isHost: Boolean, mic: Boolean, camera: Boolean,
     showEntrances: Boolean, showGifts: Boolean, effectSound: Boolean, keepAwake: Boolean,
-    onMic: (Boolean) -> Unit, onCamera: (Boolean) -> Unit, onFlip: () -> Unit, onQuality: (LiveVideoQuality) -> Unit,
+    onMic: (Boolean) -> Unit, onCamera: (Boolean) -> Unit, onFlip: () -> Unit,
     onEntrances: (Boolean) -> Unit, onGifts: (Boolean) -> Unit, onSound: (Boolean) -> Unit, onAwake: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -211,13 +211,9 @@ internal fun LiveSettingsSheet(
                 item { LiveSettingToggle(Icons.Default.Mic, "Microfone", if (mic) "Seu áudio está sendo transmitido" else "Seu áudio está desligado", mic, onMic) }
                 item { LiveSettingToggle(Icons.Default.Videocam, "Câmera", if (camera) "Sua câmera está ligada" else "Seu vídeo está desligado", camera, onCamera) }
                 item { OutlinedButton(onClick = onFlip, enabled = camera, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Cameraswitch, null); Spacer(Modifier.width(8.dp)); Text("Alternar câmera") } }
-                item { Text("Qualidade da transmissão", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) }
-                items(LiveVideoQuality.entries) { option -> Row(Modifier.fillMaxWidth().clickable { onQuality(option) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = quality == option, onClick = { onQuality(option) })
-                    Column { Text(option.title, fontWeight = FontWeight.Medium); Text(option.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } }
-                item { Text("A qualidade se adapta às condições da conexão e do aparelho.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            item { Text("Qualidade automática", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) }
+            item { Text("A qualidade se ajusta à sua internet durante a live.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item { HorizontalDivider(Modifier.padding(vertical = 12.dp)); Text("Na sua tela", style = MaterialTheme.typography.titleSmall) }
             item { LiveSettingToggle(Icons.Default.WavingHand, "Boas-vindas", "Exibir entradas e animações de chegada", showEntrances, onEntrances) }
             item { LiveSettingToggle(Icons.Default.AutoAwesome, "Efeitos de presentes", "Mostrar as animações neste aparelho", showGifts, onGifts) }

@@ -5,17 +5,10 @@ import org.junit.Test
 
 class LiveBroadcastSettingsTest {
     @Test fun automaticQualityUsesConnectionCostAndDataSaver() {
-        assertEquals(LiveVideoQuality.HD, LiveVideoQuality.AUTOMATIC.forConnection(metered = false, dataSaver = false))
-        assertEquals(LiveVideoQuality.BALANCED, LiveVideoQuality.AUTOMATIC.forConnection(metered = true, dataSaver = false))
-        assertEquals(LiveVideoQuality.ECONOMY, LiveVideoQuality.AUTOMATIC.forConnection(metered = true, dataSaver = true))
-        assertEquals(LiveVideoQuality.ECONOMY, LiveVideoQuality.AUTOMATIC.forConnection(metered = false, dataSaver = true))
-    }
-
-    @Test fun manualQualityIsNotOverriddenByNetworkChanges() {
-        for (quality in listOf(LiveVideoQuality.ECONOMY, LiveVideoQuality.BALANCED, LiveVideoQuality.HD)) {
-            assertEquals(quality, quality.forConnection(metered = true, dataSaver = true))
-            assertEquals(quality, quality.forConnection(metered = false, dataSaver = false))
-        }
+        assertEquals(LiveVideoQuality.HD, liveQualityForConnection(metered = false, dataSaver = false))
+        assertEquals(LiveVideoQuality.BALANCED, liveQualityForConnection(metered = true, dataSaver = false))
+        assertEquals(LiveVideoQuality.ECONOMY, liveQualityForConnection(metered = true, dataSaver = true))
+        assertEquals(LiveVideoQuality.ECONOMY, liveQualityForConnection(metered = false, dataSaver = true))
     }
 
     @Test fun cameraParityPreservesThePreviewChoiceAcrossRecreationAndRepeatedSwitches() {
